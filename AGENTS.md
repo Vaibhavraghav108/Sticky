@@ -19,10 +19,10 @@ use freshly selected text) → Claude Code (Haiku by default) streams a compact 
 our engine acts it out on a whiteboard docked bottom-right. Also: drop a file/link on
 the stickman, right-click menu, 4 demos (DNS, recursion, bird hunter, witness positions).
 
-**Git:** only the *first* version is on GitHub (https://github.com/Vaibhavraghav108/Sticky,
-branch `main`, 1 commit: engine + demos + first AGENTS.md). **Everything since (Claude
-pipeline `brain/`, ask box, icon library, new verbs, all fixes) is NOT committed yet.**
-The owner was asked whether to commit and push; check `git status` and ask before pushing.
+**Git:** everything up to the end of session 1 is on GitHub
+(https://github.com/Vaibhavraghav108/Sticky, branch `main`). Commit and push only when the
+owner asks. `myenv/`, `node_modules/` and `shots/` are git-ignored; run `npm install`
+after cloning.
 
 **Owner's open choices for the next step (asked, not yet answered):**
 1. **Auto-layout + overlap avoidance**: labels/arrows overlapped in the vaccine lesson.
