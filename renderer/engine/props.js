@@ -172,24 +172,105 @@ const ICONS = {
 
 export const ICON_KINDS = Object.keys(ICONS);
 
+// An object. Either one of our hand-tuned icons above, or a library icon
+// (spec.polys: polylines on a 24x24 grid centred on 0,0, from iconlib.js).
 export class Icon extends Prop {
   constructor(spec) {
     super(spec);
     this.kind = 'icon';
-    this.icon = ICONS[spec.kind] ? spec.kind : 'file';
     this.label = spec.label || '';
-    this.paths = ICONS[this.icon]().map((pts, i) => sketchPath(pts, this.seed + i));
+    this.size = Number(spec.size) || 1;
+    if (spec.polys) {
+      this.icon = spec.name || 'icon';
+      const S = 3.3 * this.size;
+      this.paths = spec.polys.map((pl, i) => sketchPath(pl.map(([x, y]) => [x * S, y * S]), this.seed + i, { wobble: 0.45, step: 9 }));
+      this.box = [80 * this.size, 80 * this.size];
+    } else {
+      this.icon = ICONS[spec.kind] ? spec.kind : 'file';
+      this.paths = ICONS[this.icon]().map((pts, i) => sketchPath(pts.map(([x, y]) => [x * this.size, y * this.size]), this.seed + i));
+      this.box = [96 * this.size, 84 * this.size];
+    }
+    this.flipY = false; // set while held and pointing left, so a gun isn't upside down
+    this.flipX = false; // mirror (e.g. a bird flying left)
+    this.flap = 0; // >0 while flying: wings flap (vertical squash)
   }
-  get w() { return 96; }
-  get h() { return 84; }
+  get w() { return this.box[0]; }
+  get h() { return this.box[1]; }
   bounds() {
     const b = super.bounds();
-    if (this.label) b.h += 26;
+    if (this.label && !this.holder) b.h += 26;
     return b;
   }
+  draw(ctx) {
+    if (this.alpha <= 0) return;
+    ctx.save();
+    ctx.globalAlpha *= this.alpha;
+    ctx.translate(this.x, this.y + (this.alive ? this.bob || 0 : 0));
+    if (this.rot) ctx.rotate(this.rot);
+    const sy = this.flap ? 0.55 + 0.45 * Math.abs(Math.cos(this.flap)) : 1;
+    ctx.scale(this.scale * (this.flipX ? -1 : 1), this.scale * sy * (this.flipY ? -1 : 1));
+    drawPaths(ctx, this.paths, this.progress, { color: this.color, width: 2.2 / this.scale });
+    ctx.restore();
+    if (this.label && this.progress > 0.7 && !this.holder) {
+      drawText(ctx, this.label, this.x, this.y + this.h / 2 + 12, { size: 18, color: SUBTLE, alpha: this.alpha });
+    }
+  }
+  // Front tip in world space (e.g. a gun's muzzle) for a held, rotated icon.
+  tip() {
+    const r = (this.w * this.scale) / 2;
+    return [this.x + Math.cos(this.rot) * r, this.y + Math.sin(this.rot) * r];
+  }
+}
+
+// Dimension line with end ticks and a label, e.g. "about 5 m".
+export class Measure extends Prop {
+  constructor(spec) {
+    super(spec);
+    this.kind = 'measure';
+    const [x0, y0] = spec.from, [x1, y1] = spec.to;
+    const len = Math.hypot(x1 - x0, y1 - y0) || 1;
+    const nx = -(y1 - y0) / len, ny = (x1 - x0) / len;
+    const off = spec.offset ?? 26;
+    const a = [x0 + nx * off, y0 + ny * off], b = [x1 + nx * off, y1 + ny * off];
+    const tick = (p) => sketchPath([[p[0] - nx * 7, p[1] - ny * 7], [p[0] + nx * 7, p[1] + ny * 7]], this.seed + 3, { wobble: 0.3, step: 5 });
+    this.paths = [sketchPath([a, b], this.seed, { wobble: 0.6 }), tick(a), tick(b)];
+    this.label = spec.text || '';
+    this.mid = [(a[0] + b[0]) / 2 + nx * 14, (a[1] + b[1]) / 2 + ny * 14];
+    const xs = [a[0], b[0], this.mid[0]], ys = [a[1], b[1], this.mid[1]];
+    this.box = { x: Math.min(...xs) - 40, y: Math.min(...ys) - 16, w: Math.max(...xs) - Math.min(...xs) + 80, h: Math.max(...ys) - Math.min(...ys) + 32 };
+  }
+  bounds() { return { ...this.box }; }
+  draw(ctx) {
+    if (this.alpha <= 0) return;
+    ctx.save();
+    ctx.globalAlpha *= this.alpha;
+    ctx.setLineDash([]);
+    drawPaths(ctx, this.paths, this.progress, { color: '#8250df', width: 1.8 });
+    if (this.label && this.progress > 0.6) drawText(ctx, this.label, this.mid[0], this.mid[1], { size: 18, color: '#8250df' });
+    ctx.restore();
+  }
+}
+
+// A freehand doodle from a few points (for things no icon covers).
+export class Doodle extends Prop {
+  constructor(spec) {
+    super(spec);
+    this.kind = 'doodle';
+    const pts = spec.points;
+    const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+    this.x = (Math.min(...xs) + Math.max(...xs)) / 2;
+    this.y = (Math.min(...ys) + Math.max(...ys)) / 2;
+    this.dw = Math.max(20, Math.max(...xs) - Math.min(...xs));
+    this.dh = Math.max(20, Math.max(...ys) - Math.min(...ys));
+    const local = pts.map(([x, y]) => [x - this.x, y - this.y]);
+    this.paths = [sketchPath(spec.closed ? [...local, local[0]] : local, this.seed, { wobble: 1 })];
+    this.label = spec.label || '';
+  }
+  get w() { return this.dw; }
+  get h() { return this.dh; }
   drawLocal(ctx) {
     drawPaths(ctx, this.paths, this.progress, { color: this.color, width: 2.2 });
-    if (this.label && this.progress > 0.7) drawText(ctx, this.label, 0, 52, { size: 18, color: SUBTLE });
+    if (this.label && this.progress > 0.7) drawText(ctx, this.label, 0, this.dh / 2 + 14, { size: 17, color: SUBTLE });
   }
 }
 
@@ -294,7 +375,10 @@ export class Bubble {
   }
   rect() {
     const [hx, hy] = this.actor.headPoint();
-    return { x: hx - this.bw / 2 + 30, y: hy - this.bh - 34, w: this.bw, h: this.bh, tail: [hx + 4, hy - 13] };
+    // Keep the bubble on the stage; the tail still points at the head.
+    const x = Math.max(-20, Math.min(1020 - this.bw, hx - this.bw / 2 + 30));
+    const y = Math.max(-20, hy - this.bh - 34);
+    return { x, y, w: this.bw, h: this.bh, tail: [hx + 4, hy - 13] };
   }
   bounds() {
     const r = this.rect();
@@ -333,6 +417,123 @@ export class Bubble {
         size: this.size, color: INK, align: 'left', halo: false,
       });
     });
+    ctx.restore();
+  }
+}
+
+// --- Effects (short-lived, not addressable by id) ------------------------------
+
+// Muzzle flash: a quick star of lines.
+export class Flash {
+  constructor(x, y, ang = 0) { Object.assign(this, { x, y, ang, t: 0, done: false }); }
+  update(dt) { this.t += dt / 0.16; if (this.t >= 1) this.done = true; }
+  bounds() { return { x: this.x - 30, y: this.y - 30, w: 60, h: 60 }; }
+  draw(ctx) {
+    const t = Math.min(1, this.t);
+    ctx.save();
+    ctx.globalAlpha *= 1 - t;
+    ctx.strokeStyle = '#f59f00';
+    ctx.lineWidth = 2.4;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (let i = -2; i <= 2; i++) {
+      const a = this.ang + i * 0.45;
+      const r = (i === 0 ? 24 : 15) * (0.6 + t * 0.6);
+      ctx.moveTo(this.x + Math.cos(a) * 4, this.y + Math.sin(a) * 4);
+      ctx.lineTo(this.x + Math.cos(a) * r, this.y + Math.sin(a) * r);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+// Something flying in a straight line with a fading trail (bullet, arrow, beam…).
+export class Projectile {
+  constructor(from, to, ms, style = 'bullet', color = INK) {
+    Object.assign(this, { from, to, ms, style, color, t: 0, done: false });
+    this.ang = Math.atan2(to[1] - from[1], to[0] - from[0]);
+  }
+  update(dt) { this.t += (dt * 1000) / this.ms; if (this.t >= 1.25) this.done = true; }
+  pos(t) { return [this.from[0] + (this.to[0] - this.from[0]) * t, this.from[1] + (this.to[1] - this.from[1]) * t]; }
+  bounds() {
+    const xs = [this.from[0], this.to[0]], ys = [this.from[1], this.to[1]];
+    return { x: Math.min(...xs) - 12, y: Math.min(...ys) - 12, w: Math.abs(xs[0] - xs[1]) + 24, h: Math.abs(ys[0] - ys[1]) + 24 };
+  }
+  draw(ctx) {
+    const head = Math.min(1, this.t);
+    const tail = Math.max(0, Math.min(1, this.t - (this.style === 'beam' ? 1 : 0.35)));
+    const [hx, hy] = this.pos(head), [tx, ty] = this.pos(tail);
+    ctx.save();
+    ctx.lineCap = 'round';
+    // trail
+    const g = ctx.createLinearGradient(tx, ty, hx, hy);
+    g.addColorStop(0, 'rgba(120,120,120,0)');
+    g.addColorStop(1, this.style === 'beam' ? this.color : 'rgba(90,90,90,0.55)');
+    ctx.strokeStyle = g;
+    ctx.lineWidth = this.style === 'beam' ? 3 : 1.6;
+    ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(hx, hy); ctx.stroke();
+    if (this.t <= 1 && this.style !== 'beam') {
+      ctx.translate(hx, hy);
+      ctx.rotate(this.ang);
+      ctx.strokeStyle = this.color;
+      ctx.fillStyle = this.color;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      if (this.style === 'arrow') {
+        ctx.moveTo(-26, 0); ctx.lineTo(0, 0); ctx.moveTo(-7, -4); ctx.lineTo(0, 0); ctx.lineTo(-7, 4);
+        ctx.stroke();
+      } else if (this.style === 'stone') {
+        ctx.arc(0, 0, 4, 0, Math.PI * 2); ctx.fill();
+      } else {
+        ctx.ellipse(0, 0, 5, 2, 0, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+}
+
+// Impact: short lines bursting out from a point.
+export class Burst {
+  constructor(x, y, color = '#d1242f') { Object.assign(this, { x, y, color, t: 0, done: false }); }
+  update(dt) { this.t += dt / 0.35; if (this.t >= 1) this.done = true; }
+  bounds() { return { x: this.x - 40, y: this.y - 40, w: 80, h: 80 }; }
+  draw(ctx) {
+    const t = Math.min(1, this.t);
+    ctx.save();
+    ctx.globalAlpha *= 1 - t * t;
+    ctx.strokeStyle = this.color;
+    ctx.lineWidth = 2.2;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2 + 0.2;
+      const r0 = 6 + t * 14, r1 = 12 + t * 26;
+      ctx.moveTo(this.x + Math.cos(a) * r0, this.y + Math.sin(a) * r0);
+      ctx.lineTo(this.x + Math.cos(a) * r1, this.y + Math.sin(a) * r1);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+// "!" above a stickman's head (surprise / shock).
+export class Exclaim {
+  constructor(actor, text = '!') { Object.assign(this, { actor, text, t: 0, done: false }); }
+  update(dt) { this.t += dt / 1.1; if (this.t >= 1) this.done = true; }
+  pos() {
+    const t = this.actor;
+    if (t.headPoint) { const [x, y] = t.headPoint(); return [x + 14, y - 30]; }
+    return [t.x + 10, t.y - (t.h * t.scale) / 2 - 18];
+  }
+  bounds() { const [x, y] = this.pos(); return { x: x - 20, y: y - 26, w: 40, h: 46 }; }
+  draw(ctx) {
+    const [x, y] = this.pos();
+    const pop = this.t < 0.15 ? 0.6 + (this.t / 0.15) * 0.6 : this.t < 0.25 ? 1.2 - ((this.t - 0.15) / 0.1) * 0.2 : 1;
+    ctx.save();
+    ctx.globalAlpha *= this.t > 0.8 ? 1 - (this.t - 0.8) / 0.2 : 1;
+    ctx.translate(x, y);
+    ctx.scale(pop, pop);
+    drawText(ctx, this.text, 0, 0, { size: 34, color: '#d1242f' });
     ctx.restore();
   }
 }

@@ -28,7 +28,16 @@ export const POSES = {
   jump:    { lean: 0.05, tilt: -0.1, aS: 2.5,  aE: 0.3,  bS: -2.4,  bE: -0.3, aH: 0.9,  aK: -1.6,  bH: 0.5,  bK: -1.2 },
   wave:    { lean: 0,    tilt: 0.12, aS: 2.6,  aE: 0.4,  bS: -0.1,  bE: 0.2,  aH: 0.06, aK: -0.04, bH: -0.06, bK: -0.04 },
   dangle:  { lean: 0,    tilt: 0.3,  aS: 0.35, aE: 0.1,  bS: -0.35, bE: 0.1,  aH: 0.12, aK: -0.25, bH: -0.15, bK: -0.1 },
+  fly:     { lean: 1.35, tilt: -0.5, aS: 2.8,  aE: 0.1,  bS: 2.6,   bE: 0.2,  aH: 0.2,  aK: -0.3,  bH: -0.1, bK: -0.5 },
+  hit:     { lean: -0.38, tilt: -0.35, aS: 1.3, aE: 0.7, bS: -1.0,  bE: 0.5,  aH: -0.25, aK: -0.1, bH: 0.35, bK: -0.35 },
+  surprised: { lean: -0.12, tilt: -0.2, aS: 2.2, aE: 1.2, bS: -2.2, bE: -1.2, aH: 0.1,  aK: -0.05, bH: -0.1, bK: -0.05 },
+  down:    { lean: 0,    tilt: 0.15, aS: 0.9,  aE: 0.35, bS: -0.8,  bE: 0.45, aH: 0.15, aK: -0.25, bH: -0.2, bK: -0.35 },
 };
+
+// Poses that move the holding arm on purpose. In every other pose, a held
+// one-hand object (gun, phone…) stays carried forward instead of, say, a rifle
+// swinging over the head when the stickman is surprised.
+const FREE_ARM_POSES = new Set(['down', 'fly', 'hit', 'dangle', 'crouch', 'windup', 'release', 'point']);
 
 const dir = (a, f) => [Math.sin(a) * f, Math.cos(a)];
 const add = (p, l, d) => [p[0] + l * d[0], p[1] + l * d[1]];
@@ -64,6 +73,7 @@ export class Stickman {
     this.held = null; // prop being carried
     this.reach = { a: null, b: null }; // { pt:[x,y], w:0..1 } hand IK targets
     this.bubble = null;
+    this.bodyRot = 0; // whole-body rotation around the feet (falling over / lying down)
     this.time = Math.random() * 10;
   }
 
@@ -102,6 +112,12 @@ export class Stickman {
       tgt.bS = amp * 0.9 * Math.sin(p) + (run ? 0.3 : 0);
       tgt.aE = run ? 1.5 : 0.35;
       tgt.bE = run ? 1.5 : 0.35;
+    }
+
+    // Holding a one-hand object: keep that arm forward, like carrying it.
+    if (this.held?.kind === 'icon' && (!FREE_ARM_POSES.has(this.pose) || this.moving) && !this.reach.a) {
+      tgt.aS = 0.75;
+      tgt.aE = 0.55;
     }
 
     // Spring every joint toward its target.
@@ -143,13 +159,22 @@ export class Stickman {
       const knee = add(hip, BONE.thigh, dir(H, f));
       return { knee, foot: add(knee, BONE.shin, dir(H + K, f)) };
     };
-    return {
+    const sk = {
       hip, chest, neckTop, head, shoulder,
       armA: arm(c.aS, c.aE, this.reach.a),
       armB: arm(c.bS, c.bE, this.reach.b),
       legA: leg(c.aH, c.aK),
       legB: leg(c.bH, c.bK),
     };
+    if (!this.bodyRot) return sk;
+    // Falling over: rotate every joint around the feet.
+    const cs = Math.cos(this.bodyRot), sn = Math.sin(this.bodyRot);
+    const px = this.x, py = this.y;
+    const r = ([x, y]) => [px + (x - px) * cs - (y - py) * sn, py + (x - px) * sn + (y - py) * cs];
+    for (const k of ['hip', 'chest', 'neckTop', 'head', 'shoulder']) sk[k] = r(sk[k]);
+    for (const k of ['armA', 'armB']) { sk[k].elbow = r(sk[k].elbow); sk[k].hand = r(sk[k].hand); }
+    for (const k of ['legA', 'legB']) { sk[k].knee = r(sk[k].knee); sk[k].foot = r(sk[k].foot); }
+    return sk;
   }
 
   // Where a carried item sits: in front of the chest.

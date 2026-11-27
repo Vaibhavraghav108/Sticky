@@ -5,14 +5,35 @@
 // wrong script from the AI never crashes the show.
 
 import { ease, lerp } from './clock.js';
-import { Stickman } from './stickman.js';
-import { Label, Box, Icon, Arrow, Mark, Bubble, Poof } from './props.js';
+import { Stickman, POSES } from './stickman.js';
+import { Label, Box, Icon, Arrow, Mark, Bubble, Poof, Measure, Doodle, Flash, Projectile, Burst, Exclaim, ICON_KINDS } from './props.js';
+import { findIcon, iconPolylines, FLAPPERS } from './iconlib.js';
 import { ACCENTS, measure } from './sketch.js';
 
 const NAMED_COLORS = {
   blue: ACCENTS[0], orange: ACCENTS[1], green: ACCENTS[2], purple: ACCENTS[3], red: ACCENTS[4], teal: ACCENTS[5],
 };
 const LESSON_START = [90, 540];
+// Held objects that point along the arm (and how big they are in the hand).
+const AIMED = new Set(['pistol', 'rifle', 'sword', 'knife', 'bow', 'wand', 'hammer', 'axe', 'flashlight', 'torch', 'pencil', 'pen', 'brush', 'arrow_projectile']);
+const HOLD_SCALE = { rifle: 0.9, sword: 0.75, bow: 0.7 };
+// `spawn` makes a stickman (a person). If Claude spawns an animal or object
+// ("spawn id=bird"), make that object instead: a bird should look like a bird.
+const NON_HUMAN = new Set(('bird eagle crow sparrow pigeon duck parrot hawk dove owl chicken hen rooster ' +
+  'dog puppy cat kitten fish shark whale dolphin horse cow pig sheep goat deer rabbit mouse rat lion tiger bear wolf fox ' +
+  'elephant monkey snake frog turtle butterfly bee bug insect spider ant animal pet ' +
+  'car bus truck train plane airplane jet helicopter rocket ship boat bike bicycle motorcycle drone ball balloon ' +
+  'tree flower plant house home building tower bridge sun moon star cloud rain storm fire rock stone apple').split(' '));
+const SIZE_WORDS = { tiny: 0.5, small: 0.7, medium: 1, normal: 1, big: 1.35, large: 1.4, huge: 1.8 };
+
+// Pose names Claude may invent → the closest real pose.
+const POSE_ALIASES = {
+  aim: 'point', aiming: 'point', look: 'point', show: 'point', present: 'explain', talk: 'explain', speak: 'explain',
+  celebrate: 'cheer', happy: 'cheer', win: 'cheer', yay: 'cheer', sad: 'shrug', confused: 'shrug', unsure: 'shrug',
+  idle: 'stand', rest: 'stand', normal: 'stand', scared: 'surprised', shocked: 'surprised', afraid: 'surprised',
+  hello: 'wave', bye: 'wave', greet: 'wave', sit: 'crouch', kneel: 'crouch', duck: 'crouch', lie: 'down', lying: 'down', dead: 'down',
+};
+const clampPt = ([x, y]) => [Math.max(20, Math.min(980, Number(x) || 0)), Math.max(30, Math.min(575, Number(y) || 0))];
 
 export class Runner {
   constructor(stage) {
@@ -21,6 +42,7 @@ export class Runner {
     this.playing = false;
     this.colorIdx = 0;
     this.autoId = 0;
+    this.onMissing = null; // (type, name) → report things the engine lacks
   }
 
   get main() { return this.stage.actors.get('me'); }
@@ -49,9 +71,89 @@ export class Runner {
     return run;
   }
 
+  // Play steps while they are still arriving from the AI. The stickman walks
+  // on stage and thinks while waiting, so there's never a dead pause.
+  // Lines starting with "+" (parallel) start without waiting for the previous one.
+  async playStream(queue) {
+    if (this.playing) await this.stop();
+    this.playing = true;
+    this.stopRequested = false;
+    this.queue = queue;
+    const run = (async () => {
+      const me = this.main;
+      let thinking = null;
+      try {
+        const firstStep = queue.next();
+        await this.beginLesson();
+        thinking = this.showThinking(me);
+        let item = await firstStep;
+        this.hideThinking(me, thinking);
+        thinking = null;
+        let group = [];
+        while (item && !this.stopRequested) {
+          if (!item.parallel && group.length) {
+            await Promise.all(group);
+            group = [];
+          }
+          if (this.stopRequested) break;
+          group.push(this.exec(item.step));
+          item = await queue.next();
+        }
+        await Promise.all(group);
+        if (queue.error && !this.stopRequested) await this.do_say({ who: 'me', text: queue.error, pose: 'shrug' });
+        // Leave the finished picture up for a moment before cleaning up.
+        if (!this.stopRequested) await this.clock.wait(queue.error ? 300 : 2200);
+      } catch (err) {
+        console.error('lesson failed:', err?.stack || err);
+      }
+      if (thinking) this.hideThinking(me, thinking);
+      this.clock.reset();
+      await this.endLesson();
+      this.playing = false;
+      this.queue = null;
+    })();
+    this.current = run;
+    return run;
+  }
+
+  showThinking(a) {
+    const b = new Bubble(a, 'Hmm, let me see...');
+    b.layout(this.stage.wrap);
+    b.shown = b.text.length;
+    a.bubble = b;
+    this.stage.bubbles.add(b);
+    a.setPose('think');
+    return b;
+  }
+
+  hideThinking(a, b) {
+    this.stage.bubbles.delete(b);
+    if (a.bubble === b) a.bubble = null;
+    if (a.pose === 'think') a.setPose('stand');
+  }
+
+  // A quick remark without starting a lesson (e.g. "select some text first").
+  async remark(text, pose = 'shrug') {
+    if (this.playing) return;
+    const me = this.main;
+    const b = new Bubble(me, text);
+    b.layout(this.stage.wrap);
+    me.bubble = b;
+    this.stage.bubbles.add(b);
+    me.setPose(pose);
+    const len = text.length;
+    await this.clock.tween(len * 22, (t) => { b.shown = t * len; }, ease.linear);
+    await this.clock.wait(1800 + len * 30);
+    await this.clock.tween(160, (t) => { b.alpha = 1 - t; });
+    this.stage.bubbles.delete(b);
+    if (me.bubble === b) me.bubble = null;
+    me.setPose('stand');
+  }
+
   async stop() {
     if (!this.playing) return;
     this.stopRequested = true;
+    this.queue?.end();
     this.clock.abort();
     await this.current;
   }
@@ -61,6 +163,7 @@ export class Runner {
     const fn = this[`do_${step.do}`];
     if (!fn) {
       console.warn('unknown action', step.do);
+      this.onMissing?.('action', step.do);
       return;
     }
     try {
@@ -83,7 +186,7 @@ export class Runner {
 
   // Centre of a thing, or a literal [x, y].
   point(ref) {
-    if (Array.isArray(ref)) return [Number(ref[0]), Number(ref[1])];
+    if (Array.isArray(ref)) return clampPt(ref);
     const t = this.thing(ref);
     if (!t) return null;
     if (t.kind === 'actor') return [t.x, t.y - 58];
@@ -106,7 +209,7 @@ export class Runner {
 
   // Where an actor should stand to be next to a thing (feet position).
   standPoint(actor, ref) {
-    if (Array.isArray(ref)) return [Number(ref[0]), Number(ref[1])];
+    if (Array.isArray(ref)) return clampPt(ref);
     const t = this.thing(ref);
     if (!t) return null;
     if (t.kind === 'actor') {
@@ -154,6 +257,54 @@ export class Runner {
 
   clearReach(a) {
     if (!a.held) { a.reach.a = null; a.reach.b = null; }
+    else if (a.held.kind === 'icon') a.reach.a = null;
+  }
+
+  // A list of points: "x,y x,y ..." or ids, or an array of points.
+  points(v) {
+    if (Array.isArray(v) && v.length === 2 && typeof v[0] === 'number') return [this.point(v)];
+    if (Array.isArray(v)) return v.map((x) => this.point(x)).filter(Boolean);
+    return String(v || '').split(/[\s;]+/).filter(Boolean).map((tok) => {
+      const m = tok.match(/^(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)$/);
+      return m ? this.point([Number(m[1]), Number(m[2])]) : this.point(tok);
+    }).filter(Boolean);
+  }
+
+  // Put an object in a stickman's hand (one-hand grip for icons).
+  hold(a, it) {
+    if (a.held && a.held !== it && a.held.aims) {
+      // A weapon/tool gets slung on the back (hidden) so the hand is free;
+      // shoot re-equips it.
+      const w = a.held;
+      w.holder = null;
+      w.alpha = 0;
+      a.stashed = w;
+      a.held = null;
+    }
+    if (a.held && a.held !== it) {
+      const old = a.held;
+      old.holder = null;
+      old.rot = 0; old.flipY = false;
+      old.x = a.x + a.facing * 30; old.y = a.y - 12;
+      old.scale = old.kind === 'icon' ? 0.6 : 1;
+    }
+    this.takeOut(it);
+    it.holder = a;
+    a.held = it;
+    if (it.kind === 'icon') {
+      it.aims = AIMED.has(it.icon);
+      it.scale = HOLD_SCALE[it.icon] ?? 0.55;
+    }
+  }
+
+  async rise(a) {
+    if (!a.bodyRot) return;
+    const r0 = a.bodyRot;
+    a.setPose('crouch');
+    await this.clock.tween(380, (t) => { a.bodyRot = r0 * (1 - t); }, ease.inOut);
+    a.bodyRot = 0;
+    a.setPose('stand');
+    await this.clock.wait(120);
   }
 
   async fadeRemove(p, ms = 260) {
@@ -188,6 +339,7 @@ export class Runner {
       ...[...stage.actors.values()].filter((a) => a !== me).map((a) => this.do_despawn({ id: a.id })),
     ]);
     me.yOff = 0;
+    me.bodyRot = 0;
     await Promise.all([
       this.clock.tween(400, (t) => { stage.backdrop.alpha = 1 - t; }),
       this.walkTo(me, stage.homePoint(), { run: true }),
@@ -200,10 +352,17 @@ export class Runner {
 
   async do_spawn({ id, at, to, color, label }) {
     if (!id || this.stage.actors.has(id)) return;
+    const noun = String(label || id).toLowerCase().replace(/[^a-z ]/g, '').trim().split(' ').pop();
+    const nounS = noun.endsWith('s') ? noun.slice(0, -1) : noun;
+    if (NON_HUMAN.has(noun) || NON_HUMAN.has(nounS)) {
+      await this.do_icon({ id, kind: noun, at, label: label && label.toLowerCase() !== noun ? label : '', color });
+      if (to) await this.do_fly({ id, path: [this.point(to)] });
+      return;
+    }
     let start = this.point(at) || [500, 500];
     const src = this.thing(at);
     if (src?.kind === 'actor') start = [src.x + src.facing * 30, src.y];
-    else if (Array.isArray(at)) start = [Number(at[0]), Number(at[1])];
+    else if (Array.isArray(at)) start = clampPt(at);
     const a = new Stickman({ id, x: start[0], y: start[1], color: this.color(color), label: label || '' });
     a.scale = 0;
     this.stage.addActor(a);
@@ -226,6 +385,7 @@ export class Runner {
     const a = this.actor(who);
     if (!a) return;
     this.clearReach(a);
+    await this.rise(a);
     await this.walkTo(a, this.standPoint(a, to), { run });
     const tp = this.point(to);
     if (tp && !Array.isArray(to)) a.face(tp[0]);
@@ -265,6 +425,8 @@ export class Runner {
     const a = this.actor(who);
     if (!a) return;
     this.clearReach(a);
+    pose = POSES[pose] ? pose : POSE_ALIASES[String(pose).toLowerCase()] || 'stand';
+    if (pose !== 'down') await this.rise(a);
     a.setPose(pose);
     const p = at && this.point(at);
     if (p) {
@@ -367,9 +529,37 @@ export class Runner {
     if (a) { this.clearReach(a); a.setPose('stand'); }
   }
 
-  async do_icon({ id, kind, at, label, who, color }) {
-    const p = this.point(at) || [500, 300];
-    const ic = this.stage.addProp(new Icon({ id: id || `i${this.autoId++}`, kind, x: p[0], y: p[1], label, color: color && this.color(color) }));
+  // Any noun works: our own icons first, then the 4,600-icon library; if nothing
+  // matches, a labelled box stands in (and the miss is logged so we can add it).
+  async do_icon({ id, kind, at, label, who, color, holder, size }) {
+    id = id || `i${this.autoId++}`;
+    // An object placed *at* a stickman goes into their hand.
+    if (!holder && typeof at === 'string' && this.stage.actors.has(at)) holder = at;
+    if (typeof size === 'string') size = SIZE_WORDS[size.toLowerCase()] ?? (Number(size) || 1);
+    size = Number(size) || 1;
+    // Claude sometimes means pixels (size=60). Icons are ~80px at size 1.
+    if (size > 4) size /= 80;
+    size = Math.max(0.35, Math.min(2.2, size));
+    const owner = holder && this.actor(holder);
+    const p = owner ? [owner.x, owner.y - 60] : this.point(at) || [500, 300];
+    const spec = { id, kind, x: p[0], y: p[1], label, size, color: color && this.color(color) };
+    if (!ICON_KINDS.includes(kind)) {
+      const found = findIcon(kind);
+      if (found) Object.assign(spec, { polys: iconPolylines(found.name, found.ds), name: found.name });
+      else {
+        this.onMissing?.('icon', kind);
+        const text = label || String(kind || '?');
+        return this.do_box({ id, at: p, label: '', value: text, w: Math.max(80, measure(text, 24) + 30), h: 56, who, color });
+      }
+    }
+    const ic = this.stage.addProp(new Icon(spec));
+    // A bird (or butterfly…) placed in the sky stays alive: it flaps and bobs.
+    if (FLAPPERS.has(ic.icon) && p[1] < 430 && !owner) ic.alive = true;
+    if (owner) {
+      this.hold(owner, ic);
+      this.stage.effects.push(new Poof(ic.x, ic.y, owner.color, 14));
+      return this.popIn(ic, 260);
+    }
     ic.progress = 0;
     const a = who && this.actor(who);
     if (a) { a.setPose('point'); a.face(p[0]); await this.reachTo(a, p, 150); }
@@ -440,6 +630,209 @@ export class Runner {
 
   async do_wait({ ms }) { await this.clock.wait(ms ?? 500); }
 
+  // Action effects -----------------------------------------------------------
+
+  async do_hold({ who, item }) { return this.do_pickup({ who, item }); }
+
+  // Aim, flash, a projectile flies to the target, impact. with=bullet|arrow|stone|beam
+  async do_shoot({ who, at, to, item, with: ammo }) {
+    const a = this.actor(who);
+    const ref = at ?? to;
+    const tgt = this.thing(ref);
+    const tp = this.point(ref);
+    if (!a || !tp) return;
+    await this.rise(a);
+    if (item && this.thing(item)?.holder !== a) await this.do_pickup({ who, item });
+    if ((!a.held || !a.held.aims) && a.stashed) {
+      const w = a.stashed;
+      a.stashed = null;
+      this.hold(a, w);
+      await this.clock.tween(200, (k) => { w.alpha = k; });
+    }
+    if (!a.held || a.held.kind !== 'icon') {
+      await this.do_icon({ kind: ammo === 'arrow' ? 'bow' : 'pistol', holder: a.id });
+    }
+    const weapon = a.held;
+    const style = ammo || (weapon.icon === 'bow' ? 'arrow' : weapon.icon === 'pistol' || weapon.icon === 'rifle' ? 'bullet' : 'stone');
+    const aim = tgt?.kind === 'actor' ? [tgt.x, tgt.y - 70] : tp;
+    a.face(aim[0]);
+    a.setPose('point');
+    const sh = a.skeleton().shoulder;
+    let dx = aim[0] - sh[0], dy = aim[1] - sh[1];
+    const d = Math.hypot(dx, dy) || 1;
+    dx /= d; dy /= d;
+    const aimPt = [sh[0] + dx * 39.5, sh[1] + dy * 39.5]; // ~full arm length: arm straight
+    await this.reachTo(a, aimPt, 220);
+    await this.clock.wait(260); // a beat of aiming reads as intent
+    const muzzle = weapon.tip ? weapon.tip() : a.skeleton().armA.hand;
+    const ang = Math.atan2(aim[1] - muzzle[1], aim[0] - muzzle[0]);
+    if (style === 'bullet') { this.stage.effects.push(new Flash(muzzle[0], muzzle[1], ang)); this.stage.shake(140, 2.5); }
+    const dist = Math.hypot(aim[0] - muzzle[0], aim[1] - muzzle[1]);
+    const ms = style === 'bullet' ? Math.max(140, dist / 1.4) : style === 'beam' ? 260 : Math.max(260, dist / 0.7);
+    this.stage.effects.push(new Projectile(muzzle, aim, ms, style, style === 'beam' ? a.color : undefined));
+    // Recoil: the arm kicks up and settles.
+    const kick = [aimPt[0], aimPt[1] - 10];
+    this.clock.tween(80, (t) => { if (a.reach.a) a.reach.a.pt = [aimPt[0] + (kick[0] - aimPt[0]) * t, aimPt[1] + (kick[1] - aimPt[1]) * t]; })
+      .then(() => this.clock.tween(180, (t) => { if (a.reach.a) a.reach.a.pt = [kick[0] + (aimPt[0] - kick[0]) * t, kick[1] + (aimPt[1] - kick[1]) * t]; }));
+    await this.clock.wait(ms);
+    this.stage.effects.push(new Burst(aim[0], aim[1], style === 'beam' ? a.color : '#d1242f'));
+    if (tgt?.kind === 'actor') {
+      tgt.setPose('hit');
+      const x0 = tgt.x, push = Math.sign(tgt.x - a.x || 1) * 14;
+      await this.clock.tween(160, (t) => { tgt.x = x0 + push * t; }, ease.out);
+    } else if (tgt) {
+      const r0 = tgt.rot || 0;
+      await this.clock.tween(220, (t) => { tgt.rot = r0 + Math.sin(t * Math.PI * 3) * 0.2 * (1 - t); });
+    }
+    await this.clock.wait(250);
+    this.clearReach(a);
+    a.setPose('stand');
+  }
+
+  // A stickman falls over and lies down; an object drops to the ground.
+  async do_fall({ who, id, to, side }) {
+    const t = this.thing(who || id);
+    if (!t) return;
+    const dest = to ? this.point(to) : null;
+    if (t.kind === 'actor') {
+      const dir = side === 'forward' ? t.facing : side === 'back' ? -t.facing : -t.facing;
+      t.reach.a = null; t.reach.b = null;
+      if (t.held) { const it = t.held; t.held = null; it.holder = null; it.rot = 0; it.flipY = false; it.x = t.x + dir * 50; it.y = t.y - 10; }
+      t.setPose('hit');
+      await this.clock.wait(140);
+      const [x0, y0] = [t.x, t.y];
+      const [x1, y1] = dest ? [dest[0], Math.max(dest[1], y0 - 200)] : [x0 + dir * 24, y0];
+      await this.clock.tween(480, (k) => {
+        t.bodyRot = dir * (Math.PI / 2) * k;
+        t.x = lerp(x0, x1, k); t.y = lerp(y0, y1, k);
+      }, ease.in);
+      this.stage.effects.push(new Poof(t.x + dir * 50, t.y, '#8c959f', 20));
+      // small bounce on landing
+      await this.clock.tween(160, (k) => { t.bodyRot = dir * (Math.PI / 2) * (1 - 0.06 * Math.sin(k * Math.PI)); });
+      t.setPose('down');
+      await this.clock.wait(250);
+      return;
+    }
+    // Objects: drop with gravity, spin a little, bounce once.
+    t.alive = false;
+    t.flap = 0;
+    if (t.holder) { t.holder.held = null; this.clearReach(t.holder); t.holder = null; }
+    const [x0, y0] = [t.x, t.y];
+    const [x1, y1] = dest || [x0 + 30, 545];
+    const spin = (x1 >= x0 ? 1 : -1) * Math.PI * 0.9;
+    const r0 = t.rot || 0;
+    await this.clock.tween(Math.max(350, Math.sqrt(Math.abs(y1 - y0)) * 38), (k) => {
+      t.x = lerp(x0, x1, k); t.y = lerp(y0, y1, k * k); t.rot = r0 + spin * k;
+    }, ease.linear);
+    this.stage.effects.push(new Poof(t.x, t.y + 10, '#8c959f', 16));
+    const yb = t.y;
+    await this.clock.tween(220, (k) => { t.y = yb - Math.sin(k * Math.PI) * 10; });
+  }
+
+  async do_rise({ who }) {
+    const a = this.actor(who);
+    if (a) await this.rise(a);
+  }
+
+  // Move anything along a smooth path. path="x,y x,y ..." (or to=). Birds flap.
+  async do_fly({ id, who, path, to, ms }) {
+    const t = this.thing(id || who);
+    if (!t) return;
+    const pts = [[t.x, t.kind === 'actor' ? t.y : t.y], ...this.points(path ?? to)];
+    if (pts.length < 2) return;
+    // Catmull-Rom spline through the points, sampled with arc length.
+    const P = (i) => pts[Math.max(0, Math.min(pts.length - 1, i))];
+    const samples = [];
+    for (let i = 0; i < pts.length - 1; i++) {
+      for (let s = 0; s < 16; s++) {
+        const u = s / 16, p0 = P(i - 1), p1 = P(i), p2 = P(i + 1), p3 = P(i + 2);
+        const f = (a0, a1, a2, a3) => 0.5 * (2 * a1 + (-a0 + a2) * u + (2 * a0 - 5 * a1 + 4 * a2 - a3) * u * u + (-a0 + 3 * a1 - 3 * a2 + a3) * u * u * u);
+        samples.push([f(p0[0], p1[0], p2[0], p3[0]), f(p0[1], p1[1], p2[1], p3[1])]);
+      }
+    }
+    samples.push(pts[pts.length - 1]);
+    const cum = [0];
+    for (let i = 1; i < samples.length; i++) cum.push(cum[i - 1] + Math.hypot(samples[i][0] - samples[i - 1][0], samples[i][1] - samples[i - 1][1]));
+    const L = cum[cum.length - 1] || 1;
+    const isActor = t.kind === 'actor';
+    const flaps = !isActor && FLAPPERS.has(t.icon);
+    const wasAlive = t.alive;
+    t.alive = false; // the path drives it while flying
+    if (isActor) { await this.rise(t); t.setPose('fly'); }
+    let lastX = t.x;
+    await this.clock.tween(ms ?? (L / (isActor ? 320 : 280)) * 1000, (k) => {
+      const target = k * L;
+      let i = 1;
+      while (i < cum.length - 1 && cum[i] < target) i++;
+      const f = (target - cum[i - 1]) / (cum[i] - cum[i - 1] || 1);
+      t.x = lerp(samples[i - 1][0], samples[i][0], f);
+      t.y = lerp(samples[i - 1][1], samples[i][1], f);
+      if (Math.abs(t.x - lastX) > 0.5) {
+        if (isActor) t.facing = t.x < lastX ? -1 : 1;
+        else t.flipX = t.x < lastX;
+      }
+      lastX = t.x;
+      if (flaps) t.flap = 0.01 + k * L / 9;
+    }, ease.inOut);
+    if (flaps) t.flap = 0;
+    if (flaps && t.y < 430) t.alive = true;
+    else t.alive = wasAlive && t.y < 430;
+    if (isActor) t.setPose('stand');
+  }
+
+  // Distance ruler between two things: measure from=A to=B text="about 5 m"
+  async do_measure({ id, from, to, text, offset }) {
+    const a = this.point(from), b = this.point(to);
+    if (!a || !b) return;
+    const fa = this.thing(from), fb = this.thing(to);
+    const foot = (t, p) => (t?.kind === 'actor' ? [t.x, t.y + 6] : p);
+    const m = this.stage.addProp(new Measure({ id: id || `r${this.autoId++}`, from: foot(fa, a), to: foot(fb, b), text, offset: offset ?? 22 }));
+    m.progress = 0;
+    await this.clock.tween(600, (k) => { m.progress = k; }, ease.out);
+  }
+
+  // Freehand doodle: draw id=nest points="x,y x,y ..." [closed=1] [label]
+  async do_draw({ id, points, closed, label, color }) {
+    const pts = this.points(points);
+    if (pts.length < 2) return;
+    const d = this.stage.addProp(new Doodle({ id: id || `d${this.autoId++}`, points: pts, closed: !!closed, label, color: color && this.color(color) }));
+    d.progress = 0;
+    await this.clock.tween(300 + pts.length * 60, (k) => { d.progress = k; }, ease.inOut);
+  }
+
+  // "!" over the head plus a little jump.
+  async do_shock({ who, id, text }) {
+    // A whole sentence isn't a shock mark: show "!" and say it instead.
+    if (text && String(text).length > 6) {
+      await this.do_shock({ who, id, text: '!' });
+      const a = this.stage.actors.get(who || id);
+      if (a) await this.do_say({ who: a.id, text });
+      return;
+    }
+    const t = this.thing(who || id);
+    if (t && t.kind !== 'actor') {
+      // An object gets the "!" and a little shake.
+      this.stage.effects.push(new Exclaim(t, text || '!'));
+      const r0 = t.rot || 0;
+      await this.clock.tween(300, (k) => { t.rot = r0 + Math.sin(k * Math.PI * 4) * 0.15 * (1 - k); });
+      return;
+    }
+    const a = this.actor(who);
+    if (!a) return;
+    this.stage.effects.push(new Exclaim(a, text || '!'));
+    const prev = a.pose;
+    a.setPose('surprised');
+    await this.clock.tween(260, (k) => { a.yOff = -14 * Math.sin(k * Math.PI); });
+    a.yOff = 0;
+    await this.clock.wait(300);
+    if (a.pose === 'surprised') a.setPose(prev === 'surprised' ? 'stand' : prev);
+  }
+
+  async do_shake({ ms, amp }) {
+    this.stage.shake(ms ?? 300, amp ?? 5);
+    await this.clock.wait(Math.min(ms ?? 300, 300));
+  }
+
   async do_together({ steps }) {
     await Promise.all((steps || []).map((s) => this.exec(s)));
   }
@@ -465,13 +858,21 @@ export class Runner {
     const a = this.actor(who);
     const it = this.thing(item);
     if (!a || !it || it.kind === 'actor' || it.holder === a) return;
-    if (a.held) await this.do_drop({ who, at: [a.x + a.facing * 40, a.y - 20] });
+    // A weapon/tool gets slung on the back (see hold()); anything else is put down first.
+    if (a.held && !a.held.aims) await this.do_drop({ who, at: [a.x + a.facing * 40, a.y - 20] });
     const side = a.x <= it.x ? -1 : 1;
     const spot = [it.x + side * (it.w / 2 + 26), it.y + 70];
     if (Math.hypot(spot[0] - a.x, spot[1] - a.y) > 8) await this.walkTo(a, spot);
     a.face(it.x);
     a.setPose(it.y > a.y - 45 ? 'crouch' : 'catch');
     await this.reachTo(a, [it.x, it.y], 220);
+    if (it.kind === 'icon') {
+      this.hold(a, it);
+      a.reach.a = null;
+      a.setPose('stand');
+      await this.clock.wait(200);
+      return;
+    }
     this.takeOut(it);
     it.holder = a;
     a.held = it;

@@ -10,6 +10,53 @@ make a significant decision or finish a milestone, update the relevant section.
 
 ---
 
+## 0. START HERE: where we left off (keep this section current)
+
+**Last updated: 2026-11-27 (end of session 1).**
+
+**State:** working Electron overlay. Tap the stickman → ask box (type a question and/or
+use freshly selected text) → Claude Code (Haiku by default) streams a compact script →
+our engine acts it out on a whiteboard docked bottom-right. Also: drop a file/link on
+the stickman, right-click menu, 4 demos (DNS, recursion, bird hunter, witness positions).
+
+**Git:** only the *first* version is on GitHub (https://github.com/Vaibhavraghav108/Sticky,
+branch `main`, 1 commit: engine + demos + first AGENTS.md). **Everything since (Claude
+pipeline `brain/`, ask box, icon library, new verbs, all fixes) is NOT committed yet.**
+The owner was asked whether to commit and push; check `git status` and ask before pushing.
+
+**Owner's open choices for the next step (asked, not yet answered):**
+1. **Auto-layout + overlap avoidance**: labels/arrows overlapped in the vaccine lesson.
+   Claude would give relations ("near X", "left of Y", "row") and the engine places
+   things without collisions. Recommended next.
+2. **Screenshot input** ("explain my screen"): not built. On GNOME Wayland it needs the
+   xdg-desktop-portal permission dialog (Electron `desktopCapturer`); on macOS, the
+   Screen Recording permission. Send downscaled/cropped, only on explicit request
+   (images cost far more tokens than text). Text sources stay the default.
+3. **Legal / professional mode** (discussed for a lawyer use case): neutral precise tone,
+   timeline strip, top-down map view, numbered evidence markers, "illustrative only"
+   label, stick to stated facts and mark assumptions. Partly covered already by
+   shoot/fall/measure + the `case` demo.
+
+**How the owner works / communicates:** writes informal English (typos are normal); wants
+plain-language explanations and honest status (what works, what doesn't). Prefers
+seeing results (frame captures) over long text. Building this as a product to sell,
+so efficiency (tokens, speed) and polish matter. Tests on Ubuntu (GNOME/Wayland). A
+friend continues on a Mac.
+
+### Owner test log (real usage feedback, newest last)
+| What they tried | What went wrong | Fix |
+|---|---|---|
+| Click stickman to open the ask box | Nothing appeared; `sel.trim is not a function` | Electron 45 `clipboard.readText()` returns a Promise; `readSelection()` now awaits it; the box opens even if the read fails |
+| Ask box auto-attached text | It attached old terminal text they had highlighted | Only attach selections that are new since app start / the last question |
+| "a bird is flying over a village, a hunter came, shot him down, take him to his house" | Bird was a stickman; gun appeared near the narrator, not the hunter | `spawn` of an animal/object makes an icon; `icon at=<actor>` goes into the hand; prompt v5 rules; airborne birds flap and bob |
+| "how does a vaccine work" | Things drawn huge, outside the whiteboard | Claude wrote `size=60` (pixels); sizes over 4 are now treated as pixels and clamped 0.35–2.2; props are clipped to the board; a long `shock` text becomes "!" + a speech bubble; prompt v6 |
+| Same vaccine lesson (after fix) | Labels and arrows overlap | Not fixed: needs auto-layout (choice 1 above) |
+
+To debug a user's bad run: the script is in `<userData>/cache/<newest>.json`; replay it
+with `SHOT_SCRIPT=<file with the lines> npm run shot` (no Claude call) and look at the frames.
+
+---
+
 ## 1. The vision (from the project owner)
 
 When you're reading something you don't understand (a PDF, a blog post, a web page,
@@ -18,8 +65,14 @@ answer. **Reading explanations is tiring; people understand faster by seeing.**
 
 So the idea is a **small stickman, drawn with thin lines, that always floats on top of the
 desktop.** You tap it, it takes what you're looking at (screenshot, page URL, selected
-text or code), sends it to an AI (**Claude Code or Codex**, the user can choose either),
-and the AI decides how the stickman should **act the concept out**:
+text or code), sends it to an AI (originally **Claude Code or Codex**; now **Claude only**, see rule 5),
+and the AI decides how the stickman should **act the concept out**.
+
+**Goal: a product people can buy.** Any user should be able to point it at a PDF page,
+a website or blog, a YouTube video's transcript, code, or any selected text. It must feel
+fast and use as few tokens as possible.
+
+How the stickman acts things out:
 
 - the stickman moves, points, walks, jumps, throws and carries things
 - it **spawns extra stickmen** when the idea needs several actors (client and server,
@@ -43,8 +96,9 @@ and the AI decides how the stickman should **act the concept out**:
    stick figure that's alive on a computer). **But the character must be original.**
    Do not copy Becker's characters, colours, look or scenes. We build in the genre and
    don't recreate his work.
-5. **Both Claude Code and Codex** should be usable as the "brain", through the user's
-   existing subscriptions (no separate API bill needed).
+5. **Claude only for now.** The owner decided (2026-11-27) to use Claude (through the
+   user's installed Claude Code) and leave Codex out; it may be added later if
+   required. Measurements of Codex are kept in §3.8 for that decision.
 6. The owner doesn't want to hand-animate. All animation is **procedural in code**;
    agents tune it from feedback ("walk is too slow", "throw should be snappier").
 7. `myenv/` is a **Python** venv in the repo root (git-ignored). Keep Python tooling
@@ -123,6 +177,120 @@ paper backdrop is drawn behind the stage for readability on any background.
 - Helper stickmen get accent colours (blue, orange, green, purple, red, teal) and a
   label under their feet.
 
+### 3.7 The AI pipeline ("brain"): built for speed and low tokens
+`brain/` runs in the Electron main process:
+
+```
+input (selection / clipboard / dropped file / URL)
+  → context.js   extract clean text, then trim it to ~1,100 tokens of the most relevant parts
+  → cache        same content + same prompt version + same tier → replay instantly, 0 tokens
+  → claude.js    one lean `claude -p` call, streamed
+  → each complete line is sent to the overlay at once; the stickman starts acting on line 1
+```
+
+Optimizations, all **measured** on this machine (Claude Code 2.1.332, Haiku 5.5):
+
+| Technique | Effect |
+|---|---|
+| `--system-prompt` (replaces Claude Code's default prompt), `--tools ""`, `--strict-mcp-config`, `--setting-sources ""`, `--disable-slash-commands`, `--no-session-persistence`, empty working dir | Input ≈ 1.8–3.2k tokens per request instead of tens of thousands; CLI starts in ~0.35 s |
+| Prompt line *"Do not plan or deliberate first: start writing script lines immediately"* | **First line 6.2 s → 1.7 s, output 1,464 → 474 tokens.** `--effort low`, `MAX_THINKING_TOKENS=0` and `alwaysThinkingEnabled:false` did NOT reduce thinking; only this prompt line did |
+| Compact line format (`throw who=me to=dns`) instead of JSON | ~30% fewer characters (measured on real outputs) |
+| Content trimming (`trimToBudget`) | Wikipedia DNS article → 1,113 tokens; a full arXiv PDF → 1,146 tokens |
+| Streaming (`--include-partial-messages` → per-line IPC → `Runner.playStream`) | Acting starts at the first line, not at the end |
+| Static system prompt (~780 tokens, no per-request data) | Eligible for prompt caching across requests |
+| Local cache (`<userData>/cache`, 400 newest kept) | Repeats: ~0 s of AI time, 0 tokens |
+| "Thinking" idle while waiting (stickman runs on stage, think pose, "Hmm, let me see…") | No dead pause |
+
+Real runs:
+- Factorial code (before the prompt fix): 19 lines, first line 8.2 s, $0.0012.
+- Wikipedia "Domain Name System" URL (after the fix): 19 lines, **first line 2.7 s
+  (incl. ~0.9 s page fetch), total 4.6 s, 350 output tokens, $0.0008**. The same page a
+  second time: cache hit in 0.87 s, 0 tokens.
+- Every request is logged to `<userData>/usage.jsonl` and the terminal (`[brain] {...}`):
+  kind, tier, content tokens, cache hit, model, firstLineMs, total ms, token usage, cost.
+- `<userData>` is `~/.config/stickman-tutor` on Linux and
+  `~/Library/Application Support/stickman-tutor` on macOS.
+
+Quality tiers (right-click menu, saved in `<userData>/settings.json`): **Fast** =
+`--model haiku --effort low` (default), **Smart** = `--model sonnet --effort low`.
+
+### 3.8a Growing the engine: general verbs + icon library (not per-scene code)
+Owner's question: "how will it handle anything new, e.g. a bird flying, a hunter shoots
+it down and takes it home?" Answer and design rule: **never build per-scene animations.**
+Add general verbs and objects that Claude combines like words:
+- **Objects:** `icon kind=<any noun>`. Lookup order (`renderer/engine/iconlib.js`): our
+  hand-tuned icons (`props.js` ICONS) → our custom icons (`CUSTOM_ICONS`: pistol, rifle,
+  bird, bullet…, things Tabler lacks) → a synonym table → exact Tabler name → common
+  prefixes → Tabler search tags → name parts → one-letter typos. If nothing matches, a
+  **labelled box** stands in and the miss is logged. The icon list is never put in the
+  prompt (costs 0 tokens).
+- **Icon library:** Tabler Icons (MIT), 4,606 outline icons (brand logos and "-off"
+  variants removed), built into `renderer/assets/icons.js` (1.25 MB, 253 KB gzipped) by
+  `node tools/build-icons.js`. SVG paths are sampled into polylines (hidden SVG element)
+  so they get the wobbly hand-drawn look and draw themselves.
+- **Verbs added:** `shoot` (aim → muzzle flash → projectile with trail → impact burst →
+  target reacts; gives a pistol if empty-handed; `with=bullet|arrow|stone|beam`), `fall`
+  (stickman topples and lies down via `bodyRot`; objects drop with gravity and bounce),
+  `rise`, `fly` (Catmull-Rom path; birds flap), `hold` (one-hand grip; weapons point along
+  the arm, other objects stay upright; picking something else up slings a weapon on the
+  back), `measure` (distance ruler), `draw` (freehand doodle), `shock` ("!" + hop),
+  `shake` (screen shake). New poses: fly, hit, surprised, down.
+- **Missing log:** icons or actions Claude asked for that don't exist are appended to
+  `<userData>/missing.jsonl`. Review it to decide what to add next (data-driven growth).
+- **Forgiving parser:** Claude sometimes writes bare words (`walk hunter to=home`,
+  `fall bird`) or invents poses (`pose=aim`). `lineformat.js` fills bare words by position
+  (POSITIONAL table) and the runner maps unknown poses through POSE_ALIASES. Never make
+  the engine strict; make it understand.
+- **Size:** each new verb is ~2–5 KB of code. There is no database. Electron (~150 MB)
+  dominates the app size, which is why Tauri is planned for release.
+
+- **Claude's mistakes the engine absorbs (from the owner's first real test):** `spawn
+  id=bird` (spawn = stickman) now creates the *icon* when the name is an animal/object
+  (NON_HUMAN list in runner.js); `icon … at=<actor>` puts the object in that actor's
+  hand; `size=small/large` words work; birds/butterflies placed in the sky stay "alive"
+  (flap + bob) until shot or landed. The prompt (v5) also says: people = spawn,
+  animals/things = icon, carried things = `holder=`.
+- Dev: `SHOT_SCRIPT=<file of lines> npm run shot` replays any script (e.g. one copied
+  from `<userData>/cache/*.json`) with no Claude call. Use it to debug a user's bad run.
+
+### 3.8b Ask box (typing a question)
+Tap the stickman (or Ctrl+Alt+Space, or right-click → "Ask a question…") and a speech-bubble
+text box opens above its head (HTML `#ask` in `index.html`, logic in `app.js`). If text
+is selected, it's attached as a chip (× removes it), so you can ask *about* what you're
+reading. Enter with an empty box explains the selection. The box is part of the click
+region (`stage.extraScreenRects`); the window takes keyboard focus while it's open
+(`focus-window` IPC).
+- **Electron 45 gotcha:** `clipboard.readText()` returns a **Promise** in this version;
+  `readSelection()` in main.js awaits it (it crashed the ask box in the owner's first test).
+- Only a selection that is **new** since app start / the last question is attached
+  (`lastSeenSelection`), so stale highlighted text (e.g. terminal output) isn't sent. Brain: `{ question, text? }` → `buildContext` makes kind `question`
+(no content) or uses the question as the focus for attached content; the user message
+gets `THE USER ASKS: …`.
+
+### 3.8 Codex (not used now, kept for later)
+Measured with codex-cli 0.169.0: default `codex exec --json` → 16,449 input tokens and ~7 s,
+with **no partial streaming** (the whole message arrives at the end). With
+`-c model_instructions_file=...`, `-c model_reasoning_effort="low"`,
+`-c web_search="disabled"`, `--ignore-user-config`, `--ephemeral`,
+`--skip-git-repo-check`, `-s read-only`: 8,451 input tokens and ~5.4 s. The remaining
+tokens are its built-in tool definitions. Codex also keeps a shell tool (read-only
+sandbox), so untrusted page text could make it read local files; Claude runs with no tools.
+
+### 3.9 Content sources
+| Source | How | Status |
+|---|---|---|
+| Selected text | Linux: PRIMARY selection (just highlight, no copy). macOS/Windows: clipboard (user copies first) | Built; Linux path not yet tested by a human |
+| Clipboard | `clipboard.readText()` | Built |
+| Web page / blog URL | fetch → Readability (`@mozilla/readability` + `linkedom`) → block-aware text | Built and tested |
+| PDF (URL or file) | `pdfjs-dist` legacy build, first 40 pages | Built and tested (URL) |
+| Code / text file | Read and detect code | Built |
+| Dropping a file/link/text on the stickman | Renderer `drop` → `webUtils.getPathForFile` | Built, not yet tested by a human |
+| YouTube | Server-side caption download **no longer works** (YouTube returns empty captions without a browser token, and scraping is against YouTube's terms). The app tries, then tells the user to open "Show transcript", select it and tap | Proper fix: the browser extension (roadmap) |
+
+Security: fetched pages are untrusted. They only go into the user message; Claude
+has no tools, and its output can only be animation actions, which the engine
+validates (unknown actions are skipped, coordinates are clamped to the stage).
+
 ---
 
 ## 4. How the code works
@@ -131,17 +299,26 @@ paper backdrop is drawn behind the stage for readability on any background.
 package.json        npm start / npm run shot (Electron, forced X11 on Linux)
 main.js             Electron main: transparent frameless always-on-top window over the
                     work area, click-through (setShape on Linux / ignoreMouseEvents
-                    elsewhere), right-click menu, Ctrl+Alt+Q quit, --shot frame capture
+                    elsewhere), right-click menu, settings, selection reading,
+                    Ctrl+Alt+E explain / Ctrl+Alt+Q quit, --shot frame capture
 preload.js          contextBridge `window.overlay`: setHitRects, setInteractive,
-                    showMenu, onCommand, platform
+                    showMenu, onCommand, explain, cancel, onBrain, pathForFile, platform
+brain/
+  index.js          Brain: context → cache → Claude → stream lines; cancel; usage log
+  context.js        text extraction (web/PDF/YouTube/file/selection) + trimToBudget
+  claude.js         lean `claude -p` runner (flags above), finds the claude binary
+  prompt.js         SYSTEM_PROMPT (static), PROMPT_VERSION (bump on change), user message
 renderer/
   index.html        canvas + CSP + local font
-  app.js            creates Stage, main stickman "me", Runner; mouse: click = play next
-                    demo / stop, drag = carry it by the head, hover = wave;
-                    window.play(script) for DevTools
+  app.js            creates Stage, main stickman "me", Runner; mouse: click = explain
+                    selection / stop, drag = carry it by the head, hover = wave,
+                    drop file/link/text = explain it; brain events → StepQueue →
+                    runner.playStream; window.play / window.playText for DevTools
   demos.js          hand-written lessons: `dns`, `recursion` (reference scripts)
   engine/
     clock.js        Clock with tweens (promises), global speed, abort()/reset()
+    lineformat.js   parseLine (compact `action key=value` lines, `+` = parallel, JSON
+                    lines also accepted) and StepQueue (async queue for streaming)
     sketch.js       hand-drawn helpers: sketchPath (seeded wobble), drawPaths
                     (partial draw + halo), drawText, measure, wrap, colours, font
     stickman.js     Stickman class: skeleton, POSES, walk/run cycle, springs, IK
@@ -188,8 +365,12 @@ renderer/
   box leaves its text as the box's value (like a returned value staying in its frame).
 
 ### 4.3 Script format (this is what the AI must output)
-Coordinates are in stage units (1000 x 600). The main stickman id is `"me"`. Any
-position can be `[x,y]` or an id.
+The AI writes **one action per line**: `action key=value ...`, with quoted strings
+(`text="two words"`), points as `x,y`, and `+` at the start meaning "run together with
+the previous line". The exact instructions Claude gets are in `brain/prompt.js`. In
+the engine every line becomes the step object below (JSON lines also work, and
+`demos.js` uses objects). Coordinates are in stage units (1000 x 600) and are clamped
+to the stage. The main stickman id is `"me"`. Any position can be `[x,y]` or an id.
 
 | Action | Fields |
 |---|---|
@@ -202,7 +383,7 @@ position can be `[x,y]` or an id.
 | `text` | `id`, `text`, `at`, `size?` |
 | `token` | `id`, `text`, `at` \| `holder` \| `in` |
 | `box` | `id`, `at`, `label?`, `value?`, `w?`, `h?`, `who?` |
-| `icon` | `id`, `kind` (laptop, server, book, globe, cloud, database, file, person, lock), `at`, `label?`, `who?` |
+| `icon` | `id`, `kind` (any noun; see §3.8a), `at` or `holder`, `label?`, `size?` (multiplier 0.5–2; >4 is read as pixels), `who?` |
 | `arrow` | `from`, `to`, `label?`, `bend?` (default 0.15), `dashed?` |
 | `highlight` / `cross` / `circle` | `target` |
 | `pickup` | `who`, `item` |
@@ -210,6 +391,13 @@ position can be `[x,y]` or an id.
 | `throw` | `who`, `item?`, `to` (actor = they catch it; box = it lands inside; or a point) |
 | `set` | `id`, `text` \| `value` |
 | `move` | `id`, `to`, `ms?` |
+| `shoot` | `who`, `at`, `with?` (bullet, arrow, stone, beam) |
+| `fall` / `rise` | `who` or `id`, `to?`, `side?` |
+| `fly` | `id` or `who`, `path` ("x,y x,y ..."), `ms?` |
+| `hold` | `who`, `item` |
+| `measure` | `from`, `to`, `text` |
+| `shock` / `shake` | `who` / `ms?` |
+| `draw` | `id`, `points`, `closed?`, `label?` |
 | `remove` | `id` \| `ids` |
 | `clear`, `wait` (`ms`) | |
 | `together` | `steps: [...]` (run in parallel) |
@@ -221,6 +409,18 @@ See `renderer/demos.js` for two complete, tested examples.
 ## 5. Status
 
 ### Done and verified (on Ubuntu, GNOME Wayland via XWayland)
+- **Ask box → Claude → animation** (verified: "A bird was flying in the air, a hunter came,
+  shot it down and took it home": 19 lines, $0.00096, first line 5.4 s because the model
+  thought ~650 tokens on a story prompt; replay from cache 2 ms).
+- **New verbs verified with frame captures:** bird flies and flaps, rifle held and
+  aimed, muzzle flash, bullet trail, impact, bird falls, pickup, carry home; the
+  "Witness positions" legal demo (shoot, fall, measure "about 5 m", sightlines).
+- **AI pipeline end to end:** a URL or code goes in, Claude streams a script, and the
+  stickman acts it out live (verified with frame captures: Wikipedia DNS page and
+  factorial code). Cache hits work. Usage logging works.
+- Performance: idle rendering drops to ~20 fps (60 fps only while animating); click
+  regions are sent only when they change (rounded to 4px, regions inside the backdrop
+  dropped); text widths are cached.
 - Overlay window, transparent, always on top; main stickman idles bottom-right.
 - Engine: about 30 actions, 14 poses, walk/run, IK, carrying, throwing and catching,
   boxes holding values, self-drawing shapes, typing text, speech bubbles, spawn/despawn
@@ -231,6 +431,8 @@ See `renderer/demos.js` for two complete, tested examples.
   stickman returns home.
 
 ### Not yet verified
+- **Tapping the stickman to explain the current selection** and **drag-and-drop onto it**,
+  by a human on a real desktop (both are wired up; the automated test used SHOT_EXPLAIN).
 - **Real click-through on GNOME** (setShape under XWayland): whether clicks pass to
   apps outside the stickman/stage. The owner needs to test it.
 - **macOS:** the setIgnoreMouseEvents+forward path, always-on-top over full-screen apps
@@ -239,7 +441,13 @@ See `renderer/demos.js` for two complete, tested examples.
 - Multi-monitor (window currently covers the primary display's work area only).
 
 ### Known rough edges / ideas
-- Bubbles aren't clamped to the stage edges (they can go off-screen at the far right).
+- **Thinking delay varies by topic:** concept and code prompts start in ~1.7–2.7 s, but story
+  or sensitive prompts (shooting case, hunter story) still made Haiku think ~650–1,400
+  tokens first (first line 5–9 s) despite the "don't deliberate" line. Ideas: a stronger
+  instruction placed in the user message, a short prefill-style first line we emit
+  ourselves, or the Claude API with thinking disabled (once there's an API provider).
+- Claude's coordinates can still overlap things (e.g. a bubble over a label). Auto-layout
+  is the next big step (Claude gives relations like "near", "left of"; the engine places).
 - Actors can walk on top of boxes (no avoidance); fine for now.
 - There's no "stage" for actors to stand on other than their own y. That's
   intentionally a free 2.5D floor.
@@ -250,8 +458,17 @@ See `renderer/demos.js` for two complete, tested examples.
 
 ## 6. Roadmap: continue from here
 
-### Step 1: Connect the AI brain (next task)
-Goal: tap the stickman → send context → script streams in → stickman plays it live.
+### Step 1: AI brain: DONE (Claude). Ask box: DONE. Remaining polish:
+- **Auto-layout + overlap avoidance (next):** relations instead of raw coordinates.
+- More verbs/poses as `missing.jsonl` shows demand; a pose editor for nicer moves.
+- Remember the last few lessons, with a replay button.
+- When the screen has no text selection, offer a screenshot: `desktopCapturer`
+  (portal permission on Wayland, Screen Recording permission on macOS), cropped and
+  downscaled. Images cost many more tokens than text, so text always comes first.
+- Better trimming for long PDFs: use the page the user is on, once the browser
+  extension or a PDF viewer can tell us.
+
+The original Step 1 plan is kept below for reference:
 
 1. **Provider adapter** (in the Electron main process, Node):
    - **Claude Code:** spawn `claude -p --output-format stream-json --verbose` (or the
@@ -287,9 +504,10 @@ script steps (each call = spawn a helper with the call as its label; return = ca
 the value back and despawn). The LLM only adds narration. Later: JS via Babel
 instrumentation.
 
-### Step 3: Browser extension
-A small Chrome/Firefox extension that sends the page URL, title and selected text to
-the app over a localhost WebSocket (only accept connections from the extension).
+### Step 3: Browser extension (also the fix for YouTube)
+A small Chrome/Firefox extension that sends the page URL, title, selected text, the
+**visible part of the page**, and on YouTube the **transcript panel's text** to the app
+over a localhost WebSocket (accept only the extension, with a pairing token).
 
 ### Step 4: Latency and cost
 - Keep a warm CLI session instead of spawning per tap.
@@ -297,6 +515,17 @@ the app over a localhost WebSocket (only accept connections from the extension).
   model fills in the script.
 - Cache scripts by a hash of the input content, so replays are instant and free.
 - Prefer text over images; crop and downscale screenshots.
+
+### Product / selling checklist (must do before charging money)
+- **Terms:** today each user's own Claude Code login is used. Before selling, check
+  Anthropic's current terms for third-party products built on Claude Code
+  subscriptions. The safe product path is to add a **Claude API** provider (the user's
+  own API key, or our backend with our key and usage-based pricing), using the same
+  prompt and format, with prompt caching on the system prompt.
+- Packaging and signing (electron-builder; macOS notarization), auto-update, onboarding
+  (check Claude Code is installed and logged in), settings UI, crash and usage
+  analytics (opt-in), privacy policy (page text is sent to Claude).
+- Don't ship the YouTube scraping path in a paid product; use the extension instead.
 
 ### Step 5: Polish
 Voice (local TTS such as Piper, optional), more poses and icons, stage dragging and
@@ -312,6 +541,8 @@ npm install          # local deps only (electron, @fontsource/patrick-hand)
 npm start            # run the overlay
 npm run shot         # auto-play both demos and save PNG frames to ./shots
                      # env: SHOT_DIR, SHOT_EVERY (ms, default 1500), SHOT_TOTAL (ms, default 30000)
+SHOT_EXPLAIN="https://…" npm run shot   # live end-to-end test: explain a URL, file path or text
+                                       # (uses real Claude tokens; the 2nd run hits the cache)
 ```
 - **Checking animations without watching:** run `npm run shot`, then composite the
   transparent frames onto a coloured background and tile them into a contact sheet
@@ -334,6 +565,20 @@ npm run shot         # auto-play both demos and save PNG frames to ./shots
 
 ## 8. History
 - **2026-11-27:** Research, design decisions and the first engine + two demos built
-  (Claude Code session, Opus 5.5). The old contents of this folder (an unrelated
+  (Claude Code session, Opus 5.5).
+- **2026-11-27 (night):** Owner tested it for real: ask-box crash (clipboard Promise), stale
+  selection, bird drawn as a stickman, gun near the wrong stickman, vaccine drawn
+  outside the board. All fixed (see §0 test log). Prompt now v6. Owner then asked to
+  make sure all context is saved here (this file) so no session forgets it.
+- **2026-11-27 (evening):** Owner asked about engine choice, after the shooting demo looked weak
+  (the gun was a word card and no bullet flew). Decision: **keep our engine** and add an
+  icon library + general verbs instead of switching engines or hand-making scenes. Built
+  the Tabler icon library, smart lookup, shoot/fall/fly/hold/measure/draw/shock/shake, a
+  forgiving parser, missing-item logging, the **ask box** (owner request), and two
+  demos (`hunter`, `case`).
+- **2026-11-27 (later):** Owner: "build this as a product we can sell; any PDF, website,
+  YouTube transcript or blog; use few tokens; feel fast". Built the Claude pipeline
+  (`brain/`), compact line format, streaming playback, cache, usage log, and engine
+  performance work. Owner chose **Claude only**; Codex was dropped for now. The old contents of this folder (an unrelated
   "Ground Truth" Python project) were deleted at the owner's request; only `myenv/` was
   kept.
