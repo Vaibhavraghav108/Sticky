@@ -63,6 +63,39 @@ export class Runner {
     // Scene memory: things cleared off the board, by id. If a later scene refers to
     // one, it pops back in, so scripts that assume an old scene is still there work.
     this.offstage = new Map();
+    // Where "me" lives between lessons: { pt: [x, y] in stage units, air: hovering? }.
+    // The app replaces this with the spot the user dragged the stickman to.
+    this.homeSpot = () => ({ pt: stage.homePoint(), air: false });
+  }
+
+  restPose() { return this.homeSpot().air ? 'float' : 'stand'; }
+
+  // Fly to a spot (feet position): take off, swoop in an arc, then land or hover.
+  async flyTo(a, dest, { land = true } = {}) {
+    const [x0, y0] = [a.x, a.y];
+    const d = Math.hypot(dest[0] - x0, dest[1] - y0);
+    if (d < 3) { a.setPose(land ? 'stand' : 'float'); return; }
+    a.bodyRot = 0;
+    a.yOff = 0;
+    if (a.pose !== 'float' && a.pose !== 'fly') {
+      a.setPose('crouch'); // take-off squat
+      await this.clock.wait(110);
+    }
+    a.face(dest[0]);
+    a.setPose('fly');
+    a.moving = false;
+    const arc = Math.min(110, 30 + d * 0.18);
+    await this.clock.tween(Math.max(500, (d / 650) * 1000), (k) => {
+      a.x = lerp(x0, dest[0], k);
+      a.y = lerp(y0, dest[1], k) - arc * 4 * k * (1 - k);
+    }, ease.inOut);
+    if (land) {
+      a.setPose('crouch'); // soft landing
+      await this.clock.wait(140);
+      a.setPose('stand');
+    } else {
+      a.setPose('float');
+    }
   }
 
   get main() { return this.stage.actors.get('me'); }
@@ -163,7 +196,7 @@ export class Runner {
     await this.clock.tween(160, (t) => { b.alpha = 1 - t; });
     this.stage.bubbles.delete(b);
     if (me.bubble === b) me.bubble = null;
-    me.setPose('stand');
+    me.setPose(this.restPose());
   }
 
   async stop() {
@@ -462,7 +495,7 @@ export class Runner {
     const me = this.main;
     await Promise.all([
       this.clock.tween(350, (t) => { stage.backdrop.alpha = t; }),
-      this.walkTo(me, LESSON_START, { run: true }),
+      this.flyTo(me, LESSON_START, { land: true }),
     ]);
     me.face(me.x + 10);
     me.setPose('stand');
@@ -488,11 +521,14 @@ export class Runner {
     ]);
     me.yOff = 0;
     me.bodyRot = 0;
+    // Fly back to the spot the user chose (or the default corner).
+    const home = this.homeSpot();
     await Promise.all([
       this.clock.tween(400, (t) => { stage.backdrop.alpha = 1 - t; }),
-      this.walkTo(me, stage.homePoint(), { run: true }),
+      this.flyTo(me, home.pt, { land: !home.air }),
     ]);
     me.face(me.x - 10);
+    me.setPose(this.restPose());
   }
 
   // ================================================================= ACTIONS

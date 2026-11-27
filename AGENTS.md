@@ -315,6 +315,20 @@ what it does, what's inside, how it works".
   clearly better lessons (clears per scene, zooms into router/server, labels jobs);
   Haiku's are usable only with the engine's auto-clear and scene memory.
 
+### 3.8e Drag to fly, home spot
+- Dragging the stickman makes it **fly** with the cursor (`app.js` pointermove): superman
+  `fly` pose when moved fast (>260 stage units/s, held 220 ms), `float` pose (hovering,
+  legs dangling, gentle bob) when slow. It keeps the grab point under the cursor.
+- Where it's dropped becomes **home**, saved in `localStorage` (`stickman.home`, screen
+  pixels). On drop it does a small landing (float up a little, settle, crouch, bounce)
+  and **stands** there, even mid-screen. Owner: it must NOT keep floating. Near the
+  bottom edge it snaps onto the edge. Test runs (`npm run shot`) never read/write it.
+- Lessons: `Runner.flyTo()` takes off, swoops in an arc and lands on the stage; at the
+  end it flies back to `runner.homeSpot()` (the saved spot, or the corner by default)
+  and lands standing.
+- `Stage.busy()` treats `float` as idle (keeps the ~20 fps idle rate).
+- Dev: `SHOT_DRAG=1 npm run shot` simulates a drag into the air, drop, DNS demo, fly home.
+
 ### 3.8b Ask box (typing a question)
 Tap the stickman (or Ctrl+Alt+Space, or right-click → "Ask a question…") and a speech-bubble
 text box opens above its head (HTML `#ask` in `index.html`, logic in `app.js`). If text
@@ -632,6 +646,10 @@ SHOT_EXPLAIN="https://…" npm run shot   # live end-to-end test: explain a URL,
 ---
 
 ## 8. History
+- **2026-11-27 (session 2, evening):** Owner: "if I move the stickman it should fly; after
+  a lesson it should fly back to where I dragged it, not the bottom". Built §3.8e and a
+  proper superman `fly` pose (old one had arms straight up, legs hanging). Owner then:
+  "it keeps floating, I don't want that": now it lands and stands at the drop spot.
 - **2026-11-27 (session 2, later):** Compared Haiku vs Opus 5.5 (low). Owner wanted
   lessons a 10-year-old understands plus a deep mode. Built §3.8d: prompt v8→v9,
   title/send/zoom, scene memory, Simple/Deep + Go deeper + Opus tier, engine fixes.

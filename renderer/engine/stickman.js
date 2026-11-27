@@ -28,7 +28,11 @@ export const POSES = {
   jump:    { lean: 0.05, tilt: -0.1, aS: 2.5,  aE: 0.3,  bS: -2.4,  bE: -0.3, aH: 0.9,  aK: -1.6,  bH: 0.5,  bK: -1.2 },
   wave:    { lean: 0,    tilt: 0.12, aS: 2.6,  aE: 0.4,  bS: -0.1,  bE: 0.2,  aH: 0.06, aK: -0.04, bH: -0.06, bK: -0.04 },
   dangle:  { lean: 0,    tilt: 0.3,  aS: 0.35, aE: 0.1,  bS: -0.35, bE: 0.1,  aH: 0.12, aK: -0.25, bH: -0.15, bK: -0.1 },
-  fly:     { lean: 1.35, tilt: -0.5, aS: 2.8,  aE: 0.1,  bS: 2.6,   bE: 0.2,  aH: 0.2,  aK: -0.3,  bH: -0.1, bK: -0.5 },
+  // Superman: body level, arms reaching ahead, legs trailing behind. (Limb angles are
+  // absolute: 0 = down, +π/2 = forward; knees/elbows are relative to their parent bone.)
+  fly:     { lean: 1.4,  tilt: -0.55, aS: 1.98, aE: 0.05, bS: 1.8,   bE: 0.12, aH: -1.38, aK: 0.22,  bH: -1.22, bK: 0.32 },
+  // Hovering in mid-air (idle at a home the user dragged it to): legs dangle, arms out for balance.
+  float:   { lean: 0.06, tilt: 0.08, aS: 1.25, aE: -0.35, bS: -1.1, bE: 0.35, aH: 0.3,  aK: -0.55, bH: -0.12, bK: -0.3 },
   hit:     { lean: -0.38, tilt: -0.35, aS: 1.3, aE: 0.7, bS: -1.0,  bE: 0.5,  aH: -0.25, aK: -0.1, bH: 0.35, bK: -0.35 },
   surprised: { lean: -0.12, tilt: -0.2, aS: 2.2, aE: 1.2, bS: -2.2, bE: -1.2, aH: 0.1,  aK: -0.05, bH: -0.1, bK: -0.05 },
   down:    { lean: 0,    tilt: 0.15, aS: 0.9,  aE: 0.35, bS: -0.8,  bE: 0.45, aH: 0.15, aK: -0.25, bH: -0.2, bK: -0.35 },
@@ -37,7 +41,7 @@ export const POSES = {
 // Poses that move the holding arm on purpose. In every other pose, a held
 // one-hand object (gun, phone…) stays carried forward instead of, say, a rifle
 // swinging over the head when the stickman is surprised.
-const FREE_ARM_POSES = new Set(['down', 'fly', 'hit', 'dangle', 'crouch', 'windup', 'release', 'point']);
+const FREE_ARM_POSES = new Set(['down', 'fly', 'float', 'hit', 'dangle', 'crouch', 'windup', 'release', 'point']);
 
 const dir = (a, f) => [Math.sin(a) * f, Math.cos(a)];
 const add = (p, l, d) => [p[0] + l * d[0], p[1] + l * d[1]];
@@ -74,6 +78,7 @@ export class Stickman {
     this.reach = { a: null, b: null }; // { pt:[x,y], w:0..1 } hand IK targets
     this.bubble = null;
     this.bodyRot = 0; // whole-body rotation around the feet (falling over / lying down)
+    this.bob = 0; // gentle up/down while hovering
     this.time = Math.random() * 10;
   }
 
@@ -98,6 +103,11 @@ export class Stickman {
     if (this.pose === 'write') { tgt.aE += Math.sin(t * 19) * 0.22; tgt.aS += Math.sin(t * 8) * 0.08; }
     if (this.pose === 'explain') { tgt.aE += Math.sin(t * 3.3) * 0.25; tgt.bE += Math.sin(t * 2.7 + 1) * 0.2; }
     if (this.pose === 'dangle') { const s = Math.sin(t * 3.2) * 0.25; tgt.aH += s; tgt.bH += s; tgt.aS += s; tgt.bS += s; }
+    // Flying: legs flutter in the wind. Floating: slow bob and lazy legs.
+    if (this.pose === 'fly') { tgt.aK += Math.sin(t * 9) * 0.25; tgt.bK += Math.sin(t * 9 + 1.3) * 0.25; tgt.aS += Math.sin(t * 5) * 0.06; }
+    if (this.pose === 'float') { tgt.aH += Math.sin(t * 1.7) * 0.12; tgt.bH += Math.sin(t * 1.7 + 2) * 0.12; tgt.aE += Math.sin(t * 2.2) * 0.15; }
+    const bobTarget = this.pose === 'float' ? Math.sin(t * 2.1) * 5 : 0;
+    this.bob += (bobTarget - this.bob) * Math.min(1, dt * 6);
 
     if (this.moving) {
       const run = this.gait === 'run';
@@ -138,7 +148,7 @@ export class Stickman {
     const f = this.facingVis;
     const legA = BONE.thigh * Math.cos(c.aH) + BONE.shin * Math.cos(c.aH + c.aK);
     const legB = BONE.thigh * Math.cos(c.bH) + BONE.shin * Math.cos(c.bH + c.bK);
-    const hip = [this.x, this.y - Math.max(legA, legB) + this.yOff];
+    const hip = [this.x, this.y - Math.max(legA, legB) + this.yOff + this.bob];
     const spineA = Math.PI - c.lean;
     const chest = add(hip, BONE.spine, dir(spineA, f));
     const neckTop = add(chest, BONE.neck, dir(spineA - c.tilt * 0.5, f));
