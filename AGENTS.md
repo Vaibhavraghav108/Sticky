@@ -12,22 +12,21 @@ make a significant decision or finish a milestone, update the relevant section.
 
 ## 0. START HERE: where we left off (keep this section current)
 
-**Last updated: 2026-11-27 (end of session 1).**
+**Last updated: 2026-11-27 (session 2: auto-layout, scenes/send/zoom, Simple/Deep, Opus tier).**
 
 **State:** working Electron overlay. Tap the stickman → ask box (type a question and/or
 use freshly selected text) → Claude Code (Haiku by default) streams a compact script →
 our engine acts it out on a whiteboard docked bottom-right. Also: drop a file/link on
 the stickman, right-click menu, 4 demos (DNS, recursion, bird hunter, witness positions).
 
-**Git:** everything up to the end of session 1 is on GitHub
-(https://github.com/Vaibhavraghav108/Sticky, branch `main`). Commit and push only when the
+**Git:** session 1 is on GitHub (https://github.com/Vaibhavraghav108/Sticky, branch `main`).
+Session 2 is on branch `session-2-layout-lessons` (merge into `main` when the owner says). Commit and push only when the
 owner asks. `myenv/`, `node_modules/` and `shots/` are git-ignored; run `npm install`
 after cloning.
 
-**Owner's open choices for the next step (asked, not yet answered):**
-1. **Auto-layout + overlap avoidance**: labels/arrows overlapped in the vaccine lesson.
-   Claude would give relations ("near X", "left of Y", "row") and the engine places
-   things without collisions. Recommended next.
+**Owner's open choices for the next step:**
+1. ~~Auto-layout~~ and ~~clearer kid-level lessons + Deep mode~~: **built in session 2**
+   (§3.8c, §3.8d). Needs the owner to try real questions on the desktop (prompt v9).
 2. **Screenshot input** ("explain my screen"): not built. On GNOME Wayland it needs the
    xdg-desktop-portal permission dialog (Electron `desktopCapturer`); on macOS, the
    Screen Recording permission. Send downscaled/cropped, only on explicit request
@@ -50,7 +49,8 @@ friend continues on a Mac.
 | Ask box auto-attached text | It attached old terminal text they had highlighted | Only attach selections that are new since app start / the last question |
 | "a bird is flying over a village, a hunter came, shot him down, take him to his house" | Bird was a stickman; gun appeared near the narrator, not the hunter | `spawn` of an animal/object makes an icon; `icon at=<actor>` goes into the hand; prompt v5 rules; airborne birds flap and bob |
 | "how does a vaccine work" | Things drawn huge, outside the whiteboard | Claude wrote `size=60` (pixels); sizes over 4 are now treated as pixels and clamped 0.35–2.2; props are clipped to the board; a long `shock` text becomes "!" + a speech bubble; prompt v6 |
-| Same vaccine lesson (after fix) | Labels and arrows overlap | Not fixed: needs auto-layout (choice 1 above) |
+| Same vaccine lesson (after fix) | Labels and arrows overlap | Auto-layout (§3.8c): verified by replaying the cached vaccine script; arrow labels and bubbles no longer cover things |
+| Asked to compare Haiku vs Opus on "how the internet works in detail" | Wants lessons a 10-year-old understands, plus a deeper mode explaining every part | Opus tier, Simple/Deep, title/send/zoom verbs, scene memory, prompt v9 (§3.8d) |
 
 To debug a user's bad run: the script is in `<userData>/cache/<newest>.json`; replay it
 with `SHOT_SCRIPT=<file with the lines> npm run shot` (no Claude call) and look at the frames.
@@ -253,6 +253,68 @@ Add general verbs and objects that Claude combines like words:
 - Dev: `SHOT_SCRIPT=<file of lines> npm run shot` replays any script (e.g. one copied
   from `<userData>/cache/*.json`) with no Claude call. Use it to debug a user's bad run.
 
+### 3.8c Auto-layout (`renderer/engine/layout.js`)
+Claude's coordinates are a *wish*; the engine guarantees no overlaps.
+- **Placing** (`write`, `text`, `token`, `box`, `icon`, also the box fallback for unknown
+  icons) goes through `Runner.place()`: the wished spot is checked against every
+  obstacle on stage, and the thing moves to the nearest free spot (ring search,
+  ~1 ms). If the spot is free, nothing moves, so the hand-written demos look the same.
+- **Relations** instead of numbers: `right=id left=id above=id below=id near=id`, also
+  improvised forms `at="right of srv"`, `at=right:srv`, `under=`, `beside=`. **No
+  position** = flows to the right of the last placed thing and wraps to a new row at
+  the right edge. Prompt v7 tells Claude to prefer relations.
+- **Obstacles** (`obstacles()`): props' bounds; arrows and rulers count as small boxes
+  along their *line* plus their label (not their big bbox); actors count 0.6; held
+  items, things inside boxes and highlight/circle/cross marks are skipped.
+- **Arrows:** with no `bend=`, tries bends ±0.15/±0.3/±0.5/±0.7 and keeps the one that
+  crosses the least (small penalty for big bends), so it arcs over things in the
+  way. The label goes in the freest spot along the line (`Arrow.labelPos`).
+- **Bubbles:** `Runner.showBubble()` tries above the head, shifted left/right/up, and
+  beside the head; keeps the one covering the least. The tail is a short wedge
+  (max 70px) from whichever edge faces the speaker.
+- `write` reserves its spot at once (`pending` = not drawn yet) so a parallel `+` line
+  can't land on it while the writer walks over.
+- New stickmen (`spawn at=x,y`) step sideways if another stickman is already there.
+- Not done: arrows don't route around things (they only pick a bend); things that
+  move later (`move`, `fly`, `throw`) aren't checked; actors can still walk over props.
+
+### 3.8d Kid-level lessons, scenes, Deep mode (prompt v9)
+Owner goal: "a 10-year-old understands it; if they want, it goes deeper into every part:
+what it does, what's inside, how it works".
+- **Prompt rules:** everyday comparison first (post office…), numbered scenes with ONE idea
+  each, every part labelled with its job in 2–4 words, something moves AND something
+  changes in every scene, recap scene at the end. `DEPTH: simple|deep` goes in the user
+  message (system prompt stays static): simple = 3–4 scenes / 20–34 lines, deep = 5–8
+  scenes / 45–80 lines with `zoom` into each important part.
+- **New verbs:** `title` (scene heading, underlined), `send item from via=a,b,c to [text]`
+  (a card hops stop to stop, each stop bumps; creates the card if new; lands in an
+  actor's hand / a box / below the last stop), `zoom target [title]` (clears, shrinks the
+  thing to the left, draws a dashed magnifier frame; new things flow inside it).
+- **Engine enforces what models skip:** Haiku never writes `clear` or `zoom`. So a `title`
+  on a used board clears it, and **scene memory** (`Runner.offstage`) keeps cleared icons,
+  boxes, cards and helpers: a later reference by id brings them back (`revive`).
+- **Fixes from real scripts:** `fly id=pk1` for a card that doesn't exist creates it
+  ("packet 1"); `bend` capped at ±0.7; loose cards that land on something slide to a free
+  spot (`settle`); a box without a value holds several cards in rows (a box *with* a
+  value is a variable: new replaces old; recursion demo relies on this); arrows and
+  sends aim at an icon's body, not its label; `token holder=<thing>` goes next to it; a
+  new card in a hand replaces the old one; `kind=picture/image` → photo icon.
+- **App:** right-click → "Explain: Simple / Deep", "Go deeper on the last lesson" (re-runs
+  the last input with depth deep), "Quality: Best (Opus, costs more)" (`best` tier =
+  `--model opus --effort low`). Saved in settings.json (`depth`, `tier`).
+- **Measured (one run each, "how internet works in detailed", prompt v8):**
+
+  | | lines | output tokens | first line | total | cost |
+  |---|---|---|---|---|---|
+  | Haiku simple | 29 | 561 | 1.6 s | 4.6 s | $0.0008 |
+  | Opus simple | 39 | 776 | 1.5 s | 8.1 s | $0.036 |
+  | Haiku deep | 60 | 1,141 | 1.9 s | 7.1 s | $0.0011 |
+  | Opus deep | 88 | 1,775 | 1.4 s | 16.6 s | $0.055 |
+
+  Input ≈ 2.5k tokens each (mostly the static prompt; cached on repeats). Opus wrote
+  clearly better lessons (clears per scene, zooms into router/server, labels jobs);
+  Haiku's are usable only with the engine's auto-clear and scene memory.
+
 ### 3.8b Ask box (typing a question)
 Tap the stickman (or Ctrl+Alt+Space, or right-click → "Ask a question…") and a speech-bubble
 text box opens above its head (HTML `#ask` in `index.html`, logic in `app.js`). If text
@@ -327,6 +389,8 @@ renderer/
     stage.js        Stage: registry, frame loop, held-item hand IK, draw order,
                     hit rects, stage↔screen transform
     runner.js       Runner: plays a script; one `do_<action>` method per action
+    layout.js       auto-layout: obstacles, nearest free spot, relations, bubble spot
+                    (runner also has scene memory/revive, title/send/zoom, settle)
 ```
 
 ### 4.1 Stickman rig (`stickman.js`)
@@ -379,6 +443,7 @@ to the stage. The main stickman id is `"me"`. Any position can be `[x,y]` or an 
 | `pose` | `who`, `pose`, `at?`, `ms?` |
 | `point` / `face` | `who`, `at` |
 | `say` / `think` | `who`, `text`, `ms?` (bubble types out, then auto-hides) |
+| *placing (any of the 5 below)* | `at` = point or id, **or** `right/left/above/below/near=<id>`, **or** nothing (flows after the last thing). The engine nudges to avoid overlap. |
 | `write` | `id`, `text`, `at`, `who?`, `size?`, `color?` |
 | `text` | `id`, `text`, `at`, `size?` |
 | `token` | `id`, `text`, `at` \| `holder` \| `in` |
@@ -401,6 +466,9 @@ to the stage. The main stickman id is `"me"`. Any position can be `[x,y]` or an 
 | `remove` | `id` \| `ids` |
 | `clear`, `wait` (`ms`) | |
 | `together` | `steps: [...]` (run in parallel) |
+| `title` | `text` (scene heading; starts a fresh board) |
+| `send` | `item`, `from?`, `via?` (ids, comma-separated), `to`, `text?` |
+| `zoom` | `target`, `title?` |
 
 See `renderer/demos.js` for two complete, tested examples.
 
@@ -446,8 +514,8 @@ See `renderer/demos.js` for two complete, tested examples.
   tokens first (first line 5–9 s) despite the "don't deliberate" line. Ideas: a stronger
   instruction placed in the user message, a short prefill-style first line we emit
   ourselves, or the Claude API with thinking disabled (once there's an API provider).
-- Claude's coordinates can still overlap things (e.g. a bubble over a label). Auto-layout
-  is the next big step (Claude gives relations like "near", "left of"; the engine places).
+- Auto-layout (§3.8c) stops overlaps when things are placed, but arrows can still cross
+  things when no bend avoids them, and moving things aren't checked.
 - Actors can walk on top of boxes (no avoidance); fine for now.
 - There's no "stage" for actors to stand on other than their own y. That's
   intentionally a free 2.5D floor.
@@ -459,7 +527,7 @@ See `renderer/demos.js` for two complete, tested examples.
 ## 6. Roadmap: continue from here
 
 ### Step 1: AI brain: DONE (Claude). Ask box: DONE. Remaining polish:
-- **Auto-layout + overlap avoidance (next):** relations instead of raw coordinates.
+- ~~Auto-layout + overlap avoidance~~: done (§3.8c). Possible later: real arrow routing.
 - More verbs/poses as `missing.jsonl` shows demand; a pose editor for nicer moves.
 - Remember the last few lessons, with a replay button.
 - When the screen has no text selection, offer a screenshot: `desktopCapturer`
@@ -564,6 +632,13 @@ SHOT_EXPLAIN="https://…" npm run shot   # live end-to-end test: explain a URL,
 ---
 
 ## 8. History
+- **2026-11-27 (session 2, later):** Compared Haiku vs Opus 5.5 (low). Owner wanted
+  lessons a 10-year-old understands plus a deep mode. Built §3.8d: prompt v8→v9,
+  title/send/zoom, scene memory, Simple/Deep + Go deeper + Opus tier, engine fixes.
+- **2026-11-27 (session 2):** Built auto-layout (§3.8c): `layout.js`, relations
+  (`right=` …), arrow bend/label choice, bubble placement with side tails, prompt v7.
+  Verified with frame captures: the cached vaccine script, a stress script (same-spot
+  texts, unpositioned boxes in a row, arrows arcing over boxes), and all 4 demos.
 - **2026-11-27:** Research, design decisions and the first engine + two demos built
   (Claude Code session, Opus 5.5).
 - **2026-11-27 (night):** Owner tested it for real: ask-box crash (clipboard Promise), stale

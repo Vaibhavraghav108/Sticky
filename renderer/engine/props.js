@@ -4,6 +4,7 @@
 import {
   INK, sketchPath, drawPaths, drawText, measure, rectPoints, circlePoints, hashSeed,
 } from './sketch.js';
+import { polyRects } from './layout.js';
 
 const SUBTLE = '#57606a';
 
@@ -19,6 +20,8 @@ class Prop {
     this.holder = null; // stickman carrying it
     this.seed = hashSeed(spec.id || Math.random());
     this.color = spec.color || INK;
+    this.dashed = !!spec.dashed;
+    this.noBlock = !!spec.noBlock; // auto-layout ignores it (e.g. a zoom frame things go inside)
   }
   get w() { return 40; }
   get h() { return 40; }
@@ -26,12 +29,13 @@ class Prop {
     return { x: this.x - (this.w * this.scale) / 2, y: this.y - (this.h * this.scale) / 2, w: this.w * this.scale, h: this.h * this.scale };
   }
   draw(ctx) {
-    if (this.alpha <= 0) return;
+    if (this.alpha <= 0 || this.pending) return; // pending: spot reserved, not drawn yet
     ctx.save();
     ctx.globalAlpha *= this.alpha;
     ctx.translate(this.x, this.y);
     if (this.rot) ctx.rotate(this.rot);
     if (this.scale !== 1) ctx.scale(this.scale, this.scale);
+    if (this.dashed) ctx.setLineDash([8, 7]);
     this.drawLocal(ctx);
     ctx.restore();
   }
@@ -78,6 +82,27 @@ export class Label extends Prop {
 }
 
 // A labelled container. Things dropped into it sit in the middle.
+// Scene heading at the top of the board ("1. Find the address"), underlined
+// with a hand-drawn stroke. Gives a lesson a structure kids can follow.
+export class Title extends Label {
+  constructor(spec) {
+    super({ ...spec, size: spec.size || 32 });
+    this.kind = 'title';
+    this.underT = 0;
+  }
+  drawLocal(ctx) {
+    super.drawLocal(ctx);
+    if (this.underT <= 0) return;
+    const w = measure(this.text, this.size) + 16;
+    const key = `${w | 0}`;
+    if (key !== this._underKey) {
+      this._under = sketchPath([[-w / 2, this.size * 0.62], [w / 2, this.size * 0.55]], this.seed + 5, { wobble: 1.1 });
+      this._underKey = key;
+    }
+    drawPaths(ctx, [this._under], this.underT, { color: '#bf8700', width: 3 });
+  }
+}
+
 export class Box extends Prop {
   constructor(spec) {
     super(spec);
@@ -86,16 +111,18 @@ export class Box extends Prop {
     this.bh = spec.h || 76;
     this.label = spec.label || '';
     this.value = spec.value ?? '';
-    this.content = null;
+    this.items = []; // cards inside (a container can hold several)
     this.path = sketchPath(rectPoints(-this.bw / 2, -this.bh / 2, this.bw, this.bh), this.seed);
   }
   get w() { return this.bw; }
   get h() { return this.bh; }
+  get content() { return this.items[this.items.length - 1] || null; }
   bounds() {
     const b = super.bounds();
     if (this.label) { b.y -= 24; b.h += 24; }
     return b;
   }
+  bodyBounds() { return super.bounds(); } // without the label: arrows aim here
   drawLocal(ctx) {
     ctx.save();
     ctx.globalAlpha *= 0.5 * Math.min(1, this.progress * 1.5);
@@ -201,6 +228,7 @@ export class Icon extends Prop {
     if (this.label && !this.holder) b.h += 26;
     return b;
   }
+  bodyBounds() { return super.bounds(); } // without the label: arrows aim here
   draw(ctx) {
     if (this.alpha <= 0) return;
     ctx.save();
@@ -238,8 +266,17 @@ export class Measure extends Prop {
     this.mid = [(a[0] + b[0]) / 2 + nx * 14, (a[1] + b[1]) / 2 + ny * 14];
     const xs = [a[0], b[0], this.mid[0]], ys = [a[1], b[1], this.mid[1]];
     this.box = { x: Math.min(...xs) - 40, y: Math.min(...ys) - 16, w: Math.max(...xs) - Math.min(...xs) + 80, h: Math.max(...ys) - Math.min(...ys) + 32 };
+    this.linePts = [a, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], b];
   }
   bounds() { return { ...this.box }; }
+  // For auto-layout: the ruler line and its label, not the whole bbox.
+  obstacleRects() {
+    const pts = [];
+    for (let i = 0; i <= 10; i++) pts.push([this.linePts[0][0] + (this.linePts[2][0] - this.linePts[0][0]) * i / 10, this.linePts[0][1] + (this.linePts[2][1] - this.linePts[0][1]) * i / 10]);
+    const r = polyRects(pts, 8);
+    if (this.label) { const w = measure(this.label, 18) + 8; r.push({ x: this.mid[0] - w / 2, y: this.mid[1] - 12, w, h: 24 }); }
+    return r;
+  }
   draw(ctx) {
     if (this.alpha <= 0) return;
     ctx.save();
@@ -295,8 +332,10 @@ export class Arrow extends Prop {
         (1 - t) * (1 - t) * y0 + 2 * (1 - t) * t * cy + t * t * y1,
       ]);
     }
+    this.pts = pts;
     this.mid = [0.25 * x0 + 0.5 * cx + 0.25 * x1, 0.25 * y0 + 0.5 * cy + 0.25 * y1];
     this.labelOff = [nx * 16 * Math.sign(bend || 1), ny * 16 * Math.sign(bend || 1)];
+    this.labelPos = null; // set by auto-layout to a free spot beside the line
     const end = pts[pts.length - 1], prev = pts[pts.length - 4];
     const ang = Math.atan2(end[1] - prev[1], end[0] - prev[0]);
     const head = (a) => [end[0] - Math.cos(ang + a) * 13, end[1] - Math.sin(ang + a) * 13];
@@ -308,7 +347,33 @@ export class Arrow extends Prop {
     this.box.w = Math.max(...pts.map((p) => p[0])) + 14 - this.box.x;
     this.box.h = Math.max(...pts.map((p) => p[1])) + 14 - this.box.y;
   }
-  bounds() { return { ...this.box }; }
+  bounds() {
+    if (!this.label) return { ...this.box };
+    const l = this.labelRect();
+    const x = Math.min(this.box.x, l.x), y = Math.min(this.box.y, l.y);
+    return { x, y, w: Math.max(this.box.x + this.box.w, l.x + l.w) - x, h: Math.max(this.box.y + this.box.h, l.y + l.h) - y };
+  }
+  labelCenter() { return this.labelPos || [this.mid[0] + this.labelOff[0], this.mid[1] + this.labelOff[1]]; }
+  labelSize() { return [measure(this.label, 17) + 8, 22]; }
+  labelRect(c = this.labelCenter()) {
+    const [w, h] = this.labelSize();
+    return { x: c[0] - w / 2, y: c[1] - h / 2, w, h };
+  }
+  // Point and unit normal at t (0..1) along the curve.
+  at(t) {
+    const n = this.pts.length - 1;
+    const i = Math.max(1, Math.min(n - 1, Math.round(t * n)));
+    const [ax, ay] = this.pts[i - 1], [bx, by] = this.pts[i + 1];
+    const len = Math.hypot(bx - ax, by - ay) || 1;
+    return { p: this.pts[i], n: [-(by - ay) / len, (bx - ax) / len] };
+  }
+  // For auto-layout: the line itself (skipping the very ends, which touch
+  // the things it connects) plus the label.
+  obstacleRects() {
+    const r = polyRects(this.pts.slice(2, -2), 7);
+    if (this.label) r.push(this.labelRect());
+    return r;
+  }
   draw(ctx) {
     if (this.alpha <= 0) return;
     ctx.save();
@@ -318,7 +383,8 @@ export class Arrow extends Prop {
     ctx.setLineDash([]);
     if (this.progress > 0.85) drawPaths(ctx, this.head, (this.progress - 0.85) / 0.15, { color: this.color, width: 2.2 });
     if (this.label && this.progress > 0.5) {
-      drawText(ctx, this.label, this.mid[0] + this.labelOff[0], this.mid[1] + this.labelOff[1], { size: 17, color: SUBTLE });
+      const [lx, ly] = this.labelCenter();
+      drawText(ctx, this.label, lx, ly, { size: 17, color: SUBTLE });
     }
     ctx.restore();
   }
@@ -367,6 +433,7 @@ export class Bubble {
     this.shown = 0;
     this.alpha = 1;
     this.lines = null;
+    this.offset = [0, 0]; // chosen by auto-layout so the bubble doesn't cover props
   }
   layout(wrapFn) {
     this.lines = wrapFn(this.text, this.size, 250);
@@ -376,8 +443,9 @@ export class Bubble {
   rect() {
     const [hx, hy] = this.actor.headPoint();
     // Keep the bubble on the stage; the tail still points at the head.
-    const x = Math.max(-20, Math.min(1020 - this.bw, hx - this.bw / 2 + 30));
-    const y = Math.max(-20, hy - this.bh - 34);
+    const [ox, oy] = this.offset;
+    const x = Math.max(-20, Math.min(1020 - this.bw, hx - this.bw / 2 + 30 + ox));
+    const y = Math.max(-20, hy - this.bh - 34 + oy);
     return { x, y, w: this.bw, h: this.bh, tail: [hx + 4, hy - 13] };
   }
   bounds() {
@@ -390,16 +458,37 @@ export class Bubble {
     ctx.save();
     ctx.globalAlpha *= this.alpha;
     const rad = 12;
+    // The tail is a short wedge pointing at the speaker, from the edge that faces
+    // them (auto-layout may put the bubble beside the head, not above it).
+    const [hx, hy] = r.tail;
+    const side = hy > r.y + r.h - 4 ? 'bottom' : hx < r.x ? 'left' : hx > r.x + r.w ? 'right' : 'bottom';
+    const tip = (bx, by) => {
+      const dx = hx - bx, dy = hy - by, k = Math.min(1, 70 / (Math.hypot(dx, dy) || 1));
+      return [bx + dx * k, by + dy * k];
+    };
+    const ty = Math.min(Math.max(hy, r.y + 14), r.y + r.h - 14);
     const shape = () => {
       ctx.beginPath();
       ctx.moveTo(r.x + rad, r.y);
       ctx.arcTo(r.x + r.w, r.y, r.x + r.w, r.y + r.h, rad);
+      if (side === 'right') {
+        ctx.lineTo(r.x + r.w, ty - 7);
+        ctx.lineTo(...tip(r.x + r.w, ty));
+        ctx.lineTo(r.x + r.w, ty + 7);
+      }
       ctx.arcTo(r.x + r.w, r.y + r.h, r.x, r.y + r.h, rad);
-      const tx = Math.min(Math.max(r.tail[0], r.x + 18), r.x + r.w - 18);
-      ctx.lineTo(tx + 6, r.y + r.h);
-      ctx.lineTo(r.tail[0], r.tail[1]);
-      ctx.lineTo(tx - 8, r.y + r.h);
+      if (side === 'bottom') {
+        const tx = Math.min(Math.max(hx, r.x + 18), r.x + r.w - 18);
+        ctx.lineTo(tx + 6, r.y + r.h);
+        ctx.lineTo(...tip(tx - 1, r.y + r.h));
+        ctx.lineTo(tx - 8, r.y + r.h);
+      }
       ctx.arcTo(r.x, r.y + r.h, r.x, r.y, rad);
+      if (side === 'left') {
+        ctx.lineTo(r.x, ty + 7);
+        ctx.lineTo(...tip(r.x, ty));
+        ctx.lineTo(r.x, ty - 7);
+      }
       ctx.arcTo(r.x, r.y, r.x + r.w, r.y, rad);
       ctx.closePath();
     };

@@ -35,6 +35,8 @@ const SYNONYMS = {
   gun: 'pistol', handgun: 'pistol', revolver: 'pistol', weapon: 'pistol', firearm: 'pistol',
   shotgun: 'rifle', 'hunting-rifle': 'rifle', sniper: 'rifle',
   eagle: 'bird', crow: 'bird', sparrow: 'bird', pigeon: 'bird', duck: 'bird', parrot: 'bird', hawk: 'bird', dove: 'bird',
+  // The tag search picked "file-type-bmp" for "picture" (seen in a real lesson).
+  picture: 'photo', image: 'photo', pic: 'photo', photograph: 'photo', video: 'movie', film: 'movie',
   ammo: 'bullet', ammunition: 'bullet', shot: 'bullet', projectile: 'bullet',
   house: 'home', hut: 'building-cottage', cottage: 'building-cottage', village: 'building-cottage',
   shop: 'building-store', store: 'building-store', bank: 'building-bank', school: 'school', hospital: 'building-hospital',
