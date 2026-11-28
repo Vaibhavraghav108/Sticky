@@ -18,6 +18,8 @@ const path = require('path');
 const TIERS = {
   fast: { model: 'haiku', effort: 'low' },
   smart: { model: 'sonnet', effort: 'low' },
+  // Measured on "how the internet works": clearer lessons than Haiku, ~40x the cost.
+  best: { model: 'opus', effort: 'low' },
 };
 
 // Apps launched from a desktop icon often don't have the shell's PATH, so look

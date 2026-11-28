@@ -3,7 +3,9 @@
 //   left-click the stickman   → explain the selected text (Linux) / copied text (Mac, Windows)
 //                               click again while it plays → stop
 //   drop a file / link / text on the stickman → explain that
-//   drag the stickman          → pick it up by the head and move it
+//   drag the stickman          → it flies along with the cursor; when you let go it
+//                                does a little landing and stands there. That spot is its
+//                                home: it flies back there after every lesson
 //   right-click                → menu (explain a file, quality, demos, stop, speed, quit)
 //   Ctrl+Alt+E                 → explain the selection without clicking
 //   Ctrl+Alt+Q                 → quit
@@ -26,10 +28,36 @@ await document.fonts.load('20px "Patrick Hand"').catch(() => {});
 const canvas = document.getElementById('stage');
 const stage = new Stage(canvas, { onHitRects: (r) => overlay.setHitRects(r) });
 stage.clock.speed = Number(params.get('speed')) || 1;
-const [hx, hy] = stage.homePoint();
-const me = stage.addActor(new Stickman({ id: 'me', x: hx, y: hy, main: true }));
+// --- home: the spot the user dragged the stickman to ---------------------------
+// Saved in screen pixels (the stage scale changes with the window), per machine.
+// Only a convenience, so storage failures just fall back to the corner.
+const HOME_KEY = 'stickman.home';
+let savedHome = null;
+// Test runs (npm run shot) never read or write the user's saved home.
+if (!SHOT_MODE) try { savedHome = JSON.parse(localStorage.getItem(HOME_KEY) || 'null'); } catch {}
+function homeSpot() {
+  if (!savedHome || typeof savedHome.x !== 'number') return { pt: stage.homePoint(), air: false };
+  const x = Math.max(40, Math.min(window.innerWidth - 40, savedHome.x));
+  const y = Math.max(150, Math.min(window.innerHeight - 16, savedHome.y));
+  // Always lands and stands at home (owner: floating there all the time felt wrong).
+  return { pt: stage.toStage(x, y), air: false };
+}
+function saveHome(sx, sy) {
+  savedHome = { x: Math.round(sx), y: Math.round(sy) };
+  if (!SHOT_MODE) try { localStorage.setItem(HOME_KEY, JSON.stringify(savedHome)); } catch {}
+}
+
+const start = homeSpot();
+const me = stage.addActor(new Stickman({ id: 'me', x: start.pt[0], y: start.pt[1], main: true }));
 me.facing = me.facingVis = -1;
 const runner = new Runner(stage);
+runner.homeSpot = homeSpot;
+me.setPose(runner.restPose());
+// Screen size changed: stay at the same spot on screen.
+window.addEventListener('resize', () => {
+  if (runner.playing || dragging) return;
+  [me.x, me.y] = homeSpot().pt;
+});
 runner.onMissing = (type, name) => overlay.reportMissing?.(type, name);
 
 function playDemo(name) {
@@ -87,8 +115,10 @@ let lastWave = 0;
 canvas.addEventListener('pointerdown', (e) => {
   if (e.button !== 0) return;
   if (!stage.hitActor(me, e.clientX, e.clientY)) return;
-  press = { x: e.clientX, y: e.clientY };
-  canvas.setPointerCapture(e.pointerId);
+  const [sx, sy] = stage.toStage(e.clientX, e.clientY);
+  // Keep the grab point under the cursor (no jump), and track speed for the fly pose.
+  press = { x: e.clientX, y: e.clientY, dx: me.x - sx, dy: me.y - sy, t: performance.now(), lastFast: 0 };
+  try { canvas.setPointerCapture(e.pointerId); } catch {} // synthetic test events have no real pointer
 });
 
 canvas.addEventListener('pointermove', (e) => {
@@ -98,19 +128,27 @@ canvas.addEventListener('pointermove', (e) => {
     if (!runner.playing && stage.hitActor(me, e.clientX, e.clientY) && performance.now() - lastWave > 6000) {
       lastWave = performance.now();
       me.setPose('wave');
-      setTimeout(() => { if (me.pose === 'wave') me.setPose('stand'); }, 1100);
+      setTimeout(() => { if (me.pose === 'wave') me.setPose(runner.restPose()); }, 1100);
     }
     return;
   }
   if (!dragging && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 6 && !runner.playing) {
     dragging = true;
-    me.setPose('dangle');
+    me.setPose('float');
   }
   if (dragging) {
-    // Hold it by the head: the head follows the cursor.
+    // It flies with the cursor: superman pose when moved fast, floating when slow.
     const [sx, sy] = stage.toStage(e.clientX, e.clientY);
-    me.x = sx;
-    me.y = sy + 105;
+    const now = performance.now();
+    const dt = Math.max(1, now - press.t) / 1000;
+    const nx = sx + press.dx, ny = sy + press.dy;
+    const speed = Math.hypot(nx - me.x, ny - me.y) / dt;
+    if (Math.abs(nx - me.x) > 1.5) me.face(nx > me.x ? me.x + 10 : me.x - 10);
+    if (speed > 260) press.lastFast = now;
+    me.setPose(now - press.lastFast < 220 ? 'fly' : 'float');
+    me.x = nx;
+    me.y = ny;
+    press.t = now;
   }
 });
 
@@ -120,8 +158,22 @@ canvas.addEventListener('pointerup', async () => {
   press = null;
   dragging = false;
   if (wasDrag) {
+    // Dropped: this spot is its new home (near the bottom edge it snaps onto the edge).
+    // A cute landing: a short drop, knees bend, a little bounce, then it stands.
+    const footY = me.y * stage.s + stage.oy;
+    const footX = me.x * stage.s + stage.ox;
+    saveHome(footX, footY > window.innerHeight - 60 ? window.innerHeight - 16 : footY);
+    const [hx, hy] = homeSpot().pt;
+    const [x0, y0] = [me.x, me.y];
+    me.setPose('float');
+    const c = stage.clock;
+    // A little float up and settle down onto the spot.
+    await c.tween(300, (k) => { me.x = x0 + (hx - x0) * k; me.y = y0 + (hy - y0) * k - 16 * Math.sin(k * Math.PI); });
     me.setPose('crouch');
-    setTimeout(() => me.setPose('stand'), 180);
+    await c.wait(130);
+    me.setPose('stand');
+    await c.tween(260, (k) => { me.yOff = -9 * Math.sin(k * Math.PI); });
+    me.yOff = 0;
     return;
   }
   if (runner.playing) await stopEverything();
@@ -179,7 +231,7 @@ function closeAsk() {
   askOpen = false;
   askEl.classList.remove('open');
   askInput.blur();
-  if (me.pose === 'think') me.setPose('stand');
+  if (me.pose === 'think') me.setPose(runner.restPose());
   overlay.blurWindow?.();
 }
 
@@ -233,10 +285,10 @@ canvas.addEventListener('dragover', (e) => {
   e.dataTransfer.dropEffect = 'copy';
   if (!runner.playing && me.pose !== 'catch') me.setPose('catch');
 });
-canvas.addEventListener('dragleave', () => { if (me.pose === 'catch') me.setPose('stand'); });
+canvas.addEventListener('dragleave', () => { if (me.pose === 'catch') me.setPose(runner.restPose()); });
 canvas.addEventListener('drop', (e) => {
   e.preventDefault();
-  me.setPose('stand');
+  me.setPose(runner.restPose());
   const file = e.dataTransfer.files?.[0];
   if (file) {
     const p = overlay.pathForFile(file);
@@ -284,7 +336,24 @@ if (SHOT_MODE && params.get('ask')) {
 
 if (SHOT_MODE && params.get('script')) setTimeout(() => window.playText(params.get('script')), 600);
 
-if (SHOT_MODE && !params.has('explain') && !params.has('ask') && !params.has('script')) {
+// Dev: SHOT_DRAG=1 npm run shot → drags the stickman up into the air (fast, then
+// slow), drops it, plays the DNS demo, and it should fly back to that spot.
+if (SHOT_MODE && params.get('drag')) {
+  setTimeout(async () => {
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const [hx, hy] = me.headPoint();
+    let x = hx * stage.s + stage.ox, y = hy * stage.s + stage.oy + 30;
+    const ev = (type) => canvas.dispatchEvent(new PointerEvent(type, { clientX: x, clientY: y, button: 0, pointerId: 1, bubbles: true }));
+    ev('pointerdown');
+    for (let i = 0; i < 40; i++) { x -= 22; y -= 12; ev('pointermove'); await sleep(16); } // fast: superman
+    for (let i = 0; i < 40; i++) { x -= 2; y -= 1; ev('pointermove'); await sleep(40); } // slow: floating
+    ev('pointerup');
+    await sleep(2500);
+    playDemo('dns');
+  }, 800);
+}
+
+if (SHOT_MODE && !params.has('explain') && !params.has('ask') && !params.has('script') && !params.has('drag')) {
   setTimeout(async () => {
     if (runner.playing) return;
     if (params.get('demo')) return playDemo(params.get('demo'));

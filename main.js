@@ -21,7 +21,7 @@ let brain;
 
 // --- Settings (stored in the per-user app data folder) ------------------------
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
-let settings = { tier: 'fast', speed: 1 };
+let settings = { tier: 'fast', depth: 'simple', speed: 1 };
 function loadSettings() {
   try { settings = { ...settings, ...JSON.parse(fs.readFileSync(settingsFile(), 'utf8')) }; } catch {}
 }
@@ -64,7 +64,7 @@ function createWindow() {
   setHitRects([]);
   if (!IS_LINUX) win.setIgnoreMouseEvents(true, { forward: true });
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'), {
-    query: { shot: SHOT_MODE ? '1' : '0', speed: String(settings.speed), ...(process.env.SHOT_EXPLAIN ? { explain: '1' } : {}), ...(process.env.SHOT_DEMO ? { demo: process.env.SHOT_DEMO } : {}), ...(process.env.SHOT_ASK ? { ask: process.env.SHOT_ASK } : {}), ...(process.env.SHOT_SCRIPT ? { script: fs.readFileSync(process.env.SHOT_SCRIPT, 'utf8') } : {}) },
+    query: { shot: SHOT_MODE ? '1' : '0', speed: String(settings.speed), ...(process.env.SHOT_EXPLAIN ? { explain: '1' } : {}), ...(process.env.SHOT_DEMO ? { demo: process.env.SHOT_DEMO } : {}), ...(process.env.SHOT_DRAG ? { drag: '1' } : {}), ...(process.env.SHOT_ASK ? { ask: process.env.SHOT_ASK } : {}), ...(process.env.SHOT_SCRIPT ? { script: fs.readFileSync(process.env.SHOT_SCRIPT, 'utf8') } : {}) },
   });
   win.once('ready-to-show', () => win.showInactive());
 
@@ -139,8 +139,11 @@ async function readSelection() {
   }
 }
 
-function explain(input) {
-  brain.explain(input, { tier: settings.tier });
+// The last thing explained, so "Go deeper" can explain it again in depth.
+let lastInput = null;
+function explain(input, { depth } = {}) {
+  lastInput = input;
+  brain.explain(input, { tier: settings.tier, depth: depth || settings.depth });
 }
 
 ipcMain.on('explain', async (_e, input) => {
@@ -184,14 +187,20 @@ async function pickFile() {
 ipcMain.on('show-menu', () => {
   const send = (cmd) => () => win.webContents.send('command', cmd);
   const setTier = (tier) => () => { settings.tier = tier; saveSettings(); };
+  const setDepth = (depth) => () => { settings.depth = depth; saveSettings(); };
   const setSpeed = (s) => () => { settings.speed = s; saveSettings(); win.webContents.send('command', `speed:${s}`); };
   Menu.buildFromTemplate([
     { label: 'Ask a question…', accelerator: 'CommandOrControl+Alt+Space', click: send('ask') },
     { label: IS_LINUX ? 'Explain selected text' : 'Explain copied text', click: async () => explain({ text: await readSelection() }) },
     { label: 'Explain a file (PDF, code, text)…', click: pickFile },
+    { label: 'Go deeper on the last lesson', enabled: !!lastInput, click: () => explain(lastInput, { depth: 'deep' }) },
+    { type: 'separator' },
+    { label: 'Explain: Simple (for a 10-year-old)', type: 'radio', checked: settings.depth !== 'deep', click: setDepth('simple') },
+    { label: 'Explain: Deep (every part, inside out)', type: 'radio', checked: settings.depth === 'deep', click: setDepth('deep') },
     { type: 'separator' },
     { label: 'Quality: Fast (Haiku)', type: 'radio', checked: settings.tier === 'fast', click: setTier('fast') },
     { label: 'Quality: Smart (Sonnet)', type: 'radio', checked: settings.tier === 'smart', click: setTier('smart') },
+    { label: 'Quality: Best (Opus, costs more)', type: 'radio', checked: settings.tier === 'best', click: setTier('best') },
     { type: 'separator' },
     { label: 'Demo: How DNS works', click: send('demo:dns') },
     { label: 'Demo: Recursion (factorial)', click: send('demo:recursion') },

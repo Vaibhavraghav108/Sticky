@@ -34,7 +34,8 @@ class Brain {
     }
   }
 
-  async explain(input, { tier = 'fast' } = {}) {
+  // depth: 'simple' (short, for a 10-year-old) or 'deep' (every part, inside out).
+  async explain(input, { tier = 'fast', depth = 'simple' } = {}) {
     this.cancel();
     const req = { id: ++this.reqId, cancelled: false };
     this.current = req;
@@ -53,10 +54,11 @@ class Brain {
     }
     if (req.cancelled) return;
 
+    ctx.depth = depth === 'deep' ? 'deep' : 'simple';
     const user = buildUserMessage(ctx);
     const key = crypto.createHash('sha256').update(`${PROMPT_VERSION}\n${tier}\n${user}`).digest('hex').slice(0, 32);
     const cacheFile = path.join(this.cacheDir, `${key}.json`);
-    const log = { at: new Date().toISOString(), kind: ctx.kind, tier, contentTokensApprox: approxTokens(ctx.text) };
+    const log = { at: new Date().toISOString(), kind: ctx.kind, tier, depth: ctx.depth, contentTokensApprox: approxTokens(ctx.text) };
 
     // 1) Cache hit: instant and free.
     if (fs.existsSync(cacheFile)) {

@@ -12,27 +12,35 @@ make a significant decision or finish a milestone, update the relevant section.
 
 ## 0. START HERE: where we left off (keep this section current)
 
-**Last updated: 2026-11-27 (end of session 1).**
+**Last updated: 2026-11-27 (end of session 2).**
 
 **State:** working Electron overlay. Tap the stickman → ask box (type a question and/or
-use freshly selected text) → Claude Code (Haiku by default) streams a compact script →
-our engine acts it out on a whiteboard docked bottom-right. Also: drop a file/link on
-the stickman, right-click menu, 4 demos (DNS, recursion, bird hunter, witness positions).
+use freshly selected text) → Claude Code streams a compact script → our engine acts it
+out on a whiteboard docked bottom-right, in numbered scenes written for a 10-year-old.
+Right-click menu: Explain **Simple / Deep**, **Go deeper on the last lesson**, Quality
+**Fast (Haiku) / Smart (Sonnet) / Best (Opus)**, 4 demos (DNS, recursion, bird hunter,
+witness positions), speed, stop. Drag the stickman: it **flies** with the cursor, lands
+and stands where dropped, and flies back to that spot after every lesson. Drop a
+file/link on it to explain that. Prompt **v9**.
 
-**Git:** everything up to the end of session 1 is on GitHub
-(https://github.com/Vaibhavraghav108/Sticky, branch `main`). Commit and push only when the
-owner asks. `myenv/`, `node_modules/` and `shots/` are git-ignored; run `npm install`
-after cloning.
+**Git:** https://github.com/Vaibhavraghav108/Sticky. `main` = end of session 1. Session 2
+is on branch **`session-2-layout-lessons`** (2 commits, pushed): `5d8dbdc` auto-layout +
+lessons + Deep + Opus, `c6ddb5b` drag-to-fly. **Not merged into `main` yet**: merge when
+the owner says. Commit and push only when the owner asks. `myenv/`, `node_modules/` and
+`shots/` are git-ignored; run `npm install` after cloning (no new deps in session 2).
 
-**Owner's open choices for the next step (asked, not yet answered):**
-1. **Auto-layout + overlap avoidance**: labels/arrows overlapped in the vaccine lesson.
-   Claude would give relations ("near X", "left of Y", "row") and the engine places
-   things without collisions. Recommended next.
-2. **Screenshot input** ("explain my screen"): not built. On GNOME Wayland it needs the
+**Next steps:**
+1. **Owner to try session 2 on the real desktop** (`npm start`): Simple vs Deep, Best
+   (Opus), drag-to-fly, landing, flying home. Nothing from session 2 has been used by a
+   human yet; all checks were frame captures. Then merge the branch into `main`.
+2. **Privacy check (before selling):** in one Haiku script an actor was named `asta`, the
+   username, probably from the working-directory path Claude Code puts in its context.
+   Check what the CLI sends with `--system-prompt` and run it in a neutral temp dir.
+3. **Screenshot input** ("explain my screen"): not built. On GNOME Wayland it needs the
    xdg-desktop-portal permission dialog (Electron `desktopCapturer`); on macOS, the
    Screen Recording permission. Send downscaled/cropped, only on explicit request
    (images cost far more tokens than text). Text sources stay the default.
-3. **Legal / professional mode** (discussed for a lawyer use case): neutral precise tone,
+4. **Legal / professional mode** (discussed for a lawyer use case): neutral precise tone,
    timeline strip, top-down map view, numbered evidence markers, "illustrative only"
    label, stick to stated facts and mark assumptions. Partly covered already by
    shoot/fall/measure + the `case` demo.
@@ -41,7 +49,10 @@ after cloning.
 plain-language explanations and honest status (what works, what doesn't). Prefers
 seeing results (frame captures) over long text. Building this as a product to sell,
 so efficiency (tokens, speed) and polish matter. Tests on Ubuntu (GNOME/Wayland). A
-friend continues on a Mac.
+friend continues on a Mac. Wants the stickman to feel **cute and alive** (flying when
+dragged, landing and standing, not floating around), and lessons a **10-year-old** can
+follow, with an option to go deeper. Cares about safe commands (flagged an unchecked
+`rm -rf`). Asks for commits/pushes explicitly.
 
 ### Owner test log (real usage feedback, newest last)
 | What they tried | What went wrong | Fix |
@@ -50,7 +61,10 @@ friend continues on a Mac.
 | Ask box auto-attached text | It attached old terminal text they had highlighted | Only attach selections that are new since app start / the last question |
 | "a bird is flying over a village, a hunter came, shot him down, take him to his house" | Bird was a stickman; gun appeared near the narrator, not the hunter | `spawn` of an animal/object makes an icon; `icon at=<actor>` goes into the hand; prompt v5 rules; airborne birds flap and bob |
 | "how does a vaccine work" | Things drawn huge, outside the whiteboard | Claude wrote `size=60` (pixels); sizes over 4 are now treated as pixels and clamped 0.35–2.2; props are clipped to the board; a long `shock` text becomes "!" + a speech bubble; prompt v6 |
-| Same vaccine lesson (after fix) | Labels and arrows overlap | Not fixed: needs auto-layout (choice 1 above) |
+| Same vaccine lesson (after fix) | Labels and arrows overlap | Auto-layout (§3.8c): verified by replaying the cached vaccine script; arrow labels and bubbles no longer cover things |
+| Asked to compare Haiku vs Opus on "how the internet works in detail" | Wants lessons a 10-year-old understands, plus a deeper mode explaining every part | Opus tier, Simple/Deep, title/send/zoom verbs, scene memory, prompt v9 (§3.8d) |
+| "If I move the stickman it should fly; after a lesson it should come back to where I dragged it" | It always ran back to the bottom-right corner | Drag-to-fly + saved home spot, flies to/from lessons (§3.8e) |
+| Same feature, first version | "It keeps floating, I don't want that" | It now does a small landing and **stands** at the drop spot; it never idles floating |
 
 To debug a user's bad run: the script is in `<userData>/cache/<newest>.json`; replay it
 with `SHOT_SCRIPT=<file with the lines> npm run shot` (no Claude call) and look at the frames.
@@ -163,9 +177,10 @@ narration. That way the animation can never show wrong values.
 ### 3.5 Stage is docked bottom-right
 Scripts use a virtual **1000 x 600** coordinate space. It's scaled (max 1.0, at most
 ~58% of screen width and ~62% of height) and docked at the bottom-right corner so the
-page being read stays visible. The main stickman idles in the bottom-right corner, runs
-onto the stage when a lesson starts, and runs back afterwards. During a lesson a faint
-paper backdrop is drawn behind the stage for readability on any background.
+page being read stays visible. The main stickman stands at its **home** (the bottom-right
+corner by default, or wherever the user last dropped it, §3.8e), **flies** onto the stage
+when a lesson starts, and flies back afterwards. During a lesson a faint paper backdrop
+is drawn behind the stage for readability on any background.
 
 ### 3.6 Look
 - Thin ink lines (`#1f2328`, 2–2.4px) with a **white halo** underneath so they read on
@@ -197,9 +212,9 @@ Optimizations, all **measured** on this machine (Claude Code 2.1.332, Haiku 5.5)
 | Compact line format (`throw who=me to=dns`) instead of JSON | ~30% fewer characters (measured on real outputs) |
 | Content trimming (`trimToBudget`) | Wikipedia DNS article → 1,113 tokens; a full arXiv PDF → 1,146 tokens |
 | Streaming (`--include-partial-messages` → per-line IPC → `Runner.playStream`) | Acting starts at the first line, not at the end |
-| Static system prompt (~780 tokens, no per-request data) | Eligible for prompt caching across requests |
+| Static system prompt (~780 tokens in v6, ~1,240 in v9; no per-request data, DEPTH goes in the user message) | Eligible for prompt caching across requests. v9 requests are ≈2.5k input tokens |
 | Local cache (`<userData>/cache`, 400 newest kept) | Repeats: ~0 s of AI time, 0 tokens |
-| "Thinking" idle while waiting (stickman runs on stage, think pose, "Hmm, let me see…") | No dead pause |
+| "Thinking" idle while waiting (stickman flies on stage, think pose, "Hmm, let me see…") | No dead pause |
 
 Real runs:
 - Factorial code (before the prompt fix): 19 lines, first line 8.2 s, $0.0012.
@@ -211,8 +226,11 @@ Real runs:
 - `<userData>` is `~/.config/stickman-tutor` on Linux and
   `~/Library/Application Support/stickman-tutor` on macOS.
 
-Quality tiers (right-click menu, saved in `<userData>/settings.json`): **Fast** =
-`--model haiku --effort low` (default), **Smart** = `--model sonnet --effort low`.
+Quality tiers (right-click menu, saved in `<userData>/settings.json` as `tier`): **Fast**
+= `--model haiku --effort low` (default), **Smart** = `--model sonnet --effort low`,
+**Best** = `--model opus --effort low` (~40x Haiku's cost; clearly better lessons, see
+§3.8d). Depth (`depth`: simple | deep) is saved there too. The cache key includes the
+tier and the user message (which contains DEPTH), so each combination caches separately.
 
 ### 3.8a Growing the engine: general verbs + icon library (not per-scene code)
 Owner's question: "how will it handle anything new, e.g. a bird flying, a hunter shoots
@@ -267,6 +285,82 @@ region (`stage.extraScreenRects`); the window takes keyboard focus while it's op
 (no content) or uses the question as the focus for attached content; the user message
 gets `THE USER ASKS: …`.
 
+### 3.8c Auto-layout (`renderer/engine/layout.js`)
+Claude's coordinates are a *wish*; the engine guarantees no overlaps.
+- **Placing** (`write`, `text`, `token`, `box`, `icon`, also the box fallback for unknown
+  icons) goes through `Runner.place()`: the wished spot is checked against every
+  obstacle on stage, and the thing moves to the nearest free spot (ring search,
+  ~1 ms). If the spot is free, nothing moves, so the hand-written demos look the same.
+- **Relations** instead of numbers: `right=id left=id above=id below=id near=id`, also
+  improvised forms `at="right of srv"`, `at=right:srv`, `under=`, `beside=`. **No
+  position** = flows to the right of the last placed thing and wraps to a new row at
+  the right edge. Prompt v7 tells Claude to prefer relations.
+- **Obstacles** (`obstacles()`): props' bounds; arrows and rulers count as small boxes
+  along their *line* plus their label (not their big bbox); actors count 0.6; held
+  items, things inside boxes and highlight/circle/cross marks are skipped.
+- **Arrows:** with no `bend=`, tries bends ±0.15/±0.3/±0.5/±0.7 and keeps the one that
+  crosses the least (small penalty for big bends), so it arcs over things in the
+  way. The label goes in the freest spot along the line (`Arrow.labelPos`).
+- **Bubbles:** `Runner.showBubble()` tries above the head, shifted left/right/up, and
+  beside the head; keeps the one covering the least. The tail is a short wedge
+  (max 70px) from whichever edge faces the speaker.
+- `write` reserves its spot at once (`pending` = not drawn yet) so a parallel `+` line
+  can't land on it while the writer walks over.
+- New stickmen (`spawn at=x,y`) step sideways if another stickman is already there.
+- Not done: arrows don't route around things (they only pick a bend); things that
+  move later (`move`, `fly`, `throw`) aren't checked; actors can still walk over props.
+
+### 3.8d Kid-level lessons, scenes, Deep mode (prompt v9)
+Owner goal: "a 10-year-old understands it; if they want, it goes deeper into every part:
+what it does, what's inside, how it works".
+- **Prompt rules:** everyday comparison first (post office…), numbered scenes with ONE idea
+  each, every part labelled with its job in 2–4 words, something moves AND something
+  changes in every scene, recap scene at the end. `DEPTH: simple|deep` goes in the user
+  message (system prompt stays static): simple = 3–4 scenes / 20–34 lines, deep = 5–8
+  scenes / 45–80 lines with `zoom` into each important part.
+- **New verbs:** `title` (scene heading, underlined), `send item from via=a,b,c to [text]`
+  (a card hops stop to stop, each stop bumps; creates the card if new; lands in an
+  actor's hand / a box / below the last stop), `zoom target [title]` (clears, shrinks the
+  thing to the left, draws a dashed magnifier frame; new things flow inside it).
+- **Engine enforces what models skip:** Haiku never writes `clear` or `zoom`. So a `title`
+  on a used board clears it, and **scene memory** (`Runner.offstage`) keeps cleared icons,
+  boxes, cards and helpers: a later reference by id brings them back (`revive`).
+- **Fixes from real scripts:** `fly id=pk1` for a card that doesn't exist creates it
+  ("packet 1"); `bend` capped at ±0.7; loose cards that land on something slide to a free
+  spot (`settle`); a box without a value holds several cards in rows (a box *with* a
+  value is a variable: new replaces old; recursion demo relies on this); arrows and
+  sends aim at an icon's body, not its label; `token holder=<thing>` goes next to it; a
+  new card in a hand replaces the old one; `kind=picture/image` → photo icon.
+- **App:** right-click → "Explain: Simple / Deep", "Go deeper on the last lesson" (re-runs
+  the last input with depth deep), "Quality: Best (Opus, costs more)" (`best` tier =
+  `--model opus --effort low`). Saved in settings.json (`depth`, `tier`).
+- **Measured (one run each, "how internet works in detailed", prompt v8):**
+
+  | | lines | output tokens | first line | total | cost |
+  |---|---|---|---|---|---|
+  | Haiku simple | 29 | 561 | 1.6 s | 4.6 s | $0.0008 |
+  | Opus simple | 39 | 776 | 1.5 s | 8.1 s | $0.036 |
+  | Haiku deep | 60 | 1,141 | 1.9 s | 7.1 s | $0.0011 |
+  | Opus deep | 88 | 1,775 | 1.4 s | 16.6 s | $0.055 |
+
+  Input ≈ 2.5k tokens each (mostly the static prompt; cached on repeats). Opus wrote
+  clearly better lessons (clears per scene, zooms into router/server, labels jobs);
+  Haiku's are usable only with the engine's auto-clear and scene memory.
+
+### 3.8e Drag to fly, home spot
+- Dragging the stickman makes it **fly** with the cursor (`app.js` pointermove): superman
+  `fly` pose when moved fast (>260 stage units/s, held 220 ms), `float` pose (hovering,
+  legs dangling, gentle bob) when slow. It keeps the grab point under the cursor.
+- Where it's dropped becomes **home**, saved in `localStorage` (`stickman.home`, screen
+  pixels). On drop it does a small landing (float up a little, settle, crouch, bounce)
+  and **stands** there, even mid-screen. Owner: it must NOT keep floating. Near the
+  bottom edge it snaps onto the edge. Test runs (`npm run shot`) never read/write it.
+- Lessons: `Runner.flyTo()` takes off, swoops in an arc and lands on the stage; at the
+  end it flies back to `runner.homeSpot()` (the saved spot, or the corner by default)
+  and lands standing.
+- `Stage.busy()` treats `float` as idle (keeps the ~20 fps idle rate).
+- Dev: `SHOT_DRAG=1 npm run shot` simulates a drag into the air, drop, DNS demo, fly home.
+
 ### 3.8 Codex (not used now, kept for later)
 Measured with codex-cli 0.169.0: default `codex exec --json` → 16,449 input tokens and ~7 s,
 with **no partial streaming** (the whole message arrives at the end). With
@@ -310,11 +404,13 @@ brain/
   prompt.js         SYSTEM_PROMPT (static), PROMPT_VERSION (bump on change), user message
 renderer/
   index.html        canvas + CSP + local font
-  app.js            creates Stage, main stickman "me", Runner; mouse: click = explain
-                    selection / stop, drag = carry it by the head, hover = wave,
-                    drop file/link/text = explain it; brain events → StepQueue →
-                    runner.playStream; window.play / window.playText for DevTools
-  demos.js          hand-written lessons: `dns`, `recursion` (reference scripts)
+  app.js            creates Stage, main stickman "me", Runner; mouse: click = ask box /
+                    stop, drag = it flies with the cursor and lands where dropped (saved
+                    home spot), hover = wave, drop file/link/text = explain it; brain
+                    events → StepQueue → runner.playStream; dev hooks for `npm run shot`;
+                    window.play / window.playText for DevTools
+  demos.js          hand-written lessons: `dns`, `recursion` (step objects), `hunter`,
+                    `case` (script text)
   engine/
     clock.js        Clock with tweens (promises), global speed, abort()/reset()
     lineformat.js   parseLine (compact `action key=value` lines, `+` = parallel, JSON
@@ -322,11 +418,19 @@ renderer/
     sketch.js       hand-drawn helpers: sketchPath (seeded wobble), drawPaths
                     (partial draw + halo), drawText, measure, wrap, colours, font
     stickman.js     Stickman class: skeleton, POSES, walk/run cycle, springs, IK
-    props.js        Label (text / value chip), Box, Icon, Arrow, Mark
-                    (highlight/cross/circle), Bubble, Poof
+    props.js        Label (text / value chip), Title (scene heading), Box (holds
+                    cards), Icon, Measure, Doodle, Arrow (movable label), Mark
+                    (highlight/cross/circle), Bubble (offset + side tails), Flash,
+                    Projectile, Burst, Exclaim, Poof
+    iconlib.js      icon lookup (hand-made → custom → synonyms → Tabler → tags)
     stage.js        Stage: registry, frame loop, held-item hand IK, draw order,
                     hit rects, stage↔screen transform
-    runner.js       Runner: plays a script; one `do_<action>` method per action
+    runner.js       Runner: plays a script; one `do_<action>` method per action; also
+                    place() (auto-layout), clearBoard/revive (scene memory), settle,
+                    arrangeBox, flyTo, homeSpot/restPose
+    layout.js       auto-layout geometry: obstacles, nearest free spot, relations,
+                    bubble spot
+  assets/icons.js   4,606 Tabler icons (built by tools/build-icons.js)
 ```
 
 ### 4.1 Stickman rig (`stickman.js`)
@@ -337,7 +441,9 @@ renderer/
   bS, bE, aH, aK, bH, bK` (a = front limb, b = back limb; S/E shoulder/elbow; H/K
   hip/knee).
 - `POSES`: stand, explain, point, think, cheer, shrug, crouch, write, catch, windup,
-  release, jump, wave, dangle.
+  release, jump, wave, dangle, fly (superman: body level, arms ahead, legs trailing,
+  legs flutter), float (hovering: legs dangle, arms out, gentle `bob`), hit, surprised,
+  down.
 - Every joint is a **damped spring** toward the pose target (k 170/c 15 idle, k 320/c 30
   while moving), which gives follow-through and overshoot. Idle breathing adds small
   sine motion.
@@ -352,8 +458,12 @@ renderer/
 - A tiny eye dot shows which way it's looking.
 
 ### 4.2 Runner (`runner.js`)
-- `play(script)`: `beginLesson()` (backdrop fades in, "me" runs to [90,540]) → each step
-  in order → `endLesson()` (everything fades out, helpers despawn, "me" runs home).
+- `play(script)` / `playStream(queue)`: `beginLesson()` (backdrop fades in, "me" flies to
+  [90,540] and lands) → each step in order (`+` lines run in parallel) → `endLesson()`
+  (everything fades out, helpers despawn, "me" flies back to `homeSpot()` and stands).
+- Scenes: `clearBoard()` (used by `clear`, `zoom`, and by `title` on a used board) keeps
+  cleared things in `offstage`; `thing(id)`/`actor(id)` call `revive(id)` to bring one
+  back when a later line refers to it.
 - `stop()`: `clock.abort()` makes every tween finish instantly, the loop exits, then
   the clock is reset so the exit animation plays.
 - `exec(step)` calls `do_<step.do>`; unknown actions or missing ids only warn.
@@ -379,6 +489,7 @@ to the stage. The main stickman id is `"me"`. Any position can be `[x,y]` or an 
 | `pose` | `who`, `pose`, `at?`, `ms?` |
 | `point` / `face` | `who`, `at` |
 | `say` / `think` | `who`, `text`, `ms?` (bubble types out, then auto-hides) |
+| *placing (any of the 5 below)* | `at` = point or id, **or** `right/left/above/below/near=<id>`, **or** nothing (flows after the last thing). The engine nudges to avoid overlap. |
 | `write` | `id`, `text`, `at`, `who?`, `size?`, `color?` |
 | `text` | `id`, `text`, `at`, `size?` |
 | `token` | `id`, `text`, `at` \| `holder` \| `in` |
@@ -401,6 +512,9 @@ to the stage. The main stickman id is `"me"`. Any position can be `[x,y]` or an 
 | `remove` | `id` \| `ids` |
 | `clear`, `wait` (`ms`) | |
 | `together` | `steps: [...]` (run in parallel) |
+| `title` | `text` (scene heading; starts a fresh board) |
+| `send` | `item`, `from?`, `via?` (ids, comma-separated), `to`, `text?` |
+| `zoom` | `target`, `title?` |
 
 See `renderer/demos.js` for two complete, tested examples.
 
@@ -421,7 +535,7 @@ See `renderer/demos.js` for two complete, tested examples.
 - Performance: idle rendering drops to ~20 fps (60 fps only while animating); click
   regions are sent only when they change (rounded to 4px, regions inside the backdrop
   dropped); text widths are cached.
-- Overlay window, transparent, always on top; main stickman idles bottom-right.
+- Overlay window, transparent, always on top; main stickman idles at its home spot (bottom-right by default).
 - Engine: about 30 actions, 14 poses, walk/run, IK, carrying, throwing and catching,
   boxes holding values, self-drawing shapes, typing text, speech bubbles, spawn/despawn
   poofs.
@@ -434,8 +548,16 @@ See `renderer/demos.js` for two complete, tested examples.
   { visibleOnFullScreen: true })` then `setAlwaysOnTop(true, 'screen-saver')`; window
   refits on `display-metrics-changed`. **Don't use `type: 'panel'`:** with this
   transparent window it made the overlay invisible everywhere.
+- **Session 2, verified with frame captures only (not yet by a human):** auto-layout on
+  the cached vaccine script and a stress script; Haiku and Opus lessons (Simple and
+  Deep) for "how the internet works" rendered end to end with title/send/zoom, auto-clear
+  and scene memory; all 4 demos still play; drag-to-fly via `SHOT_DRAG` (fly pose when
+  fast, float when slow, lands and stands, flies to the lesson and back to the same spot);
+  default corner home still works.
 
 ### Not yet verified
+- **Everything from session 2 by a human on the real desktop**: menu items (Simple/Deep,
+  Go deeper, Best), real mouse dragging, the saved home after restarting the app.
 - **Tapping the stickman to explain the current selection** and **drag-and-drop onto it**,
   by a human on a real desktop (both are wired up; the automated test used SHOT_EXPLAIN).
 - **Real click-through on GNOME** (setShape under XWayland): whether clicks pass to
@@ -449,12 +571,19 @@ See `renderer/demos.js` for two complete, tested examples.
   tokens first (first line 5–9 s) despite the "don't deliberate" line. Ideas: a stronger
   instruction placed in the user message, a short prefill-style first line we emit
   ourselves, or the Claude API with thinking disabled (once there's an API provider).
-- Claude's coordinates can still overlap things (e.g. a bubble over a label). Auto-layout
-  is the next big step (Claude gives relations like "near", "left of"; the engine places).
+- Auto-layout (§3.8c) stops overlaps when things are placed, but arrows can still cross
+  things when no bend avoids them, and moving things aren't checked.
+- **Haiku vs Opus:** Haiku ignores `clear`/`zoom` and sometimes refers to things it never
+  created or invents actors (one script used `asta`, the username: see §0 next steps).
+  The engine absorbs most of it, but Opus lessons are clearly better. Idea: default to
+  Best when the user picks Deep.
+- Deep lessons take ~2 minutes to play; there's no pause/skip-scene control yet.
+- Dragging uses the stage scale; with multiple monitors the home spot is only on the
+  primary display's work area.
 - Actors can walk on top of boxes (no avoidance); fine for now.
 - There's no "stage" for actors to stand on other than their own y. That's
   intentionally a free 2.5D floor.
-- Animation polish to do: squash-and-stretch on landing, anticipation before walks,
+- Animation polish to do: anticipation before walks,
   smear frames on fast throws, facial expressions (eyes/mouth), sitting pose, more icons.
 
 ---
@@ -462,7 +591,11 @@ See `renderer/demos.js` for two complete, tested examples.
 ## 6. Roadmap: continue from here
 
 ### Step 1: AI brain: DONE (Claude). Ask box: DONE. Remaining polish:
-- **Auto-layout + overlap avoidance (next):** relations instead of raw coordinates.
+- ~~Auto-layout + overlap avoidance~~: done (§3.8c). Possible later: real arrow routing.
+- ~~Kid-level scenes, Deep mode, Go deeper, Opus tier~~: done (§3.8d).
+- ~~Drag to fly, home spot~~: done (§3.8e).
+- Lesson controls: pause, replay, skip to next scene (useful for long Deep lessons).
+- "Go deeper on *this part*": click a thing in the finished picture to zoom into it.
 - More verbs/poses as `missing.jsonl` shows demand; a pose editor for nicer moves.
 - Remember the last few lessons, with a replay button.
 - When the screen has no text selection, offer a screenshot: `desktopCapturer`
@@ -546,7 +679,20 @@ npm run shot         # auto-play both demos and save PNG frames to ./shots
                      # env: SHOT_DIR, SHOT_EVERY (ms, default 1500), SHOT_TOTAL (ms, default 30000)
 SHOT_EXPLAIN="https://…" npm run shot   # live end-to-end test: explain a URL, file path or text
                                        # (uses real Claude tokens; the 2nd run hits the cache)
+SHOT_SCRIPT=<file> npm run shot        # replay a script file (one line per action), no Claude call
+SHOT_DEMO=hunter npm run shot          # play one demo: dns | recursion | hunter | case
+SHOT_ASK="question" npm run shot       # type a question into the ask box and submit (real tokens)
+SHOT_DRAG=1 npm run shot               # simulate a drag into the air, drop, DNS demo, fly home
 ```
+- Test runs open a real overlay on the desktop: if someone moves the mouse over it, it
+  reacts (a "mystery" drag in a capture was the owner's real mouse). Test runs never
+  save the home spot.
+- **Comparing models without the app:** call `runClaude()` from `brain/claude.js` with
+  `SYSTEM_PROMPT` and `buildUserMessage({ …, depth })` from a scratch script, save the
+  text, then replay it with `SHOT_SCRIPT`. This is how §3.8d was measured.
+- **Deleting capture folders:** never `rm -rf $DIR/$NAME` with unchecked variables (the
+  owner flagged this). Check the base dir is the expected one, the name is a plain word
+  (`^[a-z0-9_-]+$`), and the resolved path is directly inside the base before deleting.
 - **Checking animations without watching:** run `npm run shot`, then composite the
   transparent frames onto a coloured background and tile them into a contact sheet
   (PIL is available in `myenv`). Look at the sheet. This is how the demos were verified.
@@ -566,9 +712,18 @@ SHOT_EXPLAIN="https://…" npm run shot   # live end-to-end test: explain a URL,
 
 ---
 
-## 8. History
-- **2026-11-27:** Research, design decisions and the first engine + two demos built
-  (Claude Code session, Opus 5.5).
+## 8. History (newest first)
+- **2026-11-27 (session 2, evening):** Owner: "if I move the stickman it should fly; after
+  a lesson it should fly back to where I dragged it, not the bottom". Built §3.8e and a
+  proper superman `fly` pose (old one had arms straight up, legs hanging). Owner then:
+  "it keeps floating, I don't want that": now it lands and stands at the drop spot.
+- **2026-11-27 (session 2, later):** Compared Haiku vs Opus 5.5 (low). Owner wanted
+  lessons a 10-year-old understands plus a deep mode. Built §3.8d: prompt v8→v9,
+  title/send/zoom, scene memory, Simple/Deep + Go deeper + Opus tier, engine fixes.
+- **2026-11-27 (session 2):** Built auto-layout (§3.8c): `layout.js`, relations
+  (`right=` …), arrow bend/label choice, bubble placement with side tails, prompt v7.
+  Verified with frame captures: the cached vaccine script, a stress script (same-spot
+  texts, unpositioned boxes in a row, arrows arcing over boxes), and all 4 demos.
 - **2026-11-27 (night):** Owner tested it for real: ask-box crash (clipboard Promise), stale
   selection, bird drawn as a stickman, gun near the wrong stickman, vaccine drawn
   outside the board. All fixed (see §0 test log). Prompt now v6. Owner then asked to
@@ -585,3 +740,5 @@ SHOT_EXPLAIN="https://…" npm run shot   # live end-to-end test: explain a URL,
   performance work. Owner chose **Claude only**; Codex was dropped for now. The old contents of this folder (an unrelated
   "Ground Truth" Python project) were deleted at the owner's request; only `myenv/` was
   kept.
+- **2026-11-27:** Research, design decisions and the first engine + two demos built
+  (Claude Code session, Opus 5.5).

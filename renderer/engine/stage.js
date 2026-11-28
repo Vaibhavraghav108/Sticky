@@ -70,7 +70,8 @@ export class Stage {
   busy() {
     if (this.clock.tweens.size || this.effects.length || this.bubbles.size || this.backdrop.alpha > 0) return true;
     for (const p of this.props.values()) if (p.alive) return true;
-    for (const a of this.actors.values()) if (a.moving || a.pose !== 'stand' || Math.abs(a.facingVis - a.facing) > 0.01) return true;
+    // Standing or hovering at home is "idle" (a hovering bob at ~20 fps looks fine).
+    for (const a of this.actors.values()) if (a.moving || (a.pose !== 'stand' && a.pose !== 'float') || Math.abs(a.facingVis - a.facing) > 0.01) return true;
     return false;
   }
 

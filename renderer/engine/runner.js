@@ -6,9 +6,10 @@
 
 import { ease, lerp } from './clock.js';
 import { Stickman, POSES } from './stickman.js';
-import { Label, Box, Icon, Arrow, Mark, Bubble, Poof, Measure, Doodle, Flash, Projectile, Burst, Exclaim, ICON_KINDS } from './props.js';
+import { Label, Title, Box, Icon, Arrow, Mark, Bubble, Poof, Measure, Doodle, Flash, Projectile, Burst, Exclaim, ICON_KINDS } from './props.js';
 import { findIcon, iconPolylines, FLAPPERS } from './iconlib.js';
 import { ACCENTS, measure } from './sketch.js';
+import { obstacles, findSpot, besidePoint, readPlacement, bubbleOffset, polyRects, cost } from './layout.js';
 
 const NAMED_COLORS = {
   blue: ACCENTS[0], orange: ACCENTS[1], green: ACCENTS[2], purple: ACCENTS[3], red: ACCENTS[4], teal: ACCENTS[5],
@@ -25,6 +26,22 @@ const NON_HUMAN = new Set(('bird eagle crow sparrow pigeon duck parrot hawk dove
   'car bus truck train plane airplane jet helicopter rocket ship boat bike bicycle motorcycle drone ball balloon ' +
   'tree flower plant house home building tower bridge sun moon star cloud rain storm fire rock stone apple').split(' '));
 const SIZE_WORDS = { tiny: 0.5, small: 0.7, medium: 1, normal: 1, big: 1.35, large: 1.4, huge: 1.8 };
+// Short ids Claude uses for data cards it forgot to create (fly id=pk1) → readable text.
+const CARD_WORDS = { pk: 'packet', pkt: 'packet', msg: 'message', req: 'request', res: 'response', resp: 'response', ans: 'answer', val: 'value', sig: 'signal', tok: 'token' };
+const cardText = (id) => {
+  const m = String(id || 'data').match(/^([a-z]+)[_-]?(\d*)$/i);
+  if (!m) return String(id).replace(/[_-]+/g, ' ');
+  const word = CARD_WORDS[m[1].toLowerCase()] || m[1];
+  return m[2] ? `${word} ${m[2]}` : word;
+};
+// A list of ids or points: "a,b,c" | "a b c" | "x,y x,y" | ["a","b"].
+const refList = (v) => {
+  if (v == null || v === '') return [];
+  if (Array.isArray(v)) return typeof v[0] === 'number' ? [v] : v;
+  const s = String(v).trim();
+  if (/[a-z]/i.test(s)) return s.split(/[\s,;]+/).filter(Boolean);
+  return s.split(/[\s;]+/).filter(Boolean).map((t) => t.split(',').map(Number));
+};
 
 // Pose names Claude may invent → the closest real pose.
 const POSE_ALIASES = {
@@ -43,6 +60,42 @@ export class Runner {
     this.colorIdx = 0;
     this.autoId = 0;
     this.onMissing = null; // (type, name) → report things the engine lacks
+    // Scene memory: things cleared off the board, by id. If a later scene refers to
+    // one, it pops back in, so scripts that assume an old scene is still there work.
+    this.offstage = new Map();
+    // Where "me" lives between lessons: { pt: [x, y] in stage units, air: hovering? }.
+    // The app replaces this with the spot the user dragged the stickman to.
+    this.homeSpot = () => ({ pt: stage.homePoint(), air: false });
+  }
+
+  restPose() { return this.homeSpot().air ? 'float' : 'stand'; }
+
+  // Fly to a spot (feet position): take off, swoop in an arc, then land or hover.
+  async flyTo(a, dest, { land = true } = {}) {
+    const [x0, y0] = [a.x, a.y];
+    const d = Math.hypot(dest[0] - x0, dest[1] - y0);
+    if (d < 3) { a.setPose(land ? 'stand' : 'float'); return; }
+    a.bodyRot = 0;
+    a.yOff = 0;
+    if (a.pose !== 'float' && a.pose !== 'fly') {
+      a.setPose('crouch'); // take-off squat
+      await this.clock.wait(110);
+    }
+    a.face(dest[0]);
+    a.setPose('fly');
+    a.moving = false;
+    const arc = Math.min(110, 30 + d * 0.18);
+    await this.clock.tween(Math.max(500, (d / 650) * 1000), (k) => {
+      a.x = lerp(x0, dest[0], k);
+      a.y = lerp(y0, dest[1], k) - arc * 4 * k * (1 - k);
+    }, ease.inOut);
+    if (land) {
+      a.setPose('crouch'); // soft landing
+      await this.clock.wait(140);
+      a.setPose('stand');
+    } else {
+      a.setPose('float');
+    }
   }
 
   get main() { return this.stage.actors.get('me'); }
@@ -118,10 +171,8 @@ export class Runner {
 
   showThinking(a) {
     const b = new Bubble(a, 'Hmm, let me see...');
-    b.layout(this.stage.wrap);
+    this.showBubble(a, b);
     b.shown = b.text.length;
-    a.bubble = b;
-    this.stage.bubbles.add(b);
     a.setPose('think');
     return b;
   }
@@ -137,9 +188,7 @@ export class Runner {
     if (this.playing) return;
     const me = this.main;
     const b = new Bubble(me, text);
-    b.layout(this.stage.wrap);
-    me.bubble = b;
-    this.stage.bubbles.add(b);
+    this.showBubble(me, b);
     me.setPose(pose);
     const len = text.length;
     await this.clock.tween(len * 22, (t) => { b.shown = t * len; }, ease.linear);
@@ -147,7 +196,7 @@ export class Runner {
     await this.clock.tween(160, (t) => { b.alpha = 1 - t; });
     this.stage.bubbles.delete(b);
     if (me.bubble === b) me.bubble = null;
-    me.setPose('stand');
+    me.setPose(this.restPose());
   }
 
   async stop() {
@@ -175,13 +224,60 @@ export class Runner {
 
   // ------------------------------------------------------------------ helpers
   actor(id) {
-    const a = this.stage.actors.get(id || 'me');
-    if (!a) console.warn('no actor', id);
+    const a = this.stage.actors.get(id || 'me') || this.revive(id);
+    if (!a || a.kind !== 'actor') { console.warn('no actor', id); return null; }
     return a;
   }
 
   thing(ref) {
-    return typeof ref === 'string' ? this.stage.get(ref) : null;
+    if (typeof ref !== 'string') return null;
+    return this.stage.get(ref) || this.revive(ref);
+  }
+
+  // Bring back something from an earlier scene (see `offstage`).
+  revive(id) {
+    const t = id && this.offstage.get(id);
+    if (!t) return null;
+    this.offstage.delete(id);
+    if (t.kind === 'actor') {
+      t.alpha = 1; t.scale = 0; t.held = null; t.bubble = null;
+      t.reach.a = null; t.reach.b = null;
+      [t.x, t.y] = this.freeActorSpot([t.x, t.y]);
+      this.stage.addActor(t);
+      this.stage.effects.push(new Poof(t.x, t.y - 58, t.color, 30));
+      this.clock.tween(320, (k) => { t.scale = k; }, ease.backOut);
+      return t;
+    }
+    t.holder = null; t.alpha = 0; t.progress = 1; t.alive = false;
+    if (t.kind === 'icon') t.scale = 1;
+    if (t.kind === 'box') t.items = [];
+    this.place(t, { at: [t.x, t.y] });
+    this.stage.addProp(t);
+    this.clock.tween(250, (k) => { t.alpha = k; });
+    return t;
+  }
+
+  // Clear the board but remember the things (icons, boxes, cards, helpers) so a
+  // later scene can bring them back by id. Arrows, marks and titles just go.
+  async clearBoard({ keep = [] } = {}) {
+    const me = this.main;
+    const keepSet = new Set(keep);
+    this.lastPlaced = null;
+    this.titleProp = null;
+    this.zoomFrame = null;
+    if (!keepSet.has(me.held)) me.held = null;
+    this.clearReach(me);
+    const props = [...this.stage.props.values()].filter((p) => !keepSet.has(p));
+    const actors = [...this.stage.actors.values()].filter((a) => a !== me && !keepSet.has(a));
+    for (const p of props) {
+      if (['icon', 'box', 'label'].includes(p.kind) && !p.noBlock && p.id) this.offstage.set(p.id, p);
+    }
+    for (const a of actors) this.offstage.set(a.id, a);
+    await Promise.all([
+      ...props.map((p) => this.fadeRemove(p)),
+      ...actors.map((a) => this.do_despawn({ id: a.id })),
+    ]);
+    for (const p of props) { p.holder = null; p.alpha = 1; }
   }
 
   // Centre of a thing, or a literal [x, y].
@@ -190,7 +286,7 @@ export class Runner {
     const t = this.thing(ref);
     if (!t) return null;
     if (t.kind === 'actor') return [t.x, t.y - 58];
-    const b = t.bounds();
+    const b = t.bodyBounds ? t.bodyBounds() : t.bounds();
     return [b.x + b.w / 2, b.y + b.h / 2];
   }
 
@@ -199,7 +295,7 @@ export class Runner {
     const c = this.point(ref);
     const t = this.thing(ref);
     if (!t) return c;
-    const b = t.bounds();
+    const b = t.bodyBounds ? t.bodyBounds() : t.bounds();
     const dx = toward[0] - c[0], dy = toward[1] - c[1];
     const sx = dx ? (b.w / 2 + gap) / Math.abs(dx) : Infinity;
     const sy = dy ? (b.h / 2 + gap) / Math.abs(dy) : Infinity;
@@ -219,6 +315,87 @@ export class Runner {
     const b = t.bounds();
     const side = actor.x <= b.x + b.w / 2 ? -1 : 1;
     return [side < 0 ? b.x - 24 : b.x + b.w + 24, b.y + b.h + 4];
+  }
+
+  // ---- auto-layout (see layout.js) ----
+  // Put a new prop where the step wants it (at=x,y | at=id | right=id | above=id
+  // | near=id ...) or, with no position, after the last placed thing; then move it
+  // to the nearest spot where it doesn't overlap anything already on stage.
+  place(p, step) {
+    const pl = readPlacement(step);
+    const s0 = p.scale;
+    p.scale = 1;
+    p.x = 0; p.y = 0;
+    const b = p.bounds();
+    p.scale = s0;
+    const off = [b.x + b.w / 2, b.y + b.h / 2]; // bounds centre relative to (x, y)
+    let want = null, bias = null;
+    if (pl.rel) {
+      const ref = this.thing(pl.ref);
+      if (ref) ({ pt: want, bias } = besidePoint(ref.bounds(), pl.rel, b.w, b.h));
+      else console.warn('place: no such thing', pl.ref);
+    } else if (pl.at != null) {
+      const c = this.point(pl.at);
+      if (c) want = Array.isArray(pl.at) ? [c[0] + off[0], c[1] + off[1]] : c;
+    }
+    if (!want) {
+      // Flow: to the right of the last thing placed, else top-left of the board.
+      const last = this.lastPlaced && this.stage.props.get(this.lastPlaced.id) === this.lastPlaced ? this.lastPlaced : null;
+      if (last) {
+        const lb = last.bounds();
+        ({ pt: want, bias } = besidePoint(lb, 'right', b.w, b.h));
+        // No room on the right: wrap to a new row, like text (inside the zoom frame if any).
+        const zf = this.zoomFrame;
+        const right = zf ? zf.x + zf.w - 15 : 970, left = zf ? zf.x + 30 : 80;
+        if (want[0] + b.w / 2 > right) { want = [left + b.w / 2, lb.y + lb.h + 40 + b.h / 2]; bias = [1, 0]; }
+      } else if (this.zoomFrame) want = [this.zoomFrame.x + 40 + b.w / 2, this.zoomFrame.y + 45 + b.h / 2];
+      else want = [300, 150];
+    }
+    const c = findSpot(want, b.w, b.h, obstacles(this.stage, { exclude: [p, p.id] }), { bias });
+    p.x = c[0] - off[0];
+    p.y = c[1] - off[1];
+    this.lastPlaced = p;
+    return [p.x, p.y];
+  }
+
+  // Show a bubble where it covers the least (props, other actors, other bubbles).
+  showBubble(a, b) {
+    b.layout(this.stage.wrap);
+    const obs = obstacles(this.stage, { exclude: [a, b, a.bubble], bubbles: true });
+    b.offset = bubbleOffset(b.bw, b.bh, (off) => { b.offset = off; return b.bounds(); }, obs);
+    a.bubble = b;
+    this.stage.bubbles.add(b);
+  }
+
+  // A floor spot for a new stickman that isn't on top of another one.
+  freeActorSpot([x, y]) {
+    const others = [...this.stage.actors.values()];
+    for (const dx of [0, 80, -80, 160, -160, 240, -240]) {
+      const nx = Math.max(40, Math.min(960, x + dx));
+      if (others.every((o) => Math.abs(o.x - nx) > 60 || Math.abs(o.y - y) > 50)) return [nx, y];
+    }
+    return [x, y];
+  }
+
+  // A loose card that came to rest on top of something slides to the nearest free spot,
+  // so cards that land in the same place (three packets at a server) spread out.
+  async settle(p) {
+    if (!p || p.kind !== 'label' || p.holder || this.stage.props.get(p.id) !== p) return;
+    for (const b of this.stage.props.values()) if (b.items?.includes(p)) return;
+    const b = p.bounds();
+    const obs = obstacles(this.stage, { exclude: [p, p.id] });
+    if (!cost(b, obs, 6)) return;
+    const c = findSpot([b.x + b.w / 2, b.y + b.h / 2], b.w, b.h, obs, { maxR: 200 });
+    const [x0, y0] = [p.x, p.y], dx = c[0] - (b.x + b.w / 2), dy = c[1] - (b.y + b.h / 2);
+    await this.clock.tween(220, (k) => { p.x = x0 + dx * k; p.y = y0 + dy * k; }, ease.out);
+  }
+
+  // A quick "bump" on something data passes through, so the eye follows the flow.
+  pulse(t) {
+    if (!t) return null;
+    if (t.kind === 'actor') return this.clock.tween(240, (k) => { t.yOff = -10 * Math.sin(k * Math.PI); });
+    const s0 = t.scale || 1;
+    return this.clock.tween(280, (k) => { t.scale = s0 * (1 + 0.14 * Math.sin(k * Math.PI)); });
   }
 
   color(c) {
@@ -318,7 +495,7 @@ export class Runner {
     const me = this.main;
     await Promise.all([
       this.clock.tween(350, (t) => { stage.backdrop.alpha = t; }),
-      this.walkTo(me, LESSON_START, { run: true }),
+      this.flyTo(me, LESSON_START, { land: true }),
     ]);
     me.face(me.x + 10);
     me.setPose('stand');
@@ -327,6 +504,10 @@ export class Runner {
   async endLesson() {
     const { stage } = this;
     const me = this.main;
+    this.lastPlaced = null;
+    this.titleProp = null;
+    this.zoomFrame = null;
+    this.offstage.clear();
     for (const b of stage.bubbles) b.alpha = 0;
     stage.bubbles.clear();
     for (const a of stage.actors.values()) a.held = null;
@@ -340,29 +521,34 @@ export class Runner {
     ]);
     me.yOff = 0;
     me.bodyRot = 0;
+    // Fly back to the spot the user chose (or the default corner).
+    const home = this.homeSpot();
     await Promise.all([
       this.clock.tween(400, (t) => { stage.backdrop.alpha = 1 - t; }),
-      this.walkTo(me, stage.homePoint(), { run: true }),
+      this.flyTo(me, home.pt, { land: !home.air }),
     ]);
     me.face(me.x - 10);
+    me.setPose(this.restPose());
   }
 
   // ================================================================= ACTIONS
   // Actors -----------------------------------------------------------------
 
-  async do_spawn({ id, at, to, color, label }) {
+  async do_spawn(step) {
+    const { id, at, to, color, label } = step;
     if (!id || this.stage.actors.has(id)) return;
+    this.offstage.delete(id);
     const noun = String(label || id).toLowerCase().replace(/[^a-z ]/g, '').trim().split(' ').pop();
     const nounS = noun.endsWith('s') ? noun.slice(0, -1) : noun;
     if (NON_HUMAN.has(noun) || NON_HUMAN.has(nounS)) {
-      await this.do_icon({ id, kind: noun, at, label: label && label.toLowerCase() !== noun ? label : '', color });
+      await this.do_icon({ ...step, id, kind: noun, label: label && label.toLowerCase() !== noun ? label : '', color });
       if (to) await this.do_fly({ id, path: [this.point(to)] });
       return;
     }
     let start = this.point(at) || [500, 500];
     const src = this.thing(at);
     if (src?.kind === 'actor') start = [src.x + src.facing * 30, src.y];
-    else if (Array.isArray(at)) start = clampPt(at);
+    else if (Array.isArray(at)) start = this.freeActorSpot(clampPt(at));
     const a = new Stickman({ id, x: start[0], y: start[1], color: this.color(color), label: label || '' });
     a.scale = 0;
     this.stage.addActor(a);
@@ -450,9 +636,7 @@ export class Runner {
     if (!a || !text) return;
     if (a.bubble) this.stage.bubbles.delete(a.bubble);
     const b = new Bubble(a, text);
-    b.layout(this.stage.wrap);
-    a.bubble = b;
-    this.stage.bubbles.add(b);
+    this.showBubble(a, b);
     const prevPose = a.pose;
     const autoPose = pose || (a.pose === 'stand' && !a.held ? 'explain' : null);
     if (autoPose) { this.clearReach(a); a.setPose(autoPose); }
@@ -471,11 +655,15 @@ export class Runner {
 
   // Write text on stage letter by letter; if `who` is given, the stickman
   // walks over and its hand follows the pen.
-  async do_write({ who, id, text, at, size, color }) {
-    id = id || `t${this.autoId++}`;
-    const p = this.point(at) || [500, 300];
-    const lbl = new Label({ id, text, x: p[0], y: p[1], size, color: color && this.color(color) });
+  async do_write(step) {
+    const { who, text, size, color } = step;
+    const id = step.id || `t${this.autoId++}`;
+    const lbl = new Label({ id, text, size, color: color && this.color(color) });
+    const p = this.place(lbl, step);
     lbl.shown = 0;
+    // Added now (not drawn yet) so the spot is reserved while the writer walks over.
+    lbl.pending = true;
+    this.stage.addProp(lbl);
     const a = who ? this.actor(who) : null;
     if (a) {
       const w = measure(lbl.text, lbl.size);
@@ -483,7 +671,7 @@ export class Runner {
       a.face(p[0] + 1000);
       a.setPose('write');
     }
-    this.stage.addProp(lbl);
+    lbl.pending = false;
     const len = lbl.text.length;
     await this.clock.tween(len * 55 + 150, (t) => {
       lbl.shown = t * len;
@@ -496,32 +684,43 @@ export class Runner {
     if (a) { a.reach.a = null; a.setPose('stand'); }
   }
 
-  async do_text({ id, text, at, size, color }) {
-    const p = this.point(at) || [500, 300];
-    const lbl = this.stage.addProp(new Label({ id: id || `t${this.autoId++}`, text, x: p[0], y: p[1], size, color: color && this.color(color) }));
+  async do_text(step) {
+    const { id, text, size, color } = step;
+    const lbl = new Label({ id: id || `t${this.autoId++}`, text, size, color: color && this.color(color) });
+    this.place(lbl, step);
+    this.stage.addProp(lbl);
     await this.popIn(lbl);
   }
 
   // A value card. `holder` puts it straight into someone's hands; `in` drops it in a box.
-  async do_token({ id, text, at, holder, in: inBox, color }) {
-    id = id || `k${this.autoId++}`;
-    const p = this.point(at || holder || inBox) || [500, 300];
-    const tok = this.stage.addProp(new Label({ id, text, x: p[0], y: p[1], chip: true, color: color && this.color(color) }));
-    const a = holder && this.actor(holder);
+  async do_token(step) {
+    const { text, holder, in: inBox, color } = step;
+    const id = step.id || `k${this.autoId++}`;
+    // holder= a thing that isn't a person (holder=laptop): put the card next to it.
+    if (holder && !this.stage.actors.has(holder) && this.thing(holder)) step = { ...step, near: holder, holder: undefined };
+    const p = this.point(step.holder || inBox) || [500, 300];
+    const tok = new Label({ id, text, x: p[0], y: p[1], chip: true, color: color && this.color(color) });
+    const a = step.holder && this.actor(step.holder);
+    const box = inBox && this.thing(inBox);
+    if (!a && box?.kind !== 'box') this.place(tok, step);
+    this.stage.addProp(tok);
     if (a) {
-      if (a.held) a.held.holder = null;
+      // A new card replaces the one in hand (the question is used up, the answer appears).
+      if (a.held && !a.held.aims) { const old = a.held; old.holder = null; this.fadeRemove(old, 180); }
       a.held = tok; tok.holder = a; tok.scale = 0.85;
       this.stage.effects.push(new Poof(p[0], p[1], a.color, 16));
       return;
     }
-    const box = inBox && this.thing(inBox);
     if (box?.kind === 'box') this.putInBox(box, tok);
     await this.popIn(tok);
+    if (box?.kind === 'box') this.arrangeBox(box); // popIn reset the card's size
   }
 
-  async do_box({ id, at, w, h, label, value, who, color }) {
-    const p = this.point(at) || [500, 300];
-    const box = this.stage.addProp(new Box({ id: id || `b${this.autoId++}`, x: p[0], y: p[1], w, h, label, value, color: color && this.color(color) }));
+  async do_box(step) {
+    const { id, w, h, label, value, who, color } = step;
+    const box = new Box({ id: id || `b${this.autoId++}`, w, h, label, value, color: color && this.color(color) });
+    const p = this.place(box, step);
+    this.stage.addProp(box);
     box.progress = 0;
     const a = who && this.actor(who);
     if (a) { a.setPose('point'); a.face(p[0]); await this.reachTo(a, p, 150); }
@@ -531,7 +730,8 @@ export class Runner {
 
   // Any noun works: our own icons first, then the 4,600-icon library; if nothing
   // matches, a labelled box stands in (and the miss is logged so we can add it).
-  async do_icon({ id, kind, at, label, who, color, holder, size }) {
+  async do_icon(step) {
+    let { id, kind, at, label, who, color, holder, size } = step;
     id = id || `i${this.autoId++}`;
     // An object placed *at* a stickman goes into their hand.
     if (!holder && typeof at === 'string' && this.stage.actors.has(at)) holder = at;
@@ -541,7 +741,7 @@ export class Runner {
     if (size > 4) size /= 80;
     size = Math.max(0.35, Math.min(2.2, size));
     const owner = holder && this.actor(holder);
-    const p = owner ? [owner.x, owner.y - 60] : this.point(at) || [500, 300];
+    let p = owner ? [owner.x, owner.y - 60] : [500, 300];
     const spec = { id, kind, x: p[0], y: p[1], label, size, color: color && this.color(color) };
     if (!ICON_KINDS.includes(kind)) {
       const found = findIcon(kind);
@@ -549,10 +749,12 @@ export class Runner {
       else {
         this.onMissing?.('icon', kind);
         const text = label || String(kind || '?');
-        return this.do_box({ id, at: p, label: '', value: text, w: Math.max(80, measure(text, 24) + 30), h: 56, who, color });
+        return this.do_box({ ...step, id, label: '', value: text, w: Math.max(80, measure(text, 24) + 30), h: 56 });
       }
     }
-    const ic = this.stage.addProp(new Icon(spec));
+    const ic = new Icon(spec);
+    if (!owner) p = this.place(ic, step);
+    this.stage.addProp(ic);
     // A bird (or butterfly…) placed in the sky stays alive: it flaps and bobs.
     if (FLAPPERS.has(ic.icon) && p[1] < 430 && !owner) ic.alive = true;
     if (owner) {
@@ -571,7 +773,37 @@ export class Runner {
     const c0 = this.point(from), c1 = this.point(to);
     if (!c0 || !c1) return;
     const p0 = this.edgePoint(from, c1), p1 = this.edgePoint(to, c0);
-    const ar = this.stage.addProp(new Arrow({ id: id || `a${this.autoId++}`, from: p0, to: p1, label, bend, dashed, color: color && this.color(color) }));
+    id = id || `a${this.autoId++}`;
+    const make = (b) => new Arrow({ id, from: p0, to: p1, label, bend: b, dashed, color: color && this.color(color) });
+    // Auto-layout: bend the side that crosses fewer things, and put the label
+    // in a free spot along the line.
+    const obs = obstacles(this.stage, { exclude: [id, from, to] });
+    const crossing = (a) => polyRects(a.pts.slice(3, -3), 6).reduce((s, r) => s + cost(r, obs, 2), 0);
+    let ar;
+    if (bend != null) ar = make(Math.max(-0.7, Math.min(0.7, Number(bend) || 0)));
+    else {
+      const opts = [0.15, -0.15, 0.3, -0.3, 0.5, -0.5, 0.7, -0.7].map((b) => {
+        const a = make(b);
+        return { a, c: crossing(a) + Math.abs(b) * 400 };
+      });
+      ar = opts.reduce((m, o) => (o.c < m.c ? o : m)).a;
+    }
+    if (label) {
+      const [w, h] = ar.labelSize();
+      const own = polyRects(ar.pts, 7).map((r) => ({ rect: r, weight: 1 }));
+      let best = null, bestS = Infinity;
+      for (const t of [0.5, 0.4, 0.6, 0.3, 0.7, 0.22, 0.78]) {
+        const { p, n } = ar.at(t);
+        const d = Math.abs(n[0]) * (w / 2) + Math.abs(n[1]) * (h / 2) + 5;
+        for (const side of [1, -1]) {
+          const c = [p[0] + n[0] * d * side, p[1] + n[1] * d * side];
+          const s = cost(ar.labelRect(c), [...obs, ...own], 3) * 4 + Math.abs(t - 0.5) * 120 + (side < 0 ? 6 : 0);
+          if (s < bestS) { bestS = s; best = c; }
+        }
+      }
+      ar.labelPos = best;
+    }
+    this.stage.addProp(ar);
     ar.progress = 0;
     await this.clock.tween(300 + Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) * 0.9, (t) => { ar.progress = t; }, ease.inOut);
   }
@@ -604,6 +836,7 @@ export class Runner {
     if (!t || !p || t.kind === 'actor') return;
     const [x0, y0] = [t.x, t.y];
     await this.clock.tween(ms ?? 500, (k) => { t.x = lerp(x0, p[0], k); t.y = lerp(y0, p[1], k); });
+    await this.settle(t);
   }
 
   async do_remove({ id, ids }) {
@@ -613,19 +846,13 @@ export class Runner {
       const p = this.stage.props.get(i);
       if (!p) return null;
       if (p.holder) { p.holder.held = null; this.clearReach(p.holder); p.holder = null; }
-      for (const b of this.stage.props.values()) if (b.content === p) b.content = null;
+      for (const b of this.stage.props.values()) if (b.items?.includes(p)) { b.items = b.items.filter((x) => x !== p); this.arrangeBox(b); }
       return this.fadeRemove(p);
     }));
   }
 
   async do_clear() {
-    const me = this.main;
-    me.held = null;
-    this.clearReach(me);
-    await Promise.all([
-      ...[...this.stage.props.values()].map((p) => this.fadeRemove(p)),
-      ...[...this.stage.actors.values()].filter((a) => a !== me).map((a) => this.do_despawn({ id: a.id })),
-    ]);
+    await this.clearBoard();
   }
 
   async do_wait({ ms }) { await this.clock.wait(ms ?? 500); }
@@ -735,10 +962,17 @@ export class Runner {
   }
 
   // Move anything along a smooth path. path="x,y x,y ..." (or to=). Birds flap.
-  async do_fly({ id, who, path, to, ms }) {
-    const t = this.thing(id || who);
+  async do_fly({ id, who, path, to, ms, text }) {
+    let t = this.thing(id || who);
+    let route = this.points(path ?? to);
+    if (!t && id && route.length) {
+      // Claude flew something it never created (fly id=pk1): make a card for it.
+      t = this.stage.addProp(new Label({ id, text: text || cardText(id), x: route[0][0], y: route[0][1], chip: true }));
+      await this.popIn(t, 220);
+      route = route.slice(1);
+    }
     if (!t) return;
-    const pts = [[t.x, t.kind === 'actor' ? t.y : t.y], ...this.points(path ?? to)];
+    const pts = [[t.x, t.y], ...route];
     if (pts.length < 2) return;
     // Catmull-Rom spline through the points, sampled with arc length.
     const P = (i) => pts[Math.max(0, Math.min(pts.length - 1, i))];
@@ -778,6 +1012,7 @@ export class Runner {
     if (flaps && t.y < 430) t.alive = true;
     else t.alive = wasAlive && t.y < 430;
     if (isActor) t.setPose('stand');
+    else await this.settle(t);
   }
 
   // Distance ruler between two things: measure from=A to=B text="about 5 m"
@@ -833,6 +1068,129 @@ export class Runner {
     await this.clock.wait(Math.min(ms ?? 300, 300));
   }
 
+  // Scenes -------------------------------------------------------------------
+
+  // Scene heading at the top: title text="1. Find the address". Replaces the last one.
+  async do_title({ text, id }) {
+    if (!text) return;
+    // A new title starts a new scene on a fresh board, even if the script forgot
+    // to clear (Haiku never does). Things it needs again come back by id (revive).
+    const old = this.titleProp && this.stage.props.get(this.titleProp.id) === this.titleProp ? this.titleProp : null;
+    const used = [...this.stage.props.values()].some((p) => p !== old && p.alpha > 0.05)
+      || [...this.stage.actors.values()].some((a) => a !== this.main);
+    if (used && !this.inZoom) await this.clearBoard();
+    else if (old) await this.fadeRemove(old, 200);
+    const t = new Title({ id: id || `title${this.autoId++}`, text, x: 500, y: 40 });
+    t.shown = 0;
+    this.stage.addProp(t);
+    this.titleProp = t;
+    const len = t.text.length;
+    await this.clock.tween(250 + len * 28, (k) => { t.shown = k * len; }, ease.linear);
+    await this.clock.tween(300, (k) => { t.underT = k; }, ease.out);
+  }
+
+  // Data travelling through a chain: send item=pkt from=laptop via=router,isp to=server text="packet"
+  // The card hops stop to stop; each stop bumps as it passes. If the item doesn't
+  // exist yet it is created as a card (text= or a word made from its id).
+  async do_send(step) {
+    const { from, to, via, text, ms } = step;
+    const itemId = step.item || step.id || `k${this.autoId++}`;
+    let it = this.thing(itemId);
+    const stops = [...refList(from), ...refList(via), ...refList(to)];
+    const pts = stops.map((s) => this.point(s));
+    if (pts.some((p) => !p)) console.warn('send: unknown stop in', stops.join(' '));
+    const hops = stops.map((s, i) => ({ ref: s, pt: pts[i] })).filter((h) => h.pt);
+    if (!hops.length) return;
+    if (!it) {
+      const start = from != null ? hops.shift().pt : (() => { const m = this.main; return [m.x + m.facing * 30, m.y - 70]; })();
+      it = this.stage.addProp(new Label({ id: itemId, text: text || cardText(itemId), x: start[0], y: start[1], chip: true }));
+      await this.popIn(it, 220);
+    } else {
+      if (text) it.text = String(text);
+      this.takeOut(it);
+      it.holder = null;
+      if (from != null && hops.length > 1 && Math.hypot(it.x - hops[0].pt[0], it.y - hops[0].pt[1]) < 40) hops.shift();
+    }
+    it.scale = 1;
+    it.chipT = 1;
+    const speed = 380;
+    for (let i = 0; i < hops.length; i++) {
+      const h = hops[i];
+      const last = i === hops.length - 1;
+      const thing = this.thing(h.ref);
+      const dest = last && thing?.kind === 'actor' ? thing.holdPoint(it.w) : h.pt;
+      const [x0, y0] = [it.x, it.y];
+      const d = Math.hypot(dest[0] - x0, dest[1] - y0);
+      await this.clock.tween(ms ? ms / hops.length : Math.max(320, (d / speed) * 1000), (k) => {
+        it.x = lerp(x0, dest[0], k);
+        it.y = lerp(y0, dest[1], k) - Math.min(40, d * 0.12) * 4 * k * (1 - k);
+      }, ease.inOut);
+      this.pulse(thing);
+      if (!last) await this.clock.wait(140);
+    }
+    const end = this.thing(hops[hops.length - 1].ref);
+    if (end?.kind === 'actor') {
+      if (end.held && end.held !== it) { const old = end.held; old.holder = null; this.fadeRemove(old, 150); }
+      end.held = it;
+      it.holder = end;
+      it.scale = 0.85;
+    } else if (end?.kind === 'box') {
+      this.putInBox(end, it);
+    } else {
+      // Rest just below the last stop, not on top of it.
+      const b = end ? end.bounds() : null;
+      if (b) {
+        const y1 = b.y + b.h + it.h / 2 + 6, [x0, y0] = [it.x, it.y];
+        await this.clock.tween(200, (k) => { it.x = lerp(x0, b.x + b.w / 2, k); it.y = lerp(y0, y1, k); }, ease.out);
+      }
+      await this.settle(it);
+    }
+  }
+
+  // Open up a component to show what's inside: zoom target=router [title="Inside the router"]
+  // Everything else is cleared; the component shrinks to the top-left corner and a big
+  // dashed frame (with magnifier lines) becomes the new board. Place the inner parts after it.
+  async do_zoom({ target, title, text }) {
+    const t = this.thing(target);
+    if (!t) return;
+    const name = title || text || `Inside: ${t.label || cardText(target)}`;
+    const me = this.main;
+    await this.clearBoard({ keep: [t, t.held] });
+    if (me !== t) {
+      me.held = null;
+      this.clearReach(me);
+      this.walkTo(me, LESSON_START).then(() => me.face(me.x + 10)); // out of the way of the frame
+    }
+    this.titleProp = null;
+    this.lastPlaced = null;
+    const frame = { x: 200, y: 140, w: 770, h: 390 };
+    let corner;
+    if (t.kind === 'actor') {
+      await this.walkTo(t, [110, 300]);
+      t.face(600);
+      const b = t.bounds();
+      corner = [b.x + b.w, b.y + 10, b.y + b.h - 10];
+    } else {
+      t.holder = null;
+      const [x0, y0, s0] = [t.x, t.y, t.scale];
+      const dest = [95, 230];
+      await this.clock.tween(500, (k) => { t.x = lerp(x0, dest[0], k); t.y = lerp(y0, dest[1], k); t.scale = lerp(s0, 1.1, k); }, ease.inOut);
+      const b = t.bounds();
+      corner = [b.x + b.w, b.y + 6, b.y + b.h - 6];
+    }
+    const box = this.stage.addProp(new Box({ id: `zoom${this.autoId++}`, x: frame.x + frame.w / 2, y: frame.y + frame.h / 2, w: frame.w, h: frame.h, dashed: true, noBlock: true, color: '#8c959f' }));
+    const l1 = this.stage.addProp(new Doodle({ id: `zl${this.autoId++}`, points: [[corner[0] + 4, corner[1]], [frame.x, frame.y]], dashed: true, noBlock: true, color: '#8c959f' }));
+    const l2 = this.stage.addProp(new Doodle({ id: `zl${this.autoId++}`, points: [[corner[0] + 4, corner[2]], [frame.x, frame.y + frame.h]], dashed: true, noBlock: true, color: '#8c959f' }));
+    box.progress = 0; l1.progress = 0; l2.progress = 0;
+    await Promise.all([
+      this.clock.tween(600, (k) => { box.progress = k; }, ease.out),
+      this.clock.tween(400, (k) => { l1.progress = k; l2.progress = k; }, ease.out),
+      (async () => { this.inZoom = true; await this.do_title({ text: name }); this.inZoom = false; })(),
+    ]);
+    // New things flow from the frame's top-left corner.
+    this.zoomFrame = frame;
+  }
+
   async do_together({ steps }) {
     await Promise.all((steps || []).map((s) => this.exec(s)));
   }
@@ -840,16 +1198,69 @@ export class Runner {
   // Interaction ---------------------------------------------------------------
 
   putInBox(box, item) {
-    if (box.content && box.content !== item) this.fadeRemove(box.content, 200);
-    box.content = item;
-    item.x = box.x; item.y = box.y;
+    box.items = box.items.filter((x) => x !== item);
+    // A box showing a value is a variable: a new value replaces the old one.
+    // A plain container keeps everything (three packets in "your message").
+    if (box.value !== '' && box.value != null) {
+      for (const old of box.items) this.fadeRemove(old, 200);
+      box.items = [];
+    }
+    box.items.push(item);
+    if (!this.arrangeBox(box)) {
+      const old = box.items.shift();
+      this.fadeRemove(old, 200);
+      this.arrangeBox(box);
+    }
+  }
+
+  // Lay out the cards inside a box in rows, shrinking them to fit. Returns false
+  // if they can't fit even when small.
+  arrangeBox(box) {
+    const items = box.items;
+    if (!items.length) return true;
+    const pad = 8, gap = 6, W = box.bw - pad * 2, H = box.bh - pad * 2;
+    const rowsFor = (s) => {
+      const rows = [[]];
+      let x = 0;
+      for (const it of items) {
+        const w = it.w * s;
+        if (x && x + w > W) { rows.push([]); x = 0; }
+        rows[rows.length - 1].push(it);
+        x += w + gap;
+      }
+      return rows;
+    };
+    let s = 1, rows = rowsFor(1);
+    const height = (rs, k) => rs.reduce((h, r) => h + Math.max(...r.map((it) => it.h * k)), 0) + gap * (rs.length - 1);
+    while ((height(rows, s) > H || rows.some((r) => r.reduce((w, it) => w + it.w * s, 0) + gap * (r.length - 1) > W)) && s > 0.5) {
+      s -= 0.05;
+      rows = rowsFor(s);
+    }
+    const fits = height(rows, s) <= H + 1;
+    let y = box.y - height(rows, s) / 2;
+    for (const r of rows) {
+      const rh = Math.max(...r.map((it) => it.h * s));
+      let x = box.x - (r.reduce((w, it) => w + it.w * s, 0) + gap * (r.length - 1)) / 2;
+      for (const it of r) {
+        it.scale = s;
+        it.x = x + (it.w * s) / 2;
+        it.y = y + rh / 2;
+        x += it.w * s + gap;
+      }
+      y += rh + gap;
+    }
+    return fits;
   }
 
   // Taking a value out of a box leaves its answer written there (like a
   // returned value staying in the call's frame).
   takeOut(item) {
     for (const b of this.stage.props.values()) {
-      if (b.content === item) { b.content = null; if (item.text != null) b.value = item.text; }
+      if (b.items?.includes(item)) {
+        b.items = b.items.filter((x) => x !== item);
+        if (item.text != null && b.value !== '' && b.value != null) b.value = item.text;
+        this.arrangeBox(b);
+      }
     }
     if (item.holder) { item.holder.held = null; this.clearReach(item.holder); }
   }
@@ -900,6 +1311,7 @@ export class Runner {
       it.y = lerp(y0, dest[1], t) - 40 * 4 * t * (1 - t);
     }, ease.inOut);
     if (box?.kind === 'box') this.putInBox(box, it);
+    else await this.settle(it);
     a.setPose('stand');
   }
 
@@ -940,6 +1352,8 @@ export class Runner {
       target.setPose('stand');
     } else if (target?.kind === 'box') {
       this.putInBox(target, it);
+    } else {
+      await this.settle(it);
     }
     a.setPose('stand');
   }
