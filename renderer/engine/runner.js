@@ -5,8 +5,8 @@
 // wrong script from the AI never crashes the show.
 
 import { ease, lerp } from './clock.js';
-import { Stickman, POSES } from './stickman.js';
-import { Label, Title, Box, Icon, Arrow, Mark, Bubble, Poof, Measure, Doodle, Flash, Projectile, Burst, Exclaim, ICON_KINDS } from './props.js';
+import { Stickman, POSES, MOODS } from './stickman.js';
+import { Dust, Sparkle, SpeedTrail, Label, Title, Table, Box, Icon, Arrow, Mark, Bubble, Poof, Measure, Doodle, Flash, Projectile, Burst, Exclaim, ICON_KINDS } from './props.js';
 import { findIcon, iconPolylines, FLAPPERS } from './iconlib.js';
 import { ACCENTS, measure } from './sketch.js';
 import { obstacles, findSpot, besidePoint, readPlacement, bubbleOffset, polyRects, cost } from './layout.js';
@@ -15,11 +15,19 @@ const NAMED_COLORS = {
   blue: ACCENTS[0], orange: ACCENTS[1], green: ACCENTS[2], purple: ACCENTS[3], red: ACCENTS[4], teal: ACCENTS[5],
 };
 const LESSON_START = [90, 540];
+// Pacing (owner: "a little fast, the user can't keep up"): a short beat between
+// steps and a pause after each scene title, so each change can sink in.
+const STEP_GAP = 350;
+const TITLE_PAUSE = 700;
 // Held objects that point along the arm (and how big they are in the hand).
 const AIMED = new Set(['pistol', 'rifle', 'sword', 'knife', 'bow', 'wand', 'hammer', 'axe', 'flashlight', 'torch', 'pencil', 'pen', 'brush', 'arrow_projectile']);
 const HOLD_SCALE = { rifle: 0.9, sword: 0.75, bow: 0.7 };
 // `spawn` makes a stickman (a person). If Claude spawns an animal or object
 // ("spawn id=bird"), make that object instead: a bird should look like a bird.
+// The opposite mistake: an icon of a person. People are stickmen, so they can act
+// (think, cheer, walk). Prompt v10 runs showed Haiku writing `icon kind=person`.
+const HUMAN = new Set(('person people man woman boy girl kid child baby student teacher doctor nurse ' +
+  'patient user friend mom dad mother father farmer worker hunter police officer chef customer').split(' '));
 const NON_HUMAN = new Set(('bird eagle crow sparrow pigeon duck parrot hawk dove owl chicken hen rooster ' +
   'dog puppy cat kitten fish shark whale dolphin horse cow pig sheep goat deer rabbit mouse rat lion tiger bear wolf fox ' +
   'elephant monkey snake frog turtle butterfly bee bug insect spider ant animal pet ' +
@@ -50,6 +58,18 @@ const POSE_ALIASES = {
   idle: 'stand', rest: 'stand', normal: 'stand', scared: 'surprised', shocked: 'surprised', afraid: 'surprised',
   hello: 'wave', bye: 'wave', greet: 'wave', sit: 'crouch', kneel: 'crouch', duck: 'crouch', lie: 'down', lying: 'down', dead: 'down',
 };
+// "a=1; b=2" | "a:1, b:2" | "a -> 1 | b -> 2" | [[a,1],...] | [{key,value}]  →  [[a,1],[b,2]]
+function parseRows(v) {
+  if (Array.isArray(v)) return v.map((r) => Array.isArray(r) ? [r[0], r[1]] : [r?.key ?? r?.name ?? '', r?.value ?? '']);
+  if (typeof v !== 'string' || !v.trim()) return [];
+  let parts = v.split(/\s*[;|\n]\s*/).filter(Boolean);
+  if (parts.length === 1 && (v.match(/=|:|->/g) || []).length > 1) parts = v.split(/\s*,\s*/).filter(Boolean);
+  return parts.slice(0, 12).map((p) => {
+    const m = p.match(/^(.*?)\s*(?:->|=>|=|:)\s*(.*)$/);
+    return m ? [m[1].trim(), m[2].trim()] : [p.trim(), ''];
+  });
+}
+
 const clampPt = ([x, y]) => [Math.max(20, Math.min(980, Number(x) || 0)), Math.max(30, Math.min(575, Number(y) || 0))];
 
 export class Runner {
@@ -63,39 +83,6 @@ export class Runner {
     // Scene memory: things cleared off the board, by id. If a later scene refers to
     // one, it pops back in, so scripts that assume an old scene is still there work.
     this.offstage = new Map();
-    // Where "me" lives between lessons: { pt: [x, y] in stage units, air: hovering? }.
-    // The app replaces this with the spot the user dragged the stickman to.
-    this.homeSpot = () => ({ pt: stage.homePoint(), air: false });
-  }
-
-  restPose() { return this.homeSpot().air ? 'float' : 'stand'; }
-
-  // Fly to a spot (feet position): take off, swoop in an arc, then land or hover.
-  async flyTo(a, dest, { land = true } = {}) {
-    const [x0, y0] = [a.x, a.y];
-    const d = Math.hypot(dest[0] - x0, dest[1] - y0);
-    if (d < 3) { a.setPose(land ? 'stand' : 'float'); return; }
-    a.bodyRot = 0;
-    a.yOff = 0;
-    if (a.pose !== 'float' && a.pose !== 'fly') {
-      a.setPose('crouch'); // take-off squat
-      await this.clock.wait(110);
-    }
-    a.face(dest[0]);
-    a.setPose('fly');
-    a.moving = false;
-    const arc = Math.min(110, 30 + d * 0.18);
-    await this.clock.tween(Math.max(500, (d / 650) * 1000), (k) => {
-      a.x = lerp(x0, dest[0], k);
-      a.y = lerp(y0, dest[1], k) - arc * 4 * k * (1 - k);
-    }, ease.inOut);
-    if (land) {
-      a.setPose('crouch'); // soft landing
-      await this.clock.wait(140);
-      a.setPose('stand');
-    } else {
-      a.setPose('float');
-    }
   }
 
   get main() { return this.stage.actors.get('me'); }
@@ -111,6 +98,7 @@ export class Runner {
         for (const step of script) {
           if (this.stopRequested) break;
           await this.exec(step);
+          await this.clock.wait(STEP_GAP);
         }
         if (!this.stopRequested) await this.clock.wait(600);
       } catch (err) {
@@ -147,6 +135,7 @@ export class Runner {
           if (!item.parallel && group.length) {
             await Promise.all(group);
             group = [];
+            await this.clock.wait(STEP_GAP);
           }
           if (this.stopRequested) break;
           group.push(this.exec(item.step));
@@ -174,12 +163,14 @@ export class Runner {
     this.showBubble(a, b);
     b.shown = b.text.length;
     a.setPose('think');
+    a.tapFoot = true;
     return b;
   }
 
   hideThinking(a, b) {
     this.stage.bubbles.delete(b);
     if (a.bubble === b) a.bubble = null;
+    a.tapFoot = false;
     if (a.pose === 'think') a.setPose('stand');
   }
 
@@ -196,7 +187,7 @@ export class Runner {
     await this.clock.tween(160, (t) => { b.alpha = 1 - t; });
     this.stage.bubbles.delete(b);
     if (me.bubble === b) me.bubble = null;
-    me.setPose(this.restPose());
+    me.setPose('stand');
   }
 
   async stop() {
@@ -417,6 +408,16 @@ export class Runner {
     const speed = a.gait === 'run' ? 380 : 175;
     const stride = a.gait === 'run' ? 30 : 21;
     let px = x0, py = y0;
+    // Anticipation: a tiny wind-up (lean back, knees bend) before moving off.
+    if (dist > 40 && !a.held) {
+      const prev = a.pose;
+      a.setPose('ready');
+      a.squish(0.08);
+      await this.clock.wait(a.gait === 'run' ? 140 : 100);
+      a.setPose(prev === 'ready' ? 'stand' : prev);
+    }
+    a.squish(-0.1); // stretch as it pushes off
+    if (a.gait === 'run') this.stage.effects.push(new Dust(a.x, a.y, -a.facing, 3, 0.8));
     a.moving = true;
     await this.clock.tween((dist / speed) * 1000, (t) => {
       a.x = lerp(x0, dest[0], t);
@@ -425,6 +426,9 @@ export class Runner {
       px = a.x; py = a.y;
     }, ease.linear);
     a.moving = false;
+    // Arriving: a little squash (a skid and dust when running).
+    a.squish(a.gait === 'run' ? 0.2 : 0.07);
+    if (a.gait === 'run') this.stage.effects.push(new Dust(a.x + a.facing * 6, a.y, a.facing, 4, 0.8));
   }
 
   async reachTo(a, pt, ms = 220) {
@@ -481,6 +485,8 @@ export class Runner {
     await this.clock.tween(380, (t) => { a.bodyRot = r0 * (1 - t); }, ease.inOut);
     a.bodyRot = 0;
     a.setPose('stand');
+    a.mood = null;
+    a.squish(0.15);
     await this.clock.wait(120);
   }
 
@@ -495,7 +501,7 @@ export class Runner {
     const me = this.main;
     await Promise.all([
       this.clock.tween(350, (t) => { stage.backdrop.alpha = t; }),
-      this.flyTo(me, LESSON_START, { land: true }),
+      this.walkTo(me, LESSON_START, { run: true }),
     ]);
     me.face(me.x + 10);
     me.setPose('stand');
@@ -516,19 +522,21 @@ export class Runner {
     this.clearReach(me);
     me.setPose('stand');
     await Promise.all([
+      stage.camHome(450),
       ...[...stage.props.values()].map((p) => this.fadeRemove(p, 300)),
       ...[...stage.actors.values()].filter((a) => a !== me).map((a) => this.do_despawn({ id: a.id })),
     ]);
     me.yOff = 0;
     me.bodyRot = 0;
-    // Fly back to the spot the user chose (or the default corner).
-    const home = this.homeSpot();
+    me.mood = null;
+    me.talking = false;
+    me.tapFoot = false;
     await Promise.all([
       this.clock.tween(400, (t) => { stage.backdrop.alpha = 1 - t; }),
-      this.flyTo(me, home.pt, { land: !home.air }),
+      this.walkTo(me, stage.homePoint(), { run: true }),
     ]);
     me.face(me.x - 10);
-    me.setPose(this.restPose());
+    me.setPose('stand');
   }
 
   // ================================================================= ACTIONS
@@ -554,6 +562,9 @@ export class Runner {
     this.stage.addActor(a);
     this.stage.effects.push(new Poof(a.x, a.y - 58, a.color, 30));
     await this.clock.tween(380, (t) => { a.scale = t; }, ease.backOut);
+    a.squish(0.25);
+    this.stage.effects.push(new Dust(a.x, a.y, 0, 4, 0.7));
+    a.setMood('happy', 1.2);
     if (to) await this.walkTo(a, this.standPoint(a, to));
   }
 
@@ -587,8 +598,11 @@ export class Runner {
     const dist = Math.hypot(dest[0] - x0, dest[1] - y0);
     a.face(dest[0]);
     a.setPose('crouch');
+    a.squish(0.22);
     await this.clock.wait(150);
     a.setPose('jump');
+    a.squish(-0.35); // stretch on take-off
+    this.stage.effects.push(new Dust(a.x, a.y, 0, 4, 0.7));
     const h = 70 + dist * 0.25;
     await this.clock.tween(420 + dist * 0.6, (t) => {
       a.x = lerp(x0, dest[0], t);
@@ -597,6 +611,8 @@ export class Runner {
     }, ease.linear);
     a.yOff = 0;
     a.setPose('crouch');
+    a.squish(0.4); // squash on landing
+    this.stage.effects.push(new Dust(a.x, a.y, 0, 6, 1));
     await this.clock.wait(130);
     a.setPose('stand');
   }
@@ -607,13 +623,21 @@ export class Runner {
     if (a && p) a.face(p[0]);
   }
 
-  async do_pose({ who, pose, at, ms }) {
+  async do_pose({ who, pose, at, ms, mood }) {
     const a = this.actor(who);
     if (!a) return;
     this.clearReach(a);
+    // A mood word used as a pose ("pose=happy") sets the face instead.
+    if (!POSES[pose] && MOODS.has(String(pose).toLowerCase())) { mood = String(pose).toLowerCase(); pose = a.pose; }
     pose = POSES[pose] ? pose : POSE_ALIASES[String(pose).toLowerCase()] || 'stand';
     if (pose !== 'down') await this.rise(a);
     a.setPose(pose);
+    if (MOODS.has(mood)) a.setMood(mood, 3);
+    if (pose === 'cheer') {
+      a.squish(-0.25); // jump for joy
+      const [hx, hy] = a.headPoint();
+      this.stage.effects.push(new Sparkle(hx, hy - 10, { r: 40, n: 6 }));
+    }
     const p = at && this.point(at);
     if (p) {
       a.face(p[0]);
@@ -631,9 +655,13 @@ export class Runner {
   async do_point(step) { return this.do_pose({ ...step, pose: 'point' }); }
 
   // Speech bubble. Typing speed + a reading pause scale with the text length.
-  async do_say({ who, text, ms, pose }) {
+  async do_say({ who, text, ms, pose, mood }) {
     const a = this.actor(who);
     if (!a || !text) return;
+    // The face matches the sentence: given mood=, or guessed from the punctuation.
+    const t = String(text).trim();
+    const m = MOODS.has(mood) ? mood : /!$/.test(t) ? 'happy' : /\?$/.test(t) ? 'curious' : null;
+    if (m) a.setMood(m, Infinity);
     if (a.bubble) this.stage.bubbles.delete(a.bubble);
     const b = new Bubble(a, text);
     this.showBubble(a, b);
@@ -641,11 +669,15 @@ export class Runner {
     const autoPose = pose || (a.pose === 'stand' && !a.held ? 'explain' : null);
     if (autoPose) { this.clearReach(a); a.setPose(autoPose); }
     const len = String(text).length;
-    await this.clock.tween(len * 26, (t) => { b.shown = t * len; }, ease.linear);
-    await this.clock.wait(ms ?? 650 + len * 32);
+    a.talking = true;
+    await this.clock.tween(len * 30, (t) => { b.shown = t * len; }, ease.linear);
+    a.talking = false;
+    // Long enough to read it twice at a child's pace.
+    await this.clock.wait(ms ?? 1100 + len * 55);
     await this.clock.tween(160, (t) => { b.alpha = 1 - t; });
     this.stage.bubbles.delete(b);
     if (a.bubble === b) a.bubble = null;
+    if (m && a.mood === m) a.setMood(m, 0.6); // let the look fade out shortly after
     if (autoPose && a.pose === autoPose) a.setPose(prevPose === autoPose ? 'stand' : prevPose);
   }
 
@@ -733,6 +765,11 @@ export class Runner {
   async do_icon(step) {
     let { id, kind, at, label, who, color, holder, size } = step;
     id = id || `i${this.autoId++}`;
+    if (!holder && HUMAN.has(String(kind || '').toLowerCase().trim()) && !this.stage.actors.has(id)) {
+      // Icon points are centres; a stickman's y is its feet.
+      const pt = Array.isArray(at) ? [at[0], Math.min(560, at[1] + 55)] : (this.point(at) || undefined);
+      return this.do_spawn({ id, at: pt, label: label || kind, color });
+    }
     // An object placed *at* a stickman goes into their hand.
     if (!holder && typeof at === 'string' && this.stage.actors.has(at)) holder = at;
     if (typeof size === 'string') size = SIZE_WORDS[size.toLowerCase()] ?? (Number(size) || 1);
@@ -765,6 +802,7 @@ export class Runner {
     ic.progress = 0;
     const a = who && this.actor(who);
     if (a) { a.setPose('point'); a.face(p[0]); await this.reachTo(a, p, 150); }
+    this.stage.effects.push(new Poof(ic.x, ic.y, '#8c959f', 16 * (ic.scale || 1)));
     await this.clock.tween(800, (t) => { ic.progress = t; }, ease.inOut);
     if (a) { this.clearReach(a); a.setPose('stand'); }
   }
@@ -826,6 +864,7 @@ export class Runner {
     await this.clock.tween(140, (k) => { t.alpha = 1 - k * 0.7; });
     if (t.kind === 'box') t.value = value ?? text ?? '';
     else if ('text' in t) { t.text = String(text ?? value ?? ''); t.shown = t.text.length; }
+    this.stage.effects.push(new Sparkle(t.x, t.y, { r: 26, n: 4 }));
     await this.clock.tween(180, (k) => { t.alpha = 0.3 + 0.7 * k; });
   }
 
@@ -852,6 +891,7 @@ export class Runner {
   }
 
   async do_clear() {
+    await this.wideShot();
     await this.clearBoard();
   }
 
@@ -926,6 +966,7 @@ export class Runner {
       t.reach.a = null; t.reach.b = null;
       if (t.held) { const it = t.held; t.held = null; it.holder = null; it.rot = 0; it.flipY = false; it.x = t.x + dir * 50; it.y = t.y - 10; }
       t.setPose('hit');
+      t.setMood('ouch', Infinity);
       await this.clock.wait(140);
       const [x0, y0] = [t.x, t.y];
       const [x1, y1] = dest ? [dest[0], Math.max(dest[1], y0 - 200)] : [x0 + dir * 24, y0];
@@ -933,7 +974,7 @@ export class Runner {
         t.bodyRot = dir * (Math.PI / 2) * k;
         t.x = lerp(x0, x1, k); t.y = lerp(y0, y1, k);
       }, ease.in);
-      this.stage.effects.push(new Poof(t.x + dir * 50, t.y, '#8c959f', 20));
+      this.stage.effects.push(new Dust(t.x + dir * 50, t.y, 0, 6, 1));
       // small bounce on landing
       await this.clock.tween(160, (k) => { t.bodyRot = dir * (Math.PI / 2) * (1 - 0.06 * Math.sin(k * Math.PI)); });
       t.setPose('down');
@@ -1057,6 +1098,8 @@ export class Runner {
     this.stage.effects.push(new Exclaim(a, text || '!'));
     const prev = a.pose;
     a.setPose('surprised');
+    a.setMood('surprised', 1.5);
+    a.squish(-0.3);
     await this.clock.tween(260, (k) => { a.yOff = -14 * Math.sin(k * Math.PI); });
     a.yOff = 0;
     await this.clock.wait(300);
@@ -1071,8 +1114,90 @@ export class Runner {
   // Scenes -------------------------------------------------------------------
 
   // Scene heading at the top: title text="1. Find the address". Replaces the last one.
+  // table id rows="google.com=142.250.1.1; youtube.com=208.65.153.238" [head="name,number"] [from=book] [label]
+  // A list to look things up in. With from=<thing> it opens out of that thing
+  // (the phonebook opens and its pages become the table).
+  async do_table(step) {
+    const { label, from, color } = step;
+    const rows = parseRows(step.rows ?? step.text);
+    const head = typeof step.head === 'string' ? step.head.split(/\s*[,|/]\s*/).slice(0, 2) : null;
+    const t = new Table({ id: step.id || `t${this.autoId++}`, rows, label, head: head?.length === 2 ? head : null, color: color && this.color(color) });
+    const src = from && this.thing(from);
+    if (src && !readPlacement(step).rel && step.at == null) step = { ...step, right: from };
+    this.place(t, step);
+    t.fromId = src ? src.id : null;
+    this.stage.addProp(t);
+    t.progress = 0;
+    t.rowsShown = 0;
+    if (src) {
+      const [sx, sy] = this.point(from);
+      const [tx, ty] = [t.x, t.y];
+      this.pulse(src); // the book "opens"
+      await this.clock.tween(550, (k) => { t.x = lerp(sx, tx, k); t.y = lerp(sy, ty, k); t.scale = 0.12 + 0.88 * k; t.progress = k; }, ease.out);
+      t.x = tx; t.y = ty; t.scale = 1;
+    } else {
+      await this.clock.tween(500, (k) => { t.progress = k; }, ease.out);
+    }
+    await this.clock.tween(Math.max(200, rows.length * 220), (k) => { t.rowsShown = k * rows.length; }, ease.linear);
+    t.rowsShown = rows.length;
+  }
+
+  // lookup who in=<table or the thing it came from> key=<what to find> [id=<card for the answer>] [value]
+  // The finder walks over, points at each row in turn (misses fade), the match
+  // lights up, and the answer appears as a card in their hand.
+  async do_lookup(step) {
+    const { who, key, value } = step;
+    const ref = step.in || step.table || step.target || step.at;
+    let t = this.thing(ref);
+    if (t && t.kind !== 'table') {
+      // lookup in=book with no table yet: open one out of the book.
+      const opened = [...this.stage.props.values()].find((p) => p.kind === 'table' && p.fromId === t.id);
+      if (opened) t = opened;
+      else {
+        await this.do_table({ id: `${t.id}_pages`, from: t.id, rows: [[key, value ?? '?']] });
+        t = this.thing(`${t.id}_pages`);
+      }
+    }
+    if (!t || t.kind !== 'table' || key == null) { console.warn('lookup: no table or key', ref, key); return; }
+    const a = who && this.actor(who);
+    if (a) {
+      await this.walkTo(a, this.standPoint(a, t.id));
+      a.face(t.x);
+      a.setPose('point');
+    }
+    const norm = (x) => String(x).toLowerCase().replace(/\s+/g, ' ').trim();
+    let hit = t.rows.findIndex((r) => norm(r[0]) === norm(key));
+    if (hit < 0) hit = t.rows.findIndex((r) => norm(r[0]).includes(norm(key)) || norm(key).includes(norm(r[0])));
+    if (hit < 0 && value != null) { t.addRow(key, value); t.rowsShown = t.rows.length; hit = t.rows.length - 1; }
+    t.state = [];
+    const last = hit < 0 ? t.rows.length - 1 : hit;
+    const side = a && a.x < t.x ? -1 : 1;
+    for (let i = 0; i <= last && !this.stopRequested; i++) {
+      t.scan = i;
+      if (a) await this.reachTo(a, t.rowPoint(i, side), 160);
+      await this.clock.wait(i === hit ? 350 : 480);
+      if (i !== hit) t.state[i] = 'miss';
+    }
+    t.scan = -1;
+    if (a) this.clearReach(a);
+    if (hit < 0) {
+      if (a) await this.do_say({ who: a.id, text: `${key}? Not in here!`, pose: 'shrug' });
+      return;
+    }
+    t.state[hit] = 'hit';
+    const [hx, hy] = t.rowPoint(hit, 0);
+    this.stage.effects.push(new Sparkle(hx, hy, { color: '#2da44e', r: t.w / 2 * t.scale, n: 6 }));
+    if (a) { a.setMood('aha', 2.5); a.squish(-0.2); a.setPose('cheer'); await this.clock.wait(350); a.setPose('stand'); }
+    const answer = t.rows[hit][1];
+    if (answer && answer !== '?') {
+      await this.do_token({ id: step.id || `${t.id}_answer`, text: answer, ...(a ? { holder: a.id } : { right: t.id }) });
+    }
+    await this.clock.wait(400);
+  }
+
   async do_title({ text, id }) {
     if (!text) return;
+    await this.wideShot();
     // A new title starts a new scene on a fresh board, even if the script forgot
     // to clear (Haiku never does). Things it needs again come back by id (revive).
     const old = this.titleProp && this.stage.props.get(this.titleProp.id) === this.titleProp ? this.titleProp : null;
@@ -1087,6 +1212,39 @@ export class Runner {
     const len = t.text.length;
     await this.clock.tween(250 + len * 28, (k) => { t.shown = k * len; }, ease.linear);
     await this.clock.tween(300, (k) => { t.underT = k; }, ease.out);
+    await this.clock.wait(TITLE_PAUSE);
+  }
+
+  // Camera: only when the script asks for it (owner: no automatic zooming).
+  // closeup target [ids=a,b] [ms]  zoom in on a part to show it clearly; it stays
+  // until `wide`, the next scene, or after ms.
+  async do_closeup({ target, ids, ms }) {
+    const { stage } = this;
+    const list = [target, ...(typeof ids === 'string' ? ids.split(/[\s,]+/) : Array.isArray(ids) ? ids : [])];
+    stage.focus.clear();
+    stage.focusOn(list.filter((x) => typeof x === 'string' && this.thing(x)), 1e9);
+    if (!stage.focus.size) return;
+    stage.camGoal = null;
+    stage.camOn = true;
+    await this.clock.wait(1000); // the camera eases in
+    if (ms) { await this.clock.wait(Number(ms) || 0); await this.wideShot(); }
+  }
+
+  async do_wide() { await this.wideShot(); }
+
+  // mood who=me mood=happy|sad|surprised|confused|think|aha|ouch|curious  (face only)
+  async do_mood({ who, mood, text, ms }) {
+    const a = this.actor(who);
+    const m = String(mood || text || '').toLowerCase();
+    if (!a || !MOODS.has(m)) return;
+    a.setMood(m, ms ? ms / 1000 : 3);
+    if (m === 'aha') { const [hx, hy] = a.headPoint(); this.stage.effects.push(new Sparkle(hx, hy - 12, { r: 30 })); }
+    if (m === 'surprised' || m === 'aha') a.squish(-0.18);
+    await this.clock.wait(250);
+  }
+
+  async wideShot() {
+    if (this.stage.camOn || !this.stage.camIdentity()) await this.stage.camHome(600);
   }
 
   // Data travelling through a chain: send item=pkt from=laptop via=router,isp to=server text="packet"
@@ -1155,6 +1313,7 @@ export class Runner {
     if (!t) return;
     const name = title || text || `Inside: ${t.label || cardText(target)}`;
     const me = this.main;
+    await this.wideShot();
     await this.clearBoard({ keep: [t, t.held] });
     if (me !== t) {
       me.held = null;
@@ -1331,11 +1490,13 @@ export class Runner {
     a.setPose('windup');
     await this.clock.wait(260);
     a.setPose('release');
+    a.squish(-0.15);
     a.held = null;
     it.holder = null;
     this.clearReach(a);
     const [x0, y0] = [it.x, it.y];
     const dist = Math.hypot(dest[0] - x0, dest[1] - y0);
+    this.stage.effects.push(new SpeedTrail(it, (350 + dist * 0.75) / this.clock.speed));
     const arc = 60 + dist * 0.22;
     const spin = (dest[0] > x0 ? 1 : -1) * Math.PI * 2;
     await this.clock.tween(350 + dist * 0.75, (t) => {
@@ -1349,6 +1510,8 @@ export class Runner {
       if (target.held) { target.held.holder = null; this.fadeRemove(target.held, 150); }
       target.held = it;
       it.holder = target;
+      target.squish(0.2); // caught it!
+      target.setMood('happy', 1.2);
       target.setPose('stand');
     } else if (target?.kind === 'box') {
       this.putInBox(target, it);

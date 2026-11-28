@@ -9,6 +9,13 @@ import { sketchPath, drawPaths, wrap, INK } from './sketch.js';
 
 export const STAGE_W = 1000;
 export const STAGE_H = 600;
+const CAM_MAX_Z = 1.6; // closest zoom: about 60% of the board fills the frame
+// The camera's picture fills the board BELOW the title strip (titles stay fixed on
+// top and nothing zoomed slides under them). With z=1 and the centre at CAM_HOME the
+// mapping is exactly the plain one.
+const VIEW_TOP = 70;
+const VIEW_H = STAGE_H - VIEW_TOP;
+const CAM_HOME = { cx: STAGE_W / 2, cy: VIEW_TOP + VIEW_H / 2, z: 1 };
 
 export class Stage {
   constructor(canvas, { onHitRects } = {}) {
@@ -21,6 +28,14 @@ export class Stage {
     this.effects = [];
     this.backdrop = { alpha: 0, path: sketchPath([[-30, -30], [1030, -30], [1030, 630], [-30, 630], [-30, -27]], 99, { wobble: 1.6 }) };
     this.onHitRects = onHitRects;
+    // Camera (§3.8f): during a lesson the drawing zooms and pans inside the fixed
+    // whiteboard frame to show the action big. cx,cy = stage point at the board's
+    // centre, z = zoom (1 = whole board). Outside lessons it is always identity, so
+    // the stickman's home, dragging and the ask box use plain coordinates.
+    this.cam = { ...CAM_HOME };
+    this.camGoal = null;
+    this.camOn = false;     // auto-follow on (the runner turns it on during a lesson)
+    this.focus = new Map(); // id → expiry (ms): what the current steps are about
     this.wrap = wrap;
     this.last = performance.now();
     this.resize();
@@ -37,9 +52,153 @@ export class Stage {
     this.dpr = dpr;
     // Docked bottom-right and at most ~58% of the screen wide, so the page
     // you're reading stays visible.
-    this.s = Math.min(1.0, (this.W * 0.58) / STAGE_W, (this.H * 0.62) / STAGE_H);
-    this.ox = this.W - STAGE_W * this.s - 50;
-    this.oy = this.H - STAGE_H * this.s - 50;
+    // bs/bx/by = the board's own placement; s/ox/oy = the same with the camera
+    // applied (what everything else uses to convert stage ↔ screen).
+    this.bs = Math.min(1.0, (this.W * 0.58) / STAGE_W, (this.H * 0.62) / STAGE_H);
+    this.bx = this.W - STAGE_W * this.bs - 50;
+    this.by = this.H - STAGE_H * this.bs - 50;
+    this.applyCam();
+  }
+
+  // --- camera -------------------------------------------------------------
+  applyCam() {
+    const { cx, cy, z } = this.cam;
+    this.s = this.bs * z;
+    this.ox = this.bx + this.bs * (STAGE_W / 2 - z * cx);
+    this.oy = this.by + this.bs * (CAM_HOME.cy - z * cy);
+  }
+
+  camIdentity() {
+    const { cx, cy, z } = this.cam;
+    return Math.abs(z - 1) < 0.002 && Math.abs(cx - CAM_HOME.cx) < 0.5 && Math.abs(cy - CAM_HOME.cy) < 0.5;
+  }
+
+  // The steps being played are about these ids: frame them for a few seconds.
+  focusOn(ids, ms = 3500) {
+    const until = performance.now() + ms;
+    for (const id of ids) if (id && typeof id === 'string' && this.get(id)) this.focus.set(id, until);
+  }
+
+  // Box the camera must show: the focused things, else everything on the board.
+  wantedBox() {
+    const now = performance.now();
+    const boxes = [];
+    const add = (th) => {
+      if (!th || th.kind === 'title') return;
+      boxes.push(th.bounds());
+      if (th.bubble) boxes.push(th.bubble.bounds());
+    };
+    for (const [id, until] of this.focus) {
+      const th = this.get(id);
+      if (until < now || !th) { this.focus.delete(id); continue; }
+      add(th.holder || th);
+    }
+    if (!boxes.length) {
+      const props = [...this.props.values()].filter((p) => !p.holder && p.kind !== 'title');
+      if (!props.length) return null; // empty board: show all of it
+      for (const p of props) add(p);
+      for (const a of this.actors.values()) add(a);
+    }
+    // Speech bubbles on screen must stay readable, whoever is talking.
+    for (const b of this.bubbles) boxes.push(b.bounds());
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const b of boxes) {
+      if (!b || !isFinite(b.x)) continue;
+      x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y);
+      x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y + b.h);
+    }
+    return isFinite(x0) ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null;
+  }
+
+  // Smallest view (never closer than CAM_MAX_Z) that shows box b with some air.
+  fitCam(b) {
+    if (!b) return { ...CAM_HOME };
+    const pad = 55;
+    const w = b.w + pad * 2, h = b.h + pad * 2;
+    const z = Math.max(1, Math.min(CAM_MAX_Z, STAGE_W / w, VIEW_H / h));
+    if (z === 1) return { ...CAM_HOME };
+    const [hw, hh] = this.halfView(z);
+    // Keep the view inside the board (never show past its edges).
+    const cx = Math.max(hw - 30, Math.min(STAGE_W + 30 - hw, b.x + b.w / 2));
+    const cy = Math.max(VIEW_TOP + hh - 30, Math.min(STAGE_H + 30 - hh, b.y + b.h / 2));
+    return { cx, cy, z };
+  }
+
+  halfView(z) { return [STAGE_W / 2 / z, VIEW_H / 2 / z]; }
+
+  // Fit box b, then widen the shot to take in anything it would cut in half: every
+  // thing is either fully in the picture or fully out (no "com = ?" at the edge).
+  fitShot(b) {
+    let fit = this.fitCam(b);
+    if (!b) return fit;
+    // Lines (arrows, rulers, marks, doodles) may run off the edge; solid things may not.
+    const LINES = new Set(['title', 'arrow', 'measure', 'mark', 'doodle']);
+    const things = [...this.props.values()].filter((p) => !p.holder && !LINES.has(p.kind) && p.alpha !== 0).concat([...this.actors.values()]);
+    for (let i = 0; i < 4; i++) {
+      const [hw, hh] = this.halfView(fit.z);
+      const v = { x0: fit.cx - hw, y0: fit.cy - hh, x1: fit.cx + hw, y1: fit.cy + hh };
+      let grew = false;
+      for (const t of things) {
+        const tb = t.bounds();
+        if (!tb || !isFinite(tb.x)) continue;
+        const overlaps = tb.x < v.x1 && tb.x + tb.w > v.x0 && tb.y < v.y1 && tb.y + tb.h > v.y0;
+        const inside = tb.x >= v.x0 && tb.x + tb.w <= v.x1 && tb.y >= v.y0 && tb.y + tb.h <= v.y1;
+        if (overlaps && !inside) {
+          const x0 = Math.min(b.x, tb.x), y0 = Math.min(b.y, tb.y);
+          b = { x: x0, y: y0, w: Math.max(b.x + b.w, tb.x + tb.w) - x0, h: Math.max(b.y + b.h, tb.y + tb.h) - y0 };
+          grew = true;
+        }
+      }
+      if (!grew) break;
+      fit = this.fitCam(b);
+    }
+    return fit;
+  }
+
+  updateCamera(dt) {
+    if (!this.camOn) return;
+    const b = this.wantedBox();
+    const fit = this.fitShot(b);
+    const g = this.camGoal;
+    // Calm camera: keep the current shot unless something needed is out of it,
+    // or it is zoomed out much further than needed.
+    let keep = !!g && !!b;
+    if (keep) {
+      const [hw, hh] = this.halfView(g.z), m = 12;
+      const inside = b.x >= g.cx - hw + m && b.x + b.w <= g.cx + hw - m && b.y >= g.cy - hh + m && b.y + b.h <= g.cy + hh - m;
+      keep = inside && fit.z < g.z * 1.25;
+    }
+    if (!keep) this.camGoal = fit;
+    const goal = this.camGoal;
+    const k = 1 - Math.exp(-dt * 2.6); // eases in ~1 s
+    const c = this.cam;
+    c.z = Math.exp(Math.log(c.z) + (Math.log(goal.z) - Math.log(c.z)) * k);
+    c.cx += (goal.cx - c.cx) * k;
+    c.cy += (goal.cy - c.cy) * k;
+    this.applyCam();
+  }
+
+  camMoving() {
+    const g = this.camGoal;
+    if (!this.camOn || !g) return false;
+    const c = this.cam;
+    return Math.abs(g.z - c.z) > 0.003 || Math.abs(g.cx - c.cx) > 0.5 || Math.abs(g.cy - c.cy) > 0.5;
+  }
+
+  // Ease back to the whole board (end of a lesson), then stay there.
+  async camHome(ms = 450) {
+    this.camOn = false;
+    this.camGoal = null;
+    this.focus.clear();
+    const c0 = { ...this.cam };
+    await this.clock.tween(ms, (k) => {
+      this.cam.z = c0.z + (1 - c0.z) * k;
+      this.cam.cx = c0.cx + (CAM_HOME.cx - c0.cx) * k;
+      this.cam.cy = c0.cy + (CAM_HOME.cy - c0.cy) * k;
+      this.applyCam();
+    });
+    this.cam = { ...CAM_HOME };
+    this.applyCam();
   }
 
   toStage(sx, sy) { return [(sx - this.ox) / this.s, (sy - this.oy) / this.s]; }
@@ -68,10 +227,11 @@ export class Stage {
 
   // Something is animating (lesson, tween, walking, bubble, poof, dragging)?
   busy() {
+    if (this.camMoving()) return true;
     if (this.clock.tweens.size || this.effects.length || this.bubbles.size || this.backdrop.alpha > 0) return true;
     for (const p of this.props.values()) if (p.alive) return true;
     // Standing or hovering at home is "idle" (a hovering bob at ~20 fps looks fine).
-    for (const a of this.actors.values()) if (a.moving || (a.pose !== 'stand' && a.pose !== 'float') || Math.abs(a.facingVis - a.facing) > 0.01) return true;
+    for (const a of this.actors.values()) if (a.moving || a.squash || a.talking || (a.pose !== 'stand' && a.pose !== 'float') || Math.abs(a.facingVis - a.facing) > 0.01) return true;
     return false;
   }
 
@@ -128,6 +288,7 @@ export class Stage {
     }
     for (const e of this.effects) e.update(dt);
     this.effects = this.effects.filter((e) => !e.done);
+    this.updateCamera(dt);
 
     this.draw();
     this.reportHitRects();
@@ -135,8 +296,8 @@ export class Stage {
   }
 
   draw() {
-    const { ctx } = this;
-    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    const { ctx, dpr } = this;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, this.W, this.H);
     let sx = 0, sy = 0;
     if (this.shakeT > 0) {
@@ -145,9 +306,11 @@ export class Stage {
       sx = (Math.random() * 2 - 1) * k;
       sy = (Math.random() * 2 - 1) * k;
     }
-    ctx.translate(this.ox + sx, this.oy + sy);
-    ctx.scale(this.s, this.s);
+    // The board frame and scene titles stay put; everything else goes through the camera.
+    const board = () => { ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.translate(this.bx + sx, this.by + sy); ctx.scale(this.bs, this.bs); };
+    const camera = () => { ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.translate(this.ox + sx, this.oy + sy); ctx.scale(this.s, this.s); };
 
+    board();
     if (this.backdrop.alpha > 0) {
       ctx.save();
       ctx.globalAlpha = this.backdrop.alpha;
@@ -159,6 +322,15 @@ export class Stage {
       drawPaths(ctx, [this.backdrop.path], 1, { color: INK, width: 1.6, halo: false });
       ctx.restore();
     }
+    // Zoomed in: nothing may spill out of the frame (actors and bubbles included).
+    const zoomed = this.backdrop.alpha > 0 && !this.camIdentity();
+    if (zoomed) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.roundRect(-30, VIEW_TOP - 8, 1060, STAGE_H + 30 - VIEW_TOP + 8, 14);
+      ctx.clip();
+    }
+    camera();
 
     const loose = [...this.props.values()].filter((p) => !p.holder);
     // Safety net: props never draw outside the whiteboard, whatever the script says.
@@ -169,12 +341,16 @@ export class Stage {
       ctx.clip();
     }
     for (const p of loose) if (p.kind === 'mark' && p.style === 'highlight') p.draw(ctx);
-    for (const p of loose) if (!(p.kind === 'mark' && p.style === 'highlight')) p.draw(ctx);
+    for (const p of loose) if (!(p.kind === 'mark' && p.style === 'highlight') && p.kind !== 'title') p.draw(ctx);
     ctx.restore();
     for (const a of this.actors.values()) a.draw(ctx);
     for (const a of this.actors.values()) if (a.held) a.held.draw(ctx);
     for (const e of this.effects) e.draw(ctx);
     for (const b of this.bubbles) b.draw(ctx);
+    if (zoomed) ctx.restore();
+    // Scene titles: fixed on the board, outside the camera and its clip.
+    board();
+    for (const p of loose) if (p.kind === 'title') p.draw(ctx);
   }
 
   // Everything visible must be inside the hit region (on Linux the window is
@@ -193,7 +369,16 @@ export class Stage {
     if (!this.onHitRects) return;
     this._hitFrame = (this._hitFrame || 0) + 1;
     if (this._hitFrame % 2) return; // at most ~30 updates per second
-    let rects = this.allBounds().map((b) => this.toScreenRect(b, 10));
+    let rects;
+    if (this.backdrop.alpha > 0.01) {
+      // The board (in its own, un-zoomed placement) covers the lesson. When zoomed in,
+      // nothing is drawn outside it, so it is the only region needed.
+      const s = this.bs, pad = 10;
+      const o = { x: -40 * s + this.bx - pad, y: -40 * s + this.by - pad, width: 1080 * s + pad * 2, height: 680 * s + pad * 2 };
+      rects = this.camIdentity() ? [o, ...this.allBounds().slice(1).map((b) => this.toScreenRect(b, 10))] : [o];
+    } else {
+      rects = this.allBounds().map((b) => this.toScreenRect(b, 10));
+    }
     // Rects fully inside the first one (the lesson backdrop) add nothing.
     if (this.backdrop.alpha > 0.01 && rects.length > 1) {
       const o = rects[0];
