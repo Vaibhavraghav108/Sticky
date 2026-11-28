@@ -28,6 +28,8 @@ const stage = new Stage(canvas, { onHitRects: (r) => overlay.setHitRects(r) });
 stage.clock.speed = Number(params.get('speed')) || 1;
 const [hx, hy] = stage.homePoint();
 const me = stage.addActor(new Stickman({ id: 'me', x: hx, y: hy, main: true }));
+// Test hook (tools/test-mac-selection.js): lets the e2e test find the stickman on screen.
+if (params.get('debug') === '1') window.__sticky = { me, stage, closeAsk: () => closeAsk(), state: () => ({ askOpen, askSource, askSelection, chip: askChipText.textContent || '' }) };
 me.facing = me.facingVis = -1;
 const runner = new Runner(stage);
 // Screen size changed: back to the corner.
@@ -68,9 +70,9 @@ overlay.onBrain((ev) => {
   } else if (ev.type === 'empty') {
     queue.end();
     runner.stop().then(() => runner.remark(
-      overlay.platform === 'linux'
-        ? 'Select some text (or drop a PDF/link on me), then tap me!'
-        : 'Copy some text (or drop a PDF/link on me), then tap me!',
+      overlay.platform === 'win32'
+        ? 'Copy some text (or drop a PDF/link on me), then tap me!'
+        : 'Select or copy some text (or drop a PDF/link on me), then tap me!',
     ));
   }
 });
@@ -143,6 +145,10 @@ const askChipText = document.getElementById('ask-chip-text');
 const askHint = document.getElementById('ask-hint');
 let askOpen = false;
 let askSelection = '';
+let askSource = 'selected'; // where askSelection came from: 'selected' | 'copied'
+let askReading = false; // main process is reading the selection (it may activate another app)
+let askToken = 0; // guards the async fill against a closed/reopened box
+const askAllow = document.getElementById('ask-allow');
 
 const ASK_IDLE_MS = 9000; // an empty box with no typing goes back into the stickman
 let askIdleTimer = 0;
@@ -185,20 +191,28 @@ function resetAskIdle() {
 
 function updateAskHint() {
   const q = askInput.value.trim();
-  askHint.textContent = !q && askSelection ? 'Enter to explain the selected text · Esc to close' : 'Enter to ask · Esc to close';
+  askHint.textContent = !q && askSelection ? `Enter to explain the ${askSource} text · Esc to close` : 'Enter to ask · Esc to close';
+}
+
+function showAskChip() {
+  askChipText.textContent = askSelection ? `with ${askSource} text: "${askSelection.replace(/\s+/g, ' ').slice(0, 60)}"` : '';
+  askChip.classList.toggle('show', !!askSelection);
+  document.getElementById('ask-chip-x').title = `Don't use the ${askSource} text`;
+  updateAskHint();
+  placeAsk();
 }
 
 async function openAsk() {
   if (runner.playing) await stopEverything();
-  try {
-    // (Test mode never attaches the real selection, except SHOT_ASK=__open__ which only opens the box.)
-    askSelection = SHOT_MODE && params.get('ask') !== '__open__' ? '' : String((await overlay.peekSelection?.()) || '');
-  } catch (err) {
-    console.warn('could not read selection:', err?.message || err);
-    askSelection = '';
-  }
-  askChipText.textContent = askSelection ? `with selected text: "${askSelection.replace(/\s+/g, ' ').slice(0, 60)}"` : '';
-  askChip.classList.toggle('show', !!askSelection);
+  const token = ++askToken;
+  askSelection = '';
+  askSource = 'selected';
+  askAllow.classList.remove('show');
+  askAllow.textContent = 'Allow reading selected text';
+  showAskChip();
+  // Open at once; the chip fills in when the main process has read the text
+  // (on macOS that can take a moment). Keyboard focus follows the read so the
+  // text is read from the app the user was in, not from our own box.
   askOpen = true;
   askClosing = null;
   askEl.classList.remove('closing');
@@ -208,14 +222,40 @@ async function openAsk() {
   resetAskIdle();
   updateAskHint();
   me.setPose('think');
+  // (Test mode never attaches the real selection, except SHOT_ASK=__open__ which only opens the box.)
+  if (!(SHOT_MODE && params.get('ask') !== '__open__')) {
+    askReading = true;
+    try {
+      const r = (await overlay.peekSelection?.()) || {};
+      if (token === askToken && askOpen) {
+        askSelection = String(r.text || '');
+        askSource = r.source === 'copied' ? 'copied' : 'selected';
+        askAllow.classList.toggle('show', !!r.needsAccess);
+        showAskChip();
+      }
+    } catch (err) {
+      console.warn('could not read selection:', err?.message || err);
+    } finally {
+      if (token === askToken) askReading = false;
+    }
+  }
+  if (token !== askToken || !askOpen) return;
   overlay.focusWindow?.();
   setTimeout(() => askInput.focus(), 40);
 }
+
+askAllow.addEventListener('click', (e) => {
+  e.preventDefault();
+  overlay.requestAccessibility?.();
+  askAllow.textContent = 'Switch it on in System Settings, then restart me';
+});
 
 // Closing: the box shrinks and flies into the stickman's head, which gives a little nod.
 function closeAsk() {
   if (!askOpen) return;
   askOpen = false;
+  askReading = false;
+  askToken++;
   clearTimeout(askIdleTimer);
   cancelAnimationFrame(askFollow);
   askInput.blur();
@@ -276,7 +316,9 @@ document.getElementById('ask-chip-x').addEventListener('click', () => {
   updateAskHint();
   askInput.focus();
 });
-window.addEventListener('blur', () => { if (askOpen && !askInput.value.trim()) closeAsk(); });
+// Not while the selection is being read: on macOS the Cmd+C fallback briefly activates the
+// other app (so we blur), and closing here would throw the text away.
+window.addEventListener('blur', () => { if (askOpen && !askReading && !askInput.value.trim()) closeAsk(); });
 // The box is HTML on top of the canvas, so it must be part of the click region too.
 askEl.addEventListener('pointermove', () => { if (askOpen) resetAskIdle(); });
 stage.extraScreenRects = () => {

@@ -322,6 +322,23 @@ region (`stage.extraScreenRects`); the window takes keyboard focus while it's op
 (no content) or uses the question as the focus for attached content; the user message
 gets `THE USER ASKS: …`.
 
+### 3.8b-2 Selected vs copied text (`pickText()` in `main.js`)
+- One chip, not two buttons (owner decision). It says `with selected text` or `with copied
+  text`; the right-click "Explain…" item and Cmd/Ctrl+Alt+E use the same `pickText()`.
+- Sources: Linux PRIMARY = selected, CLIPBOARD = copied; Windows clipboard only; macOS
+  clipboard = copied, selection read on demand. A 700 ms text-only poller timestamps changes;
+  **the newest user action wins**. macOS can't timestamp a selection, so there the selection
+  wins unless the clipboard changed after we last saw that same selection.
+- macOS selection needs **Accessibility** (asked only via the "Allow reading selected text"
+  link, never at startup). Read order: JXA `AXSelectedText` of the focused element (no
+  clipboard change); if the control has no such attribute (browsers, Electron apps), press
+  Cmd+C in that app with `CGEventPost`, read, then restore the user's clipboard (plain text
+  only; skipped when the clipboard holds images/files).
+- Timing: tapping may make our overlay the active app first, so the last non-Sticky
+  frontmost app is remembered when the cursor enters the stickman and is read by pid.
+- Known limits: rich clipboard formats are lost after a fallback copy; VS Code copies the
+  whole line when nothing is selected; typing within ~0.7 s of a tap may go to the other app.
+
 ### 3.8c Auto-layout (`renderer/engine/layout.js`)
 Claude's coordinates are a *wish*; the engine guarantees no overlaps.
 - **Placing** (`write`, `text`, `token`, `box`, `icon`, also the box fallback for unknown
@@ -647,6 +664,12 @@ See `renderer/demos.js` for two complete, tested examples.
 - **macOS menu bar icon** (added 2026-11-28): app starts with no errors, but nobody has
   seen or clicked the icon yet. Check: icon tints in light/dark menu bar, menu opens with
   current radio states, Hide/Show (also over a full-screen app), tap still works after Show.
+- **Selected vs copied text** (added 2026-11-28): chip/hint/menu say where the text came
+  from; newest action wins; macOS reads the real selection with the Accessibility permission
+  (AX read, Cmd+C + clipboard-restore fallback for browsers/Electron apps). Verified by
+  driving `peekSelection` on the live app (AX select → "selected", copy → "copied", newer copy
+  flips it); nobody has tapped it by hand yet, the not-granted path and a fallback that
+  really captures a browser selection are untested.
 - **Everything from session 2 by a human on the real desktop**: menu items (Simple/Deep,
   Go deeper, Best), real mouse dragging, the saved home after restarting the app.
 - **Tapping the stickman to explain the current selection** and **drag-and-drop onto it**,
@@ -775,6 +798,9 @@ SHOT_DEMO=hunter npm run shot          # play one demo: dns | recursion | hunter
 SHOT_ASK="question" npm run shot       # type a question into the ask box and submit (real tokens)
 SHOT_DRAG=1 npm run shot               # simulate a drag by the head, drop, DNS demo
 SHOT_DRAG=ask npm run shot             # open the ask box, drag (box must follow), leave it to vanish
+node tools/test-mac-selection.js all   # macOS e2e: selected/copied text in TextEdit, Notes, Safari,
+                                       # Chrome, VS Code (real hover + click; quit your instance first)
+STICKY_DEBUG=1 npm start               # prints a [sel] trace of how the ask box picked its text
 ```
 - Test runs open a real overlay on the desktop: if someone moves the mouse over it, it
   reacts (a "mystery" drag in a capture was the owner's real mouse). Test runs never
@@ -807,6 +833,12 @@ SHOT_DRAG=ask npm run shot             # open the ask box, drag (box must follow
   tokens are never spent on a hidden lesson.
 - Never call `win.blur()` on macOS (it is orderOut + orderBack and breaks the next tap over
   full-screen apps). Clicking another app hands focus back on its own.
+- **Accessibility in dev:** macOS checks the permission of the app at the top of the launch
+  chain. `npm start` from a terminal (or T3 Code) means the terminal's permission is used, so
+  if the terminal already has Accessibility there is no prompt and no "Allow" link. To test
+  the prompt, launch Electron as its own app:
+  `open -n node_modules/electron/dist/Electron.app --args "$PWD"`. A packaged `Sticky.app`
+  gets its own prompt.
 - Screen recording permission is needed later for screenshots (System Settings →
   Privacy & Security → Screen Recording).
 

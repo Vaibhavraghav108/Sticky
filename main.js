@@ -2,7 +2,8 @@
 // screen. Only the parts the stickman is using accept mouse clicks; everything
 // else passes through to the apps underneath. Also hosts the "brain" that
 // turns what you're reading into a lesson script via Claude Code.
-const { app, BrowserWindow, ipcMain, screen, Menu, Tray, nativeImage, globalShortcut, clipboard, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, screen, Menu, Tray, nativeImage, globalShortcut, clipboard, dialog, systemPreferences, shell } = require('electron');
+const { execFile } = require('child_process');
 const path = require('path');
 const fs = require('fs');
 const { Brain } = require('./brain');
@@ -67,7 +68,7 @@ function createWindow() {
   setHitRects([]);
   if (!IS_LINUX) win.setIgnoreMouseEvents(true, { forward: true });
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'), {
-    query: { shot: SHOT_MODE ? '1' : '0', speed: String(settings.speed), ...(process.env.SHOT_EXPLAIN ? { explain: '1' } : {}), ...(process.env.SHOT_DEMO ? { demo: process.env.SHOT_DEMO } : {}), ...(process.env.SHOT_DRAG ? { drag: process.env.SHOT_DRAG } : {}), ...(process.env.SHOT_ASK ? { ask: process.env.SHOT_ASK } : {}), ...(process.env.SHOT_SCRIPT ? { script: fs.readFileSync(process.env.SHOT_SCRIPT, 'utf8') } : {}) },
+    query: { shot: SHOT_MODE ? '1' : '0', ...(process.env.STICKY_DEBUG ? { debug: '1' } : {}), speed: String(settings.speed), ...(process.env.SHOT_EXPLAIN ? { explain: '1' } : {}), ...(process.env.SHOT_DEMO ? { demo: process.env.SHOT_DEMO } : {}), ...(process.env.SHOT_DRAG ? { drag: process.env.SHOT_DRAG } : {}), ...(process.env.SHOT_ASK ? { ask: process.env.SHOT_ASK } : {}), ...(process.env.SHOT_SCRIPT ? { script: fs.readFileSync(process.env.SHOT_SCRIPT, 'utf8') } : {}) },
   });
   win.once('ready-to-show', () => win.showInactive());
 
@@ -122,24 +123,230 @@ ipcMain.on('hit-rects', (_e, rects) => setHitRects(rects));
 ipcMain.on('set-interactive', (_e, on) => {
   if (IS_LINUX || !win) return;
   win.setIgnoreMouseEvents(!on, { forward: true });
+  if (on && IS_MAC) rememberFrontApp();
 });
 
-// --- Explaining -----------------------------------------------------------------
-// What the user has selected. Linux has a separate "primary selection" (just
-// highlight text, no copy needed). macOS/Windows: the user copies first (Cmd/Ctrl+C).
+// --- Explaining: where the text comes from -----------------------------------------
+// Two kinds of text can be attached to a question, and the chip says which:
+//   'selected' = highlighted text   'copied' = text on the clipboard
+// Linux: PRIMARY selection = selected, CLIPBOARD = copied.
+// Windows: only the clipboard exists (copied).
+// macOS: the clipboard = copied; selected text can only be read on demand (see below).
+// When both exist and differ, the one the user touched most recently wins.
 // Note: in Electron 45 clipboard.readText() returns a Promise, in older versions
 // a string. `await` handles both. Never let a clipboard error break the UI.
-async function readSelection() {
-  try {
-    if (IS_LINUX) {
-      const sel = String((await clipboard.readText('selection')) || '');
-      if (sel.trim()) return sel;
-    }
-    return String((await clipboard.readText()) || '');
-  } catch (err) {
-    console.warn('could not read selection:', err?.message || err);
-    return '';
+const MAX_TEXT = 20000;
+const norm = (s) => String(s || '').trim().slice(0, MAX_TEXT);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Last known text per source and when we saw it change (0 = already there at start).
+const known = { copied: { text: '', at: 0 }, selected: { text: '', at: 0 } };
+// What was already offered/used, so an old highlight (e.g. terminal text) isn't
+// attached by accident: only text that is NEW since app start / the last question counts.
+const seen = { copied: '', selected: '' };
+let clipBusy = false; // true while WE change the clipboard (Cmd+C trick): the poller must ignore it
+
+async function readClip(primary) {
+  try { return norm(await clipboard.readText(primary ? 'selection' : undefined)); } catch { return ''; }
+}
+
+// Cheap poll (text only): compare to the last value, remember when it changed.
+// Changes we make ourselves (clipBusy) are never counted.
+async function pollOnce(baseline = false) {
+  if (clipBusy) return;
+  const c = await readClip(false);
+  const p = IS_LINUX ? await readClip(true) : '';
+  if (clipBusy) return;
+  const now = baseline ? 0 : Date.now();
+  if (c !== known.copied.text) known.copied = { text: c, at: now };
+  if (IS_LINUX && p !== known.selected.text) known.selected = { text: p, at: now };
+}
+
+// --- macOS: reading the real selection ------------------------------------------
+// There is no selection change event, so we read it when asked, via a small JXA
+// (JavaScript for Automation) script run with `osascript` (ObjC bridge; no native
+// module, no extra Automation prompt). Needs the Accessibility permission.
+//   front        → the frontmost app
+//   ax <self> <fallback>
+//                → AXSelectedText of the focused element of the app the user was in
+//   copy <pid>   → bring that app forward and press Cmd+C (CGEventPost)
+// TIMING: tapping the stickman may already have made our overlay the active app, so
+// "frontmost" can be us. We remember the last non-Sticky frontmost app when the cursor
+// enters the stickman (hover happens before the tap, the other app is still active) and
+// read that app's focused element by pid; AX works on a background app, so no focus
+// dance is needed. The global shortcut path simply finds the other app frontmost.
+const JXA = `
+ObjC.import('Cocoa');
+ObjC.import('ApplicationServices');
+function attr(el, name) {
+  const ref = Ref();
+  if ($.AXUIElementCopyAttributeValue(el, $(name), ref) !== 0) return null;
+  return ObjC.castRefToObject(ref[0]);
+}
+function frontPid() { return Number($.NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier); }
+function run(argv) {
+  const mode = argv[0];
+  const trusted = !!$.AXIsProcessTrusted();
+  if (mode === 'front') {
+    const f = $.NSWorkspace.sharedWorkspace.frontmostApplication;
+    return JSON.stringify({ trusted, pid: Number(f.processIdentifier) });
   }
+  if (mode === 'ax') {
+    const self = Number(argv[1]), fallback = Number(argv[2]) || 0;
+    let pid = frontPid();
+    if (pid === self) pid = fallback;
+    if (!trusted || !pid) return JSON.stringify({ trusted, pid, text: '', supported: false });
+    const el = attr($.AXUIElementCreateApplication(pid), 'AXFocusedUIElement');
+    const t = el ? attr(el, 'AXSelectedText') : null;
+    // supported = the focused control has an AXSelectedText at all (even empty),
+    // so "empty" really means nothing selected. Browsers/Electron often don't.
+    return JSON.stringify({ trusted, pid, text: t ? String(ObjC.unwrap(t)) : '', supported: !!t });
+  }
+  if (mode === 'copy') {
+    const pid = Number(argv[1]);
+    if (!trusted || !pid) return JSON.stringify({ trusted, sent: false });
+    if (frontPid() !== pid) {
+      const target = $.NSRunningApplication.runningApplicationWithProcessIdentifier(pid);
+      if (!target || !target.activateWithOptions(2)) return JSON.stringify({ trusted, sent: false });
+      for (let i = 0; i < 20 && frontPid() !== pid; i++) delay(0.02);
+      delay(0.04);
+    }
+    for (const down of [true, false]) {
+      const ev = $.CGEventCreateKeyboardEvent(null, 8, down); // keycode 8 = "c"
+      $.CGEventSetFlags(ev, $.kCGEventFlagMaskCommand);
+      $.CGEventPost($.kCGHIDEventTap, ev);
+    }
+    return JSON.stringify({ trusted, sent: true });
+  }
+  return '{}';
+}`;
+
+// Async, never blocks the main process; resolves null on any failure/timeout.
+function runJxa(args, timeout = 1500) {
+  return new Promise((resolve) => {
+    execFile('osascript', ['-l', 'JavaScript', '-e', JXA, ...args.map(String)], { timeout }, (err, out) => {
+      if (err) return resolve(null);
+      try { resolve(JSON.parse(String(out).trim())); } catch { resolve(null); }
+    });
+  });
+}
+
+const macTrusted = () => IS_MAC && systemPreferences.isTrustedAccessibilityClient(false);
+
+// Debug trace for macOS selection reading (and tools/test-mac-selection.js): STICKY_DEBUG=1.
+const dbg = (...a) => { if (process.env.STICKY_DEBUG) console.log('[sel]', ...a); };
+let hoverPid = 0; // last frontmost app that was not us
+let hoverBusy = false;
+async function rememberFrontApp() {
+  if (hoverBusy || !macTrusted()) return; // no permission = no selection reads, so skip the spawn
+  hoverBusy = true;
+  const r = await runJxa(['front']);
+  hoverBusy = false;
+  dbg('hover front', JSON.stringify(r));
+  if (r?.pid && r.pid !== process.pid) hoverPid = r.pid;
+}
+
+// Fallback for apps that don't expose AXSelectedText (most browsers, Electron apps):
+// press Cmd+C in that app, read the clipboard, then put the user's clipboard back.
+// A sentinel in the clipboard tells "nothing was selected" (unchanged) from a copy.
+// Skipped if the clipboard holds something we could not restore (images, files).
+// Only the plain text of the user's clipboard is restored (rich formats are lost).
+// Caveat: an editor that copies the whole line when nothing is selected (VS Code)
+// will make that line look selected; the × on the chip drops it.
+async function copyFallback(pid) {
+  if (clipBusy) return '';
+  let formats = [];
+  try { formats = clipboard.availableFormats(); } catch {}
+  if (formats.some((f) => /^image\/|uri-list|file/i.test(f))) return '';
+  clipBusy = true;
+  let prev = null; // only set once the user's clipboard is safely captured; restore only then
+  try {
+    const grab = async (fn) => { try { return String((await fn()) || ''); } catch { return ''; } };
+    const text = await grab(() => clipboard.readText());
+    prev = { text };
+    const sentinel = `\u200b__sticky_probe_${Date.now()}__`;
+    clipboard.writeText(sentinel);
+    const r = await runJxa(['copy', pid], 2500);
+    if (!r?.sent) return '';
+    for (let i = 0; i < 8; i++) {
+      await sleep(60);
+      const t = String((await clipboard.readText()) || '');
+      if (t !== sentinel) {
+        // Files/images copied (e.g. in Finder) are not "selected text".
+        let f = [];
+        try { f = clipboard.availableFormats(); } catch {}
+        return f.some((x) => /^image\/|uri-list|file/i.test(x)) ? '' : norm(t);
+      }
+    }
+    return '';
+  } catch (err) {
+    console.warn('copy fallback failed:', err?.message || err);
+    return '';
+  } finally {
+    if (prev) {
+      try {
+        // Plain text only: Electron 45's clipboard.write takes ClipboardItems, and
+        // the per-format writers each replace the others, so rich formats are not restored.
+        if (prev.text) clipboard.writeText(prev.text); else clipboard.clear();
+      } catch {}
+      known.copied.text = norm(prev.text); // our own change: not a new "copy"
+    }
+    clipBusy = false;
+  }
+}
+
+// macOS selection state: the last selection we read, and when we last saw that same text.
+let macSel = { text: '', at: 0 };
+async function readMacSelection() {
+  const r = await runJxa(['ax', process.pid, hoverPid]);
+  dbg('ax', JSON.stringify({ hoverPid, ...r, text: r?.text?.slice(0, 40) }));
+  if (!r?.trusted) return '';
+  if (r.text) return norm(r.text);
+  if (r.supported || !r.pid) return ''; // a real text control with nothing selected
+  return copyFallback(r.pid);
+}
+
+// The one place that decides what text to offer.
+// includeSeen=true (explicit shortcut/menu) ignores the "already used" filter.
+// Returns { text, source: 'selected'|'copied', needsAccess }; text '' when nothing.
+async function pickText({ includeSeen = false } = {}) {
+  await pollOnce();
+  const cands = [];
+  const fresh = (src, text) => text && (includeSeen || text !== seen[src]);
+  if (fresh('copied', known.copied.text)) cands.push({ source: 'copied', text: known.copied.text, at: known.copied.at });
+  if (IS_LINUX && fresh('selected', known.selected.text)) cands.push({ source: 'selected', text: known.selected.text, at: known.selected.at });
+  let needsAccess = false;
+  if (IS_MAC) {
+    needsAccess = !macTrusted();
+    if (!needsAccess) {
+      const sel = await readMacSelection();
+      if (sel) {
+        // Recency heuristic (macOS can't timestamp a selection): the selection wins
+        // over different clipboard text, unless the clipboard changed AFTER the last
+        // time we saw this very same selection (then the user copied something else
+        // since, which is newer). A selection never seen before wins: whatever the
+        // clipboard holds, we cannot prove it is newer.
+        const prevSeenAt = macSel.text === sel ? macSel.at : 0;
+        const copiedIsNewer = !!prevSeenAt && known.copied.text !== sel && known.copied.at > prevSeenAt;
+        macSel = { text: sel, at: Date.now() };
+        if (!copiedIsNewer && fresh('selected', sel)) {
+          const i = cands.findIndex((c) => c.text === sel); // same text on the clipboard: show as selected
+          if (i >= 0) cands.splice(i, 1);
+          cands.push({ source: 'selected', text: sel, at: Infinity });
+        }
+      }
+    }
+  }
+  dbg('pick', JSON.stringify({ cands, known, seen }));
+  cands.sort((a, b) => b.at - a.at);
+  const best = cands[0];
+  return { text: best?.text || '', source: best?.source || 'copied', needsAccess };
+}
+
+// After a question used (or dismissed) the offered text, nothing currently known is offered again.
+function markUsed() {
+  seen.copied = known.copied.text;
+  seen.selected = IS_LINUX ? known.selected.text : macSel.text;
 }
 
 // The last thing explained, so "Go deeper" can explain it again in depth.
@@ -150,22 +357,32 @@ function explain(input, { depth } = {}) {
   brain.explain(input, { tier: settings.tier, depth: depth || settings.depth });
 }
 
+async function explainPicked() {
+  const r = await pickText({ includeSeen: true });
+  explain({ text: r.text });
+}
+
 ipcMain.on('explain', async (_e, input) => {
-  if (input?.source === 'selection') explain({ text: await readSelection() });
-  else if (input?.source === 'clipboard') explain({ text: String((await clipboard.readText()) || '') });
+  if (input?.source === 'selection') explainPicked();
+  else if (input?.source === 'clipboard') explain({ text: await readClip(false) });
   else explain(input || {});
 });
 ipcMain.on('cancel', () => brain?.cancel());
-// The ask box needs keyboard focus, and shows what text is selected.
-// Only offer a selection that is NEW since the app started or since the last
-// question, so an old highlight (e.g. some terminal text) isn't attached by accident.
-let lastSeenSelection = null;
+// The ask box needs keyboard focus, and shows what text can be attached.
 ipcMain.handle('peek-selection', async () => {
-  const sel = (await readSelection()).trim().slice(0, 20000);
-  if (sel === lastSeenSelection) return '';
-  return sel;
+  return pickText();
 });
-ipcMain.on('selection-used', async () => { lastSeenSelection = (await readSelection()).trim().slice(0, 20000); });
+ipcMain.on('selection-used', () => markUsed());
+// macOS: the user clicked "Allow reading selected text": show the system prompt.
+// macOS shows that prompt only once per app (and not at all after a "Deny"), so also open
+// System Settings → Privacy & Security → Accessibility, where the user can switch it on.
+// In dev the entry to switch on is the app that launched us (Terminal, T3 Code…), not Sticky.
+ipcMain.on('request-accessibility', () => {
+  if (!IS_MAC) return;
+  console.log('[accessibility] asked; trusted =', systemPreferences.isTrustedAccessibilityClient(false));
+  systemPreferences.isTrustedAccessibilityClient(true);
+  shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility');
+});
 ipcMain.on('focus-window', () => {
   if (!win) return;
   if (process.platform === 'darwin') app.focus({ steal: true });
@@ -193,6 +410,15 @@ async function pickFile() {
   if (!r.canceled && r.filePaths[0]) explain({ file: r.filePaths[0] });
 }
 
+// Menu label says where the text will come from (same source logic as the chip).
+function explainLabel() {
+  if (IS_LINUX) {
+    const sel = known.selected.text && known.selected.at >= known.copied.at;
+    return sel || !known.copied.text ? 'Explain selected text' : 'Explain copied text';
+  }
+  return IS_MAC && macTrusted() ? 'Explain selected or copied text' : 'Explain copied text';
+}
+
 // One menu template shared by the right-click popup and the macOS menu bar icon.
 function buildMenuTemplate() {
   const send = (cmd) => () => { if (cmd !== 'stop') showStickman(); win.webContents.send('command', cmd); };
@@ -201,7 +427,7 @@ function buildMenuTemplate() {
   const setSpeed = (s) => () => { settings.speed = s; saveSettings(); win.webContents.send('command', `speed:${s}`); };
   return [
     { label: 'Ask a question…', accelerator: 'CommandOrControl+Alt+Space', click: send('ask') },
-    { label: IS_LINUX ? 'Explain selected text' : 'Explain copied text', click: async () => explain({ text: await readSelection() }) },
+    { label: explainLabel(), click: explainPicked },
     { label: 'Explain a file (PDF, code, text)…', click: pickFile },
     { label: 'Go deeper on the last lesson', enabled: !!lastInput, click: () => explain(lastInput, { depth: 'deep' }) },
     { type: 'separator' },
@@ -298,14 +524,18 @@ if (IS_MAC && app.dock) app.dock.hide();
 
 app.whenReady().then(() => {
   loadSettings();
-  readSelection().then((s) => { lastSeenSelection = s.trim().slice(0, 20000); });
+  if (!SHOT_MODE) {
+    // Baseline: text already there at start is "old" and is never attached by itself.
+    pollOnce(true).then(() => { seen.copied = known.copied.text; seen.selected = known.selected.text; });
+    setInterval(pollOnce, 700);
+  }
   // Small delay: transparency on Linux sometimes fails if the window is
   // created before the compositor connection is fully set up.
   setTimeout(createWindow, IS_LINUX ? 300 : 0);
   if (IS_MAC && !SHOT_MODE) createTray();
   globalShortcut.register('CommandOrControl+Alt+Q', () => app.quit());
   // Explain the current selection without clicking the stickman.
-  globalShortcut.register('CommandOrControl+Alt+E', async () => explain({ text: await readSelection() }));
+  globalShortcut.register('CommandOrControl+Alt+E', explainPicked);
   // Open the ask box from anywhere.
   globalShortcut.register('CommandOrControl+Alt+Space', () => { showStickman(); win?.webContents.send('command', 'ask'); });
 });
