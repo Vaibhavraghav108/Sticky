@@ -123,7 +123,7 @@ ipcMain.on('hit-rects', (_e, rects) => setHitRects(rects));
 ipcMain.on('set-interactive', (_e, on) => {
   if (IS_LINUX || !win) return;
   win.setIgnoreMouseEvents(!on, { forward: true });
-  if (on && IS_MAC) rememberFrontApp();
+  if (IS_MAC) { if (on) readAhead(); else hoverAx = null; }
 });
 
 // --- Explaining: where the text comes from -----------------------------------------
@@ -205,18 +205,31 @@ function run(argv) {
   if (mode === 'copy') {
     const pid = Number(argv[1]);
     if (!trusted || !pid) return JSON.stringify({ trusted, sent: false });
-    if (frontPid() !== pid) {
-      const target = $.NSRunningApplication.runningApplicationWithProcessIdentifier(pid);
-      if (!target || !target.activateWithOptions(2)) return JSON.stringify({ trusted, sent: false });
-      for (let i = 0; i < 20 && frontPid() !== pid; i++) delay(0.02);
-      delay(0.04);
+    const t0 = Date.now();
+    const press = (post) => {
+      for (const down of [true, false]) {
+        const ev = $.CGEventCreateKeyboardEvent(null, 8, down); // keycode 8 = "c"
+        $.CGEventSetFlags(ev, $.kCGEventFlagMaskCommand);
+        post(ev);
+      }
+    };
+    if (frontPid() === pid) {
+      press((ev) => $.CGEventPost($.kCGHIDEventTap, ev));
+      return JSON.stringify({ trusted, sent: true, how: 'front' });
     }
-    for (const down of [true, false]) {
-      const ev = $.CGEventCreateKeyboardEvent(null, 8, down); // keycode 8 = "c"
-      $.CGEventSetFlags(ev, $.kCGEventFlagMaskCommand);
-      $.CGEventPost($.kCGHIDEventTap, ev);
-    }
-    return JSON.stringify({ trusted, sent: true });
+    // Usually we are frontmost (the tap activated us). Electron apps (VS Code…) take
+    // Cmd+C posted straight to their process while in the background; browsers don't,
+    // so also bring the app forward and press it there (a second copy is harmless).
+    press((ev) => $.CGEventPostToPid(pid, ev));
+    const target = $.NSRunningApplication.runningApplicationWithProcessIdentifier(pid);
+    if (!target || !target.activateWithOptions(2)) return JSON.stringify({ trusted, sent: true, how: 'pid' });
+    // frontmostApplication only updates while the run loop runs; without spinning it the
+    // wait never saw the switch and always burned its full 0.4 s.
+    const spin = () => $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(0.01));
+    for (let i = 0; i < 40 && frontPid() !== pid; i++) spin();
+    spin(); spin(); // let the app make its window key
+    press((ev) => $.CGEventPost($.kCGHIDEventTap, ev));
+    return JSON.stringify({ trusted, sent: true, how: 'activate', ms: Date.now() - t0 });
   }
   return '{}';
 }`;
@@ -236,14 +249,22 @@ const macTrusted = () => IS_MAC && systemPreferences.isTrustedAccessibilityClien
 // Debug trace for macOS selection reading (and tools/test-mac-selection.js): STICKY_DEBUG=1.
 const dbg = (...a) => { if (process.env.STICKY_DEBUG) console.log('[sel]', ...a); };
 let hoverPid = 0; // last frontmost app that was not us
-let hoverBusy = false;
-async function rememberFrontApp() {
-  if (hoverBusy || !macTrusted()) return; // no permission = no selection reads, so skip the spawn
-  hoverBusy = true;
-  const r = await runJxa(['front']);
-  hoverBusy = false;
-  dbg('hover front', JSON.stringify(r));
-  if (r?.pid && r.pid !== process.pid) hoverPid = r.pid;
+// Read-ahead: when the cursor enters the stickman (the renderer sends this only on change),
+// read the other app's selection right away with AX (read-only, no keystrokes), so the tap
+// finds it ready and the ask box opens complete. Dropped when the cursor leaves, because
+// the user may then select something else. The Cmd+C fallback still runs only on a tap.
+let hoverAx = null; // { at, promise } of the read started on the last hover
+const HOVER_AX_MS = 10000; // after this a read-ahead is too old to trust
+function readAhead() {
+  if (!macTrusted()) return; // no permission = no selection reads, so skip the spawn
+  const t0 = Date.now();
+  const entry = { at: t0, promise: null };
+  entry.promise = runJxa(['ax', process.pid, hoverPid]).then((r) => {
+    dbg('hover ax', `${Date.now() - t0}ms`, JSON.stringify({ ...r, text: r?.text?.slice(0, 40) }));
+    if (r?.pid && r.pid !== process.pid) hoverPid = r.pid;
+    return r;
+  });
+  hoverAx = entry;
 }
 
 // Fallback for apps that don't expose AXSelectedText (most browsers, Electron apps):
@@ -266,10 +287,14 @@ async function copyFallback(pid) {
     prev = { text };
     const sentinel = `\u200b__sticky_probe_${Date.now()}__`;
     clipboard.writeText(sentinel);
+    const t0 = Date.now();
     const r = await runJxa(['copy', pid], 2500);
+    dbg('copy sent', `${Date.now() - t0}ms`, JSON.stringify(r));
     if (!r?.sent) return '';
-    for (let i = 0; i < 8; i++) {
-      await sleep(60);
+    // Copies land within the first poll (measured ~40-60 ms after the keys); keep the
+    // wait short, since "nothing selected" always waits it out before the box opens.
+    for (let i = 0; i < 7; i++) {
+      await sleep(40);
       const t = String((await clipboard.readText()) || '');
       if (t !== sentinel) {
         // Files/images copied (e.g. in Finder) are not "selected text".
@@ -298,7 +323,11 @@ async function copyFallback(pid) {
 // macOS selection state: the last selection we read, and when we last saw that same text.
 let macSel = { text: '', at: 0 };
 async function readMacSelection() {
-  const r = await runJxa(['ax', process.pid, hoverPid]);
+  const t0 = Date.now();
+  const ahead = hoverAx && Date.now() - hoverAx.at < HOVER_AX_MS ? hoverAx : null;
+  let r = ahead ? await ahead.promise : null;
+  if (!r?.trusted || !r.pid || r.pid === process.pid) r = await runJxa(['ax', process.pid, hoverPid]);
+  dbg('ax ready', `${Date.now() - t0}ms`, ahead ? '(read-ahead)' : '(fresh)');
   dbg('ax', JSON.stringify({ hoverPid, ...r, text: r?.text?.slice(0, 40) }));
   if (!r?.trusted) return '';
   if (r.text) return norm(r.text);
