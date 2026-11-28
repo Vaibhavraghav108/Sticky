@@ -12,7 +12,7 @@ make a significant decision or finish a milestone, update the relevant section.
 
 ## 0. START HERE: where we left off (keep this section current)
 
-**Last updated: 2026-11-28 (session 2 + macOS PR merged into `main`).**
+**Last updated: 2026-11-28 (session 5: recipes).**
 
 **State:** working Electron overlay. Tap the stickman → ask box (type a question and/or
 use freshly selected text) → Claude Code streams a compact script → our engine acts it
@@ -20,45 +20,75 @@ out on a whiteboard docked bottom-right, in numbered scenes written for a 10-yea
 Right-click menu: Explain **Simple / Deep**, **Go deeper on the last lesson**, Quality
 **Fast (Haiku) / Smart (Sonnet) / Best (Opus)**, 4 demos (DNS, recursion, bird hunter,
 witness positions), speed, stop. Drag the stickman by its head; it **runs** onto the
-board for a lesson and runs back to the bottom-right corner (drag-to-fly was tried and
-removed, §3.8e). It has a **face with moods**, blinks, squashes and stretches, and kicks up
-dust (§3.8g). Drop a file/link on it to explain that. Prompt **v12**: fuller scenes
-(≥3 labelled parts each), `table`/`lookup` to show what happens inside, `closeup`
-only when Claude asks for it, slower pacing (§3.8f).
+board for a lesson and back to the bottom-right corner. It is "alive": face with 10
+moods, blinking, glances, **eyes follow the mouse**, squash & stretch, dust, sparkles
+(§3.8g), eased motion + 8 gestures (§3.8h). Prompt **v16**: every sentence is shown,
+not just said (§3.8i); `table`/`lookup`, `bars`/`links`/`grid`/`vector`/`row` for
+data (§3.8h); `group`/`attack`/`act` for crowds, battles, work and daily life (§3.8j);
+`closeup` only when Claude asks (§3.8f); slower pacing. Session 5, prompt **v17**:
+**recipes** (§3.8l), one line that plays a whole event (`battle`, `trade`, `journey`,
+`growth`, `cycle`), stored as data in `data/recipes.txt`.
 
-**Git:** https://github.com/Vaibhavraghav108/Sticky. **`main` has everything** up to the
-end of session 3 (merged 2026-11-28): session 2, the Mac PRs #1–#3 (full-screen overlay,
-re-tap fix, menu bar icon) and session 3 (ask box follow and vanish, `table`/`lookup`,
-`closeup`, moods/face/squash/effects, prompt v12, slower pacing, drag-to-fly removed).
-Session 3 has only been checked with frame captures on Linux; nobody has used it by hand
-yet, and it has never run on a Mac. Work on a branch (dev rule 4). `myenv/`,
-`node_modules/` and `shots/` are git-ignored; run `npm install` after cloning (no new npm
-deps in session 3).
+**Git:** https://github.com/Vaibhavraghav108/Sticky. `main` = sessions 2–5 + the Mac PRs
+(#1–#7). Sessions 4 and 5 were merged into `main` on 2026-11-28 through
+`session-5-recipes` (session 4 = §3.8h–§3.8k: motion polish, eyes follow mouse, data
+pictures, show-every-sentence, groups/attack/act; session 5 = recipes §3.8l, prompt v17).
+New work goes on a new branch; merge only when the owner says (dev rule 4). `myenv/`, `node_modules/`, `shots/` are
+git-ignored; `npm install` after cloning (no new npm deps in sessions 3–4).
 
-**Next steps:**
-1. **Owner to try session 2 on the real desktop** (`npm start`), and the Mac collaborator
-   on macOS: Simple vs Deep, Best (Opus), drag-to-fly, landing, flying home. Nothing
-   from session 2 has been used by a human yet; all checks were frame captures.
-2. **Privacy check (before selling):** in one Haiku script an actor was named `asta`, the
-   username, probably from the working-directory path Claude Code puts in its context.
-   Check what the CLI sends with `--system-prompt` and run it in a neutral temp dir.
-3. **Screenshot input** ("explain my screen"): not built. On GNOME Wayland it needs the
-   xdg-desktop-portal permission dialog (Electron `desktopCapturer`); on macOS, the
-   Screen Recording permission. Send downscaled/cropped, only on explicit request
-   (images cost far more tokens than text). Text sources stay the default.
-4. **Legal / professional mode** (discussed for a lawyer use case): neutral precise tone,
-   timeline strip, top-down map view, numbered evidence markers, "illustrative only"
-   label, stick to stated facts and mark assumptions. Partly covered already by
-   shoot/fall/measure + the `case` demo.
+**Decision of session 4 (do not re-litigate):** keep our engine (Claude writes short
+scripts). Measured in §3.8k: Claude writing raw animation JS costs 7–12x the tokens,
+can't start until the whole file is written (14–19 s for one scene), Haiku draws it
+wrong, Opus works but plain. The engine is a **language**: a fixed set of general
+building blocks, never per-topic code (owner asked twice; verified no topic-specific
+code in the engine). Growth from now on should be **data**, plus a small escape hatch.
+
+**Next steps (agreed order):**
+1. **Owner tries session 4** with `npm start` (then merge into `main` when they say): "how did the American Civil War happen", "how does a transformer
+   work", the DNS demo, mouse-following eyes. Nothing from sessions 3–4 has been used by
+   a human yet (frame captures only); never run on a Mac.
+2. ~~**Recipes**~~: done in session 5 (§3.8l): battle, trade, journey, growth, cycle.
+   Still open: Claude defines a new recipe in a lesson and we save it (user recipes file
+   in `<userData>`, merged by `readRecipes()` in main.js; would make the prompt
+   per-user, so keep saved ones out of the static prompt or bump the cache key).
+3. **Cartoon-style picture set** (owner: objects look plain). Today: Tabler outline icons
+   (UI icons). Candidate: Microsoft Fluent Emoji (believed MIT) or Twemoji (CC-BY 4.0,
+   needs credit). **Confirm the licence allows a paid product before using it.** Swap
+   in through `iconlib.js` lookup (data); keep Tabler as fallback.
+4. **Escape hatch:** when nothing fits, Claude (Opus) writes a small drawing function
+   (20–40 lines) for just that object/motion; it runs sandboxed (no node, no files;
+   like the `exp/harness.js` setup in §3.8k), is cached and reused; popular ones get
+   promoted into the engine. Validate output, time-limit it.
+5. **Last general building blocks:** timeline (change over time), places/zones and maps
+   (territory acquired, "inside the body"), `turn into` (one thing becomes another).
+   After these, new topics should need data only.
+6. Smaller: Haiku lessons got shorter with v17 (25–33 lines, below the 28–42 target),
+   partly because recipes pack several actions into one line; watch it. `spawn` with a
+   label containing a PLACES word ("South: leaves the country") becomes an icon, so a
+   later `walk` on it fails (seen in the v17 Civil War script). Icons for nature words
+   are poor (sea → fish, river → canoe, rain → house with waves): synonym table data.
+   Haiku `zoom` in Deep mode: Haiku never uses `zoom` in Deep mode (enforce in the engine, or default to
+   Opus for Deep); long lessons need pause/replay/skip; chapters ("go deeper on this
+   part") to keep big topics cheap.
+7. Older open items: **privacy check** (an actor was once named `asta`, the username,
+   probably from the CLI's working-directory context: run the CLI in a neutral temp
+   dir); screenshot input; legal/professional mode (see §5).
+
+**Testing tips (learned this session):** frame captures need the **screen awake**; with
+GNOME's idle blank screen the window gets ~1 fps and lessons run ~10x slow motion
+(§3.8h). Test runs open a real overlay; the owner's mouse over it can drag the stickman.
+Real Claude calls for tests: `node <scratch>/one.js` pattern (see §7 "Comparing models").
 
 **How the owner works / communicates:** writes informal English (typos are normal); wants
 plain-language explanations and honest status (what works, what doesn't). Prefers
 seeing results (frame captures) over long text. Building this as a product to sell,
-so efficiency (tokens, speed) and polish matter. Tests on Ubuntu (GNOME/Wayland). A
-friend continues on a Mac. Wants the stickman to feel **cute and alive** (flying when
-dragged, landing and standing, not floating around), and lessons a **10-year-old** can
-follow, with an option to go deeper. Cares about safe commands (flagged an unchecked
-`rm -rf`). Asks for commits/pushes explicitly.
+so efficiency (tokens, speed, cost) and polish matter; asks what things cost. Tests on
+Ubuntu (GNOME/Wayland). A friend continues on a Mac (merges Mac fixes via PRs). Wants
+the stickman **cute and alive** (but running, not flying; no automatic camera zoom),
+lessons a **10-year-old** can follow where **every sentence is shown as animation**,
+with an option to go deeper, and cartoon-looking objects. Questions whether the design
+scales ("are we adding things forever?"): answer with measurements. Cares about safe
+commands (flagged an unchecked `rm -rf`). Asks for commits/pushes explicitly.
 
 ### Owner test log (real usage feedback, newest last)
 | What they tried | What went wrong | Fix |
@@ -81,6 +111,12 @@ follow, with an option to go deeper. Cares about safe commands (flagged an unche
 | Drag-to-fly | "Remove the flying stickman, the previous running one was better" | Reverted to session 1 behaviour: drag by the head (dangle pose), runs to the board and back to the corner; no saved home spot |
 | macOS: select text, tap the stickman | Box opened empty, then the chip popped in; tapping felt laggy | The box now waits (up to 0.9 s, stickman reacts at once) and opens complete. Selection is read ahead with AX when the cursor enters the stickman (tap → ready in ~1 ms for native apps). Cmd+C fallback: posted straight to the app's pid, plus activation with a run-loop wait (was a blind 0.4 s), shorter clipboard poll. Browsers/VS Code ~0.2 s (was ~0.7 s), nothing selected ~0.43 s. `set-interactive` is sent only on change (it spawned osascript on every mousemove). Verified with `tools/test-mac-selection.js all` (6/6, `noPop`); waiting for a hand test |
 | macOS: press the stickman / type in the box | Sometimes froze; box sometimes closed; typing lost focus and never came back | Focus: click-through was decided by a canvas-only `pointermove`, so moves over the HTML box never counted and coming back from another app left the window click-through (click went to the app behind); now a `window` listener, plus refocus on box click. Press: window stays interactive during a press, `endPress` on cancel/lost capture/no-button move. Drag clamped on screen. "Closes by itself" not reproduced: text keeps it open, empty box closes after 9 s or on click-away (design). Verified with `tools/test-ui-scenarios.js all` (A–H PASS); waiting for a hand test |
+| (request) Eyes should follow the mouse | | Main process polls the cursor (50 ms) → eyes watch it; turns around when idle and the cursor is behind it. Linux/XWayland: may not update over native Wayland apps (§3.8h) |
+| "Can it explain how a transformer works inside?" | Haiku's lesson was correct but shallow: icons + arrows, chances as text | Added `row`, `links`, `bars`, `grid`, `vector`; re-test used a vector, attention links, an attention grid and next-word bars (§3.8h) |
+| "It still explains with sentences; every sentence should show an animation" (war example) | 0 of 8 sentences had an action | Prompt v15 rule + engine fallback (point + glow at what the sentence mentions): 13 of 15 paired (§3.8i) |
+| American Civil War lesson | Armies were single stickmen; a fort became a person | `group`, `attack` (fight cloud / volley), `act` (build, eat, push, plant), places are icons (§3.8j) |
+| "Are we adding things to the engine forever? Why not let Claude write the JS?" | | Experiment §3.8k: keep the engine; grow via data (recipes, pictures) + sandboxed escape hatch |
+| Eyes follow the mouse (Ubuntu, Wayland) | Eyes didn't follow, it didn't turn left when the mouse went left | Cause: GNOME Wayland hides the mouse from apps (even XWayland) except over their own window; GNOME 50 blocks `Shell.Eval`. A GNOME Shell extension (D-Bus) and stronger eyes/turning/head tilt were built, then **all removed at the owner's request** (session 5). Eye-follow is back to the session 4 behaviour; don't re-add these unasked |
 
 To debug a user's bad run: the script is in `<userData>/cache/<newest>.json`; replay it
 with `SHOT_SCRIPT=<file with the lines> npm run shot` (no Claude call) and look at the frames.
@@ -469,6 +505,170 @@ Owner: "cute and alive". All in code, 0 tokens.
 - Verified with frame captures (`alive` test script: every mood, jump, throw/catch,
   shock, fall/rise, run) and all 4 demos; not yet seen by the owner.
 
+### 3.8h Motion polish (session 4, 2026-11-28)
+Engine-only (0 tokens) except the pose list in the prompt (v13).
+- **Easing** (`clock.js`): `ease.walk` (speed ramps up over 15%, cruises, ramps down;
+  walk tweens are 10% longer to make up for it), `ease.smooth` (smootherstep, for
+  things gliding into place), `ease.softBack` (small overshoot).
+- **Arcs:** `move` lifts the thing on a small arc and sets it down (+ pulse); `send`
+  hops use `smooth` and the card "plops" (scale 1.12 → 1) at each stop.
+- **Follow-through** (`Stickman.update`): when it starts moving the body lags back
+  (`vel.lean -= 1.4`); when it stops it tips forward and the head nods
+  (`vel.lean += 2.4`, `vel.tilt += 1.3`), then the springs settle it.
+- **Secondary motion:** head and body bob while talking; head tilts when curious
+  or confused; sad droops (head down, arms in); happy and standing = tiny bounce;
+  carried cards bob and carried objects sway with the steps (`stage.js`).
+- **Pointing:** pulls the hand back first, then thrusts out with a small overshoot.
+- **New poses:** `sit` (on the floor, legs out), `big` ("this big"), `stop` (palm out),
+  `scratch` (scratching head, animated), `type` (typing, animated), `thumbsup`, `nod`
+  (animated, 0.9 s), `raise` (hand up to ask). Each has a face mood (POSE_MOOD) and
+  POSE_ALIASES words (typing, thumbs_up, wide, halt, puzzled, yes, ask…). Old alias
+  `sit → crouch` is now the real `sit`.
+- Verified with frame captures (gesture test script + all 4 demos, no errors).
+- **Eyes follow the mouse** (owner request): main.js polls `screen.getCursorScreenPoint()`
+  every 50 ms (only sends on change, skipped in shot mode) → `cursor` IPC →
+  `me.watchPoint(pt, 4 s)`; when idle and the cursor is behind it, it turns around.
+  Linux caveat: under XWayland the cursor is only known over X11 windows, so over
+  native Wayland apps the eyes don't update. A GNOME Shell extension fix (D-Bus) was
+  built in session 5 and removed at the owner's request, together with stronger eye
+  movement / quicker turning / head tilt toward the mouse; don't re-add them unasked.
+  `SHOT_EYES=1` moves a fake cursor in a circle.
+- **"How does a transformer work?" test (Haiku, v13):** simple 43 lines $0.0011, deep
+  50 lines $0.0007. Kid-level and correct, but shallow inside: attention = two brains
+  with arrows, probabilities as text in a box, layers as cubes; no `zoom` in deep
+  mode (Haiku ignores it). Missing engine pieces for ML/maths topics: bar charts,
+  attention lines with weights, vectors/grids of numbers. See §6 roadmap.
+- **Data pictures (built after that test, prompt v14):**
+  - `row id items="The,cat,sat"`: a row of cards, ids `id1, id2…`; `this.rowIds` maps a
+    row id to its cards (so `links to=<row>` means all of them).
+  - `links from to=a,b|row weights="0.6,0.3"`: `Links` prop, curved lines, thickness and
+    opacity by weight, % label on strong ones, strongest target bumps + sparkles.
+    `noBlock` (layout ignores it); ends follow the things.
+  - `bars id items="good=70; fine=20" [pick=good|max]`: `Bars` prop, bars grow one after
+    another; same id again animates to the new values; pick turns green + sparkle.
+  - `grid id values="1,2; 3,4" [rows=] [cols=]` and `vector id values="…"`: `Grid` prop,
+    coloured cells (diverging blue/orange if negatives, else white→orange), fill in.
+  - Prompt rule: numbers/chances/amounts are pictures (bars/grid/links), never text in a box.
+  - Re-test (Haiku deep, "how does a transformer work"): it used vector, links between
+    word-stickmen (60%/30%), an attention grid, two bar charts with picks; 48 lines,
+    $0.0013. Still no `zoom` from Haiku.
+- **Layout:** `STAGE.y0` 12 → 66 in layout.js so nothing is placed in the title strip
+  (a bar chart landed next to a scene title).
+- **Frame loop backup** (`Stage.schedule`): rAF plus a 40 ms timer, whichever comes
+  first. Found while testing: with the screen blank (GNOME idle, not locked) the window
+  got 1 fps and lessons ran ~10x slow motion (the clock only advances ≤60 ms per frame).
+  The timer did not help in that state (the whole renderer seems throttled), so frame
+  captures need an awake screen; the backup still covers cases where only rAF stops.
+
+### 3.8i Show every sentence (prompt v15, 2026-11-28)
+Owner: "it still explains with sentences; every sentence should show an animation".
+- **Prompt rule (first rule of HOW TO EXPLAIN):** each say/think is only a caption; the
+  line after it, starting with `+`, shows it at the same moment. No two says in a row,
+  no say while nothing moves; a pose or mood alone doesn't count; if a sentence can't be
+  shown, cut it. The example was rewritten so every say has a `+` action.
+- **Engine check** (`Runner.showSentence`, `mentioned`): `exec` counts steps that show
+  something (`shownCount`; speech, wait, mood and talking poses like explain/think don't
+  count). 350 ms after a sentence starts (time for a streamed `+` line to arrive), if
+  nothing new was shown, the engine finds the board thing the sentence talks about (word
+  overlap with ids, labels, texts, icon names; stop-words ignored) and the speaker
+  points at it while it pulses under a yellow glow that fades when the sentence ends.
+- **New mood:** `angry` (brows down in the middle, tight mouth); Haiku asked for it.
+- **Measured** (Haiku, simple, "how did the American Civil War happen…"): 15 says, 13
+  paired with a `+` action, 1 say-after-say (v14 transformer lesson: 8 says, 0 paired).
+  Same size and cost as before (51 lines, 1,010 output tokens, $0.0013). Weak spots for
+  step 2: armies are single stickmen, "Fort Sumter" became a stickman that gets shot,
+  long actor labels overlap each other.
+- **Plan agreed with the owner** (the engine is a language, not a growing list of
+  scenes): step 2 groups/crowds + an attack/act verb; step 3 a cartoon-style picture
+  set (check the licence first: Fluent Emoji / Twemoji); step 4 timeline, places/zones,
+  "turns into". After that, growth should be data (pictures, recipes, `missing.jsonl`),
+  not engine code.
+
+### 3.8j Groups, fights, daily life (step 2, prompt v16)
+- **`group id n at [label] [color] [kind] [flag=1] [rows=]`**: a crowd/army/team.
+  People kinds (soldier, worker, villager…, or the HUMAN set) make stickmen in rows
+  (42 apart, back rows higher and offset); other kinds (tank, cell…) make icons
+  (`noPlace`, formation kept). Members `id1..idN` (`groupId` set; `revive` doesn't
+  scatter them). One `Label` for the whole group; `flag=1` puts a flag in member 1's hand.
+- **Group dispatch** (`exec` → `groupDo` for GROUPABLE actions with a group id): say/think
+  = first standing member; walk/run/jump/move/fly keep formation (label moves along),
+  `to=<group>` stops in front of it, and a group **never marches into another group**
+  (stops 40 short of its span, or of its `heading` if it's marching at the same time);
+  fall `n=` = how many (front ones first); shoot = up to 4 members, random standing
+  targets in the other group; others = every member, staggered.
+- **`attack who at [with] [losses] [lose] [winner]`**: melee (sword/fist/default): the
+  attackers run up keeping spacing, a `Scuffle` fight cloud (jiggling puffs, fists/feet,
+  stars) hides the clash, screen shakes. Ranged (gun/rifle/arrow/bow/cannon/stone/laser):
+  a volley via `do_shoot`. Then `losses` of the losing side fall (nearest first; objects
+  get a cross), `lose` of the winners; winners cheer + sparkle. `winner=<defender>` flips
+  who loses. `at=x,y` picks the nearest other group/person. Attackers get the angry face.
+- **`act who how on [kind]`**: build/make/fix/repair (hammer in hand, 4 blows, the thing
+  redraws itself piece by piece, dust, sparkle), eat/drink (3 bites, it shrinks, happy),
+  push/pull (both slide with dust), plant/grow (crouch, thing grows from 0), hit → attack.
+  A group acts together, spread out (`_dx`). `kind=` creates the thing if it doesn't exist.
+- Aliases: `march`→walk, `charge` (attack if it has `at`), `fight`/`battle`→attack,
+  `build`/`eat`→act.
+- **Places aren't people:** `spawn` whose id/label contains a PLACES word (fort, castle,
+  city, factory, bridge…) makes that icon instead of a stickman.
+- **Actor labels wrap** to 2 lines (max ~96 px) so neighbours' names don't overlap.
+- **Measured** ("how did the American Civil War happen…", Haiku simple, v16): 54 lines,
+  $0.0014, 13/15 sentences paired; Haiku used `group` for both armies and `attack`
+  (`at=` a spot → now resolved to the nearest army). Replayed: armies with labels, stop
+  apart, volley, the right side falls. Still plain-looking objects (step 3).
+
+### 3.8k Experiment: engine script vs Claude writing raw JS (2026-11-28)
+Owner asked whether Claude should just write the animation JS instead of us growing the
+engine. Same one-scene request (two armies of 6, march, Union volley, 3 Confederates fall,
+Union cheers, 3 captions), one run each:
+
+| | output tokens | ready to start | cost | result |
+|---|---|---|---|---|
+| A1 engine script, Haiku | 266 | 1.4 s (streams) | $0.0003 | faces, flags off, guns, dust, falls, cheer |
+| A2 engine script, Opus | 289 | 2.2 s (streams) | $0.041 | same + flags, `attack`, sparkles |
+| B1 raw canvas JS, Haiku | 3,251 | 13.8 s (whole file first) | $0.0018 | ran, but soldiers drawn stacked in one column: wrong |
+| B2 raw canvas JS, Opus | 1,965 | 18.5 s (whole file first) | $0.047 | correct and clean, but plain (no faces, no style) |
+
+JS ran in a sandboxed offscreen Electron window (no node, no files): 0 page errors for
+both. Takeaways: scripts are ~10x fewer tokens and start ~10x sooner; Haiku can't write
+reliable animation code; Opus can write one small correct scene in ~2k tokens, so a
+full lesson in raw JS would be ~10–20k tokens and $0.3–0.5 with Opus, with a long wait.
+**Decision (recommended to the owner): keep the engine, add the hybrid escape hatch:**
+data libraries (pictures, recipes) for growth, and for the rare missing piece Claude
+(Opus) writes a small sandboxed drawing function that is cached and reused.
+Harness and scripts: scratchpad `exp/` (run.js, harness.js), not in the repo.
+
+### 3.8l Recipes (session 5, prompt v17)
+Named combinations of existing actions, kept as **data** in `data/recipes.txt`. Claude
+writes one line (`battle a=union b=south alabel="North"` or `battle union south`); the
+engine expands it into that recipe's script lines and plays them. Adding a recipe = edit
+the data file; no engine code, and the prompt lists it automatically.
+- **Format** (documented at the top of the data file): `recipe NAME param param|alias=default`
+  header, `| description` (what Claude sees), then ordinary script lines (`+` = parallel).
+  Placeholders `{p}`, `{list.3}`, `{count:list}`, `{across:list.3}` / `{ring:list.3}` (spots
+  for item 3 spread left to right / in a ring), `{uid}`. A key whose whole value is an
+  empty `{p}` is dropped. Line guards: `[new]` = only if the line's id/who doesn't exist
+  yet (so `battle` reuses armies Claude already made), `[if list.3]` / `[if p]`.
+- **Code:** `renderer/engine/recipes.js` (parse + expand, topic-free), `Runner.runRecipe`
+  (plays the lines like a mini script, recipes may nest 4 deep, checked before the normal
+  `do_` methods so `battle` the recipe wins over the old `battle` → attack alias),
+  `Runner.exists`, `parseLine` keeps extra bare words in `step._args` (positional params).
+  `main.js readRecipes()` passes the file to the renderer in the load query; `brain/prompt.js`
+  reads the same file and builds the RECIPES section (one signature line each, ~260 tokens
+  in the static prompt). `PROMPT_VERSION` = `v17-<hash of the file>`, so editing recipes
+  invalidates the script cache.
+- **Recipes:** `battle a b [alabel] [blabel] [n=5] [with=gun] [winner] [losses=3]`, `trade a b
+  [give] [get]`, `journey who stops="A,B,C"` (2–5 stops, map pins, dashed roads), `growth
+  items="1900=5; 1950=20"` (bars appear one time step after another; first piece of the
+  "timeline" building block), `cycle items="sea,cloud,rain,river" [thing]` (ring + arrows +
+  a card travels round).
+- **Verified** with frame captures: a replay of all 5 (no warnings); positions fixed so the
+  first army and the journey don't start on top of the narrator.
+- **Measured** (Haiku, simple, one run each, first call so the prompt cache was written):
+  "how did the American Civil War happen": 25 lines, 514 output tokens, first line 1.6 s,
+  total 4.6 s, **$0.0012** (v16: 54 lines, 1,010 tokens, $0.0014); it made both armies and
+  then used `battle`. "how does the water cycle work": 33 lines, 655 tokens, 5.4 s,
+  **$0.0013**; it used `cycle` for the recap. Input ≈ 4.8k tokens (whole static prompt).
+
 ### 3.8 Codex (not used now, kept for later)
 Measured with codex-cli 0.169.0: default `codex exec --json` → 16,449 input tokens and ~7 s,
 with **no partial streaming** (the whole message arrives at the end). With
@@ -538,6 +738,8 @@ renderer/
                     arrangeBox, table/lookup, closeup/wide
     layout.js       auto-layout geometry: obstacles, nearest free spot, relations,
                     bubble spot
+    recipes.js      recipes: parse data/recipes.txt, expand one recipe line (§3.8l)
+data/recipes.txt    the recipe library (data; also read by brain/prompt.js)
   assets/icons.js   4,606 Tabler icons (built by tools/build-icons.js)
 ```
 
@@ -548,7 +750,8 @@ renderer/
   Elbow and knee angles are relative to the parent bone. Pose keys: `lean, tilt, aS, aE,
   bS, bE, aH, aK, bH, bK` (a = front limb, b = back limb; S/E shoulder/elbow; H/K
   hip/knee).
-- `POSES`: stand, explain, point, think, cheer, shrug, crouch, write, catch, windup,
+- `POSES` (+ session 4: sit, big, stop, scratch, type, thumbsup, nod, raise, ready):
+  stand, explain, point, think, cheer, shrug, crouch, write, catch, windup,
   release, jump, wave, dangle, fly (superman: body level, arms ahead, legs trailing,
   legs flutter), float (hovering: legs dangle, arms out, gentle `bob`), hit, surprised,
   down.
@@ -627,6 +830,14 @@ to the stage. The main stickman id is `"me"`. Any position can be `[x,y]` or an 
 | `lookup` | `who`, `in` (table, or the thing it opens from), `key`, `id?` (answer card), `value?` |
 | `closeup` / `wide` | `target`, `ids?`, `ms?` / nothing |
 | `mood` | `who`, `mood` (also `mood=` on `say`/`think`/`pose`) |
+| `row` | `id`, `items` (cards are `id1`, `id2`…), placing, `label?` |
+| `group` | `id`, `n`, `at`, `label?`, `color?`, `kind?`, `flag?`, `rows?` (members `id1..idN`) |
+| `attack` | `who`, `at`, `with?`, `losses?`, `lose?`, `winner?` (aliases fight, battle, charge) |
+| `act` | `who`, `how` (build, eat, push, pull, plant, hit), `on`, `kind?` |
+| `links` | `from`, `to` (ids or a row id), `weights`, `color?` |
+| `bars` | `id`, `items` ("name=value; …"), `label?`, `pick?`, placing |
+| recipes (`battle`, `trade`, `journey`, `growth`, `cycle`) | see `data/recipes.txt` and §3.8l |
+| `grid` / `vector` | `id`, `values` ("1,2; 3,4" / "1,2,3"), `rows?`, `cols?`, `label?`, placing |
 
 See `renderer/demos.js` for two complete, tested examples.
 
@@ -716,6 +927,8 @@ See `renderer/demos.js` for two complete, tested examples.
 - ~~Kid-level scenes, Deep mode, Go deeper, Opus tier~~: done (§3.8d).
 - ~~Drag to fly, home spot~~: done (§3.8e).
 - Lesson controls: pause, replay, skip to next scene (useful for long Deep lessons).
+- ~~Data verbs: bars, rows + weighted links, grid/vector~~: done (§3.8h). Still open:
+  engine-enforced zoom in Deep mode, or default to Best (Opus) when Deep is picked.
 - "Go deeper on *this part*": click a thing in the finished picture to zoom into it.
 - More verbs/poses as `missing.jsonl` shows demand; a pose editor for nicer moves.
 - Remember the last few lessons, with a replay button.
@@ -855,12 +1068,19 @@ STICKY_DEBUG=1 npm start               # prints a [sel] trace of how the ask box
 ---
 
 ## 8. History (newest first)
+- **2026-11-28 (session 5):** Recipes (§3.8l): data file + expander + prompt v17; 5 recipes;
+  verified by replay and two real Haiku lessons that used them. On `session-5-recipes`.
 - **2026-11-28:** Merged session 2 + the Mac collaborator's PR #1 into `main`. Ask box
   follows the stickman and vanishes into it when unused. Camera built, then made
   Claude-only (`closeup`/`wide`) on owner feedback. `table`/`lookup`, richer DNS demo,
   prompt v10→v11, slower pacing. Drag-to-fly reverted to running (owner preferred it).
   Then "alive" (§3.8g): face and moods, blinking, squash & stretch, dust, sparkles,
-  speed trails; prompt v12 (mood).
+  speed trails; prompt v12 (mood). Merged into `main`.
+- **2026-11-28 (session 4):** Motion polish (§3.8h): easing, arcs, follow-through,
+  secondary motion, pointing wind-up, 8 gestures; eyes follow the mouse; data pictures
+  (row/links/bars/grid/vector) after the transformer test; show-every-sentence (v15,
+  §3.8i); groups/attack/act after the Civil War test (v16, §3.8j); experiment engine vs
+  raw JS → keep the engine, grow via data + escape hatch (§3.8k). Pushed on the branch.
 - **2026-11-27 (session 2, evening):** Owner: "if I move the stickman it should fly; after
   a lesson it should fly back to where I dragged it, not the bottom". Built §3.8e and a
   proper superman `fly` pose (old one had arms straight up, legs hanging). Owner then:

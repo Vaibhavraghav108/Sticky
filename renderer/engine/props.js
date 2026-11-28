@@ -165,6 +165,189 @@ export class Table extends Prop {
   }
 }
 
+// Bar chart: chances, amounts, comparisons. Bars grow in one after another; the
+// picked bar (the winner, the chosen next word) turns green.
+const BAR_W = 46, BAR_GAP = 18, BAR_H = 150;
+export class Bars extends Prop {
+  constructor(spec) {
+    super(spec);
+    this.kind = 'bars';
+    this.label = spec.label || '';
+    this.items = []; // [{ name, value, shown }]
+    this.setItems(spec.items || []);
+    this.grow = 0;     // 0..1 over the whole chart (staggered per bar)
+    this.pick = null;  // index of the highlighted bar
+    this.unit = spec.unit ?? null;
+  }
+  setItems(items) {
+    const old = new Map(this.items.map((it) => [it.name, it.shown]));
+    this.items = items.map(([name, v]) => {
+      const value = Number.parseFloat(String(v).replace(/[^0-9.\-]/g, '')) || 0;
+      return { name: String(name), value, raw: String(v), from: old.get(String(name)) ?? 0, shown: old.get(String(name)) ?? 0 };
+    });
+    this.max = Math.max(1e-9, ...this.items.map((it) => it.value));
+    this.colW = Math.max(BAR_W, ...this.items.map((it) => measure(it.name, 15) + 8));
+  }
+  get w() { return this.items.length * (this.colW + BAR_GAP) - BAR_GAP + 20; }
+  get h() { return BAR_H + 44; }
+  bounds() {
+    const b = super.bounds();
+    if (this.label) { b.y -= 22; b.h += 22; }
+    return b;
+  }
+  drawLocal(ctx) {
+    const n = this.items.length, x0 = -this.w / 2 + 10, base = this.h / 2 - 26, top = base - BAR_H;
+    // Baseline
+    if (!this._base || this._baseW !== this.w) {
+      this._base = sketchPath([[-this.w / 2, base], [this.w / 2, base]], this.seed, { wobble: 0.7 });
+      this._baseW = this.w;
+    }
+    drawPaths(ctx, [this._base], Math.min(1, this.grow * 3), { color: this.color, width: 1.8 });
+    this.items.forEach((it, i) => {
+      // Staggered growth: bar i starts a little after bar i-1.
+      const k = Math.max(0, Math.min(1, this.grow * (1 + n * 0.25) - i * 0.25));
+      const target = it.value / this.max;
+      it.shown = it.from + (target - it.from) * k;
+      const bh = Math.max(1, it.shown * BAR_H);
+      const x = x0 + i * (this.colW + BAR_GAP) + (this.colW - BAR_W) / 2;
+      const picked = this.pick === i;
+      ctx.save();
+      ctx.fillStyle = picked ? 'rgba(46, 160, 67, 0.55)' : 'rgba(84, 142, 245, 0.45)';
+      ctx.fillRect(x, base - bh, BAR_W, bh);
+      ctx.strokeStyle = picked ? '#1a7f37' : this.color;
+      ctx.lineWidth = picked ? 2.4 : 1.6;
+      ctx.strokeRect(x, base - bh, BAR_W, bh);
+      ctx.restore();
+      if (k > 0.3) drawText(ctx, it.raw, x + BAR_W / 2, base - bh - 12, { size: 16, color: picked ? '#1a7f37' : this.color });
+      drawText(ctx, it.name, x + BAR_W / 2, base + 14, { size: 15, color: picked ? '#1a7f37' : SUBTLE });
+    });
+    if (this.label) drawText(ctx, this.label, 0, top - 30, { size: 18, color: SUBTLE });
+  }
+}
+
+// Weighted links from one thing to others: thicker, darker line = stronger
+// (attention between words, how much each part matters, a network). Ends follow
+// the things if they move.
+export class Links extends Prop {
+  constructor(spec) {
+    super(spec);
+    this.kind = 'links';
+    this.noBlock = true; // lines don't push other things away
+    this.from = spec.from;    // thing
+    this.targets = spec.targets; // [{ thing, w }]
+    this.color = spec.color || '#e0662a';
+    this.progress = 0;
+  }
+  endPoints(t) {
+    const a = this.from.bounds(), b = t.bounds();
+    return [[a.x + a.w / 2, a.y], [b.x + b.w / 2, b.y]];
+  }
+  curve(t) {
+    const [p0, p1] = this.endPoints(t);
+    const d = Math.abs(p1[0] - p0[0]);
+    const c = [(p0[0] + p1[0]) / 2, Math.min(p0[1], p1[1]) - 30 - d * 0.35];
+    return [p0, c, p1];
+  }
+  bounds() {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const { thing } of this.targets) {
+      for (const [x, y] of this.curve(thing)) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+    }
+    return isFinite(x0) ? { x: x0 - 10, y: y0 - 20, w: x1 - x0 + 20, h: y1 - y0 + 24 } : { x: 0, y: 0, w: 0, h: 0 };
+  }
+  draw(ctx) {
+    if (this.alpha <= 0) return;
+    const n = this.targets.length;
+    ctx.save();
+    ctx.globalAlpha *= this.alpha;
+    ctx.lineCap = 'round';
+    this.targets.forEach(({ thing, w }, i) => {
+      const k = Math.max(0, Math.min(1, this.progress * (1 + n * 0.15) - i * 0.15));
+      if (k <= 0 || !thing) return;
+      const [p0, c, p1] = this.curve(thing);
+      ctx.strokeStyle = this.color;
+      ctx.globalAlpha = this.alpha * (0.35 + 0.65 * w);
+      ctx.lineWidth = 2 + 11 * w;
+      ctx.beginPath();
+      ctx.moveTo(p0[0], p0[1]);
+      // Draw the quadratic curve up to k.
+      const steps = 24;
+      for (let j = 1; j <= Math.ceil(steps * k); j++) {
+        const t = Math.min(k, j / steps), u = 1 - t;
+        ctx.lineTo(u * u * p0[0] + 2 * u * t * c[0] + t * t * p1[0], u * u * p0[1] + 2 * u * t * c[1] + t * t * p1[1]);
+      }
+      ctx.stroke();
+      if (k >= 1 && w >= 0.12) {
+        const mx = 0.25 * p0[0] + 0.5 * c[0] + 0.25 * p1[0], my = 0.25 * p0[1] + 0.5 * c[1] + 0.25 * p1[1];
+        ctx.globalAlpha = this.alpha;
+        drawText(ctx, `${Math.round(w * 100)}%`, mx, my - 10, { size: 15, color: this.color });
+      }
+    });
+    ctx.restore();
+  }
+}
+
+// Numbers as coloured cells: a vector (one column), a matrix, an attention table,
+// pixels of an image. Blue = low / negative, orange = high. Cells fill in row by row.
+const CELL_W = 44, CELL_H = 26;
+export class Grid extends Prop {
+  constructor(spec) {
+    super(spec);
+    this.kind = 'grid';
+    this.label = spec.label || '';
+    this.cells = spec.cells || [[]];         // rows of strings
+    this.rowLabels = spec.rowLabels || null;
+    this.colLabels = spec.colLabels || null;
+    const nums = this.cells.flat().map((v) => Number.parseFloat(v)).filter((v) => Number.isFinite(v));
+    this.lo = nums.length ? Math.min(...nums) : 0;
+    this.hi = nums.length ? Math.max(...nums) : 1;
+    this.cols = Math.max(1, ...this.cells.map((r) => r.length));
+    this.cw = Math.max(CELL_W, ...this.cells.flat().map((v) => measure(String(v), 14) + 10));
+    this.lw = this.rowLabels ? Math.max(...this.rowLabels.map((l) => measure(l, 15))) + 12 : 0;
+    this.lh = this.colLabels ? 20 : 0;
+    this.progress = 0;
+  }
+  get w() { return this.lw + this.cols * this.cw; }
+  get h() { return this.lh + this.cells.length * CELL_H; }
+  bounds() {
+    const b = super.bounds();
+    if (this.label) { b.y -= 22; b.h += 22; }
+    return b;
+  }
+  cellColor(v) {
+    const x = Number.parseFloat(v);
+    if (!Number.isFinite(x)) return 'rgba(255,255,255,0.9)';
+    if (this.lo < 0 && this.hi > 0) {
+      // Diverging: negative = blue, positive = orange, 0 = white.
+      const k = x < 0 ? x / this.lo : x / this.hi;
+      return x < 0 ? `rgba(84, 142, 245, ${0.12 + 0.6 * k})` : `rgba(240, 140, 60, ${0.12 + 0.6 * k})`;
+    }
+    const k = this.hi > this.lo ? (x - this.lo) / (this.hi - this.lo) : 1;
+    return `rgba(240, 140, 60, ${0.1 + 0.7 * k})`;
+  }
+  drawLocal(ctx) {
+    const x0 = -this.w / 2 + this.lw, y0 = -this.h / 2 + this.lh;
+    const total = this.cells.length * this.cols;
+    let idx = 0;
+    this.cells.forEach((row, r) => {
+      if (this.rowLabels?.[r] != null && this.progress > 0.1) drawText(ctx, this.rowLabels[r], x0 - 6, y0 + (r + 0.5) * CELL_H, { size: 15, color: SUBTLE, align: 'right' });
+      for (let c = 0; c < this.cols; c++, idx++) {
+        if (idx / total > this.progress) continue;
+        const v = row[c] ?? '';
+        const x = x0 + c * this.cw, y = y0 + r * CELL_H;
+        ctx.fillStyle = this.cellColor(v);
+        ctx.fillRect(x, y, this.cw, CELL_H);
+        ctx.strokeStyle = 'rgba(31,35,40,0.55)';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(x, y, this.cw, CELL_H);
+        drawText(ctx, String(v), x + this.cw / 2, y + CELL_H / 2, { size: 14, color: this.color });
+      }
+    });
+    if (this.colLabels && this.progress > 0.1) this.colLabels.forEach((l, c) => drawText(ctx, l, x0 + (c + 0.5) * this.cw, y0 - 10, { size: 14, color: SUBTLE }));
+    if (this.label) drawText(ctx, this.label, 0, -this.h / 2 - 12, { size: 18, color: SUBTLE });
+  }
+}
+
 // Scene heading at the top of the board ("1. Find the address"), underlined
 // with a hand-drawn stroke. Gives a lesson a structure kids can follow.
 export class Title extends Label {
@@ -821,6 +1004,55 @@ export class SpeedTrail {
         if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py);
       });
       ctx.stroke();
+    }
+    ctx.restore();
+  }
+}
+
+// Cartoon fight cloud: a jiggling ball of dust with fists, feet and stars poking out.
+// Hides the actual clash (kid-friendly, no blood) while making it read as a fight.
+export class Scuffle {
+  constructor(x, y, w = 140, ms = 1400) {
+    Object.assign(this, { x, y, w, life: ms / 1000, t: 0, done: false });
+    this.puffs = Array.from({ length: 9 }, (_, i) => ({ a: (i / 9) * Math.PI * 2, r: 0.55 + Math.random() * 0.35, s: 0.32 + Math.random() * 0.18 }));
+  }
+  update(dt) { this.t += dt; if (this.t >= this.life) this.done = true; }
+  bounds() { const r = this.w * 0.9; return { x: this.x - r, y: this.y - r * 0.75, w: r * 2, h: r * 1.5 }; }
+  draw(ctx) {
+    const k = this.t / this.life;
+    const grow = Math.min(1, k * 6) * (k > 0.85 ? 1 - (k - 0.85) / 0.15 : 1);
+    if (grow <= 0) return;
+    const R = (this.w / 2) * grow;
+    const jig = (i) => Math.sin(this.t * 23 + i * 1.9) * 4;
+    ctx.save();
+    // Limbs and stars sticking out (drawn first, so the cloud overlaps their roots).
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.2;
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 6; i++) {
+      const a = this.t * 3 + i * 1.05 + Math.sin(this.t * 9 + i) * 0.4;
+      const x0 = this.x + Math.cos(a) * R * 0.7, y0 = this.y + Math.sin(a) * R * 0.55;
+      const len = R * (0.45 + 0.25 * Math.abs(Math.sin(this.t * 13 + i)));
+      ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x0 + Math.cos(a) * len, y0 + Math.sin(a) * len * 0.8); ctx.stroke();
+      ctx.beginPath(); ctx.arc(x0 + Math.cos(a) * len, y0 + Math.sin(a) * len * 0.8, 3.2, 0, Math.PI * 2); ctx.stroke(); // fist / foot
+    }
+    ctx.fillStyle = 'rgba(250, 248, 242, 0.97)';
+    ctx.strokeStyle = 'rgba(31,35,40,0.8)';
+    ctx.lineWidth = 2;
+    for (const [i, p] of this.puffs.entries()) {
+      ctx.beginPath();
+      ctx.arc(this.x + Math.cos(p.a) * R * p.r + jig(i), this.y + Math.sin(p.a) * R * p.r * 0.7 + jig(i + 4), R * p.s + 6, 0, Math.PI * 2);
+      ctx.fill(); ctx.stroke();
+    }
+    ctx.beginPath(); ctx.arc(this.x, this.y, R * 0.55, 0, Math.PI * 2); ctx.fill();
+    // Stars popping out of the top.
+    ctx.fillStyle = '#d4a72c';
+    for (let i = 0; i < 3; i++) {
+      const sx = this.x + (i - 1) * R * 0.6, sy = this.y - R * 0.75 - Math.abs(Math.sin(this.t * 7 + i * 2)) * 10;
+      ctx.save(); ctx.translate(sx, sy); ctx.rotate(this.t * 4 + i);
+      ctx.beginPath();
+      for (let j = 0; j < 10; j++) { const rr = j % 2 ? 2.4 : 6; ctx.lineTo(Math.cos((j / 10) * Math.PI * 2) * rr, Math.sin((j / 10) * Math.PI * 2) * rr); }
+      ctx.closePath(); ctx.fill(); ctx.restore();
     }
     ctx.restore();
   }

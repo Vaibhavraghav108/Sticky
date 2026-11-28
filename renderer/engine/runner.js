@@ -6,10 +6,11 @@
 
 import { ease, lerp } from './clock.js';
 import { Stickman, POSES, MOODS } from './stickman.js';
-import { Dust, Sparkle, SpeedTrail, Label, Title, Table, Box, Icon, Arrow, Mark, Bubble, Poof, Measure, Doodle, Flash, Projectile, Burst, Exclaim, ICON_KINDS } from './props.js';
+import { Dust, Sparkle, SpeedTrail, Scuffle, Bars, Links, Grid, Label, Title, Table, Box, Icon, Arrow, Mark, Bubble, Poof, Measure, Doodle, Flash, Projectile, Burst, Exclaim, ICON_KINDS } from './props.js';
 import { findIcon, iconPolylines, FLAPPERS } from './iconlib.js';
 import { ACCENTS, measure } from './sketch.js';
 import { obstacles, findSpot, besidePoint, readPlacement, bubbleOffset, polyRects, cost } from './layout.js';
+import { parseRecipes, expandRecipe } from './recipes.js';
 
 const NAMED_COLORS = {
   blue: ACCENTS[0], orange: ACCENTS[1], green: ACCENTS[2], purple: ACCENTS[3], red: ACCENTS[4], teal: ACCENTS[5],
@@ -18,6 +19,9 @@ const LESSON_START = [90, 540];
 // Pacing (owner: "a little fast, the user can't keep up"): a short beat between
 // steps and a pause after each scene title, so each change can sink in.
 const STEP_GAP = 350;
+const SPEECH = new Set(['say', 'think', 'wait', 'mood']);
+// Words that say nothing about WHICH thing is meant (for matching a sentence to the board).
+const STOP_WORDS = new Set('the a an and or but of to in on at is are was were be it its this that these those with for from by as into onto then than so very just now here there they them their our your you we he she his her what how why when who which can will one two'.split(' '));
 const TITLE_PAUSE = 700;
 // Held objects that point along the arm (and how big they are in the hand).
 const AIMED = new Set(['pistol', 'rifle', 'sword', 'knife', 'bow', 'wand', 'hammer', 'axe', 'flashlight', 'torch', 'pencil', 'pen', 'brush', 'arrow_projectile']);
@@ -28,6 +32,12 @@ const HOLD_SCALE = { rifle: 0.9, sword: 0.75, bow: 0.7 };
 // (think, cheer, walk). Prompt v10 runs showed Haiku writing `icon kind=person`.
 const HUMAN = new Set(('person people man woman boy girl kid child baby student teacher doctor nurse ' +
   'patient user friend mom dad mother father farmer worker hunter police officer chef customer').split(' '));
+// Places and buildings: `spawn id=fort label="Fort Sumter"` means a thing, not a person.
+const PLACES = new Set(('fort castle city town village house home building factory school church temple palace tower wall ' +
+  'bridge farm field camp tent base station hospital shop store market mine mountain hill river lake sea island country ' +
+  'state capital harbor harbour port prison jail bank office').split(' '));
+// Actions that a group id can be used with: each member does it (keeping formation).
+const GROUPABLE = new Set(['walk', 'run', 'jump', 'pose', 'mood', 'fall', 'rise', 'shock', 'despawn', 'remove', 'shoot', 'move', 'fly', 'say', 'think', 'face', 'point']);
 const NON_HUMAN = new Set(('bird eagle crow sparrow pigeon duck parrot hawk dove owl chicken hen rooster ' +
   'dog puppy cat kitten fish shark whale dolphin horse cow pig sheep goat deer rabbit mouse rat lion tiger bear wolf fox ' +
   'elephant monkey snake frog turtle butterfly bee bug insect spider ant animal pet ' +
@@ -56,7 +66,10 @@ const POSE_ALIASES = {
   aim: 'point', aiming: 'point', look: 'point', show: 'point', present: 'explain', talk: 'explain', speak: 'explain',
   celebrate: 'cheer', happy: 'cheer', win: 'cheer', yay: 'cheer', sad: 'shrug', confused: 'shrug', unsure: 'shrug',
   idle: 'stand', rest: 'stand', normal: 'stand', scared: 'surprised', shocked: 'surprised', afraid: 'surprised',
-  hello: 'wave', bye: 'wave', greet: 'wave', sit: 'crouch', kneel: 'crouch', duck: 'crouch', lie: 'down', lying: 'down', dead: 'down',
+  hello: 'wave', bye: 'wave', greet: 'wave', sitting: 'sit', seated: 'sit', kneel: 'crouch', duck: 'crouch', lie: 'down', lying: 'down', dead: 'down',
+  typing: 'type', keyboard: 'type', computer: 'type', thumbs: 'thumbsup', thumbs_up: 'thumbsup', 'thumbs-up': 'thumbsup', ok: 'thumbsup', good: 'thumbsup', great: 'thumbsup',
+  wide: 'big', huge: 'big', large: 'big', giant: 'big', halt: 'stop', no: 'stop', scratch_head: 'scratch', puzzled: 'scratch', hmm: 'scratch',
+  yes: 'nod', agree: 'nod', nodding: 'nod', raise_hand: 'raise', hand_up: 'raise', ask: 'raise', question: 'raise',
 };
 // "a=1; b=2" | "a:1, b:2" | "a -> 1 | b -> 2" | [[a,1],...] | [{key,value}]  →  [[a,1],[b,2]]
 function parseRows(v) {
@@ -68,6 +81,22 @@ function parseRows(v) {
     const m = p.match(/^(.*?)\s*(?:->|=>|=|:)\s*(.*)$/);
     return m ? [m[1].trim(), m[2].trim()] : [p.trim(), ''];
   });
+}
+
+// "a, b, c" | "a|b|c" | "a b c" (no commas: split on spaces) | array  →  ['a','b','c']
+function splitList(v) {
+  if (Array.isArray(v)) return v.map(String);
+  const t = String(v ?? '').trim();
+  if (!t) return [];
+  return (/[,|;]/.test(t) ? t.split(/\s*[,|;]\s*/) : t.split(/\s+/)).filter(Boolean);
+}
+// "0.7, 0.2, 0.1" | "70%, 20%" | "70 20 10"  →  [0.7, 0.2, 0.1] (percent if any > 1)
+function parseWeights(v, n) {
+  let w = splitList(v).map((x) => Number.parseFloat(x)).filter((x) => Number.isFinite(x));
+  if (!w.length) return Array(n).fill(1 / Math.max(1, n));
+  if (w.some((x) => x > 1)) w = w.map((x) => x / 100);
+  while (w.length < n) w.push(0.05);
+  return w.slice(0, n).map((x) => Math.max(0, Math.min(1, x)));
 }
 
 const clampPt = ([x, y]) => [Math.max(20, Math.min(980, Number(x) || 0)), Math.max(30, Math.min(575, Number(y) || 0))];
@@ -200,6 +229,16 @@ export class Runner {
 
   async exec(step) {
     if (!step || typeof step !== 'object') return;
+    // Count steps that show something (not speech), so a sentence can tell whether
+    // anything moved while it was said (see showSentence).
+    const talkPose = step.do === 'pose' && /^(explain|think|stand|talk|speak|idle)$/i.test(String(step.pose || ''));
+    if (!SPEECH.has(step.do) && !talkPose) this.shownCount = (this.shownCount || 0) + 1;
+    // A recipe (data/recipes.txt): one line that expands into several actions.
+    const recipe = this.recipes?.get(step.do);
+    if (recipe) return this.runRecipe(recipe, step);
+    // A group id used with a normal action: every member does it.
+    const gref = step.who ?? (step.do === 'say' || step.do === 'think' ? null : step.id);
+    if (GROUPABLE.has(step.do) && this.groups?.has(gref)) return this.groupDo(this.groups.get(gref), step);
     const fn = this[`do_${step.do}`];
     if (!fn) {
       console.warn('unknown action', step.do);
@@ -211,6 +250,38 @@ export class Runner {
     } catch (err) {
       console.warn(`action "${step.do}" failed:`, err?.message || err);
     }
+  }
+
+  // ------------------------------------------------------------------ recipes
+  setRecipes(text) {
+    this.recipes = parseRecipes(text);
+    console.log(`recipes: ${[...this.recipes.keys()].join(', ') || 'none'}`);
+  }
+
+  // Play a recipe's lines like a small script: + lines run together, [new] lines only
+  // make something that isn't there yet. Recipes may use other recipes (max 4 deep).
+  async runRecipe(recipe, step) {
+    const depth = (step._depth || 0) + 1;
+    if (depth > 4) { console.warn('recipe too deep:', recipe.name); return; }
+    const items = expandRecipe(recipe, step, this.autoId++);
+    let group = [];
+    for (const it of items) {
+      if (this.stopRequested) break;
+      if (!it.parallel && group.length) {
+        await Promise.all(group);
+        group = [];
+        await this.clock.wait(STEP_GAP);
+      }
+      if (it.onlyNew && this.exists(it.step.id ?? it.step.who)) continue;
+      group.push(this.exec({ ...it.step, _depth: depth }));
+    }
+    await Promise.all(group);
+  }
+
+  // Is this id on the board (or a group, or remembered from an earlier scene)?
+  exists(id) {
+    if (!id) return false;
+    return Boolean(this.groups?.has(id) || this.stage.get(id) || this.revive(id));
   }
 
   // ------------------------------------------------------------------ helpers
@@ -233,7 +304,7 @@ export class Runner {
     if (t.kind === 'actor') {
       t.alpha = 1; t.scale = 0; t.held = null; t.bubble = null;
       t.reach.a = null; t.reach.b = null;
-      [t.x, t.y] = this.freeActorSpot([t.x, t.y]);
+      if (!t.groupId) [t.x, t.y] = this.freeActorSpot([t.x, t.y]); // group members keep formation
       this.stage.addActor(t);
       this.stage.effects.push(new Poof(t.x, t.y - 58, t.color, 30));
       this.clock.tween(320, (k) => { t.scale = k; }, ease.backOut);
@@ -394,8 +465,8 @@ export class Runner {
     return NAMED_COLORS[c] || c;
   }
 
-  popIn(p, ms = 320) {
-    return this.clock.tween(ms, (t) => { p.scale = 0.4 + 0.6 * t; p.alpha = Math.min(1, t * 2); }, ease.backOut);
+  popIn(p, ms = 360) {
+    return this.clock.tween(ms, (t) => { p.scale = 0.3 + 0.7 * t; p.alpha = Math.min(1, t * 2.5); }, ease.backOut);
   }
 
   async walkTo(a, dest, { run = false } = {}) {
@@ -419,21 +490,23 @@ export class Runner {
     a.squish(-0.1); // stretch as it pushes off
     if (a.gait === 'run') this.stage.effects.push(new Dust(a.x, a.y, -a.facing, 3, 0.8));
     a.moving = true;
-    await this.clock.tween((dist / speed) * 1000, (t) => {
+    // Speeds up, cruises, slows down (the step cycle follows the real distance, so
+    // feet never slide). A little longer than constant speed to make up for the ramps.
+    await this.clock.tween((dist / speed) * 1000 * 1.1, (t) => {
       a.x = lerp(x0, dest[0], t);
       a.y = lerp(y0, dest[1], t);
       a.phase += Math.hypot(a.x - px, a.y - py) / stride;
       px = a.x; py = a.y;
-    }, ease.linear);
+    }, ease.walk);
     a.moving = false;
     // Arriving: a little squash (a skid and dust when running).
     a.squish(a.gait === 'run' ? 0.2 : 0.07);
     if (a.gait === 'run') this.stage.effects.push(new Dust(a.x + a.facing * 6, a.y, a.facing, 4, 0.8));
   }
 
-  async reachTo(a, pt, ms = 220) {
+  async reachTo(a, pt, ms = 220, e) {
     a.reach.a = { pt, w: 0 };
-    await this.clock.tween(ms, (t) => { if (a.reach.a) a.reach.a.w = t; });
+    await this.clock.tween(ms, (t) => { if (a.reach.a) a.reach.a.w = t; }, e);
   }
 
   clearReach(a) {
@@ -513,6 +586,8 @@ export class Runner {
     this.lastPlaced = null;
     this.titleProp = null;
     this.zoomFrame = null;
+    this.rowIds = null;
+    this.groups = null;
     this.offstage.clear();
     for (const b of stage.bubbles) b.alpha = 0;
     stage.bubbles.clear();
@@ -548,6 +623,11 @@ export class Runner {
     this.offstage.delete(id);
     const noun = String(label || id).toLowerCase().replace(/[^a-z ]/g, '').trim().split(' ').pop();
     const nounS = noun.endsWith('s') ? noun.slice(0, -1) : noun;
+    const place = `${id} ${label || ''}`.toLowerCase().replace(/[^a-z ]/g, ' ').split(/\s+/).find((w) => PLACES.has(w));
+    if (place && !HUMAN.has(noun)) {
+      await this.do_icon({ ...step, id, kind: place, label: label || id });
+      return;
+    }
     if (NON_HUMAN.has(noun) || NON_HUMAN.has(nounS)) {
       await this.do_icon({ ...step, id, kind: noun, label: label && label.toLowerCase() !== noun ? label : '', color });
       if (to) await this.do_fly({ id, path: [this.point(to)] });
@@ -646,10 +726,13 @@ export class Runner {
         const sk = a.skeleton();
         const dx = p[0] - sk.shoulder[0], dy = p[1] - sk.shoulder[1];
         const d = Math.hypot(dx, dy) || 1;
-        await this.reachTo(a, [sk.shoulder[0] + (dx / d) * 34, sk.shoulder[1] + (dy / d) * 34]);
+        // Anticipation: pull the hand back toward the chest, then thrust it out.
+        await this.reachTo(a, [sk.shoulder[0] - (dx / d) * 6, sk.shoulder[1] + 14], 110);
+        a.squish(-0.06);
+        await this.reachTo(a, [sk.shoulder[0] + (dx / d) * 34, sk.shoulder[1] + (dy / d) * 34], 260, ease.softBack);
       }
     }
-    await this.clock.wait(ms ?? 450);
+    await this.clock.wait(ms ?? (pose === 'nod' ? 900 : 450));
   }
 
   async do_point(step) { return this.do_pose({ ...step, pose: 'point' }); }
@@ -658,6 +741,7 @@ export class Runner {
   async do_say({ who, text, ms, pose, mood }) {
     const a = this.actor(who);
     if (!a || !text) return;
+    this.showSentence(a, String(text), (ms ?? 1100 + String(text).length * 55) + String(text).length * 30);
     // The face matches the sentence: given mood=, or guessed from the punctuation.
     const t = String(text).trim();
     const m = MOODS.has(mood) ? mood : /!$/.test(t) ? 'happy' : /\?$/.test(t) ? 'curious' : null;
@@ -679,6 +763,53 @@ export class Runner {
     if (a.bubble === b) a.bubble = null;
     if (m && a.mood === m) a.setMood(m, 0.6); // let the look fade out shortly after
     if (autoPose && a.pose === autoPose) a.setPose(prevPose === autoPose ? 'stand' : prevPose);
+  }
+
+  // "Show every sentence": if nothing on the board moves or changes while a sentence
+  // is being said (the script gave no + action with it), the engine shows what it can:
+  // the speaker points at the thing the sentence is about and it pulses with a glow.
+  showSentence(a, text, sayMs) {
+    const before = this.shownCount || 0;
+    setTimeout(async () => {
+      if (!this.playing || (this.shownCount || 0) !== before || a.moving) return;
+      const t = this.mentioned(text, a);
+      if (!t) return;
+      const b = t.bounds();
+      const c = [b.x + b.w / 2, b.y + b.h / 2];
+      a.face(c[0]);
+      if (!a.held) {
+        const sk = a.skeleton();
+        const dx = c[0] - sk.shoulder[0], dy = c[1] - sk.shoulder[1], d = Math.hypot(dx, dy) || 1;
+        this.reachTo(a, [sk.shoulder[0] + (dx / d) * 34, sk.shoulder[1] + (dy / d) * 34], 260, ease.softBack);
+      }
+      this.pulse(t);
+      const m = this.stage.addProp(new Mark({ id: `auto${this.autoId++}`, target: b, style: 'highlight' }));
+      m.progress = 0;
+      await this.clock.tween(400, (k) => { m.progress = k; }, ease.out);
+      await this.clock.wait(Math.max(600, sayMs - 1200));
+      if (a.reach.a && !a.held) this.clearReach(a);
+      await this.fadeRemove(m, 300);
+    }, 350); // give a streamed "+" line a moment to arrive first
+  }
+
+  // The thing on the board a sentence talks about: best overlap between the sentence's
+  // words and each thing's id / label / text / icon name.
+  mentioned(text, speaker) {
+    const words = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9\u00c0-\u024f ]+/g, ' ').split(/\s+/)
+      .filter((w) => w.length > 2 && !STOP_WORDS.has(w)).map((w) => w.replace(/s$/, ''));
+    const said = new Set(words(text));
+    if (!said.size) return null;
+    let best = null, bestScore = 0;
+    const consider = (t, names) => {
+      if (!t || t === speaker || t.alpha < 0.2 || t.holder || t.kind === 'title' || t.kind === 'mark' || t.kind === 'arrow' || t.kind === 'links') return;
+      const ws = new Set(names.flatMap(words));
+      let score = 0;
+      for (const w of ws) if (said.has(w)) score += w.length > 4 ? 2 : 1;
+      if (score > bestScore) { bestScore = score; best = t; }
+    };
+    for (const p of this.stage.props.values()) consider(p, [p.id, p.label, p.text, p.icon, p.name]);
+    for (const x of this.stage.actors.values()) if (x !== this.main) consider(x, [x.id, x.label]);
+    return best;
   }
 
   async do_think(step) { return this.do_say({ ...step, pose: 'think' }); }
@@ -790,7 +921,8 @@ export class Runner {
       }
     }
     const ic = new Icon(spec);
-    if (!owner) p = this.place(ic, step);
+    if (!owner && step.noPlace && this.point(at)) { p = this.point(at); ic.x = p[0]; ic.y = p[1]; } // group members keep formation
+    else if (!owner) p = this.place(ic, step);
     this.stage.addProp(ic);
     // A bird (or butterfly…) placed in the sky stays alive: it flaps and bobs.
     if (FLAPPERS.has(ic.icon) && p[1] < 430 && !owner) ic.alive = true;
@@ -874,7 +1006,14 @@ export class Runner {
     const p = this.point(to);
     if (!t || !p || t.kind === 'actor') return;
     const [x0, y0] = [t.x, t.y];
-    await this.clock.tween(ms ?? 500, (k) => { t.x = lerp(x0, p[0], k); t.y = lerp(y0, p[1], k); });
+    // Things glide on a small arc (lift, travel, set down) with a soft landing.
+    const d = Math.hypot(p[0] - x0, p[1] - y0);
+    const lift = Math.min(36, d * 0.12);
+    await this.clock.tween(ms ?? Math.max(450, 300 + d * 0.9), (k) => {
+      t.x = lerp(x0, p[0], k);
+      t.y = lerp(y0, p[1], k) - lift * 4 * k * (1 - k);
+    }, ease.smooth);
+    this.pulse(t);
     await this.settle(t);
   }
 
@@ -1232,6 +1371,424 @@ export class Runner {
 
   async do_wide() { await this.wideShot(); }
 
+  // ---- data pictures (session 4): rows of cards, weighted links, bars, grids ----
+
+  // row id items="The,cat,sat" [at | below=… ] [label]: a row of cards; card i is id+i
+  // (s1, s2, …). Words of a sentence, tokens, steps in order.
+  async do_row(step) {
+    const id = step.id || `r${this.autoId++}`;
+    const items = splitList(step.items ?? step.text ?? step.words).slice(0, 10);
+    if (!items.length) return;
+    const gap = 14;
+    const cards = items.map((t, i) => new Label({ id: `${id}${i + 1}`, text: t, chip: true, size: 22 }));
+    const widths = cards.map((c) => c.w);
+    const total = widths.reduce((a, b) => a + b, 0) + gap * (cards.length - 1);
+    // Reserve the whole row's spot with one stand-in card, then lay the cards out in it.
+    const probe = new Label({ id: `${id}__probe`, text: 'x'.repeat(Math.ceil(total / 12)), chip: true, size: 22 });
+    while (probe.w < total) probe.text += 'x';
+    const [cx, cy] = this.place(probe, step);
+    this.rowIds = this.rowIds || new Map();
+    this.rowIds.set(id, cards.map((c) => c.id));
+    let x = cx - total / 2;
+    for (const [i, c] of cards.entries()) {
+      c.x = x + widths[i] / 2; c.y = cy;
+      x += widths[i] + gap;
+      this.stage.addProp(c);
+      c.scale = 0;
+      this.popIn(c, 260);
+      await this.clock.wait(120);
+    }
+    this.lastPlaced = cards[cards.length - 1];
+    if (step.label) await this.do_text({ id: `${id}_label`, text: step.label, above: cards[Math.floor(cards.length / 2)].id, size: 18 });
+    await this.clock.wait(200);
+  }
+
+  // links from to=a,b,c|<row id> weights="0.6,0.3,0.1" [color]: lines from one thing to
+  // others; thicker = stronger. Attention between words, how much each part counts.
+  async do_links(step) {
+    const from = this.thing(step.from);
+    if (!from) { console.warn('links: no from', step.from); return; }
+    let ids = [];
+    for (const r of splitList(step.to ?? step.targets)) ids.push(...(this.rowIds?.get(r) || [r]));
+    ids = ids.filter((x) => x !== from.id);
+    const things = ids.map((x) => this.thing(x)).filter(Boolean);
+    if (!things.length) return;
+    const w = parseWeights(step.weights ?? step.values, things.length);
+    const id = step.id || `L_${from.id}`;
+    const old = this.stage.props.get(id);
+    if (old) this.stage.props.delete(id);
+    const L = new Links({ id, from, targets: things.map((thing, i) => ({ thing, w: w[i] })), color: step.color && this.color(step.color) });
+    this.stage.addProp(L);
+    this.pulse(from);
+    from.chipT = 1;
+    await this.clock.tween(700 + things.length * 90, (k) => { L.progress = k; }, ease.out);
+    // The strongest link: that card bumps and sparkles.
+    const best = w.indexOf(Math.max(...w));
+    const tb = things[best];
+    this.pulse(tb);
+    const b = tb.bounds();
+    this.stage.effects.push(new Sparkle(b.x + b.w / 2, b.y - 6, { color: '#e0662a', r: 22, n: 4 }));
+    await this.clock.wait(500);
+  }
+
+  // bars id items="good=70; fine=20; cat=1" [label] [pick=good]: an animated bar chart.
+  // Same id again = the bars grow/shrink to the new values.
+  async do_bars(step) {
+    const id = step.id || `bars${this.autoId++}`;
+    const items = parseRows(step.items ?? step.values ?? step.rows ?? step.text);
+    if (!items.length) return;
+    let b = this.stage.props.get(id);
+    if (b?.kind === 'bars') {
+      b.setItems(items);
+      b.grow = 0;
+    } else {
+      b = new Bars({ id, items, label: step.label, color: step.color && this.color(step.color) });
+      this.place(b, step);
+      this.stage.addProp(b);
+    }
+    b.pick = null;
+    await this.clock.tween(700 + items.length * 220, (k) => { b.grow = k; }, ease.out);
+    for (const it of b.items) it.from = it.shown;
+    if (step.pick != null) {
+      const key = String(step.pick).toLowerCase();
+      let i = b.items.findIndex((it) => it.name.toLowerCase() === key);
+      if (i < 0 && /^(max|top|best|highest|most)$/.test(key)) i = b.items.reduce((m, it, j, a) => (it.value > a[m].value ? j : m), 0);
+      if (i >= 0) {
+        b.pick = i;
+        const bb = b.bodyBounds ? b.bodyBounds() : b.bounds();
+        const x = b.x - b.w / 2 + 10 + i * (b.colW + 18) + b.colW / 2;
+        this.stage.effects.push(new Sparkle(x, bb.y + 20, { color: '#2da44e', r: 30, n: 5 }));
+        await this.clock.wait(500);
+      }
+    }
+  }
+
+  // grid id values="0.2,0.9; 0.4,0.1" [rows="cat,dog"] [cols="a,b"] [label]: numbers as
+  // coloured cells (a matrix, an attention table, image pixels).
+  async do_grid(step) {
+    const id = step.id || `g${this.autoId++}`;
+    const raw = step.values ?? step.rows_values ?? step.text;
+    const cells = (Array.isArray(raw) ? raw : String(raw ?? '').split(/\s*[;|\n]\s*/)).map((r) => (Array.isArray(r) ? r : splitList(r))).filter((r) => r.length).slice(0, 10);
+    if (!cells.length) return;
+    const rowLabels = step.rows != null && !/[=]/.test(String(step.rows)) ? splitList(step.rows) : null;
+    const colLabels = step.cols != null ? splitList(step.cols) : null;
+    const g = new Grid({ id, cells, rowLabels, colLabels, label: step.label, color: step.color && this.color(step.color) });
+    this.place(g, step);
+    this.stage.addProp(g);
+    await this.clock.tween(400 + cells.flat().length * 60, (k) => { g.progress = k; }, ease.linear);
+  }
+
+  // vector id values="0.2,-1.3,0.8" [label]: a column of numbers (a word as numbers).
+  async do_vector(step) {
+    const vals = splitList(step.values ?? step.text);
+    return this.do_grid({ ...step, values: vals.map((v) => [v]), rows: undefined, cols: undefined });
+  }
+
+  // ---- groups, fights, daily-life actions (session 4, step 2) ----
+
+  // group id n=6 at=x,y [label] [color] [kind=soldier|<thing>] [flag=1] [rows=2]
+  // A crowd, an army, a team, a bunch of cells. Members are id1..idN; the group id
+  // works with walk/run/fall/shoot/say/pose… One label for the whole group.
+  async do_group(step) {
+    const id = step.id || `grp${this.autoId++}`;
+    const n = Math.max(1, Math.min(12, Number.parseInt(step.n ?? step.count ?? step.size, 10) || 5));
+    const kind = String(step.kind || 'person').toLowerCase();
+    const people = HUMAN.has(kind) || /^(soldier|army|troop|warrior|worker|citizen|crowd|team|player|villager|knight|sailor|slave|farmer)s?$/.test(kind);
+    const color = this.color(step.color);
+    let [cx, cy] = this.point(step.at) || [500, people ? 540 : 330];
+    if (people) cy = Math.max(380, Math.min(565, cy));
+    const perRow = Math.min(n, Math.max(1, Number(step.rows) ? Math.ceil(n / Number(step.rows)) : 6));
+    const gap = people ? 42 : 60;
+    const members = [];
+    const face = cx < 500 ? 1 : -1;
+    for (let i = 0; i < n; i++) {
+      const r = Math.floor(i / perRow), c = i % perRow;
+      const inRow = Math.min(perRow, n - r * perRow);
+      // Rows behind are a bit higher (further away) and shifted half a step.
+      const x = cx + (c - (inRow - 1) / 2) * gap + (r % 2) * gap * 0.5;
+      const y = cy - r * 26;
+      const mid = `${id}${i + 1}`;
+      if (people) {
+        const a = new Stickman({ id: mid, x, y, color, label: '' });
+        a.groupId = id;
+        a.facing = a.facingVis = face;
+        a.scale = 0;
+        this.stage.addActor(a);
+        this.clock.tween(320, (k) => { a.scale = k; }, ease.backOut).then(() => a.squish(0.2));
+        this.stage.effects.push(new Dust(x, y, 0, 2, 0.5));
+      } else {
+        this.do_icon({ id: mid, kind, at: [x, y], size: Number(step.scale) || 0.7, noPlace: true });
+      }
+      members.push(mid);
+      await this.clock.wait(70);
+    }
+    this.groups = this.groups || new Map();
+    const g = { id, members, people, color, kind };
+    this.groups.set(id, g);
+    if (step.label) {
+      const lb = new Label({ id: `${id}_label`, text: step.label, size: 19, color, x: cx, y: (people ? cy + 30 : cy + 50) });
+      lb.noBlock = true;
+      this.stage.addProp(lb);
+      g.labelId = lb.id;
+      this.popIn(lb, 260);
+    }
+    if (step.flag && people) {
+      await this.clock.wait(150);
+      await this.do_icon({ id: `${id}_flag`, kind: 'flag', holder: members[0], color: step.color });
+    }
+    await this.clock.wait(300);
+  }
+
+  groupMembers(g, { standing = false } = {}) {
+    return g.members.map((m) => this.stage.actors.get(m) || this.stage.props.get(m) || this.revive(m))
+      .filter((m) => m && (!standing || !m.bodyRot));
+  }
+
+  groupCenter(g) {
+    const ms = this.groupMembers(g);
+    if (!ms.length) return null;
+    return [ms.reduce((s, m) => s + m.x, 0) / ms.length, ms.reduce((s, m) => s + m.y, 0) / ms.length];
+  }
+
+  // Run an ordinary action for every member of a group.
+  async groupDo(g, step) {
+    const all = this.groupMembers(g);
+    if (!all.length) return;
+    const standing = all.filter((m) => !m.bodyRot);
+    const key = step.who != null ? 'who' : 'id';
+    const one = (m, extra = {}) => this.exec({ ...step, [key]: m.id, ...extra });
+    const stagger = async (list, fn, ms = 60) => Promise.all(list.map((m, i) => this.clock.wait(i * ms).then(() => fn(m, i))));
+    switch (step.do) {
+      case 'say': case 'think': return one(standing[0] || all[0]);
+      case 'fall': {
+        // fall who=army n=3: only some fall (the front ones first).
+        const k = Math.max(1, Math.min(standing.length, Number.parseInt(step.n ?? step.count, 10) || standing.length));
+        const c = this.groupCenter(g);
+        const front = [...standing].sort((a, b) => Math.abs(a.x - 500) - Math.abs(b.x - 500)).slice(0, k);
+        return stagger(front, (m) => one(m, { n: undefined }), 140).then(() => c);
+      }
+      case 'walk': case 'run': case 'jump': case 'move': case 'fly': {
+        const c = this.groupCenter(g);
+        let dest = this.point(step.to ?? step.at ?? (step.path && step.path[step.path.length - 1]));
+        const other = this.groups?.get(step.to);
+        if (other) {
+          // Walk up to the other group: stop in front of it, not inside it.
+          const oc = this.groupCenter(other);
+          const dir = oc[0] > c[0] ? -1 : 1;
+          const half = (Math.max(...this.groupMembers(other).map((m) => Math.abs(m.x - oc[0]))) || 0) + 70;
+          dest = [oc[0] + dir * (half + Math.max(...all.map((m) => Math.abs(m.x - c[0])))), c[1]];
+        }
+        if (!dest || !c) return;
+        if (g.people) dest = [dest[0], Math.max(380, Math.min(565, dest[1]))];
+        // Never march into another group: stop in front of it with a small gap.
+        const half = Math.max(...all.map((m) => Math.abs(m.x - c[0])), 0) + 22;
+        for (const o of this.groups?.values() || []) {
+          if (o === g) continue;
+          const om = this.groupMembers(o);
+          if (!om.length) continue;
+          // A group that is marching at the same time counts where it is going.
+          let ox0 = Math.min(...om.map((m) => m.x)) - 22, ox1 = Math.max(...om.map((m) => m.x)) + 22;
+          let oy = om.reduce((s2, m) => s2 + m.y, 0) / om.length;
+          if (o.heading) ({ x0: ox0, x1: ox1, y: oy } = o.heading);
+          if (Math.abs(oy - dest[1]) > 70) continue;
+          if (dest[0] + half > ox0 - 30 && dest[0] - half < ox1 + 30) {
+            dest = [c[0] <= (ox0 + ox1) / 2 ? ox0 - 40 - half : ox1 + 40 + half, dest[1]];
+          }
+        }
+        g.heading = { x0: dest[0] - half, x1: dest[0] + half, y: dest[1] };
+        const lb = g.labelId && this.stage.props.get(g.labelId);
+        if (lb) { const [lx, ly] = [lb.x, lb.y]; this.clock.tween(Math.hypot(dest[0] - c[0], dest[1] - c[1]) / 2.2 + 300, (k) => { lb.x = lx + (dest[0] - c[0]) * k; lb.y = ly + (dest[1] - c[1]) * k; }); }
+        await stagger(standing, (m) => {
+          const to = [m.x + dest[0] - c[0], m.y + dest[1] - c[1]];
+          return one(m, { to, path: step.do === 'fly' ? [to] : undefined });
+        }, 70);
+        g.heading = null;
+        return;
+      }
+      case 'shoot': {
+        const shooters = standing.slice(0, 4);
+        return stagger(shooters, (m) => {
+          const tg = this.groups?.get(step.at ?? step.to);
+          const victims = tg ? this.groupMembers(tg, { standing: true }) : null;
+          const at = victims?.length ? victims[Math.floor(Math.random() * victims.length)].id : (step.at ?? step.to);
+          return one(m, { at, to: undefined });
+        }, 160);
+      }
+      default:
+        return stagger(step.do === 'despawn' || step.do === 'remove' ? all : standing, (m) => one(m), 50);
+    }
+  }
+
+  // attack who at [with=sword|fist|gun|arrow|cannon|stone] [losses=2] [lose=1] [winner=who]
+  // A fight between two people or two groups. Close weapons: they charge and disappear
+  // into a cartoon dust cloud; ranged: a volley. Then some of the losers fall. No blood.
+  async do_attack(step) {
+    const aRef = step.who ?? step.from;
+    let bRef = step.at ?? step.to ?? step.target;
+    const gA = this.groups?.get(aRef);
+    let gB = this.groups?.get(bRef);
+    // attack at=x,y (a spot, not a who): take the nearest other group or person to it.
+    if (!gB && !this.thing(bRef) && this.point(bRef)) {
+      const p = this.point(bRef);
+      let best = null, bd = Infinity;
+      for (const g of this.groups?.values() || []) {
+        if (g.id === aRef) continue;
+        const c = this.groupCenter(g);
+        const d = c ? Math.hypot(c[0] - p[0], c[1] - p[1]) : Infinity;
+        if (d < bd) { bd = d; best = g; }
+      }
+      for (const x of this.stage.actors.values()) {
+        if (x === this.main || x.groupId || x.id === aRef) continue;
+        const d = Math.hypot(x.x - p[0], x.y - p[1]);
+        if (d < bd) { bd = d; best = x; }
+      }
+      if (best?.members) { gB = best; bRef = best.id; } else if (best) bRef = best.id;
+    }
+    const A = gA ? this.groupMembers(gA, { standing: true }) : [this.actor(aRef)].filter(Boolean);
+    const B = gB ? this.groupMembers(gB, { standing: true }) : [this.thing(bRef)].filter(Boolean);
+    if (!A.length || !B.length) { console.warn('attack: missing side', aRef, bRef); return; }
+    const weapon = String(step.with || step.weapon || 'sword').toLowerCase();
+    const ranged = /gun|rifle|musket|pistol|arrow|bow|cannon|stone|rock|laser|beam/.test(weapon);
+    const cA = gA ? this.groupCenter(gA) : [A[0].x, A[0].y];
+    const cB = gB ? this.groupCenter(gB) : [B[0].x, B[0].y];
+    for (const m of A) if (m.kind === 'actor') m.face(cB[0]);
+    for (const m of B) if (m.kind === 'actor') m.face(cA[0]);
+    for (const m of A) if (m.kind === 'actor') m.setMood('angry', 6);
+    let clash = null;
+    if (ranged) {
+      const ammo = /arrow|bow/.test(weapon) ? 'arrow' : /stone|rock/.test(weapon) ? 'stone' : /laser|beam/.test(weapon) ? 'beam' : 'bullet';
+      const shooters = A.filter((m) => m.kind === 'actor').slice(0, 4);
+      await Promise.all(shooters.map((m, i) => this.clock.wait(i * 170).then(() => {
+        const v = B[Math.floor(Math.random() * B.length)];
+        return this.do_shoot({ who: m.id, at: v.id, with: ammo });
+      })));
+      if (/cannon/.test(weapon)) this.stage.shake(400, 6);
+    } else {
+      // Charge: the attackers run at the defenders; they meet in a fight cloud.
+      const dir = cB[0] > cA[0] ? 1 : -1;
+      const meet = [cA[0] + (cB[0] - cA[0]) * 0.62, Math.max(cA[1], cB[1])];
+      const spread = Math.max(...A.map((m) => Math.abs(m.x - cA[0])), 0);
+      await Promise.all(A.filter((m) => m.kind === 'actor').map((m, i) => this.clock.wait(i * 60).then(() => {
+        m.setPose('release');
+        // Keep the formation's spacing; the whole line stops just short of the meeting point.
+        return this.walkTo(m, [meet[0] - dir * (30 + spread) + (m.x - cA[0]), m.y], { run: true });
+      })));
+      clash = [meet[0], meet[1] - 55];
+      const width = 120 + Math.min(A.length + B.length, 10) * 14;
+      this.stage.effects.push(new Scuffle(clash[0], clash[1], width, 1700));
+      this.stage.shake(500, 4);
+      for (const m of [...A, ...B]) if (m.kind === 'actor' && Math.abs(m.x - meet[0]) < width) m.alpha = 0.15; // inside the cloud
+      await this.clock.wait(1500);
+      for (const m of [...A, ...B]) if (m.kind === 'actor') m.alpha = 1;
+    }
+    // Losers fall (front ones first). Normally the defenders lose; if the script says the
+    // defender wins (winner=<defender>), the attackers take the losses instead.
+    const defenderWins = step.winner != null && (step.winner === bRef || this.thing(step.winner)?.groupId === bRef);
+    const [L, W0] = defenderWins ? [A, B] : [B, A];
+    const [cL, cW] = defenderWins ? [cA, cB] : [cB, cA];
+    const losses = Math.max(0, Math.min(L.length, Number.parseInt(step.losses ?? step.kills ?? step.n, 10) || Math.ceil(L.length / 2)));
+    const lose = Math.max(0, Math.min(W0.length - 1, Number.parseInt(step.lose ?? step.cost, 10) || 0));
+    const near = (list, c) => [...list].sort((p, q) => Math.abs(p.x - c[0]) - Math.abs(q.x - c[0]));
+    const fallers = [...near(L, cW).slice(0, losses), ...near(W0, cL).slice(0, lose)];
+    await Promise.all(fallers.map((m, i) => this.clock.wait(i * 120).then(() => (m.kind === 'actor' ? this.do_fall({ who: m.id, side: 'back' }) : this.do_cross({ target: m.id })))));
+    // The winners cheer (default: the attacker if more of the defenders fell).
+    const winner = step.winner ?? (defenderWins ? bRef : losses >= lose ? aRef : bRef);
+    const gw = this.groups?.get(winner);
+    const W = gw ? this.groupMembers(gw, { standing: true }) : [this.thing(winner)].filter((x) => x?.kind === 'actor');
+    for (const m of W) { m.setMood('happy', 3); m.setPose('cheer'); m.squish(-0.2); }
+    if (W.length) { const c = gw ? this.groupCenter(gw) : [W[0].x, W[0].y]; this.stage.effects.push(new Sparkle(c[0], c[1] - 110, { r: 50, n: 6 })); }
+    await this.clock.wait(900);
+    for (const m of W) if (m.pose === 'cheer') m.setPose('stand');
+  }
+
+  // Words Claude naturally reaches for.
+  do_march(step) { return this.exec({ ...step, do: 'walk' }); }
+  do_charge(step) { return step.at && !step.to ? this.do_attack(step) : this.exec({ ...step, do: 'run' }); }
+  do_fight(step) { return this.do_attack(step); }
+  do_battle(step) { return this.do_attack(step); }
+  do_build(step) { return this.do_act({ ...step, how: 'build' }); }
+  do_eat(step) { return this.do_act({ ...step, how: 'eat' }); }
+
+  // act who how=build|fix|eat|push|pull|plant|hit on=thing [kind=<noun to create>]
+  // Everyday work and life. build: hammering makes the thing appear piece by piece.
+  async do_act(step) {
+    const how = String(step.how || step.verb || step.do2 || 'build').toLowerCase();
+    if (/hit|attack|punch|fight|kick|strike/.test(how)) return this.do_attack({ ...step, at: step.on ?? step.at ?? step.target, with: step.with || 'fist', losses: step.losses ?? 0 });
+    const g = this.groups?.get(step.who);
+    if (g) {
+      const ms = this.groupMembers(g, { standing: true });
+      // Everyone works; only the first creates the thing.
+      // Workers spread out along the thing instead of all standing on one spot.
+      return Promise.all(ms.map((m, i) => this.clock.wait(i * 90).then(() => this.do_act({ ...step, who: m.id, kind: i ? undefined : step.kind, _dx: (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 44 }))));
+    }
+    const a = this.actor(step.who);
+    if (!a) return;
+    const ref = step.on ?? step.at ?? step.target ?? step.item;
+    let t = this.thing(ref);
+    if (!t && step.kind) {
+      const p = this.point(ref) || [a.x + a.facing * 90, a.y - 40];
+      await this.do_icon({ id: typeof ref === 'string' ? ref : undefined, kind: step.kind, at: p, label: step.label, noPlace: false });
+      t = this.thing(typeof ref === 'string' ? ref : this.lastPlaced?.id);
+      if (t && /build|make|plant|grow/.test(how)) t.progress = 0;
+    }
+    if (!t) { console.warn('act: nothing to act on', ref); return; }
+    if (/eat|drink|bite/.test(how)) {
+      if (t.holder !== a) { await this.walkTo(a, this.standPoint(a, t.id)); this.hold(a, t); }
+      a.setMood('happy', 4);
+      for (let i = 0; i < 3; i++) {
+        await this.reachTo(a, a.headPoint().map((v, j) => v + (j ? 6 : a.facing * 6)), 220);
+        a.squish(0.08);
+        t.scale *= 0.7;
+        this.stage.effects.push(new Poof(a.headPoint()[0] + a.facing * 10, a.headPoint()[1] + 6, '#8c959f', 8));
+        await this.clock.wait(260);
+        this.clearReach(a);
+      }
+      a.held = null; t.holder = null;
+      await this.fadeRemove(t, 200);
+      return;
+    }
+    const sp = this.standPoint(a, t.id);
+    await this.walkTo(a, sp && step._dx ? [sp[0] + step._dx, sp[1]] : sp);
+    a.face(t.x);
+    if (/push|pull/.test(how)) {
+      const dir = (/push/.test(how) ? 1 : -1) * (t.x >= a.x ? 1 : -1);
+      a.setPose('release');
+      const [x0, ax0] = [t.x, a.x];
+      const dist = Number(step.distance) || 120;
+      this.stage.effects.push(new Dust(t.x, t.y + (t.h || 40) / 2, -dir, 4, 0.8));
+      await this.clock.tween(900, (k) => { t.x = x0 + dir * dist * k; a.x = ax0 + dir * dist * k; a.phase += 0.08; }, ease.inOut);
+      a.setPose('stand');
+      return;
+    }
+    if (/plant|grow/.test(how)) {
+      a.setPose('crouch');
+      const s0 = t.scale || 1;
+      t.progress = 1;
+      await this.clock.tween(900, (k) => { t.scale = s0 * k; }, ease.backOut);
+      this.stage.effects.push(new Sparkle(t.x, t.y, { color: '#2da44e', r: 26, n: 4 }));
+      a.setPose('stand');
+      return;
+    }
+    // build / fix / make / repair / cut: a hammer goes bang, the thing appears piece by piece.
+    if (!a.held || a.held.icon !== 'hammer') await this.do_icon({ kind: 'hammer', holder: a.id });
+    // build/make: the thing disappears and comes back piece by piece with each blow.
+    const start = /build|make/.test(how) ? 0 : (t.progress ?? 1);
+    if (start === 0) t.progress = 0;
+    for (let i = 1; i <= 4; i++) {
+      a.setPose('windup');
+      await this.clock.wait(170);
+      a.setPose('release');
+      a.squish(0.1);
+      this.pulse(t);
+      const tb = t.bounds();
+      this.stage.effects.push(new Dust(tb.x + tb.w / 2 - a.facing * tb.w / 2, tb.y + tb.h * 0.6, 0, 2, 0.5));
+      if (start < 1) t.progress = start + ((1 - start) * i) / 4;
+      await this.clock.wait(200);
+    }
+    this.stage.effects.push(new Sparkle(t.x, t.y, { r: 30, n: 5 }));
+    a.setPose('stand');
+  }
+
   // mood who=me mood=happy|sad|surprised|confused|think|aha|ouch|curious  (face only)
   async do_mood({ who, mood, text, ms }) {
     const a = this.actor(who);
@@ -1282,7 +1839,9 @@ export class Runner {
       await this.clock.tween(ms ? ms / hops.length : Math.max(320, (d / speed) * 1000), (k) => {
         it.x = lerp(x0, dest[0], k);
         it.y = lerp(y0, dest[1], k) - Math.min(40, d * 0.12) * 4 * k * (1 - k);
-      }, ease.inOut);
+      }, ease.smooth);
+      it.scale = 1.12; // a little "plop" as it arrives
+      this.clock.tween(180, (k) => { it.scale = 1.12 - 0.12 * k; });
       this.pulse(thing);
       if (!last) await this.clock.wait(140);
     }

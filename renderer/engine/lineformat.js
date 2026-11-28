@@ -18,6 +18,8 @@ const POSITIONAL = {
   highlight: ['target'], circle: ['target'], cross: ['target'], measure: ['from', 'to'], arrow: ['from', 'to'],
   wait: ['ms'], shake: ['ms'], draw: ['id'], title: ['text'], send: ['item', 'to'], zoom: ['target'],
   table: ['id', 'rows'], lookup: ['who', 'in', 'key'], closeup: ['target'], mood: ['who', 'mood'],
+  row: ['id', 'items'], links: ['from', 'to'], bars: ['id', 'items'], grid: ['id', 'values'], vector: ['id', 'values'],
+  group: ['id', 'n'], attack: ['who', 'at'], act: ['who', 'how', 'on'],
 };
 const TAKES_MS = new Set(['fly', 'move', 'wait', 'shake', 'pose', 'say', 'think']);
 
@@ -69,6 +71,7 @@ export function parseLine(raw) {
     if (/^\d+$/.test(raw) && TAKES_MS.has(step.do) && !('ms' in step) && slots[0] !== 'ms') { step.ms = Number(raw); continue; }
     const k = slots.shift();
     if (k) step[k] = value(raw, k);
+    else (step._args ||= []).push(raw.replace(/^(["'])(.*)\1$/, '$2')); // e.g. recipe args: battle north south
   }
   return { step, parallel };
 }

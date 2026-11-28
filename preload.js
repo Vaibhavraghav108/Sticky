@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld('overlay', {
   explain: (input) => ipcRenderer.send('explain', input),
   cancel: () => ipcRenderer.send('cancel'),
   onBrain: (fn) => ipcRenderer.on('brain', (_e, ev) => fn(ev)),
+  onCursor: (fn) => ipcRenderer.on('cursor', (_e, p) => fn(p)),
   pathForFile: (file) => webUtils.getPathForFile(file),
   reportMissing: (type, name) => ipcRenderer.send('missing', { type, name }),
   peekSelection: () => ipcRenderer.invoke('peek-selection'),

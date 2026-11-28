@@ -38,6 +38,19 @@ window.addEventListener('resize', () => {
   [me.x, me.y] = stage.homePoint();
 });
 runner.onMissing = (type, name) => overlay.reportMissing?.(type, name);
+runner.setRecipes(params.get('recipes') || '');
+
+// Eyes follow the mouse anywhere on screen (the main process sends the cursor).
+// Not while dragging (it's hanging from the cursor) or mid-lesson thinking.
+function lookAtScreen(x, y) {
+  if (dragging) return;
+  const pt = stage.toStage(x, y);
+  me.watchPoint(pt, 4);
+  // Idle and the mouse goes behind it: it turns around to look.
+  if (!runner.playing && !askOpen && !me.moving && Math.abs(pt[0] - me.x) > 70) me.face(pt[0]);
+}
+window.lookAtScreen = lookAtScreen; // DevTools / tests
+overlay.onCursor?.((p) => lookAtScreen(p.x, p.y));
 
 function playDemo(name) {
   if (TEXT_DEMOS[name]) return window.playText(TEXT_DEMOS[name]);
@@ -467,6 +480,20 @@ if (SHOT_MODE && params.get('ask')) {
   }, 700);
 }
 
+// Dev: SHOT_EYES=1 npm run shot → moves a fake cursor in a circle around the stickman.
+if (SHOT_MODE && params.get('eyes')) {
+  setTimeout(async () => {
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const [hx, hy] = me.headPoint();
+    const cx = hx * stage.s + stage.ox, cy = hy * stage.s + stage.oy;
+    for (let i = 0; i <= 80; i++) {
+      const a = (i / 80) * Math.PI * 2;
+      lookAtScreen(cx + Math.cos(a) * 260, cy + Math.sin(a) * 200);
+      await sleep(120);
+    }
+  }, 800);
+}
+
 if (SHOT_MODE && params.get('script')) setTimeout(() => window.playText(params.get('script')), 600);
 
 // Dev: SHOT_DRAG=1 npm run shot → drags the stickman, drops it, plays the DNS demo
@@ -490,7 +517,7 @@ if (SHOT_MODE && params.get('drag')) {
   }, 800);
 }
 
-if (SHOT_MODE && !params.has('explain') && !params.has('ask') && !params.has('script') && !params.has('drag')) {
+if (SHOT_MODE && !params.has('explain') && !params.has('ask') && !params.has('script') && !params.has('drag') && !params.has('eyes')) {
   setTimeout(async () => {
     if (runner.playing) return;
     if (params.get('demo')) return playDemo(params.get('demo'));
