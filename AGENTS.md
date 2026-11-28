@@ -26,13 +26,14 @@ dust (§3.8g). Drop a file/link on it to explain that. Prompt **v12**: fuller sc
 (≥3 labelled parts each), `table`/`lookup` to show what happens inside, `closeup`
 only when Claude asks for it, slower pacing (§3.8f).
 
-**Git:** https://github.com/Vaibhavraghav108/Sticky. `main` has session 2, the Mac PRs
-#1–#3 (full-screen overlay, re-tap fix, menu bar icon). **Session 3** (ask box follow and
-vanish, `table`/`lookup`, `closeup`, moods/face/squash/effects, prompt v12, slower
-pacing, drag-to-fly removed) is on branch **`session-3-alive-lessons`**, pushed, with the
-latest `main` merged in. **Not merged into `main` yet**: merge when the owner says (dev
-rule 4). `myenv/`, `node_modules/` and `shots/` are git-ignored; run `npm install` after
-cloning (no new npm deps in session 3).
+**Git:** https://github.com/Vaibhavraghav108/Sticky. **`main` has everything** up to the
+end of session 3 (merged 2026-11-28): session 2, the Mac PRs #1–#3 (full-screen overlay,
+re-tap fix, menu bar icon) and session 3 (ask box follow and vanish, `table`/`lookup`,
+`closeup`, moods/face/squash/effects, prompt v12, slower pacing, drag-to-fly removed).
+Session 3 has only been checked with frame captures on Linux; nobody has used it by hand
+yet, and it has never run on a Mac. Work on a branch (dev rule 4). `myenv/`,
+`node_modules/` and `shots/` are git-ignored; run `npm install` after cloning (no new npm
+deps in session 3).
 
 **Next steps:**
 1. **Owner to try session 2 on the real desktop** (`npm start`), and the Mac collaborator
