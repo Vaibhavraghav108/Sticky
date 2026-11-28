@@ -36,6 +36,7 @@ window.addEventListener('resize', () => {
   [me.x, me.y] = stage.homePoint();
 });
 runner.onMissing = (type, name) => overlay.reportMissing?.(type, name);
+runner.setRecipes(params.get('recipes') || '');
 
 // Eyes follow the mouse anywhere on screen (the main process sends the cursor).
 // Not while dragging (it's hanging from the cursor) or mid-lesson thinking.

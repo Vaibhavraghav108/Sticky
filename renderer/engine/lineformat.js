@@ -71,6 +71,7 @@ export function parseLine(raw) {
     if (/^\d+$/.test(raw) && TAKES_MS.has(step.do) && !('ms' in step) && slots[0] !== 'ms') { step.ms = Number(raw); continue; }
     const k = slots.shift();
     if (k) step[k] = value(raw, k);
+    else (step._args ||= []).push(raw.replace(/^(["'])(.*)\1$/, '$2')); // e.g. recipe args: battle north south
   }
   return { step, parallel };
 }

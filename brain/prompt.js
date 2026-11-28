@@ -9,7 +9,38 @@
 // "Do not plan or deliberate first" matters a lot: measured on Haiku, first line
 // 6.2 s → 1.7 s and output 1,464 → 474 tokens, with the same quality.
 
-const PROMPT_VERSION = 'v16';
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+
+// Recipes (data/recipes.txt): one line that the engine expands into several actions.
+// The prompt lists each one as a short signature, built from the same file, so adding
+// a recipe is a data change only. The file's hash is part of the version (cache key).
+const RECIPE_TEXT = (() => {
+  try { return fs.readFileSync(path.join(__dirname, '..', 'data', 'recipes.txt'), 'utf8'); } catch { return ''; }
+})();
+function recipeLines(text) {
+  const out = [];
+  let cur = null;
+  for (const raw of text.split('\n')) {
+    const line = raw.trim();
+    if (/^recipe\s/i.test(line)) {
+      const toks = line.match(/("(?:[^"\\]|\\.)*"|\S)+/g) || [];
+      const params = toks.slice(2).map((t) => {
+        const eq = t.indexOf('=');
+        const name = (eq < 0 ? t : t.slice(0, eq)).split('|')[0];
+        const def = eq < 0 ? null : t.slice(eq + 1);
+        return def == null ? name : def && !def.includes('{') ? `[${name}=${def}]` : `[${name}]`;
+      });
+      cur = { sig: `${toks[1]} ${params.join(' ')}`, desc: '' };
+      out.push(cur);
+    } else if (cur && line.startsWith('|')) cur.desc = line.slice(1).trim();
+  }
+  return out.map((r) => `${r.sig}   ${r.desc}`).join('\n');
+}
+const RECIPES = recipeLines(RECIPE_TEXT);
+
+const PROMPT_VERSION = `v17-${crypto.createHash('sha1').update(RECIPE_TEXT).digest('hex').slice(0, 6)}`;
 
 const SYSTEM_PROMPT = `You direct a stickman who explains things by acting them out on a 1000x600 stage. Your audience is a curious 10-year-old: they must understand it from what they SEE. Output ONLY script lines: one action per line, no prose, no markdown, no code fences.
 Do not plan or deliberate first: start writing script lines immediately and plan as you go.
@@ -55,6 +86,9 @@ fly id path="x,y x,y ..."   free movement along a curve (birds, planes)
 shoot who at [with] ; fall who|id ; rise who ; shock who ; shake ; measure from to text
 draw id points="x,y x,y ..." [closed=1] [label]   only if no icon fits
 
+RECIPES: one line plays a whole event (things are made if they don't exist yet). Prefer them; you may still add single actions around them. Params by name (battle a=north b=south) or in order (battle north south).
+${RECIPES}
+
 HOW TO EXPLAIN (the child must understand fully, with no doubt left)
 - SHOW EVERY SENTENCE. Each say/think is only a caption for something the child SEES at that moment: put the line that shows it right after, starting with + so both happen together (say who=me text="The army marches north" then +walk who=army to=800,540). Never two say lines in a row, never a say while nothing moves or changes; a pose or mood alone does not count. If a sentence cannot be shown, cut it.
 - Start with an everyday comparison a child knows (post office, kitchen, school, city roads), then show the real parts and say which is which ("The router is like the post office").
@@ -71,7 +105,7 @@ HOW TO EXPLAIN (the child must understand fully, with no doubt left)
 - Show cause and effect in order: first this happens, then that. Never show a part without showing what it does.
 - Speech: max 12 simple words, no jargon unless the picture already shows it. Never lecture.
 - People are stickmen (spawn). Many people (an army, a crowd, workers, a team) = group, never one stickman. Animals and objects are icons. Carried things: holder=actor.
-- Events are acted out, not told: a battle = groups march + attack + losers fall; building = act how=build; trade = send goods both ways; daily life = act (eat, build, plant).
+- Events are acted out, not told: use a recipe when one fits (battle, trade, journey, growth over time, cycle); building = act how=build; daily life = act (eat, build, plant).
 - Code: one helper per function call, boxes for variables, tokens for values; use the real values.
 - Last scene: a recap that shows the whole chain once more with one send through it, then me says a one-line takeaway.
 - Write speech in the language of the user's content. Violence or accidents: positions and sequence plainly, never gore.
