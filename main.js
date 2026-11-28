@@ -67,9 +67,10 @@ function createWindow() {
   setHitRects([]);
   if (!IS_LINUX) win.setIgnoreMouseEvents(true, { forward: true });
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'), {
-    query: { shot: SHOT_MODE ? '1' : '0', speed: String(settings.speed), ...(process.env.SHOT_EXPLAIN ? { explain: '1' } : {}), ...(process.env.SHOT_DEMO ? { demo: process.env.SHOT_DEMO } : {}), ...(process.env.SHOT_DRAG ? { drag: process.env.SHOT_DRAG } : {}), ...(process.env.SHOT_ASK ? { ask: process.env.SHOT_ASK } : {}), ...(process.env.SHOT_SCRIPT ? { script: fs.readFileSync(process.env.SHOT_SCRIPT, 'utf8') } : {}) },
+    query: { shot: SHOT_MODE ? '1' : '0', speed: String(settings.speed), ...(process.env.SHOT_EXPLAIN ? { explain: '1' } : {}), ...(process.env.SHOT_DEMO ? { demo: process.env.SHOT_DEMO } : {}), ...(process.env.SHOT_DRAG ? { drag: process.env.SHOT_DRAG } : {}), ...(process.env.SHOT_EYES ? { eyes: '1' } : {}), ...(process.env.SHOT_ASK ? { ask: process.env.SHOT_ASK } : {}), ...(process.env.SHOT_SCRIPT ? { script: fs.readFileSync(process.env.SHOT_SCRIPT, 'utf8') } : {}) },
   });
   win.once('ready-to-show', () => win.showInactive());
+  startCursorWatch();
 
   // Forward renderer console output to the terminal (handy while developing).
   win.webContents.on('console-message', (e) => {
@@ -88,6 +89,26 @@ function fitToWorkArea() {
   if (!win || win.isDestroyed()) return;
   const { workArea } = screen.getPrimaryDisplay();
   win.setBounds(workArea);
+}
+
+// --- Eyes follow the mouse ------------------------------------------------------
+// The overlay is click-through, so it gets no mouse events away from the stickman.
+// Poll the global cursor (~20/s) and send it only when it moved. Linux note: we run
+// under XWayland, which only knows the cursor while it is over X11 windows (like
+// ours, or apps started with X11); over native Wayland apps the position is stale.
+let cursorTimer = null;
+function startCursorWatch() {
+  if (cursorTimer || SHOT_MODE) return;
+  let last = '';
+  cursorTimer = setInterval(() => {
+    if (!win || win.isDestroyed() || !win.isVisible()) return;
+    const p = screen.getCursorScreenPoint();
+    const b = win.getBounds();
+    const key = `${p.x},${p.y}`;
+    if (key === last) return;
+    last = key;
+    win.webContents.send('cursor', { x: p.x - b.x, y: p.y - b.y });
+  }, 50);
 }
 
 // --- Click-through handling -------------------------------------------------
