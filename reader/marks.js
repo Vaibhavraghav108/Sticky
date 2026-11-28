@@ -91,7 +91,8 @@ export class Marks {
     const u = unionRect(rects);
     if (!u) return;
     const cx = u.x + u.w / 2, cy = u.y + u.h / 2;
-    const rx = u.w / 2 * 1.06 + 14, ry = u.h / 2 * 1.2 + 9;
+    // Tight: the loop must not reach the neighbouring words (a 14px margin looked 2 characters off).
+    const rx = u.w / 2 * 1.08 + 5, ry = u.h / 2 * 1.5 + 3;
     const sp = sketchPath(circlePoints(cx, cy, rx, ry, 40), hashSeed(`ci${this.n++}`), { wobble: 1.8, step: 7 });
     const p = el('path', { d: d(sp.pts), fill: 'none', stroke: color, 'stroke-width': 2.8, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
     this._add(page, p);
@@ -113,7 +114,11 @@ export class Marks {
 
     const g = this._add(page, el('g'));
     g.style.opacity = '0';
-    const tail = sketchPath([[rects[0].x + rects[0].w + 3, rects[0].y + rects[0].h / 2], [x + 2, Math.min(y + 14, y + h - 4)]], hashSeed(`nt${this.n++}`), { wobble: 1.4 });
+    // Leader line: out under the last line of the quote (in the gap below it, never through the
+    // text), along to the page edge, then up/down to the note.
+    const last = rects[rects.length - 1];
+    const gy = last.y + last.h + 3;
+    const tail = sketchPath([[last.x + last.w + 2, gy], [size.w + 2, gy], [x + 2, Math.min(y + 14, y + h - 4)]], hashSeed(`nt${this.n++}`), { wobble: 0.8 });
     const tp = el('path', { d: d(tail.pts), fill: 'none', stroke: INK, 'stroke-width': 1.6, 'stroke-linecap': 'round', 'stroke-dasharray': '5 4' });
     g.append(tp);
     const rot = ((hashSeed(text) % 5) - 2) * 0.8; // a slightly crooked sticky note
@@ -133,16 +138,32 @@ export class Marks {
     g.style.opacity = '1';
   }
 
-  // A small orange arrow from the margin to where the sentence starts ("look here").
-  async pointer(page, rect, fromX) {
+  // A short curved orange arrow that never crosses text. Quote at the start of its line: it
+  // comes in from the empty margin. Mid-line quote: it comes from above-left through the thin
+  // gap above the line and ends just above the first character.
+  async pointer(page, rect, textLeft) {
     this.pointerNode?.remove();
-    const y = rect.y + rect.h * 0.55;
-    const x0 = Math.max(0, fromX), x1 = rect.x - 5;
-    if (x1 - x0 < 14) { this.pointerNode = null; return; }
-    const sp = sketchPath([[x0, y], [x1, y]], hashSeed(`pt${this.n++}`), { wobble: 1 });
+    const atStart = rect.x - textLeft < 14;
+    let S, C, E;
+    if (atStart) {
+      const cy = rect.y + rect.h * 0.55;
+      E = [rect.x - 5, cy]; S = [rect.x - 40, cy - 14]; C = [rect.x - 24, cy - 16];
+    } else {
+      E = [rect.x + 2, rect.y - 2]; S = [rect.x - 34, rect.y - 7]; C = [rect.x - 14, rect.y - 12];
+    }
+    const pts = [];
+    for (let i = 0; i <= 14; i++) {
+      const t = i / 14, u = 1 - t;
+      pts.push([u * u * S[0] + 2 * u * t * C[0] + t * t * E[0], u * u * S[1] + 2 * u * t * C[1] + t * t * E[1]]);
+    }
+    const sp = sketchPath(pts, hashSeed(`pt${this.n++}`), { wobble: 0.4, step: 4 });
+    const ang = Math.atan2(E[1] - pts[11][1], E[0] - pts[11][0]);
+    const hd = (da) => [E[0] - Math.cos(ang + da) * 8, E[1] - Math.sin(ang + da) * 8];
+    const [h1, h2] = [hd(0.5), hd(-0.5)];
     const g = el('g');
-    const shaft = el('path', { d: d(sp.pts), fill: 'none', stroke: '#e0662a', 'stroke-width': 2.6, 'stroke-linecap': 'round' });
-    const head = el('path', { d: `M${x1 - 9} ${y - 6} L${x1} ${y} L${x1 - 9} ${y + 6}`, fill: 'none', stroke: '#e0662a', 'stroke-width': 2.6, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
+    const stroke = { fill: 'none', stroke: '#e0662a', 'stroke-width': 2.6, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' };
+    const shaft = el('path', { d: d(sp.pts), ...stroke });
+    const head = el('path', { d: `M${h1[0]} ${h1[1]} L${E[0]} ${E[1]} L${h2[0]} ${h2[1]}`, ...stroke });
     g.append(shaft, head);
     this.doc.svg(page)?.append(g);
     this.pointerNode = g;

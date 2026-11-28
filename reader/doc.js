@@ -139,6 +139,7 @@ export class PdfDoc {
     const tc = await p.page.getTextContent();
     const items = [];
     let left = Infinity;
+    const mctx = document.createElement('canvas').getContext('2d');
     for (const it of tc.items) {
       if (typeof it.str !== 'string') continue; // marked-content markers
       const tx = pdfjs.Util.transform(vp.transform, it.transform);
@@ -146,7 +147,20 @@ export class PdfDoc {
       const w = it.width > 0 ? it.width * (vp.scale || 1) : fh * 0.5 * it.str.length;
       // Glyph box: ascent above the baseline, a little descent below it.
       const rect = { x: tx[4], y: tx[5] - fh * 0.9, w, h: fh * 1.15 };
-      items.push({ str: it.str, hasEOL: !!it.hasEOL, rect });
+      // Proportional fonts: measure prefix widths with canvas in the item's font, scaled so
+      // the whole string equals its real width (the char fraction is the fallback).
+      let fr = null;
+      if (it.str.length > 1 && w > 0) {
+        const fam = tc.styles?.[it.fontName]?.fontFamily;
+        mctx.font = `${fh}px ${fam ? `${fam}, ` : ''}sans-serif`;
+        const total = mctx.measureText(it.str).width;
+        if (total > 0) {
+          fr = new Array(it.str.length + 1);
+          for (let k = 0; k <= it.str.length; k++) fr[k] = Math.min(1, mctx.measureText(it.str.slice(0, k)).width / total);
+          fr[it.str.length] = 1;
+        }
+      }
+      items.push({ str: it.str, hasEOL: !!it.hasEOL, rect, fr });
       if (it.str.trim()) left = Math.min(left, rect.x);
     }
     p.index = buildIndex(items);

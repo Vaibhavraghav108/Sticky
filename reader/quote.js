@@ -10,7 +10,7 @@
 // Every character of the normalized page text remembers which text item and which
 // offset in it it came from, so a match maps back to rectangles.
 //
-// An "item" is { str, hasEOL?, rect?: {x,y,w,h} } (what pdf.js getTextContent
+// An "item" is { str, hasEOL?, rect?: {x,y,w,h}, fr?: number[] } (what pdf.js getTextContent
 // gives, plus the item's box). Rects can be in any unit; results use the same unit.
 
 export const FUZZY_MIN = 0.7;
@@ -110,9 +110,12 @@ function toRects(idx, c0, c1) {
   for (const [i, { lo, hi }] of [...runs].sort((a, b) => a[0] - b[0])) {
     const r = idx.items[i].rect;
     if (!r) continue;
-    const len = Math.max(1, String(idx.items[i].str).length);
-    // Partial item: estimate the sub-rectangle by character fraction.
-    rects.push({ x: r.x + (r.w * lo) / len, y: r.y, w: (r.w * (hi - lo)) / len, h: r.h });
+    const it = idx.items[i], len = Math.max(1, String(it.str).length);
+    // Partial item: sub-rectangle from measured prefix widths when the item has them
+    // (it.fr[k] = fraction of the item's width before character k, length len+1);
+    // else the plain character fraction.
+    const f0 = it.fr ? it.fr[lo] : lo / len, f1 = it.fr ? it.fr[hi] : hi / len;
+    rects.push({ x: r.x + r.w * f0, y: r.y, w: r.w * (f1 - f0), h: r.h });
   }
   // Merge neighbours on the same line into one band.
   const merged = [];

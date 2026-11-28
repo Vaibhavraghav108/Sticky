@@ -7,7 +7,7 @@
 
 import { Stage, STAGE_W, STAGE_H } from '../renderer/engine/stage.js';
 
-export const PDF_FRAC = 0.62;   // share of the window width the PDF pane takes (keep in sync with reader.css)
+export const PDF_FRAC = 0.55;   // share of the window width the PDF pane takes (keep in sync with reader.css)
 export const TOOLBAR_H = 52;    // px, keep in sync with reader.css
 // The engine's board backdrop spans -30..1030 x -30..630 around the 1000x600 stage.
 const BOARD_PAD = 30;
@@ -23,8 +23,8 @@ export class ReaderStage extends Stage {
     this.dpr = dpr;
     const paneX = this.W * PDF_FRAC, paneY = TOOLBAR_H;
     const paneW = this.W - paneX, paneH = this.H - paneY;
-    const m = 14; // air around the board
-    this.bs = Math.min(1.2, (paneW - m * 2) / (STAGE_W + BOARD_PAD * 2), (paneH - m * 2) / (STAGE_H + BOARD_PAD * 2));
+    const m = 12; // air around the board (24px in total): the board fills the pane's width
+    this.bs = Math.min(1.5, (paneW - m * 2) / (STAGE_W + BOARD_PAD * 2), (paneH - m * 2) / (STAGE_H + BOARD_PAD * 2));
     this.bx = paneX + (paneW - STAGE_W * this.bs) / 2;
     this.by = paneY + (paneH - STAGE_H * this.bs) / 2;
     this.applyCam();
