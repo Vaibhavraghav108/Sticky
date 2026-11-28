@@ -81,6 +81,8 @@ follow, with an option to go deeper. Cares about safe commands (flagged an unche
 | Lessons | "A little fast, the user can't keep up" | Bubbles stay up 1.1 s + 55 ms/char (was 0.65 s + 32 ms), typing 30 ms/char, 350 ms between steps, 700 ms after each title |
 | (request) "Make it cute and alive: face, squash/stretch, dust and motion effects" | | Built §3.8g: face with 9 moods, blinking, glances, foot tap while waiting, squash & stretch, anticipation, dust, run lines, speed trails, sparkles, poofs; bigger head |
 | Drag-to-fly | "Remove the flying stickman, the previous running one was better" | Reverted to session 1 behaviour: drag by the head (dangle pose), runs to the board and back to the corner; no saved home spot |
+| macOS: select text, tap the stickman | Box opened empty, then the chip popped in; tapping felt laggy | The box now waits (up to 0.9 s, stickman reacts at once) and opens complete. Selection is read ahead with AX when the cursor enters the stickman (tap → ready in ~1 ms for native apps). Cmd+C fallback: posted straight to the app's pid, plus activation with a run-loop wait (was a blind 0.4 s), shorter clipboard poll. Browsers/VS Code ~0.2 s (was ~0.7 s), nothing selected ~0.43 s. `set-interactive` is sent only on change (it spawned osascript on every mousemove). Verified with `tools/test-mac-selection.js all` (6/6, `noPop`); waiting for a hand test |
+| macOS: press the stickman / type in the box | Sometimes froze; box sometimes closed; typing lost focus and never came back | Focus: click-through was decided by a canvas-only `pointermove`, so moves over the HTML box never counted and coming back from another app left the window click-through (click went to the app behind); now a `window` listener, plus refocus on box click. Press: window stays interactive during a press, `endPress` on cancel/lost capture/no-button move. Drag clamped on screen. "Closes by itself" not reproduced: text keeps it open, empty box closes after 9 s or on click-away (design). Verified with `tools/test-ui-scenarios.js all` (A–H PASS); waiting for a hand test |
 
 To debug a user's bad run: the script is in `<userData>/cache/<newest>.json`; replay it
 with `SHOT_SCRIPT=<file with the lines> npm run shot` (no Claude call) and look at the frames.
@@ -338,6 +340,11 @@ gets `THE USER ASKS: …`.
   only; skipped when the clipboard holds images/files).
 - Timing: tapping may make our overlay the active app first, so the last non-Sticky
   frontmost app is remembered when the cursor enters the stickman and is read by pid.
+- **No pop-in (2026-11-28):** the tap reacts at once (think pose + squish), the box appears
+  only when the text is known (`ASK_WAIT_MS` 900 ms cap; slower reads open with a dashed
+  "reading the text you selected…" chip). Hover runs the AX read ahead (`readAhead`,
+  dropped when the cursor leaves, trusted for 10 s); Cmd+C never runs on hover. A second
+  tap while reading cancels. The e2e test checks `noPop` and prints `readMs`.
 - Known limits: rich clipboard formats are lost after a fallback copy; VS Code copies the
   whole line when nothing is selected; typing within ~0.7 s of a tap may go to the other app.
 
@@ -828,6 +835,9 @@ SHOT_DEMO=hunter npm run shot          # play one demo: dns | recursion | hunter
 SHOT_ASK="question" npm run shot       # type a question into the ask box and submit (real tokens)
 SHOT_DRAG=1 npm run shot               # simulate a drag by the head, drop, DNS demo
 SHOT_DRAG=ask npm run shot             # open the ask box, drag (box must follow), leave it to vanish
+node tools/test-ui-scenarios.js all    # macOS e2e UI: typing/focus, idle close, click away and back,
+                                       # rapid taps, drags + screen edges, selected text, tap during a
+                                       # lesson (real mouse + keys, ~4 min; quit your instance first)
 node tools/test-mac-selection.js all   # macOS e2e: selected/copied text in TextEdit, Notes, Safari,
                                        # Chrome, VS Code (real hover + click; quit your instance first)
 STICKY_DEBUG=1 npm start               # prints a [sel] trace of how the ask box picked its text
