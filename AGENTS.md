@@ -12,7 +12,7 @@ make a significant decision or finish a milestone, update the relevant section.
 
 ## 0. START HERE: where we left off (keep this section current)
 
-**Last updated: 2026-11-27 (end of session 2).**
+**Last updated: 2026-11-28 (session 2 + macOS PR merged into `main`).**
 
 **State:** working Electron overlay. Tap the stickman → ask box (type a question and/or
 use freshly selected text) → Claude Code streams a compact script → our engine acts it
@@ -23,16 +23,18 @@ witness positions), speed, stop. Drag the stickman: it **flies** with the cursor
 and stands where dropped, and flies back to that spot after every lesson. Drop a
 file/link on it to explain that. Prompt **v9**.
 
-**Git:** https://github.com/Vaibhavraghav108/Sticky. `main` = end of session 1. Session 2
-is on branch **`session-2-layout-lessons`** (2 commits, pushed): `5d8dbdc` auto-layout +
-lessons + Deep + Opus, `c6ddb5b` drag-to-fly. **Not merged into `main` yet**: merge when
-the owner says. Commit and push only when the owner asks. `myenv/`, `node_modules/` and
+**Git:** https://github.com/Vaibhavraghav108/Sticky. **`main` now has everything**
+(merged 2026-11-28): session 2 (auto-layout, lessons, Deep, Opus, drag-to-fly) and PR #1
+from the Mac collaborator (overlay stays visible over full-screen apps on macOS; Dock
+icon hidden; window refits on `display-metrics-changed`). After the merge, Linux was
+re-checked with frame captures (DNS demo + `SHOT_DRAG`); **session 2 has not been run on
+a Mac yet**. Commit and push only when the owner asks. `myenv/`, `node_modules/` and
 `shots/` are git-ignored; run `npm install` after cloning (no new deps in session 2).
 
 **Next steps:**
-1. **Owner to try session 2 on the real desktop** (`npm start`): Simple vs Deep, Best
-   (Opus), drag-to-fly, landing, flying home. Nothing from session 2 has been used by a
-   human yet; all checks were frame captures. Then merge the branch into `main`.
+1. **Owner to try session 2 on the real desktop** (`npm start`), and the Mac collaborator
+   on macOS: Simple vs Deep, Best (Opus), drag-to-fly, landing, flying home. Nothing
+   from session 2 has been used by a human yet; all checks were frame captures.
 2. **Privacy check (before selling):** in one Haiku script an actor was named `asta`, the
    username, probably from the working-directory path Claude Code puts in its context.
    Check what the CLI sends with `--system-prompt` and run it in a neutral temp dir.
