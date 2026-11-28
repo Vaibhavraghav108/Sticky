@@ -730,6 +730,9 @@ SHOT_SCRIPT=<file> npm run shot        # replay a script file (one line per acti
 SHOT_DEMO=hunter npm run shot          # play one demo: dns | recursion | hunter | case
 SHOT_ASK="question" npm run shot       # type a question into the ask box and submit (real tokens)
 SHOT_DRAG=1 npm run shot               # simulate a drag into the air, drop, DNS demo, fly home
+node tools/test-mac-selection.js all   # macOS e2e: selected/copied text in TextEdit, Notes, Safari,
+                                       # Chrome, VS Code (real hover + click; quit your instance first)
+STICKY_DEBUG=1 npm start               # prints a [sel] trace of how the ask box picked its text
 ```
 - Test runs open a real overlay on the desktop: if someone moves the mouse over it, it
   reacts (a "mystery" drag in a capture was the owner's real mouse). Test runs never
