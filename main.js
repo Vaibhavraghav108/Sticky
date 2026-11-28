@@ -2,7 +2,7 @@
 // screen. Only the parts the stickman is using accept mouse clicks; everything
 // else passes through to the apps underneath. Also hosts the "brain" that
 // turns what you're reading into a lesson script via Claude Code.
-const { app, BrowserWindow, ipcMain, screen, Menu, Tray, nativeImage, globalShortcut, clipboard, dialog, systemPreferences } = require('electron');
+const { app, BrowserWindow, ipcMain, screen, Menu, Tray, nativeImage, globalShortcut, clipboard, dialog, systemPreferences, shell } = require('electron');
 const { execFile } = require('child_process');
 const path = require('path');
 const fs = require('fs');
@@ -369,7 +369,15 @@ ipcMain.handle('peek-selection', async () => {
 });
 ipcMain.on('selection-used', () => markUsed());
 // macOS: the user clicked "Allow reading selected text": show the system prompt.
-ipcMain.on('request-accessibility', () => { if (IS_MAC) systemPreferences.isTrustedAccessibilityClient(true); });
+// macOS shows that prompt only once per app (and not at all after a "Deny"), so also open
+// System Settings → Privacy & Security → Accessibility, where the user can switch it on.
+// In dev the entry to switch on is the app that launched us (Terminal, T3 Code…), not Sticky.
+ipcMain.on('request-accessibility', () => {
+  if (!IS_MAC) return;
+  console.log('[accessibility] asked; trusted =', systemPreferences.isTrustedAccessibilityClient(false));
+  systemPreferences.isTrustedAccessibilityClient(true);
+  shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility');
+});
 ipcMain.on('focus-window', () => {
   if (!win) return;
   if (process.platform === 'darwin') app.focus({ steal: true });
