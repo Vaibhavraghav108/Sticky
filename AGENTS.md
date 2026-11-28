@@ -103,7 +103,7 @@ How the stickman acts things out:
    agents tune it from feedback ("walk is too slow", "throw should be snappier").
 7. `myenv/` is a **Python** venv in the repo root (git-ignored). Keep Python tooling
    (e.g. the future code tracer) inside it. Node deps stay local in `node_modules/`.
-   Don't install anything system-wide.
+   System-wide installs (e.g. Rust via rustup, Tauri CLI) are allowed.
 
 ---
 
@@ -408,7 +408,7 @@ See `renderer/demos.js` for two complete, tested examples.
 
 ## 5. Status
 
-### Done and verified (on Ubuntu, GNOME Wayland via XWayland)
+### Done and verified (Ubuntu GNOME Wayland via XWayland, unless marked macOS)
 - **Ask box → Claude → animation** (verified: "A bird was flying in the air, a hunter came,
   shot it down and took it home": 19 lines, $0.00096, first line 5.4 s because the model
   thought ~650 tokens on a story prompt; replay from cache 2 ms).
@@ -429,15 +429,18 @@ See `renderer/demos.js` for two complete, tested examples.
   `npm run shot` frame captures: the stickman enters, writes, spawns helpers, throws
   and catches, boxes update 1 → 2 → 6, the circle and highlight appear, and the
   stickman returns home.
+- **Over full-screen apps (macOS), verified 2026-11-27** by screenshot over a separate
+  full-screen app: `app.dock.hide()` + `setVisibleOnAllWorkspaces(true,
+  { visibleOnFullScreen: true })` then `setAlwaysOnTop(true, 'screen-saver')`; window
+  refits on `display-metrics-changed`. **Don't use `type: 'panel'`:** with this
+  transparent window it made the overlay invisible everywhere.
 
 ### Not yet verified
 - **Tapping the stickman to explain the current selection** and **drag-and-drop onto it**,
   by a human on a real desktop (both are wired up; the automated test used SHOT_EXPLAIN).
 - **Real click-through on GNOME** (setShape under XWayland): whether clicks pass to
   apps outside the stickman/stage. The owner needs to test it.
-- **macOS:** the setIgnoreMouseEvents+forward path, always-on-top over full-screen apps
-  (may need `win.setAlwaysOnTop(true, 'screen-saver')` + `app.dock.hide()`), and
-  Retina scaling.
+- **macOS:** the setIgnoreMouseEvents+forward path and Retina scaling.
 - Multi-monitor (window currently covers the primary display's work area only).
 
 ### Known rough edges / ideas
@@ -556,8 +559,8 @@ SHOT_EXPLAIN="https://…" npm run shot   # live end-to-end test: explain a URL,
 ### Notes for macOS
 - `npm start` sets `ELECTRON_OZONE_PLATFORM_HINT`/`--ozone-platform=x11`; these are
   harmless on macOS. If they cause trouble, add a separate `start:mac` script without them.
-- Consider `app.dock.hide()` so the overlay doesn't show in the Dock, and
-  `win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })`.
+- The overlay has no Dock icon (`app.dock.hide()`); that is what lets it join other
+  apps' full-screen Spaces. Quit via the right-click menu or Cmd+Option+Q.
 - Screen recording permission is needed later for screenshots (System Settings →
   Privacy & Security → Screen Recording).
 
