@@ -1,0 +1,99 @@
+// Parser for the compact script format Claude writes:
+//
+//   say who=me text="Hello there"
+//   +arrow from=laptop to=srv label="connect"     (+ = run with the previous line)
+//   token id=ip text=142.250.1.1 holder=dns
+//
+// Values: "quoted strings", x,y points, numbers, otherwise plain strings.
+// JSON lines ({"do":...}) are accepted too. Anything unparseable returns null.
+
+// If Claude writes bare words (`walk hunter to=home`, `fall bird`), fill these
+// keys in order. Bare numbers go to `ms` when the action takes a duration.
+const POSITIONAL = {
+  spawn: ['id'], despawn: ['id'], remove: ['id'], icon: ['id', 'kind'], box: ['id'], token: ['id', 'text'],
+  write: ['id', 'text'], text: ['id', 'text'], set: ['id', 'text'], move: ['id', 'to'], fly: ['id', 'path'],
+  walk: ['who', 'to'], run: ['who', 'to'], jump: ['who', 'to'], pose: ['who', 'pose'], point: ['who', 'at'],
+  face: ['who', 'at'], say: ['who', 'text'], think: ['who', 'text'], pickup: ['who', 'item'], hold: ['who', 'item'],
+  drop: ['who', 'into'], throw: ['who', 'to'], shoot: ['who', 'at'], fall: ['who'], rise: ['who'], shock: ['who'],
+  highlight: ['target'], circle: ['target'], cross: ['target'], measure: ['from', 'to'], arrow: ['from', 'to'],
+  wait: ['ms'], shake: ['ms'], draw: ['id'],
+};
+const TAKES_MS = new Set(['fly', 'move', 'wait', 'shake', 'pose', 'say', 'think']);
+
+const PAIR = /([A-Za-z_]\w*)=("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\S+)|(\S+)/g;
+const POINT = /^\s*\[?\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\]?\s*$/;
+
+function value(raw, key) {
+  if ((raw.startsWith('"') && raw.endsWith('"')) || (raw.startsWith("'") && raw.endsWith("'"))) {
+    return raw.slice(1, -1).replace(/\\(["'\\])/g, '$1').replace(/\\n/g, ' ');
+  }
+  if (key === 'ids') return raw.split(',').filter(Boolean);
+  const p = raw.match(POINT);
+  if (p) return [Number(p[1]), Number(p[2])];
+  if (/^-?\d+(\.\d+)?$/.test(raw) && !['text', 'value', 'label', 'id'].includes(key)) return Number(raw);
+  if (raw === 'true') return true;
+  if (raw === 'false') return false;
+  return raw;
+}
+
+export function parseLine(raw) {
+  let line = String(raw || '').trim();
+  if (!line || line.startsWith('#') || line.startsWith('//') || line.startsWith('```')) return null;
+  let parallel = false;
+  if (line.startsWith('+')) {
+    parallel = true;
+    line = line.slice(1).trim();
+  }
+  line = line.replace(/^[-*]\s+/, ''); // tolerate list bullets
+  if (line.startsWith('{')) {
+    try {
+      const step = JSON.parse(line);
+      return step && step.do ? { step, parallel } : null;
+    } catch {
+      return null;
+    }
+  }
+  const step = {};
+  const bare = [];
+  let m;
+  PAIR.lastIndex = 0;
+  while ((m = PAIR.exec(line))) {
+    if (m[1]) step[m[1]] = value(m[2], m[1]);
+    else if (!step.do) step.do = m[3].toLowerCase();
+    else bare.push(m[3]);
+  }
+  if (!step.do || !/^[a-z_]+$/.test(step.do)) return null;
+  const slots = (POSITIONAL[step.do] || []).filter((k) => !(k in step));
+  for (const raw of bare) {
+    if (/^\d+$/.test(raw) && TAKES_MS.has(step.do) && !('ms' in step) && slots[0] !== 'ms') { step.ms = Number(raw); continue; }
+    const k = slots.shift();
+    if (k) step[k] = value(raw, k);
+  }
+  return { step, parallel };
+}
+
+// Async queue the runner reads steps from while they are still streaming in.
+export class StepQueue {
+  constructor() {
+    this.items = [];
+    this.waiters = [];
+    this.closed = false;
+    this.error = null;
+  }
+  push(item) {
+    if (this.closed) return;
+    const w = this.waiters.shift();
+    if (w) w(item);
+    else this.items.push(item);
+  }
+  end(error = null) {
+    if (error) this.error = error;
+    this.closed = true;
+    for (const w of this.waiters.splice(0)) w(null);
+  }
+  next() {
+    if (this.items.length) return Promise.resolve(this.items.shift());
+    if (this.closed) return Promise.resolve(null);
+    return new Promise((r) => this.waiters.push(r));
+  }
+}

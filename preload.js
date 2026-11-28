@@ -1,5 +1,5 @@
 // Small, safe bridge between the overlay page and the main process.
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 contextBridge.exposeInMainWorld('overlay', {
   platform: process.platform,
@@ -7,4 +7,14 @@ contextBridge.exposeInMainWorld('overlay', {
   setInteractive: (on) => ipcRenderer.send('set-interactive', on),
   showMenu: () => ipcRenderer.send('show-menu'),
   onCommand: (fn) => ipcRenderer.on('command', (_e, cmd) => fn(cmd)),
+  // input: { source: 'selection' } | { text } | { url } | { file }
+  explain: (input) => ipcRenderer.send('explain', input),
+  cancel: () => ipcRenderer.send('cancel'),
+  onBrain: (fn) => ipcRenderer.on('brain', (_e, ev) => fn(ev)),
+  pathForFile: (file) => webUtils.getPathForFile(file),
+  reportMissing: (type, name) => ipcRenderer.send('missing', { type, name }),
+  peekSelection: () => ipcRenderer.invoke('peek-selection'),
+  selectionUsed: () => ipcRenderer.send('selection-used'),
+  focusWindow: () => ipcRenderer.send('focus-window'),
+  blurWindow: () => ipcRenderer.send('blur-window'),
 });

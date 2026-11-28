@@ -127,9 +127,17 @@ export function drawText(ctx, text, x, y, { size = 22, color = INK, align = 'cen
 }
 
 const measureCtx = document.createElement('canvas').getContext('2d');
+const widthCache = new Map();
 export function measure(text, size) {
-  measureCtx.font = `${size}px ${FONT}`;
-  return measureCtx.measureText(text).width;
+  const key = `${size}|${text}`;
+  let w = widthCache.get(key);
+  if (w === undefined) {
+    measureCtx.font = `${size}px ${FONT}`;
+    w = measureCtx.measureText(text).width;
+    if (widthCache.size > 4000) widthCache.clear();
+    widthCache.set(key, w);
+  }
+  return w;
 }
 
 // Word-wrap text to a max width; returns lines.

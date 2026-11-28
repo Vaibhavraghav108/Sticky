@@ -11,11 +11,15 @@ npm install     # first time only (everything stays in ./node_modules)
 npm start
 ```
 
+Needs [Claude Code](https://claude.com/claude-code) installed and logged in (`claude`).
+
 | Do this | What happens |
 |---|---|
-| Left-click the stickman | Plays the next demo (click again to stop) |
+| Left-click the stickman (or `Ctrl+Alt+Space`) | A text box opens: type a question and press Enter. Selected text (Linux) / copied text (Mac/Windows) is attached automatically; Enter on an empty box explains it. Click again while it plays to stop |
+| Drop a PDF, code file, link or text onto the stickman | It explains that |
+| `Ctrl+Alt+E` | Explain the current selection without clicking |
 | Drag the stickman | Picks it up by the head and moves it |
-| Right-click the stickman | Menu: demos, stop, speed, quit |
+| Right-click the stickman | Menu: ask, explain a file, quality (Fast/Smart), demos (DNS, recursion, bird hunter, witness positions), stop, speed, quit |
 | `Ctrl+Alt+Q` | Quit |
 
 `npm run shot` plays both demos and saves frames to `./shots` (for checking animations
@@ -24,10 +28,21 @@ without watching the screen).
 ## How it works
 
 ```
+selection / file / link → brain/context.js (extract + trim to ~1,100 tokens)
+  → cache → brain/claude.js (lean `claude -p`, streamed) → one action per line
+  → renderer plays each line as it arrives
+```
+A typical web page costs ~3k input + ~350 output tokens on Haiku (about $0.001),
+the first movement comes ~2–3 s after the tap, and repeats are free from the cache.
+See AGENTS.md for the measurements and every design decision.
+
+```
 main.js            Electron: transparent always-on-top window; only the parts in use catch clicks
+brain/             content extraction + trimming, Claude Code runner, prompt, cache
+tools/build-icons.js  builds renderer/assets/icons.js from Tabler Icons (MIT)
 renderer/
-  app.js           mouse handling, menu commands, demo selection
-  demos.js         hand-written lesson scripts (what Claude/Codex will generate later)
+  app.js           mouse, drag & drop, menu commands, streaming AI lines into the runner
+  demos.js         hand-written example lessons (same steps Claude generates)
   engine/
     stickman.js    skeleton, poses, walk/run cycle, springy joints, arm IK
     props.js       text, value chips, boxes, icons, arrows, highlight/cross/circle, bubbles
@@ -35,6 +50,7 @@ renderer/
     stage.js       frame loop, drawing, click regions
     sketch.js      hand-drawn wobbly lines that can "draw themselves"
     clock.js       tweens / timing
+    lineformat.js  parses the compact lines Claude writes; queue for streaming
 ```
 
 On Linux it runs through XWayland (`--ozone-platform=x11`) because Wayland doesn't let
@@ -42,7 +58,7 @@ apps keep windows on top or pass clicks through.
 
 ## Lesson script format
 
-A lesson is a JSON list of steps. Coordinates are in a 1000 x 600 stage. The main
+Claude writes one action per line (`throw who=me to=dns`); each line becomes one step. Coordinates are in a 1000 x 600 stage. The main
 stickman is `"me"` and starts at `[90, 540]`. Anywhere a position is expected you can
 also pass the id of an actor or prop.
 
@@ -57,7 +73,14 @@ also pass the id of an actor or prop.
 | `text` | `id`, `text`, `at` (just appears) |
 | `token` | `id`, `text`, `at` or `holder` or `in` (a value card you can carry) |
 | `box` | `id`, `at`, `label?`, `value?`, `w?`, `h?`, `who?` |
-| `icon` | `id`, `kind` (laptop, server, book, globe, cloud, database, file, person, lock), `at`, `label?` |
+| `icon` | `id`, `kind` (any noun: matched against ~4,600 line icons, e.g. house, car, bird, pistol, brain), `at` or `holder`, `label?`, `size?` |
+| `shoot` | `who`, `at`, `with?` (bullet, arrow, stone, beam) |
+| `fall` / `rise` | `who` or `id`, `to?`, `side?` |
+| `fly` | `id` or `who`, `path` ("x,y x,y ..."), `ms?` |
+| `hold` | `who`, `item` |
+| `measure` | `from`, `to`, `text` (distance ruler) |
+| `shock` / `shake` | `who`, `text?` / `ms?` |
+| `draw` | `id`, `points`, `closed?`, `label?` |
 | `arrow` | `from`, `to`, `label?`, `bend?`, `dashed?` |
 | `highlight` / `cross` / `circle` | `target` |
 | `pickup` / `drop` / `throw` | `who`, `item`, `into` / `at` / `to` |
@@ -70,8 +93,6 @@ crashes the show.
 
 ## Next steps
 
-1. Connect Claude Code (`claude -p --output-format stream-json`) and Codex (`codex exec --json`)
-   so tapping the stickman sends your selected text, page or screenshot and the
-   returned script plays while it streams in.
-2. Python code tracer (in `myenv`) so code is animated from its real execution.
-3. Browser extension to send the current page or selection.
+1. Python code tracer (in `myenv`) so code is animated from its real execution.
+2. Browser extension (page context and YouTube transcripts).
+3. Product work: Claude API provider, packaging, onboarding. See AGENTS.md §6.

@@ -1,9 +1,11 @@
 // Electron main process: one transparent, always-on-top window covering the
 // screen. Only the parts the stickman is using accept mouse clicks; everything
-// else passes through to the apps underneath.
-const { app, BrowserWindow, ipcMain, screen, Menu, globalShortcut } = require('electron');
+// else passes through to the apps underneath. Also hosts the "brain" that
+// turns what you're reading into a lesson script via Claude Code.
+const { app, BrowserWindow, ipcMain, screen, Menu, globalShortcut, clipboard, dialog } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const { Brain } = require('./brain');
 
 // Linux: transparent windows need this; we run through XWayland (see package.json)
 // because Wayland does not let apps keep a window above others.
@@ -14,6 +16,17 @@ const SHOT_DIR = process.env.SHOT_DIR || path.join(__dirname, 'shots');
 const IS_LINUX = process.platform === 'linux';
 
 let win;
+let brain;
+
+// --- Settings (stored in the per-user app data folder) ------------------------
+const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
+let settings = { tier: 'fast', speed: 1 };
+function loadSettings() {
+  try { settings = { ...settings, ...JSON.parse(fs.readFileSync(settingsFile(), 'utf8')) }; } catch {}
+}
+function saveSettings() {
+  try { fs.writeFileSync(settingsFile(), JSON.stringify(settings, null, 2)); } catch {}
+}
 
 function createWindow() {
   const { workArea } = screen.getPrimaryDisplay();
@@ -39,12 +52,12 @@ function createWindow() {
     },
   });
   win.setAlwaysOnTop(true, 'screen-saver');
-  win.setVisibleOnAllWorkspaces(true);
+  win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   // Start fully click-through until the renderer reports where the stickman is.
   setHitRects([]);
   if (!IS_LINUX) win.setIgnoreMouseEvents(true, { forward: true });
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'), {
-    query: { shot: SHOT_MODE ? '1' : '0' },
+    query: { shot: SHOT_MODE ? '1' : '0', speed: String(settings.speed), ...(process.env.SHOT_EXPLAIN ? { explain: '1' } : {}), ...(process.env.SHOT_DEMO ? { demo: process.env.SHOT_DEMO } : {}), ...(process.env.SHOT_ASK ? { ask: process.env.SHOT_ASK } : {}), ...(process.env.SHOT_SCRIPT ? { script: fs.readFileSync(process.env.SHOT_SCRIPT, 'utf8') } : {}) },
   });
   win.once('ready-to-show', () => win.showInactive());
 
@@ -52,6 +65,10 @@ function createWindow() {
   win.webContents.on('console-message', (e) => {
     const { level, message, lineNumber, sourceId } = e;
     console.log(`[renderer:${level}] ${message} (${path.basename(sourceId || '')}:${lineNumber})`);
+  });
+
+  brain = new Brain(app.getPath('userData'), (ev) => {
+    if (win && !win.isDestroyed()) win.webContents.send('brain', ev);
   });
 
   if (SHOT_MODE) startShots();
@@ -91,15 +108,87 @@ ipcMain.on('set-interactive', (_e, on) => {
   win.setIgnoreMouseEvents(!on, { forward: true });
 });
 
+// --- Explaining -----------------------------------------------------------------
+// What the user has selected. Linux has a separate "primary selection" (just
+// highlight text, no copy needed). macOS/Windows: the user copies first (Cmd/Ctrl+C).
+// Note: in Electron 45 clipboard.readText() returns a Promise, in older versions
+// a string. `await` handles both. Never let a clipboard error break the UI.
+async function readSelection() {
+  try {
+    if (IS_LINUX) {
+      const sel = String((await clipboard.readText('selection')) || '');
+      if (sel.trim()) return sel;
+    }
+    return String((await clipboard.readText()) || '');
+  } catch (err) {
+    console.warn('could not read selection:', err?.message || err);
+    return '';
+  }
+}
+
+function explain(input) {
+  brain.explain(input, { tier: settings.tier });
+}
+
+ipcMain.on('explain', async (_e, input) => {
+  if (input?.source === 'selection') explain({ text: await readSelection() });
+  else if (input?.source === 'clipboard') explain({ text: String((await clipboard.readText()) || '') });
+  else explain(input || {});
+});
+ipcMain.on('cancel', () => brain?.cancel());
+// The ask box needs keyboard focus, and shows what text is selected.
+// Only offer a selection that is NEW since the app started or since the last
+// question, so an old highlight (e.g. some terminal text) isn't attached by accident.
+let lastSeenSelection = null;
+ipcMain.handle('peek-selection', async () => {
+  const sel = (await readSelection()).trim().slice(0, 20000);
+  if (sel === lastSeenSelection) return '';
+  return sel;
+});
+ipcMain.on('selection-used', async () => { lastSeenSelection = (await readSelection()).trim().slice(0, 20000); });
+ipcMain.on('focus-window', () => {
+  if (!win) return;
+  if (process.platform === 'darwin') app.focus({ steal: true });
+  win.focus();
+});
+ipcMain.on('blur-window', () => win?.blur());
+// Icons/actions Claude asked for that the engine doesn't have: tells us what to add next.
+ipcMain.on('missing', (_e, m) => {
+  const entry = { at: new Date().toISOString(), type: String(m?.type).slice(0, 20), name: String(m?.name).slice(0, 60) };
+  console.log('[missing]', JSON.stringify(entry));
+  try { fs.appendFileSync(path.join(app.getPath('userData'), 'missing.jsonl'), JSON.stringify(entry) + '\n'); } catch {}
+});
+
+async function pickFile() {
+  const r = await dialog.showOpenDialog(win, {
+    title: 'Pick something to explain',
+    properties: ['openFile'],
+    filters: [{ name: 'Documents & code', extensions: ['pdf', 'txt', 'md', 'html', 'htm', 'py', 'js', 'ts', 'java', 'c', 'cpp', 'go', 'rs', 'rb', 'cs', 'kt', 'swift', 'json'] }, { name: 'All files', extensions: ['*'] }],
+  });
+  if (!r.canceled && r.filePaths[0]) explain({ file: r.filePaths[0] });
+}
+
 ipcMain.on('show-menu', () => {
   const send = (cmd) => () => win.webContents.send('command', cmd);
+  const setTier = (tier) => () => { settings.tier = tier; saveSettings(); };
+  const setSpeed = (s) => () => { settings.speed = s; saveSettings(); win.webContents.send('command', `speed:${s}`); };
   Menu.buildFromTemplate([
+    { label: 'Ask a question…', accelerator: 'CommandOrControl+Alt+Space', click: send('ask') },
+    { label: IS_LINUX ? 'Explain selected text' : 'Explain copied text', click: async () => explain({ text: await readSelection() }) },
+    { label: 'Explain a file (PDF, code, text)…', click: pickFile },
+    { type: 'separator' },
+    { label: 'Quality: Fast (Haiku)', type: 'radio', checked: settings.tier === 'fast', click: setTier('fast') },
+    { label: 'Quality: Smart (Sonnet)', type: 'radio', checked: settings.tier === 'smart', click: setTier('smart') },
+    { type: 'separator' },
     { label: 'Demo: How DNS works', click: send('demo:dns') },
     { label: 'Demo: Recursion (factorial)', click: send('demo:recursion') },
+    { label: 'Demo: Bird hunter (story)', click: send('demo:hunter') },
+    { label: 'Demo: Witness positions (legal)', click: send('demo:case') },
     { type: 'separator' },
     { label: 'Stop', click: send('stop') },
-    { label: 'Speed: normal', click: send('speed:1') },
-    { label: 'Speed: slow', click: send('speed:0.6') },
+    { label: 'Speed: normal', type: 'radio', checked: settings.speed === 1, click: setSpeed(1) },
+    { label: 'Speed: slow', type: 'radio', checked: settings.speed !== 1, click: setSpeed(0.6) },
+    { label: 'Forget saved explanations', click: () => brain.clearCache() },
     { type: 'separator' },
     { label: 'Quit stickman', click: () => app.quit() },
   ]).popup({ window: win });
@@ -107,7 +196,7 @@ ipcMain.on('show-menu', () => {
 
 // --- Screenshot mode (for development) ----------------------------------------
 // `npm run shot` plays the demo and saves frames so the animation can be checked
-// without watching the screen.
+// without watching the screen. SHOT_EXPLAIN=<text or url> explains that instead.
 function startShots() {
   fs.mkdirSync(SHOT_DIR, { recursive: true });
   let n = 0;
@@ -119,6 +208,12 @@ function startShots() {
     const file = path.join(SHOT_DIR, `frame-${String(n++).padStart(3, '0')}.png`);
     fs.writeFileSync(file, img.toPNG());
   }, every);
+  if (process.env.SHOT_EXPLAIN) {
+    win.webContents.once('did-finish-load', () => setTimeout(() => {
+      const v = process.env.SHOT_EXPLAIN;
+      explain(fs.existsSync(v) ? { file: v } : { text: v });
+    }, 800));
+  }
   setTimeout(() => {
     clearInterval(timer);
     app.quit();
@@ -126,11 +221,21 @@ function startShots() {
 }
 
 app.whenReady().then(() => {
+  loadSettings();
+  readSelection().then((s) => { lastSeenSelection = s.trim().slice(0, 20000); });
+  if (process.platform === 'darwin') app.dock?.hide();
   // Small delay: transparency on Linux sometimes fails if the window is
   // created before the compositor connection is fully set up.
   setTimeout(createWindow, IS_LINUX ? 300 : 0);
   globalShortcut.register('CommandOrControl+Alt+Q', () => app.quit());
+  // Explain the current selection without clicking the stickman.
+  globalShortcut.register('CommandOrControl+Alt+E', async () => explain({ text: await readSelection() }));
+  // Open the ask box from anywhere.
+  globalShortcut.register('CommandOrControl+Alt+Space', () => win?.webContents.send('command', 'ask'));
 });
 
-app.on('will-quit', () => globalShortcut.unregisterAll());
+app.on('will-quit', () => {
+  globalShortcut.unregisterAll();
+  brain?.cancel();
+});
 app.on('window-all-closed', () => app.quit());
