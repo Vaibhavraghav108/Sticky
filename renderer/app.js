@@ -90,9 +90,9 @@ overlay.onBrain((ev) => {
   } else if (ev.type === 'empty') {
     queue.end();
     runner.stop().then(() => runner.remark(
-      overlay.platform === 'linux'
-        ? 'Select some text (or drop a PDF/link on me), then tap me!'
-        : 'Copy some text (or drop a PDF/link on me), then tap me!',
+      overlay.platform === 'win32'
+        ? 'Copy some text (or drop a PDF/link on me), then tap me!'
+        : 'Select or copy some text (or drop a PDF/link on me), then tap me!',
     ));
   }
 });
@@ -189,6 +189,9 @@ const askChipText = document.getElementById('ask-chip-text');
 const askHint = document.getElementById('ask-hint');
 let askOpen = false;
 let askSelection = '';
+let askSource = 'selected'; // where askSelection came from: 'selected' | 'copied'
+let askToken = 0; // guards the async fill against a closed/reopened box
+const askAllow = document.getElementById('ask-allow');
 
 function placeAsk() {
   const [hx, hy] = me.headPoint();
@@ -203,32 +206,62 @@ function placeAsk() {
 
 function updateAskHint() {
   const q = askInput.value.trim();
-  askHint.textContent = !q && askSelection ? 'Enter to explain the selected text · Esc to close' : 'Enter to ask · Esc to close';
+  askHint.textContent = !q && askSelection ? `Enter to explain the ${askSource} text · Esc to close` : 'Enter to ask · Esc to close';
+}
+
+function showAskChip() {
+  askChipText.textContent = askSelection ? `with ${askSource} text: "${askSelection.replace(/\s+/g, ' ').slice(0, 60)}"` : '';
+  askChip.classList.toggle('show', !!askSelection);
+  document.getElementById('ask-chip-x').title = `Don't use the ${askSource} text`;
+  updateAskHint();
+  placeAsk();
 }
 
 async function openAsk() {
   if (runner.playing) await stopEverything();
-  try {
-    // (Test mode never attaches the real selection, except SHOT_ASK=__open__ which only opens the box.)
-    askSelection = SHOT_MODE && params.get('ask') !== '__open__' ? '' : String((await overlay.peekSelection?.()) || '');
-  } catch (err) {
-    console.warn('could not read selection:', err?.message || err);
-    askSelection = '';
-  }
-  askChipText.textContent = askSelection ? `with selected text: "${askSelection.replace(/\s+/g, ' ').slice(0, 60)}"` : '';
-  askChip.classList.toggle('show', !!askSelection);
+  const token = ++askToken;
+  askSelection = '';
+  askSource = 'selected';
+  askAllow.classList.remove('show');
+  askAllow.textContent = 'Allow reading selected text';
+  showAskChip();
+  // Open at once; the chip fills in when the main process has read the text
+  // (on macOS that can take a moment). Keyboard focus follows the read so the
+  // text is read from the app the user was in, not from our own box.
   askOpen = true;
   askEl.classList.add('open');
   placeAsk();
   updateAskHint();
   me.setPose('think');
+  // (Test mode never attaches the real selection, except SHOT_ASK=__open__ which only opens the box.)
+  if (!(SHOT_MODE && params.get('ask') !== '__open__')) {
+    try {
+      const r = (await overlay.peekSelection?.()) || {};
+      if (token === askToken && askOpen) {
+        askSelection = String(r.text || '');
+        askSource = r.source === 'copied' ? 'copied' : 'selected';
+        askAllow.classList.toggle('show', !!r.needsAccess);
+        showAskChip();
+      }
+    } catch (err) {
+      console.warn('could not read selection:', err?.message || err);
+    }
+  }
+  if (token !== askToken || !askOpen) return;
   overlay.focusWindow?.();
   setTimeout(() => askInput.focus(), 40);
 }
 
+askAllow.addEventListener('click', (e) => {
+  e.preventDefault();
+  overlay.requestAccessibility?.();
+  askAllow.textContent = 'Allow it in the popup, then tap me again';
+});
+
 function closeAsk() {
   if (!askOpen) return;
   askOpen = false;
+  askToken++;
   askEl.classList.remove('open');
   askInput.blur();
   if (me.pose === 'think') me.setPose(runner.restPose());

@@ -15,6 +15,7 @@ contextBridge.exposeInMainWorld('overlay', {
   reportMissing: (type, name) => ipcRenderer.send('missing', { type, name }),
   peekSelection: () => ipcRenderer.invoke('peek-selection'),
   selectionUsed: () => ipcRenderer.send('selection-used'),
+  requestAccessibility: () => ipcRenderer.send('request-accessibility'),
   focusWindow: () => ipcRenderer.send('focus-window'),
   blurWindow: () => ipcRenderer.send('blur-window'),
 });
