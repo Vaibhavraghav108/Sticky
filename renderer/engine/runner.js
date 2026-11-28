@@ -10,6 +10,7 @@ import { Dust, Sparkle, SpeedTrail, Scuffle, Bars, Links, Grid, Label, Title, Ta
 import { findIcon, iconPolylines, FLAPPERS } from './iconlib.js';
 import { ACCENTS, measure } from './sketch.js';
 import { obstacles, findSpot, besidePoint, readPlacement, bubbleOffset, polyRects, cost } from './layout.js';
+import { parseRecipes, expandRecipe } from './recipes.js';
 
 const NAMED_COLORS = {
   blue: ACCENTS[0], orange: ACCENTS[1], green: ACCENTS[2], purple: ACCENTS[3], red: ACCENTS[4], teal: ACCENTS[5],
@@ -232,6 +233,9 @@ export class Runner {
     // anything moved while it was said (see showSentence).
     const talkPose = step.do === 'pose' && /^(explain|think|stand|talk|speak|idle)$/i.test(String(step.pose || ''));
     if (!SPEECH.has(step.do) && !talkPose) this.shownCount = (this.shownCount || 0) + 1;
+    // A recipe (data/recipes.txt): one line that expands into several actions.
+    const recipe = this.recipes?.get(step.do);
+    if (recipe) return this.runRecipe(recipe, step);
     // A group id used with a normal action: every member does it.
     const gref = step.who ?? (step.do === 'say' || step.do === 'think' ? null : step.id);
     if (GROUPABLE.has(step.do) && this.groups?.has(gref)) return this.groupDo(this.groups.get(gref), step);
@@ -246,6 +250,38 @@ export class Runner {
     } catch (err) {
       console.warn(`action "${step.do}" failed:`, err?.message || err);
     }
+  }
+
+  // ------------------------------------------------------------------ recipes
+  setRecipes(text) {
+    this.recipes = parseRecipes(text);
+    console.log(`recipes: ${[...this.recipes.keys()].join(', ') || 'none'}`);
+  }
+
+  // Play a recipe's lines like a small script: + lines run together, [new] lines only
+  // make something that isn't there yet. Recipes may use other recipes (max 4 deep).
+  async runRecipe(recipe, step) {
+    const depth = (step._depth || 0) + 1;
+    if (depth > 4) { console.warn('recipe too deep:', recipe.name); return; }
+    const items = expandRecipe(recipe, step, this.autoId++);
+    let group = [];
+    for (const it of items) {
+      if (this.stopRequested) break;
+      if (!it.parallel && group.length) {
+        await Promise.all(group);
+        group = [];
+        await this.clock.wait(STEP_GAP);
+      }
+      if (it.onlyNew && this.exists(it.step.id ?? it.step.who)) continue;
+      group.push(this.exec({ ...it.step, _depth: depth }));
+    }
+    await Promise.all(group);
+  }
+
+  // Is this id on the board (or a group, or remembered from an earlier scene)?
+  exists(id) {
+    if (!id) return false;
+    return Boolean(this.groups?.has(id) || this.stage.get(id) || this.revive(id));
   }
 
   // ------------------------------------------------------------------ helpers

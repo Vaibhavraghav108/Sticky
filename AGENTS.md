@@ -12,7 +12,7 @@ make a significant decision or finish a milestone, update the relevant section.
 
 ## 0. START HERE: where we left off (keep this section current)
 
-**Last updated: 2026-11-28 (end of session 4).**
+**Last updated: 2026-11-28 (session 5: recipes).**
 
 **State:** working Electron overlay. Tap the stickman → ask box (type a question and/or
 use freshly selected text) → Claude Code streams a compact script → our engine acts it
@@ -25,14 +25,17 @@ moods, blinking, glances, **eyes follow the mouse**, squash & stretch, dust, spa
 (§3.8g), eased motion + 8 gestures (§3.8h). Prompt **v16**: every sentence is shown,
 not just said (§3.8i); `table`/`lookup`, `bars`/`links`/`grid`/`vector`/`row` for
 data (§3.8h); `group`/`attack`/`act` for crowds, battles, work and daily life (§3.8j);
-`closeup` only when Claude asks (§3.8f); slower pacing.
+`closeup` only when Claude asks (§3.8f); slower pacing. Session 5, prompt **v17**:
+**recipes** (§3.8l), one line that plays a whole event (`battle`, `trade`, `journey`,
+`growth`, `cycle`), stored as data in `data/recipes.txt`.
 
 **Git:** https://github.com/Vaibhavraghav108/Sticky. `main` = end of session 3 (session 2,
 Mac PRs #1–#3, session 3). **Session 4 is committed and pushed on branch
 `session-4-motion-polish`, not merged into `main` yet** (all of §3.8h–§3.8k: motion
 polish, eyes follow mouse, data pictures, show-every-sentence, groups/attack/act, layout
 title strip, frame-loop backup, prompt v13→v16). Merge only when the owner says (dev
-rule 4). `myenv/`, `node_modules/`, `shots/` are
+rule 4). **Session 5 (recipes) is committed and pushed on branch `session-5-recipes`
+(made from session 4), not merged.** `myenv/`, `node_modules/`, `shots/` are
 git-ignored; `npm install` after cloning (no new npm deps in sessions 3–4).
 
 **Decision of session 4 (do not re-litigate):** keep our engine (Claude writes short
@@ -46,11 +49,10 @@ code in the engine). Growth from now on should be **data**, plus a small escape 
 1. **Owner tries session 4** with `npm start` (then merge into `main` when they say): "how did the American Civil War happen", "how does a transformer
    work", the DNS demo, mouse-following eyes. Nothing from sessions 3–4 has been used by
    a human yet (frame captures only); never run on a Mac.
-2. **Recipes** (data, not code): named combinations of existing actions, e.g. `battle`
-   = 2 groups + march + attack + fall + cheer, `trade` = send goods both ways, `journey`,
-   `growth over years`. Stored as script text in a data file, expanded by the parser/
-   runner; Claude calls them in one line (fewer tokens). Later: Claude may define a new
-   recipe in a lesson and we save it.
+2. ~~**Recipes**~~: done in session 5 (§3.8l): battle, trade, journey, growth, cycle.
+   Still open: Claude defines a new recipe in a lesson and we save it (user recipes file
+   in `<userData>`, merged by `readRecipes()` in main.js; would make the prompt
+   per-user, so keep saved ones out of the static prompt or bump the cache key).
 3. **Cartoon-style picture set** (owner: objects look plain). Today: Tabler outline icons
    (UI icons). Candidate: Microsoft Fluent Emoji (believed MIT) or Twemoji (CC-BY 4.0,
    needs credit). **Confirm the licence allows a paid product before using it.** Swap
@@ -62,7 +64,12 @@ code in the engine). Growth from now on should be **data**, plus a small escape 
 5. **Last general building blocks:** timeline (change over time), places/zones and maps
    (territory acquired, "inside the body"), `turn into` (one thing becomes another).
    After these, new topics should need data only.
-6. Smaller: Haiku never uses `zoom` in Deep mode (enforce in the engine, or default to
+6. Smaller: Haiku lessons got shorter with v17 (25–33 lines, below the 28–42 target),
+   partly because recipes pack several actions into one line; watch it. `spawn` with a
+   label containing a PLACES word ("South: leaves the country") becomes an icon, so a
+   later `walk` on it fails (seen in the v17 Civil War script). Icons for nature words
+   are poor (sea → fish, river → canoe, rain → house with waves): synonym table data.
+   Haiku `zoom` in Deep mode: Haiku never uses `zoom` in Deep mode (enforce in the engine, or default to
    Opus for Deep); long lessons need pause/replay/skip; chapters ("go deeper on this
    part") to keep big topics cheap.
 7. Older open items: **privacy check** (an actor was once named `asta`, the username,
@@ -109,6 +116,7 @@ commands (flagged an unchecked `rm -rf`). Asks for commits/pushes explicitly.
 | "It still explains with sentences; every sentence should show an animation" (war example) | 0 of 8 sentences had an action | Prompt v15 rule + engine fallback (point + glow at what the sentence mentions): 13 of 15 paired (§3.8i) |
 | American Civil War lesson | Armies were single stickmen; a fort became a person | `group`, `attack` (fight cloud / volley), `act` (build, eat, push, plant), places are icons (§3.8j) |
 | "Are we adding things to the engine forever? Why not let Claude write the JS?" | | Experiment §3.8k: keep the engine; grow via data (recipes, pictures) + sandboxed escape hatch |
+| Eyes follow the mouse (Ubuntu, Wayland) | Eyes didn't follow, it didn't turn left when the mouse went left | Cause: GNOME Wayland hides the mouse from apps (even XWayland) except over their own window; GNOME 50 blocks `Shell.Eval`. A GNOME Shell extension (D-Bus) and stronger eyes/turning/head tilt were built, then **all removed at the owner's request** (session 5). Eye-follow is back to the session 4 behaviour; don't re-add these unasked |
 
 To debug a user's bad run: the script is in `<userData>/cache/<newest>.json`; replay it
 with `SHOT_SCRIPT=<file with the lines> npm run shot` (no Claude call) and look at the frames.
@@ -499,8 +507,10 @@ Engine-only (0 tokens) except the pose list in the prompt (v13).
   every 50 ms (only sends on change, skipped in shot mode) → `cursor` IPC →
   `me.watchPoint(pt, 4 s)`; when idle and the cursor is behind it, it turns around.
   Linux caveat: under XWayland the cursor is only known over X11 windows, so over
-  native Wayland apps the eyes may not update (untested by a human). `SHOT_EYES=1`
-  moves a fake cursor in a circle.
+  native Wayland apps the eyes don't update. A GNOME Shell extension fix (D-Bus) was
+  built in session 5 and removed at the owner's request, together with stronger eye
+  movement / quicker turning / head tilt toward the mouse; don't re-add them unasked.
+  `SHOT_EYES=1` moves a fake cursor in a circle.
 - **"How does a transformer work?" test (Haiku, v13):** simple 43 lines $0.0011, deep
   50 lines $0.0007. Kid-level and correct, but shallow inside: attention = two brains
   with arrows, probabilities as text in a box, layers as cubes; no `zoom` in deep
@@ -605,6 +615,38 @@ data libraries (pictures, recipes) for growth, and for the rare missing piece Cl
 (Opus) writes a small sandboxed drawing function that is cached and reused.
 Harness and scripts: scratchpad `exp/` (run.js, harness.js), not in the repo.
 
+### 3.8l Recipes (session 5, prompt v17)
+Named combinations of existing actions, kept as **data** in `data/recipes.txt`. Claude
+writes one line (`battle a=union b=south alabel="North"` or `battle union south`); the
+engine expands it into that recipe's script lines and plays them. Adding a recipe = edit
+the data file; no engine code, and the prompt lists it automatically.
+- **Format** (documented at the top of the data file): `recipe NAME param param|alias=default`
+  header, `| description` (what Claude sees), then ordinary script lines (`+` = parallel).
+  Placeholders `{p}`, `{list.3}`, `{count:list}`, `{across:list.3}` / `{ring:list.3}` (spots
+  for item 3 spread left to right / in a ring), `{uid}`. A key whose whole value is an
+  empty `{p}` is dropped. Line guards: `[new]` = only if the line's id/who doesn't exist
+  yet (so `battle` reuses armies Claude already made), `[if list.3]` / `[if p]`.
+- **Code:** `renderer/engine/recipes.js` (parse + expand, topic-free), `Runner.runRecipe`
+  (plays the lines like a mini script, recipes may nest 4 deep, checked before the normal
+  `do_` methods so `battle` the recipe wins over the old `battle` → attack alias),
+  `Runner.exists`, `parseLine` keeps extra bare words in `step._args` (positional params).
+  `main.js readRecipes()` passes the file to the renderer in the load query; `brain/prompt.js`
+  reads the same file and builds the RECIPES section (one signature line each, ~260 tokens
+  in the static prompt). `PROMPT_VERSION` = `v17-<hash of the file>`, so editing recipes
+  invalidates the script cache.
+- **Recipes:** `battle a b [alabel] [blabel] [n=5] [with=gun] [winner] [losses=3]`, `trade a b
+  [give] [get]`, `journey who stops="A,B,C"` (2–5 stops, map pins, dashed roads), `growth
+  items="1900=5; 1950=20"` (bars appear one time step after another; first piece of the
+  "timeline" building block), `cycle items="sea,cloud,rain,river" [thing]` (ring + arrows +
+  a card travels round).
+- **Verified** with frame captures: a replay of all 5 (no warnings); positions fixed so the
+  first army and the journey don't start on top of the narrator.
+- **Measured** (Haiku, simple, one run each, first call so the prompt cache was written):
+  "how did the American Civil War happen": 25 lines, 514 output tokens, first line 1.6 s,
+  total 4.6 s, **$0.0012** (v16: 54 lines, 1,010 tokens, $0.0014); it made both armies and
+  then used `battle`. "how does the water cycle work": 33 lines, 655 tokens, 5.4 s,
+  **$0.0013**; it used `cycle` for the recap. Input ≈ 4.8k tokens (whole static prompt).
+
 ### 3.8 Codex (not used now, kept for later)
 Measured with codex-cli 0.169.0: default `codex exec --json` → 16,449 input tokens and ~7 s,
 with **no partial streaming** (the whole message arrives at the end). With
@@ -674,6 +716,8 @@ renderer/
                     arrangeBox, table/lookup, closeup/wide
     layout.js       auto-layout geometry: obstacles, nearest free spot, relations,
                     bubble spot
+    recipes.js      recipes: parse data/recipes.txt, expand one recipe line (§3.8l)
+data/recipes.txt    the recipe library (data; also read by brain/prompt.js)
   assets/icons.js   4,606 Tabler icons (built by tools/build-icons.js)
 ```
 
@@ -770,6 +814,7 @@ to the stage. The main stickman id is `"me"`. Any position can be `[x,y]` or an 
 | `act` | `who`, `how` (build, eat, push, pull, plant, hit), `on`, `kind?` |
 | `links` | `from`, `to` (ids or a row id), `weights`, `color?` |
 | `bars` | `id`, `items` ("name=value; …"), `label?`, `pick?`, placing |
+| recipes (`battle`, `trade`, `journey`, `growth`, `cycle`) | see `data/recipes.txt` and §3.8l |
 | `grid` / `vector` | `id`, `values` ("1,2; 3,4" / "1,2,3"), `rows?`, `cols?`, `label?`, placing |
 
 See `renderer/demos.js` for two complete, tested examples.
@@ -983,6 +1028,8 @@ SHOT_DRAG=ask npm run shot             # open the ask box, drag (box must follow
 ---
 
 ## 8. History (newest first)
+- **2026-11-28 (session 5):** Recipes (§3.8l): data file + expander + prompt v17; 5 recipes;
+  verified by replay and two real Haiku lessons that used them. On `session-5-recipes`.
 - **2026-11-28:** Merged session 2 + the Mac collaborator's PR #1 into `main`. Ask box
   follows the stickman and vanishes into it when unused. Camera built, then made
   Claude-only (`closeup`/`wide`) on owner feedback. `table`/`lookup`, richer DNS demo,
