@@ -106,13 +106,18 @@ document.addEventListener('mouseleave', () => {
   if (overlay.platform !== 'linux' && lastInteractive) { lastInteractive = false; overlay.setInteractive(false); }
 });
 
+// On the whole window, not the canvas: moves over the ask box (HTML on top of the canvas)
+// never reached a canvas listener, so coming back from another app onto the box left the
+// window click-through and the click went to the app behind (test scenario D).
+window.addEventListener('pointermove', (e) => {
+  if (overlay.platform === 'linux') return;
+  // Only on change: each message toggles mouse events in the main process, and on macOS
+  // entering also starts the selection read-ahead (an osascript spawn).
+  const on = isInteractive(e.clientX, e.clientY);
+  if (on !== lastInteractive) { lastInteractive = on; overlay.setInteractive(on); }
+});
+
 canvas.addEventListener('pointermove', (e) => {
-  if (overlay.platform !== 'linux') {
-    // Only on change: each message toggles mouse events in the main process, and on macOS
-    // entering also starts the selection read-ahead (an osascript spawn).
-    const on = isInteractive(e.clientX, e.clientY);
-    if (on !== lastInteractive) { lastInteractive = on; overlay.setInteractive(on); }
-  }
   if (!press) {
     // Say hi when the cursor comes close (not more than every few seconds).
     if (!runner.playing && stage.hitActor(me, e.clientX, e.clientY) && performance.now() - lastWave > 6000) {
@@ -127,23 +132,37 @@ canvas.addEventListener('pointermove', (e) => {
     me.setPose('dangle');
   }
   if (dragging) {
-    // Hold it by the head: the head follows the cursor.
-    const [sx, sy] = stage.toStage(e.clientX, e.clientY);
+    // Hold it by the head: the head follows the cursor. Kept fully on screen: dropped
+    // past the edge it was gone and looked frozen (found by tools/test-ui-scenarios.js).
+    const cx = Math.max(30, Math.min(window.innerWidth - 30, e.clientX));
+    const cy = Math.max(30, Math.min(window.innerHeight - 105 * stage.s - 6, e.clientY));
+    const [sx, sy] = stage.toStage(cx, cy);
     me.x = sx;
     me.y = sy + 105;
   }
 });
 
-canvas.addEventListener('pointerup', async () => {
-  if (!press) return;
+// A press that ends without a pointerup (cancelled, capture lost, window lost the mouse)
+// must not leave the stickman stuck following the cursor in the dangle pose.
+function endPress() {
+  if (!press) return false;
   const wasDrag = dragging;
   press = null;
   dragging = false;
   if (wasDrag) {
     me.setPose('crouch');
-    setTimeout(() => me.setPose('stand'), 180);
-    return;
+    setTimeout(() => { if (me.pose === 'crouch') me.setPose('stand'); }, 180);
   }
+  return wasDrag;
+}
+canvas.addEventListener('pointercancel', endPress);
+canvas.addEventListener('lostpointercapture', () => { if (press) endPress(); });
+// Moving with no button held while a press is still recorded = the release was lost.
+canvas.addEventListener('pointermove', (e) => { if (press && !(e.buttons & 1)) endPress(); }, true);
+
+canvas.addEventListener('pointerup', async () => {
+  if (!press) return;
+  if (endPress()) return;
   if (runner.playing) await stopEverything();
   else if (askOpen || askPending) closeAsk();
   else openAsk();
@@ -343,6 +362,7 @@ function submitAsk() {
 }
 
 askInput.addEventListener('keydown', (e) => {
+  resetAskIdle();
   if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submitAsk(); }
   else if (e.key === 'Escape') { e.preventDefault(); closeAsk(); }
 });
@@ -363,6 +383,20 @@ document.getElementById('ask-chip-x').addEventListener('click', () => {
 // Not while the selection is being read: on macOS the Cmd+C fallback briefly activates the
 // other app (so we blur), and closing here would throw the text away.
 window.addEventListener('blur', () => { if (askOpen && !askReading && !askInput.value.trim()) closeAsk(); });
+// Clicking back into the box after using another app: the click reaches our window, but
+// on macOS (no Dock icon, accessory app) that doesn't make it key again, so the textarea
+// looks focused and typing goes nowhere (found by tools/test-ui-scenarios.js, scenario D).
+// Ask the main process to take focus, then put the caret back.
+askEl.addEventListener('pointerdown', (e) => {
+  if (!askOpen) return;
+  resetAskIdle();
+  if (!document.hasFocus() || document.activeElement !== askInput) {
+    overlay.focusWindow?.();
+    if (e.target !== askInput && !e.target.closest('button, a')) e.preventDefault();
+    setTimeout(() => { if (askOpen && document.activeElement !== askInput) askInput.focus(); }, 30);
+  }
+});
+window.addEventListener('focus', () => { if (askOpen && !askReading) setTimeout(() => askOpen && askInput.focus(), 0); });
 // The box is HTML on top of the canvas, so it must be part of the click region too.
 askEl.addEventListener('pointermove', () => { if (askOpen) resetAskIdle(); });
 stage.extraScreenRects = () => {
@@ -399,6 +433,7 @@ canvas.addEventListener('drop', (e) => {
 });
 
 function isInteractive(x, y) {
+  if (press) return true; // mid-press/drag: keep getting mouse events, or the release is lost
   if (askOpen) {
     const r = askEl.getBoundingClientRect();
     if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return true;
@@ -444,7 +479,7 @@ if (SHOT_MODE && params.get('drag')) {
     if (withAsk) { await openAsk(); await sleep(900); }
     const [hx, hy] = me.headPoint();
     let x = hx * stage.s + stage.ox, y = hy * stage.s + stage.oy + 30;
-    const ev = (type) => canvas.dispatchEvent(new PointerEvent(type, { clientX: x, clientY: y, button: 0, pointerId: 1, bubbles: true }));
+    const ev = (type) => canvas.dispatchEvent(new PointerEvent(type, { clientX: x, clientY: y, button: 0, buttons: type === 'pointerup' ? 0 : 1, pointerId: 1, bubbles: true }));
     ev('pointerdown');
     for (let i = 0; i < 40; i++) { x -= 22; y -= 12; ev('pointermove'); await sleep(16); } // fast: superman
     for (let i = 0; i < 40; i++) { x -= 2; y -= 1; ev('pointermove'); await sleep(40); } // slow: floating
