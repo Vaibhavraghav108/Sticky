@@ -36,6 +36,8 @@ yet, and it has never run on a Mac. Work on a branch (dev rule 4). `myenv/`,
 deps in session 3).
 
 **Next steps:**
+0. **PDF reader prototype** (branch `pdf-reader-prototype`, §3.8h): written but never run.
+   First run: make the sample PDF, replay `reader/demo-lines.txt`, then a real "Explain this page".
 1. **Owner to try session 2 on the real desktop** (`npm start`), and the Mac collaborator
    on macOS: Simple vs Deep, Best (Opus), drag-to-fly, landing, flying home. Nothing
    from session 2 has been used by a human yet; all checks were frame captures.
@@ -461,6 +463,34 @@ Owner: "cute and alive". All in code, 0 tokens.
 - Head radius 8.5 → 10.5 (× SIZE) for a cuter look and a readable face (`FACE_K`).
 - Verified with frame captures (`alive` test script: every mood, jump, throw/catch,
   shock, fall/rise, run) and all 4 demos; not yet seen by the owner.
+
+### 3.8h Reader stage: read a PDF with the stickman (PROTOTYPE, 2026-11-28)
+Owner vision: the stickman works on full-screen content (PDF first), scrolls and goes
+through it. Rule 3 stays: we never drive the user's PDF viewer; we render the PDF ourselves.
+- **Window:** right-click → "Read a PDF with me…" opens `reader/index.html`, a normal
+  focusable window over the work area (not native fullscreen, not the click-through
+  overlay). The overlay stickman hides while it is open (`toggleStickman`) and returns on close.
+  Layout: PDF pane left (62%), whiteboard right, transparent engine canvas on top.
+- **PDF:** pdf.js browser build (`reader/doc.js`): pages on canvases, a text index per page
+  (item string + rect). `reader/quote.js` finds a quote (exact → letters-only → fuzzy word
+  overlap ≥0.7), so Claude points **by quote, not coordinates** (cheap, no vision).
+- **Verbs** (`ReaderRunner extends Runner`, `reader/readerrunner.js`): `page n`,
+  `scroll quote=`, `point who=me quote=`, `highlight|underline|circle quote=`,
+  `note quote= text=`, `pluck quote= id=` (card carried from the page to the board, then a
+  normal board thing). Marks are SVG in each page (`reader/marks.js`). A quote not found is
+  skipped and logged to missing.jsonl. `title` brings "me" back to the board.
+- **Brain:** separate `READER_PROMPT` (`r1`, reuses BOARD_RULES by composition; SYSTEM_PROMPT
+  is byte-identical). The reader sends the current page's text; no file name goes to Claude.
+- **Dev:** `SHOT_READER=<pdf> SHOT_READER_SCRIPT=reader/demo-lines.txt npm run shot`
+  (frames `reader-NNN.png`); sample PDF: `npx electron tools/make-sample-pdf.js` → `shots/sample.pdf`.
+- **Status: written, never run.** Built while another agent tested on the Mac, so only
+  `node --check` and `reader/quote.test.mjs` ran. Risky spots to check first: pdf.js worker
+  and CSP over file://, highlight rects a few px off, the pluck hand-off, bubbles over the
+  PDF covering text. Left out: Tour mode, Ask the whole doc, front-app doc grab, resize
+  keeps marks, huge-PDF page unloading, scanned PDFs (OCR).
+- Next (plan from the owner chat): Tour (outline pass + lazy per-section scripts), Ask the
+  doc (jump + highlight the answer), web articles and code files in the same reader, then
+  read-with-me sync via the browser extension, then a screen guide mode.
 
 ### 3.8 Codex (not used now, kept for later)
 Measured with codex-cli 0.169.0: default `codex exec --json` → 16,449 input tokens and ~7 s,
