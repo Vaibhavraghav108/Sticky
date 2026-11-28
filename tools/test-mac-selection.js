@@ -6,7 +6,8 @@
 // Mirrors the real flow: put a known selection in a source app, bring it frontmost,
 // move the real mouse onto the stickman (CGEvent) so hover fires, click it, then read the
 // ask-box chip through the Chrome DevTools port. Also checks the clipboard is unchanged,
-// and the "copied text, nothing selected" case.
+// and the "copied text, nothing selected" case, that the box appears with its chip already
+// filled (noPop) and how long the read took (readMs, tap to text ready).
 // Needs: macOS, Accessibility for the terminal you run it from, Node 22+ (global WebSocket).
 // Sticky is started by this script (STICKY_DEBUG=1, --remote-debugging-port=9333); quit
 // your own instance first. Test documents are closed without saving. Browsers and VS Code
@@ -155,17 +156,21 @@ async function tapAndRead(c, appName, expected, selection, kind = 'selected') {
   for (let attempt = 0; attempt < 2; attempt++) { // a tap can be swallowed while the stickman is mid-animation: retry once
     mouse('click', pt.x, pt.y);
     for (let i = 0; i < 25; i++) { await sleep(200); st = JSON.parse(await c.eval('JSON.stringify(window.__sticky.state())')); if (st.askOpen && st.askSelection) break; }
-    if (st.askOpen) break;
+    if (st.askOpen || st.askPending) break;
     console.log('   (tap did not open the ask box, retrying)');
   }
   const clipAfter = clip();
   const chipOk = st.askSelection === expected && st.askSource === kind && st.chip === `with ${kind} text: "${expected}"`;
   const clipOk = clipAfter === keep;
-  console.log(`[${appName}] open=${st.askOpen} frontBefore=${front} chip=${JSON.stringify(st.chip)} clipboardUnchanged=${clipOk}`);
+  if (!chipOk) console.log('   chip mismatch:', JSON.stringify({ expected, got: st.askSelection, source: st.askSource, kind }));
+  // No pop-in: the box must appear with its chip already filled (not empty, then the chip).
+  const t = st.askTimes || {};
+  const noPop = t.chipAtOpen === st.chip;
+  console.log(`[${appName}] open=${st.askOpen} frontBefore=${front} chip=${JSON.stringify(st.chip)} clipboardUnchanged=${clipOk} readMs=${t.readMs} noPop=${noPop}`);
   mouse('move', pt.x - 300, pt.y - 300);
   await c.eval('window.__sticky.closeAsk()');
   await sleep(300);
-  return [chipOk && clipOk ? 'PASS' : 'FAIL', `chip=${JSON.stringify(st.chip)} clipboardUnchanged=${clipOk}`];
+  return [chipOk && clipOk && noPop ? 'PASS' : 'FAIL', `chip=${JSON.stringify(st.chip)} clipboardUnchanged=${clipOk} readMs=${t.readMs} noPop=${noPop}`];
 }
 
 main().catch((e) => { console.error(e); process.exit(1); });
