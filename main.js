@@ -14,6 +14,7 @@ app.commandLine.appendSwitch('enable-transparent-visuals');
 const SHOT_MODE = process.argv.includes('--shot');
 const SHOT_DIR = process.env.SHOT_DIR || path.join(__dirname, 'shots');
 const IS_LINUX = process.platform === 'linux';
+const IS_MAC = process.platform === 'darwin';
 
 let win;
 let brain;
@@ -51,8 +52,14 @@ function createWindow() {
       backgroundThrottling: false,
     },
   });
-  win.setAlwaysOnTop(true, 'screen-saver');
+  // Stay visible over full-screen apps too (macOS puts each full-screen app in
+  // its own Space; visibleOnFullScreen joins those Spaces). Order matters on
+  // macOS: join all Spaces first, then raise the level.
   win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  win.setAlwaysOnTop(true, 'screen-saver');
+  // Work area changes when an app goes full screen (menu bar/dock hide) or the
+  // dock moves; keep the overlay covering it so the stickman stays in the corner.
+  screen.on('display-metrics-changed', fitToWorkArea);
   // Start fully click-through until the renderer reports where the stickman is.
   setHitRects([]);
   if (!IS_LINUX) win.setIgnoreMouseEvents(true, { forward: true });
@@ -72,6 +79,12 @@ function createWindow() {
   });
 
   if (SHOT_MODE) startShots();
+}
+
+function fitToWorkArea() {
+  if (!win || win.isDestroyed()) return;
+  const { workArea } = screen.getPrimaryDisplay();
+  win.setBounds(workArea);
 }
 
 // --- Click-through handling -------------------------------------------------
@@ -220,10 +233,13 @@ function startShots() {
   }, total);
 }
 
+// macOS: an accessory app (no Dock icon) is allowed to show its windows over
+// other apps' full-screen Spaces; a regular app is not.
+if (IS_MAC && app.dock) app.dock.hide();
+
 app.whenReady().then(() => {
   loadSettings();
   readSelection().then((s) => { lastSeenSelection = s.trim().slice(0, 20000); });
-  if (process.platform === 'darwin') app.dock?.hide();
   // Small delay: transparency on Linux sometimes fails if the window is
   // created before the compositor connection is fully set up.
   setTimeout(createWindow, IS_LINUX ? 300 : 0);
