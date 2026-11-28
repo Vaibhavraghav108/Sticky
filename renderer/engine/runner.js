@@ -405,7 +405,7 @@ export class Runner {
     if (dist < 3) return;
     a.face(dest[0]);
     a.gait = run || dist > 260 ? 'run' : 'walk';
-    const speed = a.gait === 'run' ? 380 : 175;
+    const speed = (a.gait === 'run' ? 380 : 175) * (this.speedK || 1); // speedK: the reader's board is drawn small, so walk faster in stage units
     const stride = a.gait === 'run' ? 30 : 21;
     let px = x0, py = y0;
     // Anticipation: a tiny wind-up (lean back, knees bend) before moving off.

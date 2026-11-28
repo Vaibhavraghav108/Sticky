@@ -4,9 +4,9 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
-const { buildContext, approxTokens } = require('./context');
+const { buildContext, approxTokens, trimToBudget } = require('./context');
 const { runClaude } = require('./claude');
-const { SYSTEM_PROMPT, PROMPT_VERSION, buildUserMessage } = require('./prompt');
+const { SYSTEM_PROMPT, PROMPT_VERSION, buildUserMessage, READER_PROMPT, READER_PROMPT_VERSION, buildReaderUserMessage } = require('./prompt');
 
 const CACHE_MAX_FILES = 400;
 
@@ -35,6 +35,8 @@ class Brain {
   }
 
   // depth: 'simple' (short, for a 10-year-old) or 'deep' (every part, inside out).
+  // input.reader = { file, page, pageText, question? } (+ input.depth) is the PDF reader:
+  // the reader window already extracted the page text, so nothing is parsed here.
   async explain(input, { tier = 'fast', depth = 'simple' } = {}) {
     this.cancel();
     const req = { id: ++this.reqId, cancelled: false };
@@ -44,7 +46,7 @@ class Brain {
 
     let ctx;
     try {
-      ctx = await buildContext(input);
+      ctx = input?.reader ? readerContext(input.reader) : await buildContext(input);
     } catch (err) {
       if (req.cancelled) return;
       const nothing = err.message === 'nothing to explain';
@@ -54,11 +56,18 @@ class Brain {
     }
     if (req.cancelled) return;
 
+    if (input?.reader && input.depth) depth = input.depth;
     ctx.depth = depth === 'deep' ? 'deep' : 'simple';
-    const user = buildUserMessage(ctx);
-    const key = crypto.createHash('sha256').update(`${PROMPT_VERSION}\n${tier}\n${user}`).digest('hex').slice(0, 32);
+    const isReader = !!ctx.reader;
+    const system = isReader ? READER_PROMPT : SYSTEM_PROMPT;
+    const version = isReader ? READER_PROMPT_VERSION : PROMPT_VERSION;
+    const user = isReader ? buildReaderUserMessage(ctx) : buildUserMessage(ctx);
+    // Reader: version, file, page, question, depth and tier are all in the key (the user
+    // message repeats most of them, along with the page text).
+    const keyParts = isReader ? [version, tier, 'reader', ctx.file, ctx.page, ctx.question, ctx.depth, user] : [version, tier, user];
+    const key = crypto.createHash('sha256').update(isReader ? keyParts.join('\n') : `${version}\n${tier}\n${user}`).digest('hex').slice(0, 32);
     const cacheFile = path.join(this.cacheDir, `${key}.json`);
-    const log = { at: new Date().toISOString(), kind: ctx.kind, tier, depth: ctx.depth, contentTokensApprox: approxTokens(ctx.text) };
+    const log = { at: new Date().toISOString(), kind: ctx.kind, ...(isReader ? { file: ctx.file, page: ctx.page } : {}), tier, depth: ctx.depth, contentTokensApprox: approxTokens(ctx.text) };
 
     // 1) Cache hit: instant and free.
     if (fs.existsSync(cacheFile)) {
@@ -89,7 +98,7 @@ class Brain {
       }
     };
     req.run = runClaude({
-      system: SYSTEM_PROMPT,
+      system,
       user,
       tier,
       cwd: this.workDir,
@@ -103,7 +112,7 @@ class Brain {
       this.emit({ type: 'error', id: req.id, message: friendlyError(res.error) });
     } else {
       this.emit({ type: 'end', id: req.id, cached: false });
-      if (lines.length >= 3) this.saveCache(cacheFile, lines);
+      if (lines.length >= 3) this.saveCache(cacheFile, lines, version);
     }
     this.logUsage({
       ...log,
@@ -125,9 +134,9 @@ class Brain {
     if (this.current === req) this.current = null;
   }
 
-  saveCache(file, lines) {
+  saveCache(file, lines, version = PROMPT_VERSION) {
     try {
-      fs.writeFileSync(file, JSON.stringify({ v: PROMPT_VERSION, lines }));
+      fs.writeFileSync(file, JSON.stringify({ v: version, lines }));
       const files = fs.readdirSync(this.cacheDir).map((f) => path.join(this.cacheDir, f));
       if (files.length > CACHE_MAX_FILES) {
         files
@@ -147,6 +156,17 @@ class Brain {
     console.log('[brain]', JSON.stringify(entry));
     try { fs.appendFileSync(this.usageLog, JSON.stringify(entry) + '\n'); } catch {}
   }
+}
+
+// The reader sends { file, page, pageText, question? }; trim the page like any other content.
+function readerContext(r) {
+  const question = String(r.question || '').trim().slice(0, 500);
+  const raw = String(r.pageText || '').replace(/[ \t]+/g, ' ').trim();
+  if (raw.length < 20 && !question) throw new Error("I can't find any text on this page (is it a scan?)");
+  return {
+    reader: true, kind: 'pdf page', file: String(r.file || ''), page: Number(r.page) || 1, question,
+    text: raw ? trimToBudget(raw, question, 1100) : '(no text on this page)',
+  };
 }
 
 function friendlyError(err = '') {
