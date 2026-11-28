@@ -18,6 +18,8 @@ const POSITIONAL = {
   highlight: ['target'], circle: ['target'], cross: ['target'], measure: ['from', 'to'], arrow: ['from', 'to'],
   wait: ['ms'], shake: ['ms'], draw: ['id'], title: ['text'], send: ['item', 'to'], zoom: ['target'],
   table: ['id', 'rows'], lookup: ['who', 'in', 'key'], closeup: ['target'], mood: ['who', 'mood'],
+  // reader verbs (reader/readerrunner.js)
+  page: ['n'], scroll: ['quote'], underline: ['quote'], note: ['quote', 'text'], pluck: ['quote', 'id'],
 };
 const TAKES_MS = new Set(['fly', 'move', 'wait', 'shake', 'pose', 'say', 'think']);
 

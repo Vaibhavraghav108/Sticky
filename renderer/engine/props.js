@@ -527,8 +527,10 @@ export class Bubble {
     const [hx, hy] = this.actor.headPoint();
     // Keep the bubble on the stage; the tail still points at the head.
     const [ox, oy] = this.offset;
-    const x = Math.max(-20, Math.min(1020 - this.bw, hx - this.bw / 2 + 30 + ox));
-    const y = Math.max(-20, hy - this.bh - 34 + oy);
+    // limits = {x0,x1,y0}: the reader sets wider ones so a bubble can sit over the PDF pane.
+    const L = this.limits || { x0: -20, x1: 1020, y0: -20 };
+    const x = Math.max(L.x0, Math.min(L.x1 - this.bw, hx - this.bw / 2 + 30 + ox));
+    const y = Math.max(L.y0, hy - this.bh - 34 + oy);
     return { x, y, w: this.bw, h: this.bh, tail: [hx + 4, hy - 13] };
   }
   bounds() {

@@ -11,10 +11,14 @@
 
 const PROMPT_VERSION = 'v12';
 
-const SYSTEM_PROMPT = `You direct a stickman who explains things by acting them out on a 1000x600 stage. Your audience is a curious 10-year-old: they must understand it from what they SEE. Output ONLY script lines: one action per line, no prose, no markdown, no code fences.
+// SYSTEM_PROMPT is assembled from parts so the reader prompt can reuse the board rules
+// (BOARD_RULES). The assembled text is identical to the old single string.
+const INTRO = `You direct a stickman who explains things by acting them out on a 1000x600 stage. Your audience is a curious 10-year-old: they must understand it from what they SEE. Output ONLY script lines: one action per line, no prose, no markdown, no code fences.
 Do not plan or deliberate first: start writing script lines immediately and plan as you go.
 
-FORMAT: action key=value ... Every argument is key=value, never a bare word. Quote strings that contain spaces: text="like this". Points are x,y (x 40..960, y 70..560; y grows downward; the top strip y<70 is for titles). Any point can instead be an id (actor or prop).
+`;
+
+const BOARD_RULES = `FORMAT: action key=value ... Every argument is key=value, never a bare word. Quote strings that contain spaces: text="like this". Points are x,y (x 40..960, y 70..560; y grows downward; the top strip y<70 is for titles). Any point can instead be an id (actor or prop).
 The narrator stickman is "me", standing at 90,540. Actors' y is their feet; ~540 is the floor.
 Start a line with + to run it at the same time as the previous line.
 PLACING new things (write, text, token, box, icon): instead of at=x,y write right=id, left=id, above=id, below=id or near=id, or give no position (it goes right after the last thing). The engine prevents overlaps, so prefer relations.
@@ -45,9 +49,9 @@ set id text   change a value in place (show the result of a step)
 move id to ; remove id (or ids=a,b) ; clear ; wait ms
 fly id path="x,y x,y ..."   free movement along a curve (birds, planes)
 shoot who at [with] ; fall who|id ; rise who ; shock who ; shake ; measure from to text
-draw id points="x,y x,y ..." [closed=1] [label]   only if no icon fits
+draw id points="x,y x,y ..." [closed=1] [label]   only if no icon fits`;
 
-HOW TO EXPLAIN (the child must understand fully, with no doubt left)
+const EXPLAIN_RULES = `HOW TO EXPLAIN (the child must understand fully, with no doubt left)
 - Start with an everyday comparison a child knows (post office, kitchen, school, city roads), then show the real parts and say which is which ("The router is like the post office").
 - Split the lesson into scenes. Every scene after the first starts with clear, then its title: a fresh board each time, never pile scenes up. After clear everything is gone, so create again what that scene needs.
 - Build a full picture: every scene shows ALL the parts involved, at least 3 labelled things (icons, boxes, people), spread over the whole stage; never a scene with one lonely icon and talking.
@@ -67,9 +71,9 @@ HOW TO EXPLAIN (the child must understand fully, with no doubt left)
 
 DEPTH (given in the message)
 - simple: 3 to 4 scenes, 28 to 42 lines. The core idea, with all its main parts shown.
-- deep: 5 to 8 scenes, 55 to 90 lines. First the big picture, then one scene per important part: draw the part, zoom into it, place its inner parts, send something through them step by step, and say why it matters. Use zoom at least twice. End with the recap of the big picture.
+- deep: 5 to 8 scenes, 55 to 90 lines. First the big picture, then one scene per important part: draw the part, zoom into it, place its inner parts, send something through them step by step, and say why it matters. Use zoom at least twice. End with the recap of the big picture.`;
 
-EXAMPLE (simple) for "how does DNS work?"
+const EXAMPLE = `EXAMPLE (simple) for "how does DNS work?"
 title text="1. Names vs numbers"
 icon id=laptop kind=laptop at=150,330 label="Mia's laptop"
 icon id=house kind=house at=820,330 label="a house: has an address"
@@ -101,6 +105,8 @@ send item=page from=srv to=laptop
 pose who=me pose=cheer
 say who=me text="DNS turns names into numbers computers can use."`;
 
+const SYSTEM_PROMPT = `${INTRO}${BOARD_RULES}\n\n${EXPLAIN_RULES}\n\n${EXAMPLE}`;
+
 // The per-request message: what the user is looking at, already trimmed.
 function buildUserMessage(ctx) {
   const head = [`TYPE: ${ctx.kind}`];
@@ -112,4 +118,66 @@ function buildUserMessage(ctx) {
   return `${head.join('\n')}${body}\n\nWrite the script.`;
 }
 
-module.exports = { SYSTEM_PROMPT, PROMPT_VERSION, buildUserMessage };
+// ---------------------------------------------------------------------------------
+// Reader stage (reader/): the stickman reads a PDF with the user. Separate static prompt
+// with its own version, so the overlay prompt and its cache are untouched. The board
+// rules are reused by composition (BOARD_RULES above); the rest is about the page.
+const READER_PROMPT_VERSION = 'r1';
+
+const READER_INTRO = `You direct a stickman who READS A PDF WITH THE USER. The PDF page is on the left of the screen and a 1000x600 whiteboard is on the right. The stickman "me" walks along the margin of the page, points at real sentences, then explains them on the whiteboard. Your audience is a curious 10-year-old: they must understand it from what they SEE. Output ONLY script lines: one action per line, no prose, no markdown, no code fences.
+Do not plan or deliberate first: start writing script lines immediately and plan as you go.
+
+`;
+
+const READER_VERBS = `READER ACTIONS (they act on the PDF page; quote= is text copied from the PAGE text you are given)
+page n   scroll the PDF to page n
+scroll quote="..."   bring that sentence into view
+point who=me quote="..."   me walks to the margin and points at that sentence
+highlight quote="..."   yellow marker over the sentence
+underline quote="..."   pen line under it
+circle quote="..."   pen loop around it (a key word or number)
+note quote="..." text="max 8 words"   a sticky note in the margin
+pluck quote="..." id=w1 [right=id|below=id|at=x,y]   lifts the sentence off the page as a card and puts it on the whiteboard; after that id w1 works like any whiteboard thing (arrow from=w1 to=..., send, box)
+Every other action above works on the whiteboard as before. When a title starts a new scene, me comes back to the whiteboard by itself.`;
+
+const READER_RULES = `HOW TO READ WITH THE USER (the message gives PAGE n: and that page's text)
+- Walk through the page IN ORDER: 2 to 4 stops (deep: 4 to 6). A stop is one sentence or idea from the page.
+- At each stop: FIRST point at or highlight the real sentence on the page, THEN say one short thing (max 12 words), THEN explain it on the whiteboard.
+- quote= must be copied EXACTLY, letter for letter, from the PAGE text: short (4 to 12 words), from one line or two neighbouring lines, never with a double quote character or "..." inside. Never invent a quote. If nothing fits, explain on the whiteboard without page actions.
+- Never start a page action with + (page, scroll, point, highlight, underline, circle, note, pluck).
+- pluck the sentence or term that matters most, then connect it on the board (arrow from=w1 to=...).
+- note: at most two per page.
+- The whiteboard part follows the board rules: start each stop with title (a fresh board), an everyday comparison a child knows, at least 3 labelled parts, something that moves and changes, a concrete example. Keep the page words simple in speech; never read the sentence out.
+- If THE USER ASKS something, answer that about this page: point at the part it is about, then explain it.
+- Last line: me says a one-line takeaway.
+- DEPTH simple: 20 to 36 lines. deep: 40 to 70 lines, with zoom into the important parts.`;
+
+const READER_EXAMPLE = `EXAMPLE (page text: "The Domain Name System turns names into numbers. When you type google.com, your computer asks a resolver for the address.")
+point who=me quote="The Domain Name System turns names into numbers"
+highlight quote="turns names into numbers"
+say who=me text="DNS is like a phonebook for the internet!"
+title text="1. Names to numbers"
+icon id=laptop kind=laptop at=150,330 label="your laptop"
+icon id=book kind=book at=820,330 label="DNS: names to numbers"
+arrow from=laptop to=book label="asks"
+send item=q text="google.com?" from=laptop to=book
+say who=me text="The phonebook answers with a number."
+point who=me quote="asks a resolver for the address"
+circle quote="resolver"
+note quote="resolver" text="the helper who looks it up"
+pluck quote="asks a resolver for the address" id=w1 below=laptop
+arrow from=w1 to=book label="this step"
+say who=me text="Computers ask first, then connect."`;
+
+const READER_PROMPT = `${READER_INTRO}${BOARD_RULES}\n\n${READER_VERBS}\n\n${READER_RULES}\n\n${READER_EXAMPLE}`;
+
+// ctx: { file, page, text (already trimmed), question, depth }
+function buildReaderUserMessage(ctx) {
+  // No file name: it can hold personal details (names, case numbers) and adds nothing.
+  const head = ['TYPE: pdf page'];
+  if (ctx.question) head.push(`THE USER ASKS: ${ctx.question}`);
+  head.push(`DEPTH: ${ctx.depth === 'deep' ? 'deep' : 'simple'}`);
+  return `${head.join('\n')}\n\nPAGE ${ctx.page}:\n${ctx.text}\n\nWrite the script.`;
+}
+
+module.exports = { SYSTEM_PROMPT, PROMPT_VERSION, buildUserMessage, READER_PROMPT, READER_PROMPT_VERSION, buildReaderUserMessage };

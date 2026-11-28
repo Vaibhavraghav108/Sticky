@@ -1,0 +1,34 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <!-- Same strict policy as the overlay, plus what pdf.js needs: its worker (worker-src),
+       WebAssembly in that worker (wasm-unsafe-eval), canvas/blob images, and fetching
+       its own cmaps/fonts/wasm files from node_modules (connect-src 'self'). -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; worker-src 'self' blob:; connect-src 'self'" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Stickman reader</title>
+  <link rel="stylesheet" href="reader.css" />
+</head>
+<body>
+  <div id="toolbar">
+    <span id="fname" title=""></span>
+    <button id="prev" title="Previous page">&#8249;</button>
+    <span id="pageinfo">Page 1/1</span>
+    <button id="next" title="Next page">&#8250;</button>
+    <button id="explain" class="primary">Explain this page</button>
+    <input id="ask" type="text" maxlength="400" placeholder="Ask about this page…" autocomplete="off" />
+    <select id="depth" title="How deep to explain">
+      <option value="simple">Simple</option>
+      <option value="deep">Deep</option>
+    </select>
+    <button id="stop">Stop</button>
+    <button id="close" title="Close (Esc)">Close</button>
+  </div>
+  <div id="pdfpane"><div id="pages"></div></div>
+  <div id="boardpane"></div>
+  <canvas id="stage"></canvas>
+  <div id="status">Opening…</div>
+  <script type="module" src="reader.js"></script>
+</body>
+</html>
