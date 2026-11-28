@@ -577,6 +577,9 @@ See `renderer/demos.js` for two complete, tested examples.
   default corner home still works.
 
 ### Not yet verified
+- **macOS menu bar icon** (added 2026-11-28): app starts with no errors, but nobody has
+  seen or clicked the icon yet. Check: icon tints in light/dark menu bar, menu opens with
+  current radio states, Hide/Show (also over a full-screen app), tap still works after Show.
 - **Everything from session 2 by a human on the real desktop**: menu items (Simple/Deep,
   Go deeper, Best), real mouse dragging, the saved home after restarting the app.
 - **Tapping the stickman to explain the current selection** and **drag-and-drop onto it**,
@@ -728,6 +731,12 @@ SHOT_DRAG=1 npm run shot               # simulate a drag into the air, drop, DNS
   harmless on macOS. If they cause trouble, add a separate `start:mac` script without them.
 - The overlay has no Dock icon (`app.dock.hide()`); that is what lets it join other
   apps' full-screen Spaces. Quit via the right-click menu or Cmd+Option+Q.
+- **Menu bar icon** (`createTray()` in `main.js`, macOS only, not in shot mode): a template
+  image (`assets/trayTemplate*.png`, made by `node tools/build-tray-icon.js`), so macOS tints
+  it. Click opens the same menu as right-click (both use `buildMenuTemplate()`, built fresh
+  each time), plus **Hide / Show stickman** at the top. Hiding stops any lesson; any action
+  (menu item, ask/explain shortcut) shows the stickman again first (`showStickman()`), so
+  tokens are never spent on a hidden lesson.
 - Never call `win.blur()` on macOS (it is orderOut + orderBack and breaks the next tap over
   full-screen apps). Clicking another app hands focus back on its own.
 - Screen recording permission is needed later for screenshots (System Settings →
