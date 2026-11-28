@@ -6,6 +6,20 @@ export const ease = {
   in: (t) => t * t * t,
   out: (t) => 1 - Math.pow(1 - t, 3),
   inOut: (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2),
+  // Very smooth start and stop (smootherstep): for things gliding into place.
+  smooth: (t) => t * t * t * (t * (t * 6 - 15) + 10),
+  // A gentle overshoot: arrives, goes a touch past, settles back.
+  softBack: (t) => {
+    const c1 = 1.1, c3 = c1 + 1;
+    return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
+  },
+  // Walking: speed ramps up over the first 15%, steady, ramps down over the last 15%.
+  walk: (t) => {
+    const a = 0.15, v = 1 / (1 - a);
+    if (t < a) return (v * t * t) / (2 * a);
+    if (t > 1 - a) return 1 - (v * (1 - t) * (1 - t)) / (2 * a);
+    return v * (t - a / 2);
+  },
   backOut: (t) => {
     const c1 = 1.9, c3 = c1 + 1;
     return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
