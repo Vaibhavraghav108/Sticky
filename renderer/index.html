@@ -44,6 +44,8 @@
     #ask .chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 270px; }
     #ask .chip button { border: none; background: none; font: inherit; font-size: 17px; cursor: pointer; padding: 0 2px; color: #57606a; }
     #ask .hint { font-size: 14px; color: #8c959f; margin-top: 6px; }
+    #ask .allow { display: none; margin-top: 4px; font-size: 14px; color: #0969da; text-decoration: underline; cursor: pointer; }
+    #ask .allow.show { display: inline-block; }
     #ask.shake { animation: shake 0.3s; }
     @keyframes shake { 25% { transform: translateX(-6px); } 75% { transform: translateX(6px); } }
   </style>
@@ -55,6 +57,7 @@
     <textarea id="ask-input" rows="1" maxlength="500" placeholder="e.g. how does a vaccine work?"></textarea>
     <div class="chip" id="ask-chip"><span id="ask-chip-text"></span><button id="ask-chip-x" title="Don't use the selected text">×</button></div>
     <div class="hint" id="ask-hint">Enter to ask · Esc to close</div>
+    <a class="allow" id="ask-allow" href="#">Allow reading selected text</a>
   </div>
   <script type="module" src="app.js"></script>
 </body>
