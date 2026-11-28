@@ -762,6 +762,12 @@ SHOT_DRAG=1 npm run shot               # simulate a drag into the air, drop, DNS
   tokens are never spent on a hidden lesson.
 - Never call `win.blur()` on macOS (it is orderOut + orderBack and breaks the next tap over
   full-screen apps). Clicking another app hands focus back on its own.
+- **Accessibility in dev:** macOS checks the permission of the app at the top of the launch
+  chain. `npm start` from a terminal (or T3 Code) means the terminal's permission is used, so
+  if the terminal already has Accessibility there is no prompt and no "Allow" link. To test
+  the prompt, launch Electron as its own app:
+  `open -n node_modules/electron/dist/Electron.app --args "$PWD"`. A packaged `Sticky.app`
+  gets its own prompt.
 - Screen recording permission is needed later for screenshots (System Settings →
   Privacy & Security → Screen Recording).
 
