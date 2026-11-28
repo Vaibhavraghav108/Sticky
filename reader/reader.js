@@ -126,3 +126,4 @@ window.playText = (text) => {
   return runner.playStream(q);
 };
 if (init.script) setTimeout(() => window.playText(init.script), 1200);
+if (typeof init.explain === 'string') setTimeout(() => explainPage(init.explain), 1500); // SHOT_READER_EXPLAIN

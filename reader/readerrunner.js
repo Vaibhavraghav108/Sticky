@@ -171,7 +171,7 @@ export class ReaderRunner extends Runner {
     const dist = Math.hypot(dx, dy) || 1;
     await Promise.all([
       this.reachTo(me, [sk.shoulder[0] + (dx / dist) * 34, sk.shoulder[1] + (dy / dist) * 34], 220),
-      arrow ? this.marks.pointer(hit.page, hit.rects[0], this.doc.textLeft(hit.page) - 24) : null, // page px
+      arrow ? this.marks.pointer(hit.page, hit.rects[0], this.doc.textLeft(hit.page)) : null, // page px
     ]);
     if (ms) await this.clock.wait(ms);
   }

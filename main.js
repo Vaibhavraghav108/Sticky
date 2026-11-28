@@ -553,7 +553,7 @@ function startShots() {
 // PDF itself with pdf.js and extracts the page text, so this side only reads the file,
 // relays the brain's script lines and hides the overlay stickman while the reader is up
 // (the overlay is always-on-top and would sit over the PDF).
-// Dev: SHOT_READER=<pdf> [SHOT_READER_SCRIPT=<lines file>] npm run shot → opens only the
+// Dev: SHOT_READER=<pdf> [SHOT_READER_SCRIPT=<lines file> | SHOT_READER_EXPLAIN=1|<question>] npm run shot → opens only the
 // reader, plays the script with no Claude call and saves reader-NNN.png frames.
 let readerWin = null;
 let readerBrain = null;
@@ -577,10 +577,10 @@ async function pickPdfForReader() {
   if (!r.canceled && r.filePaths[0]) openReader(r.filePaths[0]);
 }
 
-function openReader(file, { script = '' } = {}) {
+function openReader(file, { script = '', explain = null } = {}) {
   const p = readerPdfPath(file);
   if (!p) { console.warn('[reader] not a readable .pdf:', file); return false; }
-  readerInit = { name: path.basename(p), bytes: fs.readFileSync(p), shot: READER_SHOT, script };
+  readerInit = { name: path.basename(p), bytes: fs.readFileSync(p), shot: READER_SHOT, script, explain };
   if (readerWin && !readerWin.isDestroyed()) { // already open: just swap the document
     readerBrain?.cancel();
     readerWin.webContents.reload();
@@ -655,7 +655,8 @@ app.whenReady().then(() => {
   if (READER_SHOT) {
     // Dev only: just the reader (no overlay), see "Reader stage" above.
     const script = process.env.SHOT_READER_SCRIPT ? fs.readFileSync(process.env.SHOT_READER_SCRIPT, 'utf8') : '';
-    if (openReader(process.env.SHOT_READER, { script })) startReaderShots(); else app.quit();
+    const ex = process.env.SHOT_READER_EXPLAIN; // dev: click "Explain this page" ~1.5 s after open (value = the question unless "1")
+    if (openReader(process.env.SHOT_READER, { script, explain: ex ? (ex === '1' ? '' : ex) : null })) startReaderShots(); else app.quit();
   } else setTimeout(createWindow, IS_LINUX ? 300 : 0);
   if (IS_MAC && !SHOT_MODE) createTray();
   globalShortcut.register('CommandOrControl+Alt+Q', () => app.quit());
