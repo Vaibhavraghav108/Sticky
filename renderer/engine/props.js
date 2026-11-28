@@ -82,6 +82,89 @@ export class Label extends Prop {
 }
 
 // A labelled container. Things dropped into it sit in the middle.
+// A list you can look things up in: a phonebook, a dictionary, a cache, a database
+// table, a menu. Rows type themselves in; a lookup moves a highlight down the rows
+// (misses fade, the match lights up green) so you SEE how the search works.
+const ROW_H = 30, TABLE_FONT = 19;
+export class Table extends Prop {
+  constructor(spec) {
+    super(spec);
+    this.kind = 'table';
+    this.label = spec.label || '';
+    this.head = spec.head || null; // ['name', 'number'] column titles (optional)
+    this.rows = (spec.rows || []).map(([k, v]) => [String(k), String(v ?? '')]);
+    this.rowsShown = this.rows.length;
+    this.scan = -1;        // row the highlight is on (can be fractional while moving)
+    this.state = [];       // per row: 'miss' | 'hit'
+    this.layoutCols();
+  }
+  layoutCols() {
+    const all = this.head ? [this.head, ...this.rows] : this.rows;
+    this.kw = Math.max(70, ...all.map(([k]) => measure(k, TABLE_FONT))) + 22;
+    this.vw = Math.max(60, ...all.map(([, v]) => measure(v, TABLE_FONT))) + 22;
+    this._pathKey = '';
+  }
+  addRow(k, v) { this.rows.push([String(k), String(v ?? '')]); this.layoutCols(); }
+  get nRows() { return this.rows.length + (this.head ? 1 : 0); }
+  get w() { return this.kw + this.vw; }
+  get h() { return Math.max(1, this.nRows) * ROW_H; }
+  bounds() {
+    const b = super.bounds();
+    if (this.label) { b.y -= 24; b.h += 24; }
+    return b;
+  }
+  bodyBounds() { return super.bounds(); }
+  // Centre of row i in stage coordinates (for pointing at it).
+  rowPoint(i, side = 1) {
+    const r = i + (this.head ? 1 : 0);
+    const y = this.y + (-this.h / 2 + (r + 0.5) * ROW_H) * this.scale;
+    return [this.x + side * (this.w / 2) * this.scale, y];
+  }
+  drawLocal(ctx) {
+    const w = this.w, h = this.h, x0 = -w / 2, y0 = -h / 2;
+    const key = `${w | 0}x${h | 0}`;
+    if (key !== this._pathKey) {
+      const paths = [sketchPath(rectPoints(x0, y0, w, h), this.seed, { wobble: 0.9 })];
+      paths.push(sketchPath([[x0 + this.kw, y0 + 2], [x0 + this.kw, y0 + h - 2]], this.seed + 1, { wobble: 0.6 }));
+      for (let r = 1; r < this.nRows; r++) paths.push(sketchPath([[x0 + 3, y0 + r * ROW_H], [x0 + w - 3, y0 + r * ROW_H]], this.seed + 2 + r, { wobble: 0.5 }));
+      this._paths = paths;
+      this._pathKey = key;
+    }
+    const p = Math.min(1, this.progress * 1.4);
+    ctx.save();
+    ctx.globalAlpha *= 0.9 * p;
+    ctx.fillStyle = '#fffef8';
+    ctx.fillRect(x0, y0, w, h);
+    if (this.head) { ctx.fillStyle = '#eef2f6'; ctx.fillRect(x0, y0, w, ROW_H); }
+    ctx.restore();
+    const off = this.head ? 1 : 0;
+    // Row states and the moving search highlight sit under the text.
+    for (let i = 0; i < this.rows.length; i++) {
+      const st = this.state[i];
+      if (st === 'hit') { ctx.fillStyle = 'rgba(46, 160, 67, 0.28)'; ctx.fillRect(x0 + 2, y0 + (i + off) * ROW_H + 2, w - 4, ROW_H - 4); }
+    }
+    if (this.scan >= 0) {
+      ctx.fillStyle = 'rgba(255, 212, 59, 0.55)';
+      ctx.fillRect(x0 + 2, y0 + (this.scan + off) * ROW_H + 2, w - 4, ROW_H - 4);
+    }
+    drawPaths(ctx, this._paths, this.progress, { color: this.color, width: 1.8 });
+    if (this.head && this.progress > 0.6) {
+      drawText(ctx, this.head[0], x0 + this.kw / 2, y0 + ROW_H / 2, { size: TABLE_FONT - 1, color: SUBTLE });
+      drawText(ctx, this.head[1], x0 + this.kw + this.vw / 2, y0 + ROW_H / 2, { size: TABLE_FONT - 1, color: SUBTLE });
+    }
+    if (this.progress > 0.6) {
+      for (let i = 0; i < Math.min(this.rows.length, Math.floor(this.rowsShown)); i++) {
+        const cy = y0 + (i + off + 0.5) * ROW_H;
+        const st = this.state[i];
+        const col = st === 'miss' ? '#a0a7b0' : st === 'hit' ? '#1a7f37' : this.color;
+        drawText(ctx, this.rows[i][0], x0 + this.kw / 2, cy, { size: TABLE_FONT, color: col });
+        drawText(ctx, this.rows[i][1], x0 + this.kw + this.vw / 2, cy, { size: TABLE_FONT, color: col });
+      }
+    }
+    if (this.label) drawText(ctx, this.label, 0, y0 - 14, { size: 18, color: SUBTLE });
+  }
+}
+
 // Scene heading at the top of the board ("1. Find the address"), underlined
 // with a hand-drawn stroke. Gives a lesson a structure kids can follow.
 export class Title extends Label {
@@ -623,6 +706,122 @@ export class Exclaim {
     ctx.translate(x, y);
     ctx.scale(pop, pop);
     drawText(ctx, this.text, 0, 0, { size: 34, color: '#d1242f' });
+    ctx.restore();
+  }
+}
+
+// Dust kicked up at the feet: landing, starting a run, skidding to a stop.
+// side: -1 = only to the left, 1 = only to the right, 0 = both ways.
+export class Dust {
+  constructor(x, y, side = 0, n = 5, size = 1) {
+    this.puffs = [];
+    for (let i = 0; i < n; i++) {
+      const dir = side || (i % 2 ? 1 : -1);
+      this.puffs.push({ vx: dir * (40 + Math.random() * 70) * size, vy: -(10 + Math.random() * 30) * size, r: (3.5 + Math.random() * 3.5) * size, x: x + dir * 4, y: y - 2 });
+    }
+    Object.assign(this, { x, y, t: 0, done: false, size });
+  }
+  update(dt) {
+    this.t += dt / 0.55;
+    for (const p of this.puffs) { p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= 0.9; p.vy *= 0.9; }
+    if (this.t >= 1) this.done = true;
+  }
+  bounds() { const r = 60 * this.size; return { x: this.x - r, y: this.y - r * 0.6, w: r * 2, h: r * 0.8 }; }
+  draw(ctx) {
+    const t = Math.min(1, this.t);
+    ctx.save();
+    ctx.globalAlpha *= (1 - t) * 0.8;
+    ctx.strokeStyle = '#8c959f';
+    ctx.fillStyle = 'rgba(234, 238, 242, 0.9)';
+    ctx.lineWidth = 1.3;
+    for (const p of this.puffs) {
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r * (0.6 + t * 0.9), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+}
+
+// Twinkling 4-point stars: "it clicked!", a match found, a value that changed.
+export class Sparkle {
+  constructor(x, y, { color = '#d4a72c', n = 5, r = 30 } = {}) {
+    this.stars = [];
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2 + Math.random() * 0.8;
+      const d = r * (0.55 + Math.random() * 0.6);
+      this.stars.push({ x: x + Math.cos(a) * d, y: y + Math.sin(a) * d * 0.8, s: 3.5 + Math.random() * 4, delay: Math.random() * 0.3 });
+    }
+    Object.assign(this, { x, y, r, color, t: 0, done: false });
+  }
+  update(dt) { this.t += dt / 0.85; if (this.t >= 1) this.done = true; }
+  bounds() { const r = this.r * 1.4 + 10; return { x: this.x - r, y: this.y - r, w: r * 2, h: r * 2 }; }
+  draw(ctx) {
+    ctx.save();
+    ctx.fillStyle = this.color;
+    ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+    ctx.lineWidth = 2.5;
+    for (const st of this.stars) {
+      const k = Math.max(0, Math.min(1, (this.t - st.delay) / (1 - st.delay)));
+      if (k <= 0) continue;
+      const sc = Math.sin(k * Math.PI) * st.s; // grow, then shrink away
+      ctx.save();
+      ctx.translate(st.x, st.y - k * 8);
+      ctx.rotate(k * 1.2);
+      ctx.beginPath();
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2;
+        const rr = i % 2 ? sc * 0.32 : sc;
+        ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+      }
+      ctx.closePath();
+      ctx.stroke();
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+}
+
+// Speed streaks trailing a fast-moving thing (a thrown card, a flying icon).
+export class SpeedTrail {
+  constructor(target, ms = 600, color = INK) {
+    Object.assign(this, { target, life: ms / 1000, color, pts: [], t: 0, done: false });
+  }
+  update(dt) {
+    this.t += dt;
+    const tg = this.target;
+    if (this.t < this.life && tg) this.pts.push([tg.x, tg.y, this.t]);
+    this.pts = this.pts.filter((p) => this.t - p[2] < 0.18);
+    if (this.t >= this.life && !this.pts.length) this.done = true;
+  }
+  bounds() {
+    if (!this.pts.length) return { x: 0, y: 0, w: 0, h: 0 };
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const [x, y] of this.pts) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+    return { x: x0 - 16, y: y0 - 16, w: x1 - x0 + 32, h: y1 - y0 + 32 };
+  }
+  draw(ctx) {
+    if (this.pts.length < 2) return;
+    ctx.save();
+    ctx.strokeStyle = this.color;
+    ctx.lineCap = 'round';
+    ctx.lineWidth = 1.6;
+    const last = this.pts[this.pts.length - 1], first = this.pts[0];
+    const dx = last[0] - first[0], dy = last[1] - first[1];
+    const d = Math.hypot(dx, dy) || 1;
+    const nx = -dy / d, ny = dx / d;
+    for (const off of [-7, 0, 7]) {
+      ctx.globalAlpha = off ? 0.3 : 0.45;
+      ctx.beginPath();
+      this.pts.forEach(([x, y], i) => {
+        const shrink = i / this.pts.length;
+        const px = x + nx * off * shrink, py = y + ny * off * shrink;
+        if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py);
+      });
+      ctx.stroke();
+    }
     ctx.restore();
   }
 }
