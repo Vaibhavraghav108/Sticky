@@ -36,8 +36,8 @@ yet, and it has never run on a Mac. Work on a branch (dev rule 4). `myenv/`,
 deps in session 3).
 
 **Next steps:**
-0. **PDF reader prototype** (branch `pdf-reader-prototype`, §3.8h): written but never run.
-   First run: make the sample PDF, replay `reader/demo-lines.txt`, then a real "Explain this page".
+0. **PDF reader prototype** (branch `pdf-reader-prototype`, PR #6, §3.8h): works in frame captures
+   (replay + one real Sonnet lesson). Owner to try it by hand: right-click → "Read a PDF with me…".
 1. **Owner to try session 2 on the real desktop** (`npm start`), and the Mac collaborator
    on macOS: Simple vs Deep, Best (Opus), drag-to-fly, landing, flying home. Nothing
    from session 2 has been used by a human yet; all checks were frame captures.
@@ -490,11 +490,16 @@ through it. Rule 3 stays: we never drive the user's PDF viewer; we render the PD
   is byte-identical). The reader sends the current page's text; no file name goes to Claude.
 - **Dev:** `SHOT_READER=<pdf> SHOT_READER_SCRIPT=reader/demo-lines.txt npm run shot`
   (frames `reader-NNN.png`); sample PDF: `npx electron tools/make-sample-pdf.js` → `shots/sample.pdf`.
-- **Status: written, never run.** Built while another agent tested on the Mac, so only
-  `node --check` and `reader/quote.test.mjs` ran. Risky spots to check first: pdf.js worker
-  and CSP over file://, highlight rects a few px off, the pluck hand-off, bubbles over the
-  PDF covering text. Left out: Tour mode, Ask the whole doc, front-app doc grab, resize
-  keeps marks, huge-PDF page unloading, scanned PDFs (OCR).
+- **Status (2026-11-28, macOS, frame captures only):** replay of `reader/demo-lines.txt`
+  plays every verb cleanly; marks line up with the text (pointer arrow and note leader
+  never cross text; sub-word rects measured with `measureText`). One real run, Sonnet
+  (owner's tier), "Explain this page" on the sample PDF: 39 lines, first line 1.5 s, 7.3 s
+  total, $0.022, every quote found; 3 scenes with point/highlight/note/pluck + a cache
+  table lookup. Hook: `SHOT_READER_EXPLAIN=1|<question>` (real tokens). Not yet: a human
+  using it, the menu path, Linux, a real-world PDF (columns, scans), Haiku quality.
+  Known: circle starts ~1 char early; a `closeup` can cut an icon's label at the board edge.
+  Left out: Tour mode, Ask the whole doc, front-app doc grab, marks kept on resize,
+  huge-PDF page unloading, scanned PDFs (OCR).
 - Next (plan from the owner chat): Tour (outline pass + lazy per-section scripts), Ask the
   doc (jump + highlight the answer), web articles and code files in the same reader, then
   read-with-me sync via the browser extension, then a screen guide mode.
