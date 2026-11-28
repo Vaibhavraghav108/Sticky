@@ -28,6 +28,16 @@
       border-right: 2px solid #1f2328; border-bottom: 2px solid #1f2328;
       transform: rotate(45deg) skew(8deg, 8deg); border-bottom-right-radius: 4px;
     }
+    #ask.below::after { /* no room above: the box sits under the stickman, tail points up */
+      bottom: auto; top: -12px; transform: rotate(225deg) skew(8deg, 8deg);
+    }
+    /* Vanish: shrink and fly into the stickman's head. */
+    #ask.closing { animation: into-stickman 0.38s cubic-bezier(.55,0,.8,.4) forwards; pointer-events: none; }
+    @keyframes into-stickman {
+      0%   { transform: translate(0, 0) scale(1); opacity: 1; }
+      25%  { transform: translate(0, -6px) scale(1.04); opacity: 1; }
+      100% { transform: translate(var(--dx), var(--dy)) scale(0.03); opacity: 0.2; }
+    }
     #ask label { display: block; font-size: 17px; margin-bottom: 6px; color: #57606a; }
     #ask textarea {
       width: 100%; box-sizing: border-box; resize: none; border: none; outline: none;
