@@ -40,7 +40,7 @@ export class Stage {
     this.last = performance.now();
     this.resize();
     window.addEventListener('resize', () => this.resize());
-    requestAnimationFrame((t) => this.frame(t));
+    this.schedule();
   }
 
   resize() {
@@ -235,10 +235,21 @@ export class Stage {
     return false;
   }
 
+  // Next frame: normally requestAnimationFrame. When the desktop stops sending frame
+  // ticks (overlay on another workspace, a full-screen app on top: measured 1 fps on
+  // GNOME/XWayland), a backup timer keeps the clock running in real time, so a lesson
+  // doesn't crawl in slow motion. Whichever fires first wins.
+  schedule() {
+    let done = false;
+    const go = (t) => { if (done) return; done = true; clearTimeout(timer); this.frame(t ?? performance.now()); };
+    requestAnimationFrame(go);
+    const timer = setTimeout(() => go(performance.now()), 40);
+  }
+
   frame(now) {
     // Idle (just breathing): ~20 fps is plenty and saves CPU/battery.
     if (!this.busy() && !this.forceBusy && now - this.last < 50) {
-      requestAnimationFrame((t) => this.frame(t));
+      this.schedule();
       return;
     }
     const dtMs = Math.min(60, now - this.last);
@@ -267,13 +278,16 @@ export class Stage {
         } else {
           it.x = hand[0] + a.facing * it.w * it.scale * 0.3;
           it.y = hand[1] - it.h * it.scale * 0.15;
-          it.rot = 0;
+          // Carried things sway a little with each step.
+          it.rot = a.moving ? Math.sin(a.phase * 2) * 0.07 : 0;
           it.flipX = a.facing < 0;
         }
         continue;
       }
       const w = it.w * it.scale;
-      const [hx, hy] = a.holdPoint(w);
+      const [hx0, hy0] = a.holdPoint(w);
+      // Cards bob with the steps while carried.
+      const hx = hx0, hy = hy0 + (a.moving ? Math.sin(a.phase * 2) * 2.2 : 0);
       it.x = hx; it.y = hy; it.rot = 0;
       const near = hx - a.facing * (w / 2);
       a.reach.a = { pt: [near + a.facing * Math.min(w * 0.55, 24), hy], w: 1 };
@@ -292,7 +306,7 @@ export class Stage {
 
     this.draw();
     this.reportHitRects();
-    requestAnimationFrame((t) => this.frame(t));
+    this.schedule();
   }
 
   draw() {
