@@ -29,7 +29,7 @@ stage.clock.speed = Number(params.get('speed')) || 1;
 const [hx, hy] = stage.homePoint();
 const me = stage.addActor(new Stickman({ id: 'me', x: hx, y: hy, main: true }));
 // Test hook (tools/test-mac-selection.js): lets the e2e test find the stickman on screen.
-if (params.get('debug') === '1') window.__sticky = { me, stage, closeAsk: () => closeAsk(), state: () => ({ askOpen, askSource, askSelection, chip: askChipText.textContent || '' }) };
+if (params.get('debug') === '1') window.__sticky = { me, stage, closeAsk: () => closeAsk(), state: () => ({ askOpen, askPending, askSource, askSelection, askTimes, chip: askChipText.textContent || '' }) };
 me.facing = me.facingVis = -1;
 const runner = new Runner(stage);
 // Screen size changed: back to the corner.
@@ -91,6 +91,8 @@ async function stopEverything() {
 let press = null;
 let dragging = false;
 let lastWave = 0;
+let lastInteractive = null;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 canvas.addEventListener('pointerdown', (e) => {
   if (e.button !== 0) return;
@@ -99,8 +101,23 @@ canvas.addEventListener('pointerdown', (e) => {
   try { canvas.setPointerCapture(e.pointerId); } catch {} // synthetic test events have no real pointer
 });
 
+// Cursor left the window (e.g. straight into the menu bar): no longer over the stickman.
+document.addEventListener('mouseleave', () => {
+  if (overlay.platform !== 'linux' && lastInteractive) { lastInteractive = false; overlay.setInteractive(false); }
+});
+
+// On the whole window, not the canvas: moves over the ask box (HTML on top of the canvas)
+// never reached a canvas listener, so coming back from another app onto the box left the
+// window click-through and the click went to the app behind (test scenario D).
+window.addEventListener('pointermove', (e) => {
+  if (overlay.platform === 'linux') return;
+  // Only on change: each message toggles mouse events in the main process, and on macOS
+  // entering also starts the selection read-ahead (an osascript spawn).
+  const on = isInteractive(e.clientX, e.clientY);
+  if (on !== lastInteractive) { lastInteractive = on; overlay.setInteractive(on); }
+});
+
 canvas.addEventListener('pointermove', (e) => {
-  if (overlay.platform !== 'linux') overlay.setInteractive(isInteractive(e.clientX, e.clientY));
   if (!press) {
     // Say hi when the cursor comes close (not more than every few seconds).
     if (!runner.playing && stage.hitActor(me, e.clientX, e.clientY) && performance.now() - lastWave > 6000) {
@@ -115,25 +132,39 @@ canvas.addEventListener('pointermove', (e) => {
     me.setPose('dangle');
   }
   if (dragging) {
-    // Hold it by the head: the head follows the cursor.
-    const [sx, sy] = stage.toStage(e.clientX, e.clientY);
+    // Hold it by the head: the head follows the cursor. Kept fully on screen: dropped
+    // past the edge it was gone and looked frozen (found by tools/test-ui-scenarios.js).
+    const cx = Math.max(30, Math.min(window.innerWidth - 30, e.clientX));
+    const cy = Math.max(30, Math.min(window.innerHeight - 105 * stage.s - 6, e.clientY));
+    const [sx, sy] = stage.toStage(cx, cy);
     me.x = sx;
     me.y = sy + 105;
   }
 });
 
-canvas.addEventListener('pointerup', async () => {
-  if (!press) return;
+// A press that ends without a pointerup (cancelled, capture lost, window lost the mouse)
+// must not leave the stickman stuck following the cursor in the dangle pose.
+function endPress() {
+  if (!press) return false;
   const wasDrag = dragging;
   press = null;
   dragging = false;
   if (wasDrag) {
     me.setPose('crouch');
-    setTimeout(() => me.setPose('stand'), 180);
-    return;
+    setTimeout(() => { if (me.pose === 'crouch') me.setPose('stand'); }, 180);
   }
+  return wasDrag;
+}
+canvas.addEventListener('pointercancel', endPress);
+canvas.addEventListener('lostpointercapture', () => { if (press) endPress(); });
+// Moving with no button held while a press is still recorded = the release was lost.
+canvas.addEventListener('pointermove', (e) => { if (press && !(e.buttons & 1)) endPress(); }, true);
+
+canvas.addEventListener('pointerup', async () => {
+  if (!press) return;
+  if (endPress()) return;
   if (runner.playing) await stopEverything();
-  else if (askOpen) closeAsk();
+  else if (askOpen || askPending) closeAsk();
   else openAsk();
 });
 
@@ -148,6 +179,11 @@ let askSelection = '';
 let askSource = 'selected'; // where askSelection came from: 'selected' | 'copied'
 let askReading = false; // main process is reading the selection (it may activate another app)
 let askToken = 0; // guards the async fill against a closed/reopened box
+let askPending = false; // tapped: reading the selection before the box appears
+let askTimes = { readMs: 0, late: false }; // last open: how long the read took (test hook)
+// The box waits this long for the selected text, so it appears complete instead of
+// opening empty and then growing a chip. A slower read opens it with "reading…".
+const ASK_WAIT_MS = 900;
 const askAllow = document.getElementById('ask-allow');
 
 const ASK_IDLE_MS = 9000; // an empty box with no typing goes back into the stickman
@@ -195,8 +231,10 @@ function updateAskHint() {
 }
 
 function showAskChip() {
-  askChipText.textContent = askSelection ? `with ${askSource} text: "${askSelection.replace(/\s+/g, ' ').slice(0, 60)}"` : '';
-  askChip.classList.toggle('show', !!askSelection);
+  const reading = askEl.classList.contains('reading');
+  askChipText.textContent = reading ? 'reading the text you selected…'
+    : askSelection ? `with ${askSource} text: "${askSelection.replace(/\s+/g, ' ').slice(0, 60)}"` : '';
+  askChip.classList.toggle('show', reading || !!askSelection);
   document.getElementById('ask-chip-x').title = `Don't use the ${askSource} text`;
   updateAskHint();
   placeAsk();
@@ -204,15 +242,41 @@ function showAskChip() {
 
 async function openAsk() {
   if (runner.playing) await stopEverything();
+  if (askOpen || askPending) return;
   const token = ++askToken;
+  const t0 = performance.now();
   askSelection = '';
   askSource = 'selected';
   askAllow.classList.remove('show');
   askAllow.textContent = 'Allow reading selected text';
+  // Instant feedback on the tap, while the text is read (on macOS that can take a moment).
+  me.setPose('think');
+  me.squish(0.5);
+  // (Test mode never attaches the real selection, except SHOT_ASK=__open__ which only opens the box.)
+  let read = null;
+  if (!(SHOT_MODE && params.get('ask') !== '__open__')) {
+    askReading = true;
+    askPending = true;
+    read = Promise.resolve(overlay.peekSelection?.()).catch((err) => {
+      console.warn('could not read selection:', err?.message || err);
+      return null;
+    });
+  }
+  const LATE = Symbol('late');
+  const first = read ? await Promise.race([read, sleep(ASK_WAIT_MS).then(() => LATE)]) : null;
+  if (token !== askToken) return; // tapped again / closed while reading
+  askPending = false;
+  const late = first === LATE;
+  askTimes = { readMs: late ? -1 : Math.round(performance.now() - t0), late };
+  const apply = (r) => {
+    askSelection = String(r?.text || '');
+    askSource = r?.source === 'copied' ? 'copied' : 'selected';
+    askAllow.classList.toggle('show', !!r?.needsAccess);
+  };
+  if (!late) apply(first);
+  askEl.classList.toggle('reading', late);
   showAskChip();
-  // Open at once; the chip fills in when the main process has read the text
-  // (on macOS that can take a moment). Keyboard focus follows the read so the
-  // text is read from the app the user was in, not from our own box.
+  askTimes.chipAtOpen = askChipText.textContent || '';
   askOpen = true;
   askClosing = null;
   askEl.classList.remove('closing');
@@ -220,25 +284,16 @@ async function openAsk() {
   placeAsk();
   followAsk();
   resetAskIdle();
-  updateAskHint();
-  me.setPose('think');
-  // (Test mode never attaches the real selection, except SHOT_ASK=__open__ which only opens the box.)
-  if (!(SHOT_MODE && params.get('ask') !== '__open__')) {
-    askReading = true;
-    try {
-      const r = (await overlay.peekSelection?.()) || {};
-      if (token === askToken && askOpen) {
-        askSelection = String(r.text || '');
-        askSource = r.source === 'copied' ? 'copied' : 'selected';
-        askAllow.classList.toggle('show', !!r.needsAccess);
-        showAskChip();
-      }
-    } catch (err) {
-      console.warn('could not read selection:', err?.message || err);
-    } finally {
-      if (token === askToken) askReading = false;
-    }
+  if (late) {
+    // Keyboard focus follows the read so the text is read from the app the user was in.
+    const r = await read;
+    if (token !== askToken || !askOpen) return;
+    askTimes.readMs = Math.round(performance.now() - t0);
+    askEl.classList.remove('reading');
+    apply(r);
+    showAskChip();
   }
+  askReading = false;
   if (token !== askToken || !askOpen) return;
   overlay.focusWindow?.();
   setTimeout(() => askInput.focus(), 40);
@@ -252,7 +307,15 @@ askAllow.addEventListener('click', (e) => {
 
 // Closing: the box shrinks and flies into the stickman's head, which gives a little nod.
 function closeAsk() {
-  if (!askOpen) return;
+  if (!askOpen) {
+    if (askPending) { // tapped again before the box appeared: cancel quietly
+      askPending = false;
+      askReading = false;
+      askToken++;
+      if (me.pose === 'think') me.setPose('stand');
+    }
+    return;
+  }
   askOpen = false;
   askReading = false;
   askToken++;
@@ -299,6 +362,7 @@ function submitAsk() {
 }
 
 askInput.addEventListener('keydown', (e) => {
+  resetAskIdle();
   if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submitAsk(); }
   else if (e.key === 'Escape') { e.preventDefault(); closeAsk(); }
 });
@@ -319,6 +383,20 @@ document.getElementById('ask-chip-x').addEventListener('click', () => {
 // Not while the selection is being read: on macOS the Cmd+C fallback briefly activates the
 // other app (so we blur), and closing here would throw the text away.
 window.addEventListener('blur', () => { if (askOpen && !askReading && !askInput.value.trim()) closeAsk(); });
+// Clicking back into the box after using another app: the click reaches our window, but
+// on macOS (no Dock icon, accessory app) that doesn't make it key again, so the textarea
+// looks focused and typing goes nowhere (found by tools/test-ui-scenarios.js, scenario D).
+// Ask the main process to take focus, then put the caret back.
+askEl.addEventListener('pointerdown', (e) => {
+  if (!askOpen) return;
+  resetAskIdle();
+  if (!document.hasFocus() || document.activeElement !== askInput) {
+    overlay.focusWindow?.();
+    if (e.target !== askInput && !e.target.closest('button, a')) e.preventDefault();
+    setTimeout(() => { if (askOpen && document.activeElement !== askInput) askInput.focus(); }, 30);
+  }
+});
+window.addEventListener('focus', () => { if (askOpen && !askReading) setTimeout(() => askOpen && askInput.focus(), 0); });
 // The box is HTML on top of the canvas, so it must be part of the click region too.
 askEl.addEventListener('pointermove', () => { if (askOpen) resetAskIdle(); });
 stage.extraScreenRects = () => {
@@ -355,6 +433,7 @@ canvas.addEventListener('drop', (e) => {
 });
 
 function isInteractive(x, y) {
+  if (press) return true; // mid-press/drag: keep getting mouse events, or the release is lost
   if (askOpen) {
     const r = askEl.getBoundingClientRect();
     if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return true;
@@ -397,11 +476,10 @@ if (SHOT_MODE && params.get('drag')) {
   // empty so it vanishes into the stickman after ASK_IDLE_MS. No demo.
   const withAsk = params.get('drag') === 'ask';
   setTimeout(async () => {
-    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     if (withAsk) { await openAsk(); await sleep(900); }
     const [hx, hy] = me.headPoint();
     let x = hx * stage.s + stage.ox, y = hy * stage.s + stage.oy + 30;
-    const ev = (type) => canvas.dispatchEvent(new PointerEvent(type, { clientX: x, clientY: y, button: 0, pointerId: 1, bubbles: true }));
+    const ev = (type) => canvas.dispatchEvent(new PointerEvent(type, { clientX: x, clientY: y, button: 0, buttons: type === 'pointerup' ? 0 : 1, pointerId: 1, bubbles: true }));
     ev('pointerdown');
     for (let i = 0; i < 40; i++) { x -= 22; y -= 12; ev('pointermove'); await sleep(16); } // fast: superman
     for (let i = 0; i < 40; i++) { x -= 2; y -= 1; ev('pointermove'); await sleep(40); } // slow: floating
