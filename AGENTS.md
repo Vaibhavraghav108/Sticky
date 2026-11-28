@@ -67,6 +67,7 @@ follow, with an option to go deeper. Cares about safe commands (flagged an unche
 | Asked to compare Haiku vs Opus on "how the internet works in detail" | Wants lessons a 10-year-old understands, plus a deeper mode explaining every part | Opus tier, Simple/Deep, title/send/zoom verbs, scene memory, prompt v9 (§3.8d) |
 | "If I move the stickman it should fly; after a lesson it should come back to where I dragged it" | It always ran back to the bottom-right corner | Drag-to-fly + saved home spot, flies to/from lessons (§3.8e) |
 | Same feature, first version | "It keeps floating, I don't want that" | It now does a small landing and **stands** at the drop spot; it never idles floating |
+| macOS, over a full-screen app: tap stickman, close the box, tap again | Second tap lagged and the box didn't open until switching apps and back | `win.blur()` on macOS is orderOut + orderBack, which kicked the overlay out of the full-screen Space state and left the app active with no key window. `blur-window` is now a no-op on macOS, and the window uses `acceptFirstMouse: true`. Fix written 2026-11-28, waiting for a retest on the Mac |
 
 To debug a user's bad run: the script is in `<userData>/cache/<newest>.json`; replay it
 with `SHOT_SCRIPT=<file with the lines> npm run shot` (no Claude call) and look at the frames.
@@ -709,6 +710,8 @@ SHOT_DRAG=1 npm run shot               # simulate a drag into the air, drop, DNS
   harmless on macOS. If they cause trouble, add a separate `start:mac` script without them.
 - The overlay has no Dock icon (`app.dock.hide()`); that is what lets it join other
   apps' full-screen Spaces. Quit via the right-click menu or Cmd+Option+Q.
+- Never call `win.blur()` on macOS (it is orderOut + orderBack and breaks the next tap over
+  full-screen apps). Clicking another app hands focus back on its own.
 - Screen recording permission is needed later for screenshots (System Settings →
   Privacy & Security → Screen Recording).
 
