@@ -49,6 +49,8 @@ function saveHome(sx, sy) {
 
 const start = homeSpot();
 const me = stage.addActor(new Stickman({ id: 'me', x: start.pt[0], y: start.pt[1], main: true }));
+// Test hook (tools/test-mac-selection.js): lets the e2e test find the stickman on screen.
+if (params.get('debug') === '1') window.__sticky = { me, stage, closeAsk: () => closeAsk(), state: () => ({ askOpen, askSource, askSelection, chip: askChipText.textContent || '' }) };
 me.facing = me.facingVis = -1;
 const runner = new Runner(stage);
 runner.homeSpot = homeSpot;
@@ -190,6 +192,7 @@ const askHint = document.getElementById('ask-hint');
 let askOpen = false;
 let askSelection = '';
 let askSource = 'selected'; // where askSelection came from: 'selected' | 'copied'
+let askReading = false; // main process is reading the selection (it may activate another app)
 let askToken = 0; // guards the async fill against a closed/reopened box
 const askAllow = document.getElementById('ask-allow');
 
@@ -235,6 +238,7 @@ async function openAsk() {
   me.setPose('think');
   // (Test mode never attaches the real selection, except SHOT_ASK=__open__ which only opens the box.)
   if (!(SHOT_MODE && params.get('ask') !== '__open__')) {
+    askReading = true;
     try {
       const r = (await overlay.peekSelection?.()) || {};
       if (token === askToken && askOpen) {
@@ -245,6 +249,8 @@ async function openAsk() {
       }
     } catch (err) {
       console.warn('could not read selection:', err?.message || err);
+    } finally {
+      if (token === askToken) askReading = false;
     }
   }
   if (token !== askToken || !askOpen) return;
@@ -261,6 +267,7 @@ askAllow.addEventListener('click', (e) => {
 function closeAsk() {
   if (!askOpen) return;
   askOpen = false;
+  askReading = false;
   askToken++;
   askEl.classList.remove('open');
   askInput.blur();
@@ -299,7 +306,9 @@ document.getElementById('ask-chip-x').addEventListener('click', () => {
   updateAskHint();
   askInput.focus();
 });
-window.addEventListener('blur', () => { if (askOpen && !askInput.value.trim()) closeAsk(); });
+// Not while the selection is being read: on macOS the Cmd+C fallback briefly activates the
+// other app (so we blur), and closing here would throw the text away.
+window.addEventListener('blur', () => { if (askOpen && !askReading && !askInput.value.trim()) closeAsk(); });
 // The box is HTML on top of the canvas, so it must be part of the click region too.
 stage.extraScreenRects = () => {
   if (!askOpen) return [];
