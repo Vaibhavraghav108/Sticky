@@ -255,7 +255,7 @@ async function openAsk() {
 askAllow.addEventListener('click', (e) => {
   e.preventDefault();
   overlay.requestAccessibility?.();
-  askAllow.textContent = 'Allow it in the popup, then tap me again';
+  askAllow.textContent = 'Switch it on in System Settings, then restart me';
 });
 
 function closeAsk() {
