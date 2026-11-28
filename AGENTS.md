@@ -82,7 +82,7 @@ answer. **Reading explanations is tiring; people understand faster by seeing.**
 
 So the idea is a **small stickman, drawn with thin lines, that always floats on top of the
 desktop.** You tap it, it takes what you're looking at (screenshot, page URL, selected
-text or code), sends it to an AI (originally **Claude Code or Codex**; now **Claude only**, see rule 5),
+text or code), sends it to an AI (originally **Claude Code or Codex**; now **Claude CLI only**, see product rule 5),
 and the AI decides how the stickman should **act the concept out**.
 
 **Goal: a product people can buy.** Any user should be able to point it at a PDF page,
@@ -103,6 +103,12 @@ How the stickman acts things out:
 
 ### Hard requirements and preferences (do not drift from these)
 
+These come in two groups. **Product rules** say how the app itself behaves for its users.
+**Dev rules** say how agents and humans work on this repo. Don't mix them up: a product rule
+never limits which tools or AI agents build the app.
+
+#### Product rules (the app at runtime)
+
 1. **No generated video.** Animation is live, on an overlay over the desktop.
 2. **Visual first, minimal reading.** Speech bubbles stay short (one sentence). Never
    fall back to paragraphs of text.
@@ -113,14 +119,26 @@ How the stickman acts things out:
    stick figure that's alive on a computer). **But the character must be original.**
    Do not copy Becker's characters, colours, look or scenes. We build in the genre and
    don't recreate his work.
-5. **Claude only for now.** The owner decided (2026-11-27) to use Claude (through the
-   user's installed Claude Code) and leave Codex out; it may be added later if
-   required. Measurements of Codex are kept in §3.8 for that decision.
-6. The owner doesn't want to hand-animate. All animation is **procedural in code**;
-   agents tune it from feedback ("walk is too slow", "throw should be snappier").
-7. `myenv/` is a **Python** venv in the repo root (git-ignored). Keep Python tooling
+5. **The app runs on the Claude CLI only.** The app sends its prompts (the system prompt
+   plus the user's question and page/selection content) only to the user's installed
+   Claude Code CLI (`claude -p`, see `brain/claude.js`). No Codex or other provider inside
+   the app for now (owner decision, 2026-11-27); one may be added later if required.
+   Measurements of Codex are kept in §3.8 for that decision. This rule is about the app
+   only: it says nothing about which agents develop the code.
+6. All animation is **procedural in code**; the owner doesn't want to hand-animate.
+
+#### Dev rules (working on this repo)
+
+1. **Any AI agent may work on the code** (Claude Code, Codex, others). Product rule 5
+   doesn't apply to development.
+2. Agents tune animation from feedback ("walk is too slow", "throw should be snappier"),
+   in code, never by hand-made keyframes (product rule 6).
+3. `myenv/` is a **Python** venv in the repo root (git-ignored). Keep Python tooling
    (e.g. the future code tracer) inside it. Node deps stay local in `node_modules/`.
    System-wide installs (e.g. Rust via rustup, Tauri CLI) are allowed.
+4. Work on a branch, never straight on `main`. In PM mode (the `project-manager` skill) every
+   reviewed change gets a detailed commit with `Thread:`/`Dev:` trailers and each task gets a
+   PR; outside PM mode, commit and push only when the owner asks. Merge only when the owner says so.
 
 ---
 
@@ -559,6 +577,9 @@ See `renderer/demos.js` for two complete, tested examples.
   default corner home still works.
 
 ### Not yet verified
+- **macOS menu bar icon** (added 2026-11-28): app starts with no errors, but nobody has
+  seen or clicked the icon yet. Check: icon tints in light/dark menu bar, menu opens with
+  current radio states, Hide/Show (also over a full-screen app), tap still works after Show.
 - **Everything from session 2 by a human on the real desktop**: menu items (Simple/Deep,
   Go deeper, Best), real mouse dragging, the saved home after restarting the app.
 - **Tapping the stickman to explain the current selection** and **drag-and-drop onto it**,
@@ -710,6 +731,12 @@ SHOT_DRAG=1 npm run shot               # simulate a drag into the air, drop, DNS
   harmless on macOS. If they cause trouble, add a separate `start:mac` script without them.
 - The overlay has no Dock icon (`app.dock.hide()`); that is what lets it join other
   apps' full-screen Spaces. Quit via the right-click menu or Cmd+Option+Q.
+- **Menu bar icon** (`createTray()` in `main.js`, macOS only, not in shot mode): a template
+  image (`assets/trayTemplate*.png`, made by `node tools/build-tray-icon.js`), so macOS tints
+  it. Click opens the same menu as right-click (both use `buildMenuTemplate()`, built fresh
+  each time), plus **Hide / Show stickman** at the top. Hiding stops any lesson; any action
+  (menu item, ask/explain shortcut) shows the stickman again first (`showStickman()`), so
+  tokens are never spent on a hidden lesson.
 - Never call `win.blur()` on macOS (it is orderOut + orderBack and breaks the next tap over
   full-screen apps). Clicking another app hands focus back on its own.
 - Screen recording permission is needed later for screenshots (System Settings →
