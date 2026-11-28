@@ -19,9 +19,12 @@ use freshly selected text) → Claude Code streams a compact script → our engi
 out on a whiteboard docked bottom-right, in numbered scenes written for a 10-year-old.
 Right-click menu: Explain **Simple / Deep**, **Go deeper on the last lesson**, Quality
 **Fast (Haiku) / Smart (Sonnet) / Best (Opus)**, 4 demos (DNS, recursion, bird hunter,
-witness positions), speed, stop. Drag the stickman: it **flies** with the cursor, lands
-and stands where dropped, and flies back to that spot after every lesson. Drop a
-file/link on it to explain that. Prompt **v9**.
+witness positions), speed, stop. Drag the stickman by its head; it **runs** onto the
+board for a lesson and runs back to the bottom-right corner (drag-to-fly was tried and
+removed, §3.8e). It has a **face with moods**, blinks, squashes and stretches, and kicks up
+dust (§3.8g). Drop a file/link on it to explain that. Prompt **v12**: fuller scenes
+(≥3 labelled parts each), `table`/`lookup` to show what happens inside, `closeup`
+only when Claude asks for it, slower pacing (§3.8f).
 
 **Git:** https://github.com/Vaibhavraghav108/Sticky. **`main` now has everything**
 (merged 2026-11-28): session 2 (auto-layout, lessons, Deep, Opus, drag-to-fly) and PR #1
@@ -67,6 +70,13 @@ follow, with an option to go deeper. Cares about safe commands (flagged an unche
 | Asked to compare Haiku vs Opus on "how the internet works in detail" | Wants lessons a 10-year-old understands, plus a deeper mode explaining every part | Opus tier, Simple/Deep, title/send/zoom verbs, scene memory, prompt v9 (§3.8d) |
 | "If I move the stickman it should fly; after a lesson it should come back to where I dragged it" | It always ran back to the bottom-right corner | Drag-to-fly + saved home spot, flies to/from lessons (§3.8e) |
 | Same feature, first version | "It keeps floating, I don't want that" | It now does a small landing and **stands** at the drop spot; it never idles floating |
+| Opened the ask box, then dragged the stickman | The box stayed where it was | The box follows the stickman every frame while open (flips below it near the top of the screen) |
+| Wish: box shouldn't hang around unused | (request) | An empty box with no typing for 9 s shrinks and flies into the stickman's head; it reaches out, then gives a little hop. Esc/click/blur close the same way. Typed text is never thrown away |
+| Automatic camera (zooms/pans to follow every step) | "I don't like this camera zooming thing" | Removed. The camera only moves on `closeup` (Claude decides) and goes back on `wide` / next scene (§3.8f) |
+| DNS demo | "Very few objects; show how it checks inside the phonebook" | DNS demo rebuilt (4 scenes, router, house analogy, recap); new `table` + `lookup`: the phonebook opens into a table, DNS points at each row, misses fade, the match turns green. Prompt v10/v11: ≥3 labelled parts per scene, concrete example, show the inside |
+| Lessons | "A little fast, the user can't keep up" | Bubbles stay up 1.1 s + 55 ms/char (was 0.65 s + 32 ms), typing 30 ms/char, 350 ms between steps, 700 ms after each title |
+| (request) "Make it cute and alive: face, squash/stretch, dust and motion effects" | | Built §3.8g: face with 9 moods, blinking, glances, foot tap while waiting, squash & stretch, anticipation, dust, run lines, speed trails, sparkles, poofs; bigger head |
+| Drag-to-fly | "Remove the flying stickman, the previous running one was better" | Reverted to session 1 behaviour: drag by the head (dangle pose), runs to the board and back to the corner; no saved home spot |
 
 To debug a user's bad run: the script is in `<userData>/cache/<newest>.json`; replay it
 with `SHOT_SCRIPT=<file with the lines> npm run shot` (no Claude call) and look at the frames.
@@ -179,9 +189,8 @@ narration. That way the animation can never show wrong values.
 ### 3.5 Stage is docked bottom-right
 Scripts use a virtual **1000 x 600** coordinate space. It's scaled (max 1.0, at most
 ~58% of screen width and ~62% of height) and docked at the bottom-right corner so the
-page being read stays visible. The main stickman stands at its **home** (the bottom-right
-corner by default, or wherever the user last dropped it, §3.8e), **flies** onto the stage
-when a lesson starts, and flies back afterwards. During a lesson a faint paper backdrop
+page being read stays visible. The main stickman stands at the bottom-right corner,
+**runs** onto the stage when a lesson starts, and runs back afterwards. During a lesson a faint paper backdrop
 is drawn behind the stage for readability on any background.
 
 ### 3.6 Look
@@ -216,7 +225,7 @@ Optimizations, all **measured** on this machine (Claude Code 2.1.332, Haiku 5.5)
 | Streaming (`--include-partial-messages` → per-line IPC → `Runner.playStream`) | Acting starts at the first line, not at the end |
 | Static system prompt (~780 tokens in v6, ~1,240 in v9; no per-request data, DEPTH goes in the user message) | Eligible for prompt caching across requests. v9 requests are ≈2.5k input tokens |
 | Local cache (`<userData>/cache`, 400 newest kept) | Repeats: ~0 s of AI time, 0 tokens |
-| "Thinking" idle while waiting (stickman flies on stage, think pose, "Hmm, let me see…") | No dead pause |
+| "Thinking" idle while waiting (stickman runs on stage, think pose, "Hmm, let me see…") | No dead pause |
 
 Real runs:
 - Factorial code (before the prompt fix): 19 lines, first line 8.2 s, $0.0012.
@@ -282,6 +291,12 @@ region (`stage.extraScreenRects`); the window takes keyboard focus while it's op
 (`focus-window` IPC).
 - **Electron 45 gotcha:** `clipboard.readText()` returns a **Promise** in this version;
   `readSelection()` in main.js awaits it (it crashed the ask box in the owner's first test).
+- The box **follows the stickman** while open (`followAsk`, a rAF loop calling
+  `placeAsk`); if there's no room above the head it sits below the feet (`.below`).
+- **Closing animation** (`closeAsk`): the box shrinks into the stickman's head
+  (`#ask.closing`, 0.38 s) while it does a `catch` pose, then a small hop. The click
+  region keeps the box→head area until the animation ends (Linux clips drawing to it).
+  An **empty** box with no typing/hover for `ASK_IDLE_MS` (9 s) closes itself.
 - Only a selection that is **new** since app start / the last question is attached
   (`lastSeenSelection`), so stale highlighted text (e.g. terminal output) isn't sent. Brain: `{ question, text? }` → `buildContext` makes kind `question`
 (no content) or uses the question as the focus for attached content; the user message
@@ -349,19 +364,66 @@ what it does, what's inside, how it works".
   clearly better lessons (clears per scene, zooms into router/server, labels jobs);
   Haiku's are usable only with the engine's auto-clear and scene memory.
 
-### 3.8e Drag to fly, home spot
-- Dragging the stickman makes it **fly** with the cursor (`app.js` pointermove): superman
-  `fly` pose when moved fast (>260 stage units/s, held 220 ms), `float` pose (hovering,
-  legs dangling, gentle bob) when slow. It keeps the grab point under the cursor.
-- Where it's dropped becomes **home**, saved in `localStorage` (`stickman.home`, screen
-  pixels). On drop it does a small landing (float up a little, settle, crouch, bounce)
-  and **stands** there, even mid-screen. Owner: it must NOT keep floating. Near the
-  bottom edge it snaps onto the edge. Test runs (`npm run shot`) never read/write it.
-- Lessons: `Runner.flyTo()` takes off, swoops in an arc and lands on the stage; at the
-  end it flies back to `runner.homeSpot()` (the saved spot, or the corner by default)
-  and lands standing.
-- `Stage.busy()` treats `float` as idle (keeps the ~20 fps idle rate).
-- Dev: `SHOT_DRAG=1 npm run shot` simulates a drag into the air, drop, DNS demo, fly home.
+### 3.8e Drag to fly: REMOVED (2026-11-28)
+Tried in session 2 (it flew with the cursor, landed where dropped, flew to lessons and
+back to that spot). The owner preferred the old behaviour, so it was reverted: dragging
+holds it by the head (`dangle`), and lessons use `walkTo(..., { run: true })` to and from
+`stage.homePoint()`. The `fly`/`float` poses stay (the `fly` action uses them).
+
+### 3.8f Close-ups, tables/lookups, pacing (prompt v10 → v11)
+- **Camera** (`stage.js`): `cam = {cx, cy, z}` applied through `s/ox/oy` (so every
+  stage↔screen conversion just works); `bs/bx/by` are the board's own placement. The
+  frame and scene titles never move; the picture uses the area below the title strip
+  (`VIEW_TOP` 70). Max zoom 1.6. `fitShot` widens the shot so solid things are never cut
+  in half (lines may be). Zoomed: everything is clipped to the board and the hit region
+  is just the board.
+- **Owner: no automatic zooming.** An auto-follow version (camera framed every step) was
+  built and rejected. Now the camera moves ONLY on `closeup target [ids=a,b] [ms]`
+  (Claude decides; prompt says at most twice per lesson) and returns on `wide`, the next
+  `title`/`clear`/`zoom`, and at the end of the lesson.
+- **`table id rows="k=v; k=v" [head="a, b"] [from=thing] [label]`** (`Table` in props.js):
+  a lookup list (phonebook, catalog, cache, dictionary). `from=book` opens it out of that
+  thing. Rows type in. **`lookup who in=table key [id] [value]`**: who walks over and
+  points at each row in turn (yellow band moves, misses turn grey), the match turns
+  green with a burst, and the answer becomes a card in their hand. `lookup in=<icon>`
+  with no table opens a one-row table from it. Rows parse `=`, `:`, `->`; split on `;`/`|`.
+- **People as icons:** `icon kind=person|kid|teacher…` becomes a real stickman (HUMAN set
+  in runner.js), the mirror of NON_HUMAN (Haiku wrote `icon kind=person` then made it think).
+- **Pacing:** see the test log row; constants `STEP_GAP`, `TITLE_PAUSE` in runner.js and
+  the timing in `do_say`. The DNS demo now runs ~110 s.
+- **Prompt v10/v11:** every scene shows ≥3 labelled parts, a concrete example (names,
+  real values), before/after, arrows labelled with verbs, answer the child's next
+  question, show what happens INSIDE (table/lookup, zoom). Simple = 28–42 lines.
+  Measured (Haiku, "how does a vaccine work", one run each): v9 25 lines / 496 output
+  tokens / $0.0004, v10 30 lines / 623 tokens / $0.0009 (first call also wrote the new
+  prompt to the cache). v11 on "how does a library computer find a book": Haiku used
+  `table from=computer` + `closeup` + `lookup` by itself.
+
+### 3.8g Alive: face, squash & stretch, effects (2026-11-28)
+Owner: "cute and alive". All in code, 0 tokens.
+- **Face** (`Stickman.drawFace`): two eyes + mouth on the side it faces (they squeeze
+  together while turning). Moods (`MOODS`): neutral (calm smile), happy (^^ + open
+  grin), surprised (big eyes, "o"), confused (raised brow, wavy mouth), curious
+  (brows up, small "o"), think (eyes up, sideways mouth), aha (wide eyes + grin),
+  ouch (> < eyes), sad (frown). `faceMood()` = the set mood, else from the pose
+  (`POSE_MOOD`: cheer→happy, think→think, shrug→confused, hit/down→ouch…).
+  `setMood(name, seconds)`; `talking` animates the mouth while a bubble types.
+- **Moods in scripts:** `say … mood=` (else guessed: ends with "!" → happy, "?" →
+  curious), `pose … mood=` (also `pose=happy` is read as a mood), `mood who mood`.
+  Engine sets them too: spawn/catch → happy, shock → surprised, lookup hit → aha,
+  fall → ouch (cleared on rise), thinking → think.
+- **Idle life:** blink every 2–6 s (sometimes double), glances around when standing
+  idle, impatient foot tap while waiting for Claude (`tapFoot`).
+- **Squash & stretch** (`squish(amount)`, a spring on `squash`, drawn as a scale
+  around the feet): anticipation `ready` pose before walking, stretch on push-off,
+  squash on arrival, jump crouch/take-off/landing, throw release, catch, cheer, shock,
+  spawn landing, getting up.
+- **Effects** (props.js): `Dust` (feet: run start/stop, jump, landing, falls),
+  `Sparkle` (cheer, `set`, lookup match, `mood aha`), `SpeedTrail` (thrown items),
+  run motion lines drawn by the stickman, `Poof` when an icon appears.
+- Head radius 8.5 → 10.5 (× SIZE) for a cuter look and a readable face (`FACE_K`).
+- Verified with frame captures (`alive` test script: every mood, jump, throw/catch,
+  shock, fall/rise, run) and all 4 demos; not yet seen by the owner.
 
 ### 3.8 Codex (not used now, kept for later)
 Measured with codex-cli 0.169.0: default `codex exec --json` → 16,449 input tokens and ~7 s,
@@ -407,8 +469,8 @@ brain/
 renderer/
   index.html        canvas + CSP + local font
   app.js            creates Stage, main stickman "me", Runner; mouse: click = ask box /
-                    stop, drag = it flies with the cursor and lands where dropped (saved
-                    home spot), hover = wave, drop file/link/text = explain it; brain
+                    stop, drag = hold it by the head and move it,
+                    hover = wave, drop file/link/text = explain it; brain
                     events → StepQueue → runner.playStream; dev hooks for `npm run shot`;
                     window.play / window.playText for DevTools
   demos.js          hand-written lessons: `dns`, `recursion` (step objects), `hunter`,
@@ -429,14 +491,14 @@ renderer/
                     hit rects, stage↔screen transform
     runner.js       Runner: plays a script; one `do_<action>` method per action; also
                     place() (auto-layout), clearBoard/revive (scene memory), settle,
-                    arrangeBox, flyTo, homeSpot/restPose
+                    arrangeBox, table/lookup, closeup/wide
     layout.js       auto-layout geometry: obstacles, nearest free spot, relations,
                     bubble spot
   assets/icons.js   4,606 Tabler icons (built by tools/build-icons.js)
 ```
 
 ### 4.1 Stickman rig (`stickman.js`)
-- Bones (×`SIZE` = 1.3): spine 30, neck 5, head radius 8.5, upper arm 16, forearm 15,
+- Bones (×`SIZE` = 1.3): spine 30, neck 5, head radius 10.5 (was 8.5; §3.8g), upper arm 16, forearm 15,
   thigh 19, shin 19 → roughly 117px tall.
 - **Angle convention:** 0 = straight down, +π/2 = forward (the facing direction), π = up.
   Elbow and knee angles are relative to the parent bone. Pose keys: `lean, tilt, aS, aE,
@@ -460,9 +522,9 @@ renderer/
 - A tiny eye dot shows which way it's looking.
 
 ### 4.2 Runner (`runner.js`)
-- `play(script)` / `playStream(queue)`: `beginLesson()` (backdrop fades in, "me" flies to
+- `play(script)` / `playStream(queue)`: `beginLesson()` (backdrop fades in, "me" runs to
   [90,540] and lands) → each step in order (`+` lines run in parallel) → `endLesson()`
-  (everything fades out, helpers despawn, "me" flies back to `homeSpot()` and stands).
+  (everything fades out, helpers despawn, "me" runs back to the corner).
 - Scenes: `clearBoard()` (used by `clear`, `zoom`, and by `title` on a used board) keeps
   cleared things in `offstage`; `thing(id)`/`actor(id)` call `revive(id)` to bring one
   back when a later line refers to it.
@@ -517,6 +579,10 @@ to the stage. The main stickman id is `"me"`. Any position can be `[x,y]` or an 
 | `title` | `text` (scene heading; starts a fresh board) |
 | `send` | `item`, `from?`, `via?` (ids, comma-separated), `to`, `text?` |
 | `zoom` | `target`, `title?` |
+| `table` | `id`, `rows` ("k=v; k=v"), `head?`, `from?`, `label?`, placing |
+| `lookup` | `who`, `in` (table, or the thing it opens from), `key`, `id?` (answer card), `value?` |
+| `closeup` / `wide` | `target`, `ids?`, `ms?` / nothing |
+| `mood` | `who`, `mood` (also `mood=` on `say`/`think`/`pose`) |
 
 See `renderer/demos.js` for two complete, tested examples.
 
@@ -553,7 +619,7 @@ See `renderer/demos.js` for two complete, tested examples.
 - **Session 2, verified with frame captures only (not yet by a human):** auto-layout on
   the cached vaccine script and a stress script; Haiku and Opus lessons (Simple and
   Deep) for "how the internet works" rendered end to end with title/send/zoom, auto-clear
-  and scene memory; all 4 demos still play; drag-to-fly via `SHOT_DRAG` (fly pose when
+  and scene memory; all 4 demos still play; drag-to-fly via `SHOT_DRAG` (later removed, §3.8e; fly pose when
   fast, float when slow, lands and stands, flies to the lesson and back to the same spot);
   default corner home still works.
 
@@ -684,7 +750,8 @@ SHOT_EXPLAIN="https://…" npm run shot   # live end-to-end test: explain a URL,
 SHOT_SCRIPT=<file> npm run shot        # replay a script file (one line per action), no Claude call
 SHOT_DEMO=hunter npm run shot          # play one demo: dns | recursion | hunter | case
 SHOT_ASK="question" npm run shot       # type a question into the ask box and submit (real tokens)
-SHOT_DRAG=1 npm run shot               # simulate a drag into the air, drop, DNS demo, fly home
+SHOT_DRAG=1 npm run shot               # simulate a drag by the head, drop, DNS demo
+SHOT_DRAG=ask npm run shot             # open the ask box, drag (box must follow), leave it to vanish
 ```
 - Test runs open a real overlay on the desktop: if someone moves the mouse over it, it
   reacts (a "mystery" drag in a capture was the owner's real mouse). Test runs never
@@ -715,6 +782,12 @@ SHOT_DRAG=1 npm run shot               # simulate a drag into the air, drop, DNS
 ---
 
 ## 8. History (newest first)
+- **2026-11-28:** Merged session 2 + the Mac collaborator's PR #1 into `main`. Ask box
+  follows the stickman and vanishes into it when unused. Camera built, then made
+  Claude-only (`closeup`/`wide`) on owner feedback. `table`/`lookup`, richer DNS demo,
+  prompt v10→v11, slower pacing. Drag-to-fly reverted to running (owner preferred it).
+  Then "alive" (§3.8g): face and moods, blinking, squash & stretch, dust, sparkles,
+  speed trails; prompt v12 (mood).
 - **2026-11-27 (session 2, evening):** Owner: "if I move the stickman it should fly; after
   a lesson it should fly back to where I dragged it, not the bottom". Built §3.8e and a
   proper superman `fly` pose (old one had arms straight up, legs hanging). Owner then:
