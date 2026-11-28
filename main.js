@@ -2,7 +2,7 @@
 // screen. Only the parts the stickman is using accept mouse clicks; everything
 // else passes through to the apps underneath. Also hosts the "brain" that
 // turns what you're reading into a lesson script via Claude Code.
-const { app, BrowserWindow, ipcMain, screen, Menu, globalShortcut, clipboard, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, screen, Menu, Tray, nativeImage, globalShortcut, clipboard, dialog } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { Brain } = require('./brain');
@@ -44,6 +44,9 @@ function createWindow() {
     skipTaskbar: true,
     alwaysOnTop: true,
     backgroundColor: '#00000000',
+    // macOS: deliver the click even when the overlay isn't the key window,
+    // instead of eating it to activate the window (felt like a dead tap).
+    acceptFirstMouse: true,
     show: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -142,6 +145,7 @@ async function readSelection() {
 // The last thing explained, so "Go deeper" can explain it again in depth.
 let lastInput = null;
 function explain(input, { depth } = {}) {
+  showStickman(); // never spend tokens on a lesson nobody can see
   lastInput = input;
   brain.explain(input, { tier: settings.tier, depth: depth || settings.depth });
 }
@@ -167,7 +171,12 @@ ipcMain.on('focus-window', () => {
   if (process.platform === 'darwin') app.focus({ steal: true });
   win.focus();
 });
-ipcMain.on('blur-window', () => win?.blur());
+// macOS: never call win.blur(). Electron implements it as orderOut + orderBack,
+// which pulls the overlay out of a full-screen Space and leaves the app active
+// with no key window; the next tap on the stickman then does nothing until you
+// switch apps and back. Keeping the window key is harmless: everything outside
+// the stickman is click-through, so clicking your app gives it focus back.
+ipcMain.on('blur-window', () => { if (!IS_MAC) win?.blur(); });
 // Icons/actions Claude asked for that the engine doesn't have: tells us what to add next.
 ipcMain.on('missing', (_e, m) => {
   const entry = { at: new Date().toISOString(), type: String(m?.type).slice(0, 20), name: String(m?.name).slice(0, 60) };
@@ -184,12 +193,13 @@ async function pickFile() {
   if (!r.canceled && r.filePaths[0]) explain({ file: r.filePaths[0] });
 }
 
-ipcMain.on('show-menu', () => {
-  const send = (cmd) => () => win.webContents.send('command', cmd);
+// One menu template shared by the right-click popup and the macOS menu bar icon.
+function buildMenuTemplate() {
+  const send = (cmd) => () => { if (cmd !== 'stop') showStickman(); win.webContents.send('command', cmd); };
   const setTier = (tier) => () => { settings.tier = tier; saveSettings(); };
   const setDepth = (depth) => () => { settings.depth = depth; saveSettings(); };
   const setSpeed = (s) => () => { settings.speed = s; saveSettings(); win.webContents.send('command', `speed:${s}`); };
-  Menu.buildFromTemplate([
+  return [
     { label: 'Ask a question…', accelerator: 'CommandOrControl+Alt+Space', click: send('ask') },
     { label: IS_LINUX ? 'Explain selected text' : 'Explain copied text', click: async () => explain({ text: await readSelection() }) },
     { label: 'Explain a file (PDF, code, text)…', click: pickFile },
@@ -213,8 +223,48 @@ ipcMain.on('show-menu', () => {
     { label: 'Forget saved explanations', click: () => brain.clearCache() },
     { type: 'separator' },
     { label: 'Quit stickman', click: () => app.quit() },
-  ]).popup({ window: win });
+  ];
+}
+
+ipcMain.on('show-menu', () => {
+  Menu.buildFromTemplate(buildMenuTemplate()).popup({ window: win });
 });
+
+// macOS menu bar icon. The Dock icon is hidden, so this is the app's only menu
+// besides right-clicking the stickman. Module-level so it isn't garbage collected.
+let tray = null;
+function createTray() {
+  const img = nativeImage.createFromPath(path.join(__dirname, 'assets', 'trayTemplate.png'));
+  img.setTemplateImage(true);
+  tray = new Tray(img);
+  tray.setToolTip('Stickman Tutor');
+  const pop = () => {
+    // Built fresh on every click so radio states and "Go deeper" are current.
+    const visible = !!win && !win.isDestroyed() && win.isVisible();
+    tray.popUpContextMenu(Menu.buildFromTemplate([
+      { label: visible ? 'Hide stickman' : 'Show stickman', click: toggleStickman },
+      { type: 'separator' },
+      ...buildMenuTemplate(),
+    ]));
+  };
+  tray.on('click', pop);
+  tray.on('right-click', pop);
+}
+function toggleStickman() {
+  if (!win || win.isDestroyed()) return;
+  if (win.isVisible()) {
+    win.webContents.send('command', 'stop'); // end any lesson first
+    win.hide();
+  } else showStickman();
+}
+// Shows the overlay if the menu bar item hid it (macOS only; no-op when visible).
+function showStickman() {
+  if (!IS_MAC || !win || win.isDestroyed() || win.isVisible()) return;
+  // Re-apply the full-screen-Space setup (same order as createWindow).
+  win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  win.setAlwaysOnTop(true, 'screen-saver');
+  win.showInactive();
+}
 
 // --- Screenshot mode (for development) ----------------------------------------
 // `npm run shot` plays the demo and saves frames so the animation can be checked
@@ -252,11 +302,12 @@ app.whenReady().then(() => {
   // Small delay: transparency on Linux sometimes fails if the window is
   // created before the compositor connection is fully set up.
   setTimeout(createWindow, IS_LINUX ? 300 : 0);
+  if (IS_MAC && !SHOT_MODE) createTray();
   globalShortcut.register('CommandOrControl+Alt+Q', () => app.quit());
   // Explain the current selection without clicking the stickman.
   globalShortcut.register('CommandOrControl+Alt+E', async () => explain({ text: await readSelection() }));
   // Open the ask box from anywhere.
-  globalShortcut.register('CommandOrControl+Alt+Space', () => win?.webContents.send('command', 'ask'));
+  globalShortcut.register('CommandOrControl+Alt+Space', () => { showStickman(); win?.webContents.send('command', 'ask'); });
 });
 
 app.on('will-quit', () => {

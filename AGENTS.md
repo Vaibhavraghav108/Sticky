@@ -26,13 +26,13 @@ dust (§3.8g). Drop a file/link on it to explain that. Prompt **v12**: fuller sc
 (≥3 labelled parts each), `table`/`lookup` to show what happens inside, `closeup`
 only when Claude asks for it, slower pacing (§3.8f).
 
-**Git:** https://github.com/Vaibhavraghav108/Sticky. **`main` now has everything**
-(merged 2026-11-28): session 2 (auto-layout, lessons, Deep, Opus, drag-to-fly) and PR #1
-from the Mac collaborator (overlay stays visible over full-screen apps on macOS; Dock
-icon hidden; window refits on `display-metrics-changed`). After the merge, Linux was
-re-checked with frame captures (DNS demo + `SHOT_DRAG`); **session 2 has not been run on
-a Mac yet**. Commit and push only when the owner asks. `myenv/`, `node_modules/` and
-`shots/` are git-ignored; run `npm install` after cloning (no new deps in session 2).
+**Git:** https://github.com/Vaibhavraghav108/Sticky. `main` has session 2, the Mac PRs
+#1–#3 (full-screen overlay, re-tap fix, menu bar icon). **Session 3** (ask box follow and
+vanish, `table`/`lookup`, `closeup`, moods/face/squash/effects, prompt v12, slower
+pacing, drag-to-fly removed) is on branch **`session-3-alive-lessons`**, pushed, with the
+latest `main` merged in. **Not merged into `main` yet**: merge when the owner says (dev
+rule 4). `myenv/`, `node_modules/` and `shots/` are git-ignored; run `npm install` after
+cloning (no new npm deps in session 3).
 
 **Next steps:**
 1. **Owner to try session 2 on the real desktop** (`npm start`), and the Mac collaborator
@@ -70,6 +70,7 @@ follow, with an option to go deeper. Cares about safe commands (flagged an unche
 | Asked to compare Haiku vs Opus on "how the internet works in detail" | Wants lessons a 10-year-old understands, plus a deeper mode explaining every part | Opus tier, Simple/Deep, title/send/zoom verbs, scene memory, prompt v9 (§3.8d) |
 | "If I move the stickman it should fly; after a lesson it should come back to where I dragged it" | It always ran back to the bottom-right corner | Drag-to-fly + saved home spot, flies to/from lessons (§3.8e) |
 | Same feature, first version | "It keeps floating, I don't want that" | It now does a small landing and **stands** at the drop spot; it never idles floating |
+| macOS, over a full-screen app: tap stickman, close the box, tap again | Second tap lagged and the box didn't open until switching apps and back | `win.blur()` on macOS is orderOut + orderBack, which kicked the overlay out of the full-screen Space state and left the app active with no key window. `blur-window` is now a no-op on macOS, and the window uses `acceptFirstMouse: true`. Fix written 2026-11-28, waiting for a retest on the Mac |
 | Opened the ask box, then dragged the stickman | The box stayed where it was | The box follows the stickman every frame while open (flips below it near the top of the screen) |
 | Wish: box shouldn't hang around unused | (request) | An empty box with no typing for 9 s shrinks and flies into the stickman's head; it reaches out, then gives a little hop. Esc/click/blur close the same way. Typed text is never thrown away |
 | Automatic camera (zooms/pans to follow every step) | "I don't like this camera zooming thing" | Removed. The camera only moves on `closeup` (Claude decides) and goes back on `wide` / next scene (§3.8f) |
@@ -91,7 +92,7 @@ answer. **Reading explanations is tiring; people understand faster by seeing.**
 
 So the idea is a **small stickman, drawn with thin lines, that always floats on top of the
 desktop.** You tap it, it takes what you're looking at (screenshot, page URL, selected
-text or code), sends it to an AI (originally **Claude Code or Codex**; now **Claude only**, see rule 5),
+text or code), sends it to an AI (originally **Claude Code or Codex**; now **Claude CLI only**, see product rule 5),
 and the AI decides how the stickman should **act the concept out**.
 
 **Goal: a product people can buy.** Any user should be able to point it at a PDF page,
@@ -112,6 +113,12 @@ How the stickman acts things out:
 
 ### Hard requirements and preferences (do not drift from these)
 
+These come in two groups. **Product rules** say how the app itself behaves for its users.
+**Dev rules** say how agents and humans work on this repo. Don't mix them up: a product rule
+never limits which tools or AI agents build the app.
+
+#### Product rules (the app at runtime)
+
 1. **No generated video.** Animation is live, on an overlay over the desktop.
 2. **Visual first, minimal reading.** Speech bubbles stay short (one sentence). Never
    fall back to paragraphs of text.
@@ -122,14 +129,26 @@ How the stickman acts things out:
    stick figure that's alive on a computer). **But the character must be original.**
    Do not copy Becker's characters, colours, look or scenes. We build in the genre and
    don't recreate his work.
-5. **Claude only for now.** The owner decided (2026-11-27) to use Claude (through the
-   user's installed Claude Code) and leave Codex out; it may be added later if
-   required. Measurements of Codex are kept in §3.8 for that decision.
-6. The owner doesn't want to hand-animate. All animation is **procedural in code**;
-   agents tune it from feedback ("walk is too slow", "throw should be snappier").
-7. `myenv/` is a **Python** venv in the repo root (git-ignored). Keep Python tooling
+5. **The app runs on the Claude CLI only.** The app sends its prompts (the system prompt
+   plus the user's question and page/selection content) only to the user's installed
+   Claude Code CLI (`claude -p`, see `brain/claude.js`). No Codex or other provider inside
+   the app for now (owner decision, 2026-11-27); one may be added later if required.
+   Measurements of Codex are kept in §3.8 for that decision. This rule is about the app
+   only: it says nothing about which agents develop the code.
+6. All animation is **procedural in code**; the owner doesn't want to hand-animate.
+
+#### Dev rules (working on this repo)
+
+1. **Any AI agent may work on the code** (Claude Code, Codex, others). Product rule 5
+   doesn't apply to development.
+2. Agents tune animation from feedback ("walk is too slow", "throw should be snappier"),
+   in code, never by hand-made keyframes (product rule 6).
+3. `myenv/` is a **Python** venv in the repo root (git-ignored). Keep Python tooling
    (e.g. the future code tracer) inside it. Node deps stay local in `node_modules/`.
    System-wide installs (e.g. Rust via rustup, Tauri CLI) are allowed.
+4. Work on a branch, never straight on `main`. In PM mode (the `project-manager` skill) every
+   reviewed change gets a detailed commit with `Thread:`/`Dev:` trailers and each task gets a
+   PR; outside PM mode, commit and push only when the owner asks. Merge only when the owner says so.
 
 ---
 
@@ -624,6 +643,9 @@ See `renderer/demos.js` for two complete, tested examples.
   default corner home still works.
 
 ### Not yet verified
+- **macOS menu bar icon** (added 2026-11-28): app starts with no errors, but nobody has
+  seen or clicked the icon yet. Check: icon tints in light/dark menu bar, menu opens with
+  current radio states, Hide/Show (also over a full-screen app), tap still works after Show.
 - **Everything from session 2 by a human on the real desktop**: menu items (Simple/Deep,
   Go deeper, Best), real mouse dragging, the saved home after restarting the app.
 - **Tapping the stickman to explain the current selection** and **drag-and-drop onto it**,
@@ -776,6 +798,14 @@ SHOT_DRAG=ask npm run shot             # open the ask box, drag (box must follow
   harmless on macOS. If they cause trouble, add a separate `start:mac` script without them.
 - The overlay has no Dock icon (`app.dock.hide()`); that is what lets it join other
   apps' full-screen Spaces. Quit via the right-click menu or Cmd+Option+Q.
+- **Menu bar icon** (`createTray()` in `main.js`, macOS only, not in shot mode): a template
+  image (`assets/trayTemplate*.png`, made by `node tools/build-tray-icon.js`), so macOS tints
+  it. Click opens the same menu as right-click (both use `buildMenuTemplate()`, built fresh
+  each time), plus **Hide / Show stickman** at the top. Hiding stops any lesson; any action
+  (menu item, ask/explain shortcut) shows the stickman again first (`showStickman()`), so
+  tokens are never spent on a hidden lesson.
+- Never call `win.blur()` on macOS (it is orderOut + orderBack and breaks the next tap over
+  full-screen apps). Clicking another app hands focus back on its own.
 - Screen recording permission is needed later for screenshots (System Settings →
   Privacy & Security → Screen Recording).
 
