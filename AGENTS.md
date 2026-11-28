@@ -28,11 +28,11 @@ data (§3.8h); `group`/`attack`/`act` for crowds, battles, work and daily life (
 `closeup` only when Claude asks (§3.8f); slower pacing.
 
 **Git:** https://github.com/Vaibhavraghav108/Sticky. `main` = end of session 3 (session 2,
-Mac PRs #1–#3, session 3). **Session 4 is on branch `session-4-motion-polish` and is NOT
-committed yet** (all of §3.8h–§3.8k: motion polish, eyes follow mouse, data pictures,
-show-every-sentence, groups/attack/act, layout title strip, frame-loop backup, prompt
-v13→v16). First thing next session: commit + push it when the owner says so (dev rule 4:
-branch, merge only when the owner says). `myenv/`, `node_modules/`, `shots/` are
+Mac PRs #1–#3, session 3). **Session 4 is committed and pushed on branch
+`session-4-motion-polish`, not merged into `main` yet** (all of §3.8h–§3.8k: motion
+polish, eyes follow mouse, data pictures, show-every-sentence, groups/attack/act, layout
+title strip, frame-loop backup, prompt v13→v16). Merge only when the owner says (dev
+rule 4). `myenv/`, `node_modules/`, `shots/` are
 git-ignored; `npm install` after cloning (no new npm deps in sessions 3–4).
 
 **Decision of session 4 (do not re-litigate):** keep our engine (Claude writes short
@@ -43,8 +43,7 @@ building blocks, never per-topic code (owner asked twice; verified no topic-spec
 code in the engine). Growth from now on should be **data**, plus a small escape hatch.
 
 **Next steps (agreed order):**
-1. **Commit + push session 4** (branch `session-4-motion-polish`), then the owner tries it
-   with `npm start`: "how did the American Civil War happen", "how does a transformer
+1. **Owner tries session 4** with `npm start` (then merge into `main` when they say): "how did the American Civil War happen", "how does a transformer
    work", the DNS demo, mouse-following eyes. Nothing from sessions 3–4 has been used by
    a human yet (frame captures only); never run on a Mac.
 2. **Recipes** (data, not code): named combinations of existing actions, e.g. `battle`
@@ -994,7 +993,7 @@ SHOT_DRAG=ask npm run shot             # open the ask box, drag (box must follow
   secondary motion, pointing wind-up, 8 gestures; eyes follow the mouse; data pictures
   (row/links/bars/grid/vector) after the transformer test; show-every-sentence (v15,
   §3.8i); groups/attack/act after the Civil War test (v16, §3.8j); experiment engine vs
-  raw JS → keep the engine, grow via data + escape hatch (§3.8k). Not committed yet.
+  raw JS → keep the engine, grow via data + escape hatch (§3.8k). Pushed on the branch.
 - **2026-11-27 (session 2, evening):** Owner: "if I move the stickman it should fly; after
   a lesson it should fly back to where I dragged it, not the bottom". Built §3.8e and a
   proper superman `fly` pose (old one had arms straight up, legs hanging). Owner then:
