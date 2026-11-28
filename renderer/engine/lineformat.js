@@ -17,6 +17,7 @@ const POSITIONAL = {
   drop: ['who', 'into'], throw: ['who', 'to'], shoot: ['who', 'at'], fall: ['who'], rise: ['who'], shock: ['who'],
   highlight: ['target'], circle: ['target'], cross: ['target'], measure: ['from', 'to'], arrow: ['from', 'to'],
   wait: ['ms'], shake: ['ms'], draw: ['id'], title: ['text'], send: ['item', 'to'], zoom: ['target'],
+  table: ['id', 'rows'], lookup: ['who', 'in', 'key'], closeup: ['target'], mood: ['who', 'mood'],
 };
 const TAKES_MS = new Set(['fly', 'move', 'wait', 'shake', 'pose', 'say', 'think']);
 
