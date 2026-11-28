@@ -44,6 +44,9 @@ function createWindow() {
     skipTaskbar: true,
     alwaysOnTop: true,
     backgroundColor: '#00000000',
+    // macOS: deliver the click even when the overlay isn't the key window,
+    // instead of eating it to activate the window (felt like a dead tap).
+    acceptFirstMouse: true,
     show: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -167,7 +170,12 @@ ipcMain.on('focus-window', () => {
   if (process.platform === 'darwin') app.focus({ steal: true });
   win.focus();
 });
-ipcMain.on('blur-window', () => win?.blur());
+// macOS: never call win.blur(). Electron implements it as orderOut + orderBack,
+// which pulls the overlay out of a full-screen Space and leaves the app active
+// with no key window; the next tap on the stickman then does nothing until you
+// switch apps and back. Keeping the window key is harmless: everything outside
+// the stickman is click-through, so clicking your app gives it focus back.
+ipcMain.on('blur-window', () => { if (!IS_MAC) win?.blur(); });
 // Icons/actions Claude asked for that the engine doesn't have: tells us what to add next.
 ipcMain.on('missing', (_e, m) => {
   const entry = { at: new Date().toISOString(), type: String(m?.type).slice(0, 20), name: String(m?.name).slice(0, 60) };
