@@ -68,7 +68,7 @@ function createWindow() {
   setHitRects([]);
   if (!IS_LINUX) win.setIgnoreMouseEvents(true, { forward: true });
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'), {
-    query: { shot: SHOT_MODE ? '1' : '0', speed: String(settings.speed), ...(process.env.SHOT_EXPLAIN ? { explain: '1' } : {}), ...(process.env.SHOT_DEMO ? { demo: process.env.SHOT_DEMO } : {}), ...(process.env.SHOT_DRAG ? { drag: '1' } : {}), ...(process.env.SHOT_ASK ? { ask: process.env.SHOT_ASK } : {}), ...(process.env.SHOT_SCRIPT ? { script: fs.readFileSync(process.env.SHOT_SCRIPT, 'utf8') } : {}) },
+    query: { shot: SHOT_MODE ? '1' : '0', ...(process.env.STICKY_DEBUG ? { debug: '1' } : {}), speed: String(settings.speed), ...(process.env.SHOT_EXPLAIN ? { explain: '1' } : {}), ...(process.env.SHOT_DEMO ? { demo: process.env.SHOT_DEMO } : {}), ...(process.env.SHOT_DRAG ? { drag: '1' } : {}), ...(process.env.SHOT_ASK ? { ask: process.env.SHOT_ASK } : {}), ...(process.env.SHOT_SCRIPT ? { script: fs.readFileSync(process.env.SHOT_SCRIPT, 'utf8') } : {}) },
   });
   win.once('ready-to-show', () => win.showInactive());
 
@@ -233,6 +233,8 @@ function runJxa(args, timeout = 1500) {
 
 const macTrusted = () => IS_MAC && systemPreferences.isTrustedAccessibilityClient(false);
 
+// Debug trace for macOS selection reading (and tools/test-mac-selection.js): STICKY_DEBUG=1.
+const dbg = (...a) => { if (process.env.STICKY_DEBUG) console.log('[sel]', ...a); };
 let hoverPid = 0; // last frontmost app that was not us
 let hoverBusy = false;
 async function rememberFrontApp() {
@@ -240,6 +242,7 @@ async function rememberFrontApp() {
   hoverBusy = true;
   const r = await runJxa(['front']);
   hoverBusy = false;
+  dbg('hover front', JSON.stringify(r));
   if (r?.pid && r.pid !== process.pid) hoverPid = r.pid;
 }
 
@@ -296,6 +299,7 @@ async function copyFallback(pid) {
 let macSel = { text: '', at: 0 };
 async function readMacSelection() {
   const r = await runJxa(['ax', process.pid, hoverPid]);
+  dbg('ax', JSON.stringify({ hoverPid, ...r, text: r?.text?.slice(0, 40) }));
   if (!r?.trusted) return '';
   if (r.text) return norm(r.text);
   if (r.supported || !r.pid) return ''; // a real text control with nothing selected
@@ -333,6 +337,7 @@ async function pickText({ includeSeen = false } = {}) {
       }
     }
   }
+  dbg('pick', JSON.stringify({ cands, known, seen }));
   cands.sort((a, b) => b.at - a.at);
   const best = cands[0];
   return { text: best?.text || '', source: best?.source || 'copied', needsAccess };
