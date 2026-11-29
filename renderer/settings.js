@@ -28,7 +28,7 @@ const IDLES = [
 
 // "Just for fun" (all local, 0 tokens): ours colour, friends, and the extras' switches.
 const COLOURS = ['#1f2328', '#2f6fdb', '#e0662a', '#1f9d55', '#b23ad6', '#c62f4a', '#0e8a8a', '#d6336c'];
-const FRIENDS = [0, 1, 2, 3, 5].map((n) => ({ id: n, name: n ? String(n) : 'None' }));
+const FRIENDS = [0, 1, 2].map((n) => ({ id: n, name: n ? String(n) : 'None' }));
 const FUN_SWITCHES = [
   ['duos', 'Two-player moves', 'friends high-five, hug, duel…'],
   ['mouse', 'Plays with the mouse', 'a fast mouse knocks it over; it spars with a slow one'],

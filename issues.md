@@ -29,7 +29,7 @@ notice), **low** (cosmetic or rare).
 | I-22 | throw | low | A slow drop still leaves the stickman standing in mid-air where it was dropped (old behaviour); only a fast throw falls to the floor. | 2026-11-30, session 10 | Owner to decide: fall to the floor on every drop, or keep placing it anywhere. |
 | I-23 | climb / macOS | medium | Window climbing (macOS) is written but never run on a Mac: the JXA window list (CGWindowListCopyWindowInfo via ObjC bridge), coordinates and the osascript CPU cost are unverified. | 2026-11-30, session 10 | Tested on Linux with pretend windows only (SHOT_WINDOWS). Mac friend to try; if the JXA bridge fails, nothing happens (no windows → no climbing). |
 | I-24 | music | low | Dancing to music works on Linux only (parec monitor). macOS needs system-audio capture (Screen Recording permission): not done; the switch is hidden on macOS. | 2026-11-30, session 10 | |
-| I-25 | friends / CPU | low | Friends keep the stage animating: CPU 7.2% → 8.8% (2 friends) → 12.3% (5), one core. Linux: their boxes join the click region, so clicks right on them don't reach the app underneath. | 2026-11-30, session 10 | Default is 0 friends. |
+| I-25 | friends / CPU | low | Friends keep the stage animating: CPU 7.2% → 8.8% (2 friends), one core (5 friends was 12.3%: the maximum is now 2). Linux: their boxes join the click region, so clicks right on them don't reach the app underneath. | 2026-11-30, session 10 | Default is 0 friends. |
 
 ## Fixed
 

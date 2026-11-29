@@ -15,7 +15,7 @@
 import { Sparkle, Poof } from './engine/props.js';
 import { sketchPath, drawPaths, drawText, ACCENTS, INK } from './engine/sketch.js';
 import { ease } from './engine/clock.js';
-import { loadMoves, pickMove, playMove, findMove } from './engine/moves.js';
+import { loadMoves, pickMove, playMove, findMove, pickKind } from './engine/moves.js';
 import { Stickman } from './engine/stickman.js';
 import { Dust } from './engine/props.js';
 import { sound } from './sounds.js';
@@ -218,7 +218,7 @@ export class Idle {
 
   // Play one act. Returns when it finishes or is interrupted.
   async run(name) {
-    const act = this[`act_${name}`];
+    const act = name.startsWith('kind:') ? (tok) => this.act_kind(name.slice(5), tok) : this[`act_${name}`];
     if (!act || this.acting) return;
     const tok = ++this.tok;
     this.acting = name;
@@ -320,11 +320,14 @@ export class Idle {
   // --- ready-made moves -----------------------------------------------------------------------
   // A small one (a gesture or a feeling) after ~20 s; later anything: dances, acrobatics, sport,
   // daily life, a bit of shadow boxing. Calm mode and late nights: no big acrobatics or dances.
-  async playReady(weights, tok) {
+  async playReady(weights, tok, kinds = null) {
     await this.step(loadMoves(), tok);
     this.recent ||= [];
     let m = null;
-    for (let i = 0; i < 6 && (!m || this.recent.includes(m.n)); i++) m = pickMove(weights, { maxSeconds: 8 });
+    // Sometimes one with a prop (sword, ball, laser, bow, rope…): they're the most fun to watch,
+    // and among 1,400 dances they'd hardly ever come up by chance.
+    const pickOne = () => (kinds && Math.random() < 0.4 ? pickKind(kinds[Math.floor(Math.random() * kinds.length)], { exclude: this.recent }) : pickMove(weights, { maxSeconds: 8 }));
+    for (let i = 0; i < 6 && (!m || this.recent.includes(m.n)); i++) m = pickOne();
     if (!m) return;
     this.recent = [m.n, ...this.recent].slice(0, 40);
     // Face the screen, not the edge: lying-down and acrobatic moves reach out in front.
@@ -336,7 +339,8 @@ export class Idle {
   act_gesture(tok) { return this.playReady({ gesture: 3, emotion: 2 }, tok); }
   act_move(tok) {
     const quiet = this.mode === 'calm' || this.night;
-    return this.playReady({ dance: quiet ? 0.5 : 2.5, acrobatic: quiet ? 0.3 : 1.5, sport: 1, daily: 2, gesture: 1.5, emotion: 1.5, fight: quiet ? 0 : 0.5 }, tok);
+    return this.playReady({ dance: quiet ? 0.5 : 2.5, acrobatic: quiet ? 0.3 : 1.5, sport: 1, daily: 2, gesture: 1.5, emotion: 1.5, fight: quiet ? 0 : 0.5 }, tok,
+      quiet ? ['ball', 'sports'] : ['sword', 'ball', 'laser', 'archery', 'sports', 'martial']);
   }
 
   // --- special tricks (setting `tricks`, ideas from Mascotte Stickman) ------------------------
@@ -414,6 +418,28 @@ export class Idle {
     for (const [c] of clones) stage.actors.delete(c.id);
     sound('poof');
     me.squish(0.3);
+  }
+
+  // Right-click → "Show me something fun" → a category: three moves of it in a row.
+  showKind(kind) {
+    this.interrupt();
+    return this.run(`kind:${kind}`);
+  }
+
+  async act_kind(kind, tok) {
+    const me = this.me;
+    await this.step(loadMoves(), tok);
+    me.face(me.x - 10);
+    const done = [];
+    for (let i = 0; i < 3; i++) {
+      const m = pickKind(kind, { exclude: done });
+      if (!m) break;
+      done.push(m.n);
+      sound(m.o === 'rayon' || m.o === 'boule' ? 'zap' : m.f === 'fight' || m.o === 'epee' ? 'swish' : 'pop');
+      await this.step(playMove(me, m, { loops: Math.min(m.t || 1, Math.max(1, Math.round(3 / m.d))) }), tok);
+      await this.wait(250, tok);
+    }
+    await this.goHome(tok);
   }
 
   // --- climbing windows (macOS) -------------------------------------------------------------

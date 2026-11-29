@@ -34,7 +34,7 @@ let pageMode = null; // browser extension link (§3.8o): { token, brain, ready }
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
 // pictures: colour cartoon pictures (beta, off by default: the owner preferred line icons).
 // Fun extras (session 10, all local, 0 tokens; renderer/friends.js, tricks.js, scenery.js…):
-// color = ours, friends 0-5, duos, mouse = plays with the cursor, tricks, scenery, sounds (off),
+// color = ours, friends 0-2, duos, mouse = plays with the cursor, tricks, scenery, sounds (off),
 // music = dances to music (off), climb = climbs windows (macOS only).
 let settings = { tier: 'fast', depth: 'simple', speed: 1, pictures: false, idle: 'lively',
   color: '#1f2328', friends: 0, duos: true, mouse: true, tricks: true, scenery: true, sounds: false, music: false, climb: true };
@@ -117,7 +117,7 @@ const SETTING_OK = {
   pictures: (v) => typeof v === 'boolean',
   idle: (v) => ['lively', 'calm', 'still'].includes(v), // idle life (renderer/idle.js)
   color: (v) => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v),
-  friends: (v) => Number.isInteger(v) && v >= 0 && v <= 5,
+  friends: (v) => Number.isInteger(v) && v >= 0 && v <= 2,
   duos: (v) => typeof v === 'boolean', mouse: (v) => typeof v === 'boolean', tricks: (v) => typeof v === 'boolean',
   scenery: (v) => typeof v === 'boolean', sounds: (v) => typeof v === 'boolean', music: (v) => typeof v === 'boolean',
   climb: (v) => typeof v === 'boolean',
@@ -170,6 +170,7 @@ function usageSummary() {
 }
 function loadSettings() {
   try { settings = { ...settings, ...JSON.parse(fs.readFileSync(settingsFile(), 'utf8')) }; } catch {}
+  if (!SETTING_OK.friends(settings.friends)) settings.friends = Math.max(0, Math.min(2, Math.round(Number(settings.friends) || 0)));
 }
 function saveSettings() {
   // Test runs (npm run shot) never change the user's saved settings: a capture's lesson bar
@@ -216,7 +217,7 @@ function createWindow() {
   setHitRects([]);
   if (!IS_LINUX) win.setIgnoreMouseEvents(true, { forward: true });
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'), {
-    query: { shot: SHOT_MODE ? '1' : '0', ...(process.env.STICKY_DEBUG ? { debug: '1' } : {}), speed: String(settings.speed), pictures: settings.pictures || process.env.SHOT_PICTURES ? '1' : '0', idle: SHOT_MODE ? (process.env.SHOT_IDLE_MODE || 'still') : (settings.idle || 'lively'), ...(process.env.SHOT_IDLE ? { idleshow: '1' } : {}), fun: JSON.stringify(Object.fromEntries(FUN_KEYS.map((k) => [k, process.env.SHOT_FUN && k in JSON.parse(process.env.SHOT_FUN) ? JSON.parse(process.env.SHOT_FUN)[k] : settings[k]]))), ...(process.env.SHOT_MOVES ? { moves: process.env.SHOT_MOVES } : {}), ...(process.env.SHOT_MOUSE ? { mouse: '1' } : {}), ...(process.env.SHOT_MUSIC ? { music: '1' } : {}), ...(process.env.SHOT_WINDOWS ? { windows: process.env.SHOT_WINDOWS } : {}), ...(process.env.SHOT_TRICKS ? { tricks: process.env.SHOT_TRICKS } : {}), ...(process.env.SHOT_HOUR ? { hour: process.env.SHOT_HOUR } : {}), ...(process.env.SHOT_SETTINGS ? { settings: process.env.SHOT_SETTINGS } : {}), ...(process.env.SHOT_LESSONS ? { lessons: process.env.SHOT_LESSONS } : {}), recipes: readRecipes(), ...(process.env.SHOT_EXPLAIN ? { explain: '1' } : {}), ...(process.env.SHOT_DEMO ? { demo: process.env.SHOT_DEMO } : {}), ...(process.env.SHOT_DRAG ? { drag: process.env.SHOT_DRAG } : {}), ...(process.env.SHOT_EYES ? { eyes: '1' } : {}), ...(process.env.SHOT_ASK ? { ask: process.env.SHOT_ASK } : {}), ...(process.env.SHOT_SCRIPT ? { script: fs.readFileSync(process.env.SHOT_SCRIPT, 'utf8') } : {}) },
+    query: { shot: SHOT_MODE ? '1' : '0', ...(process.env.STICKY_DEBUG ? { debug: '1' } : {}), speed: String(settings.speed), pictures: settings.pictures || process.env.SHOT_PICTURES ? '1' : '0', idle: SHOT_MODE ? (process.env.SHOT_IDLE_MODE || 'still') : (settings.idle || 'lively'), ...(process.env.SHOT_IDLE ? { idleshow: '1' } : {}), fun: JSON.stringify(Object.fromEntries(FUN_KEYS.map((k) => [k, process.env.SHOT_FUN && k in JSON.parse(process.env.SHOT_FUN) ? JSON.parse(process.env.SHOT_FUN)[k] : settings[k]]))), ...(process.env.SHOT_MOVES ? { moves: process.env.SHOT_MOVES } : {}), ...(process.env.SHOT_MOUSE ? { mouse: '1' } : {}), ...(process.env.SHOT_MUSIC ? { music: '1' } : {}), ...(process.env.SHOT_KINDS ? { kinds: process.env.SHOT_KINDS } : {}), ...(process.env.SHOT_WINDOWS ? { windows: process.env.SHOT_WINDOWS } : {}), ...(process.env.SHOT_TRICKS ? { tricks: process.env.SHOT_TRICKS } : {}), ...(process.env.SHOT_HOUR ? { hour: process.env.SHOT_HOUR } : {}), ...(process.env.SHOT_SETTINGS ? { settings: process.env.SHOT_SETTINGS } : {}), ...(process.env.SHOT_LESSONS ? { lessons: process.env.SHOT_LESSONS } : {}), recipes: readRecipes(), ...(process.env.SHOT_EXPLAIN ? { explain: '1' } : {}), ...(process.env.SHOT_DEMO ? { demo: process.env.SHOT_DEMO } : {}), ...(process.env.SHOT_DRAG ? { drag: process.env.SHOT_DRAG } : {}), ...(process.env.SHOT_EYES ? { eyes: '1' } : {}), ...(process.env.SHOT_ASK ? { ask: process.env.SHOT_ASK } : {}), ...(process.env.SHOT_SCRIPT ? { script: fs.readFileSync(process.env.SHOT_SCRIPT, 'utf8') } : {}) },
   });
   win.once('ready-to-show', () => win.showInactive());
   startCursorWatch();
@@ -720,6 +721,10 @@ function buildMenuTemplate() {
     ...(lessonState.playing ? [{ label: 'Stop lesson', click: send('stop') }] :
       lessonState.replay ? [{ label: 'Replay last lesson', click: send('replay') }] : []),
     { label: 'My lessons…', click: send('lessons') },
+    { label: 'Show me something fun', submenu: [
+      ['Sword fight', 'sword'], ['Ball games', 'ball'], ['Laser and energy', 'laser'], ['Bow and arrow', 'archery'],
+      ['Sports', 'sports'], ['Martial arts', 'martial'], ['Acrobatics', 'acrobatics'], ['Dance', 'dance'], ['Surprise me', 'surprise'],
+    ].map(([label, k]) => ({ label, enabled: !lessonState.playing, click: send(`fun:${k}`) })) },
     { label: 'Try a demo', submenu: [
       { label: 'How DNS works', click: send('demo:dns') },
       { label: 'Recursion (factorial)', click: send('demo:recursion') },
