@@ -82,3 +82,11 @@
   text-decoration: underline; text-decoration-style: wavy; text-underline-offset: 3px; padding: 0;
 }
 #settings .done { font-size: 15px; color: #1a7f37; }
+
+/* "Just for fun" (settings.js): colour swatches and the extras' switches. */
+#settings details.fun > summary { cursor: pointer; font-size: 18px; color: #57606a; margin-top: 6px; }
+#settings .swatches { display: flex; gap: 8px; flex-wrap: wrap; }
+#settings .sw { width: 26px; height: 26px; border-radius: 50%; border: 2px solid #fffdf6; background: var(--c); cursor: pointer; box-shadow: 0 0 0 1.6px #c9ced6; padding: 0; }
+#settings .sw.on { box-shadow: 0 0 0 2.4px #1f2328; }
+#settings.tall { max-height: calc(100vh - 40px); overflow-y: auto; }
+#settings.tall::after { display: none; }

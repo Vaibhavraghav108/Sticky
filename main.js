@@ -4,6 +4,7 @@
 // turns what you're reading into a lesson script via Claude Code.
 const { app, BrowserWindow, ipcMain, screen, Menu, Tray, nativeImage, globalShortcut, clipboard, dialog, systemPreferences, shell } = require('electron');
 const { execFile } = require('child_process');
+const { MusicWatch } = require('./brain/music');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -38,6 +39,15 @@ const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
 let settings = { tier: 'fast', depth: 'simple', speed: 1, pictures: false, idle: 'lively',
   color: '#1f2328', friends: 0, duos: true, mouse: true, tricks: true, scenery: true, sounds: false, music: false, climb: true };
 let updateWindowWatch = null; // macOS window climbing (set up by startWindowWatch)
+// Dances to music (brain/music.js): runs only while the setting is on (Linux), never in tests.
+let musicWatch = null;
+function updateMusicWatch() {
+  const want = settings.music && process.platform === 'linux' && !SHOT_MODE;
+  if (want && !musicWatch) {
+    musicWatch = new MusicWatch((st) => win?.webContents.send('music', st));
+    musicWatch.start();
+  } else if (!want && musicWatch) { musicWatch.stop(); musicWatch = null; }
+}
 const FUN_KEYS = ['color', 'friends', 'duos', 'mouse', 'tricks', 'scenery', 'sounds', 'music', 'climb'];
 const SPEEDS = [0.6, 1, 1.3];
 // Allowed values for each setting (the settings panel sends key + value).
@@ -62,6 +72,7 @@ function setSetting(key, value) {
   if (key === 'pictures') win?.webContents.send('command', `pictures:${value ? 'on' : 'off'}`);
   if (key === 'idle') win?.webContents.send('command', `idle:${value}`);
   if (key === 'climb') updateWindowWatch?.();
+  if (key === 'music') updateMusicWatch();
   if (key === 'tier') brain?.dropWarm(); // a pre-started process is for one model
   win?.webContents.send('settings-changed', settings);
   return true;
@@ -146,7 +157,7 @@ function createWindow() {
   setHitRects([]);
   if (!IS_LINUX) win.setIgnoreMouseEvents(true, { forward: true });
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'), {
-    query: { shot: SHOT_MODE ? '1' : '0', ...(process.env.STICKY_DEBUG ? { debug: '1' } : {}), speed: String(settings.speed), pictures: settings.pictures || process.env.SHOT_PICTURES ? '1' : '0', idle: SHOT_MODE ? (process.env.SHOT_IDLE_MODE || 'still') : (settings.idle || 'lively'), ...(process.env.SHOT_IDLE ? { idleshow: '1' } : {}), fun: JSON.stringify(Object.fromEntries(FUN_KEYS.map((k) => [k, process.env.SHOT_FUN && k in JSON.parse(process.env.SHOT_FUN) ? JSON.parse(process.env.SHOT_FUN)[k] : settings[k]]))), ...(process.env.SHOT_MOVES ? { moves: process.env.SHOT_MOVES } : {}), ...(process.env.SHOT_MOUSE ? { mouse: '1' } : {}), ...(process.env.SHOT_TRICKS ? { tricks: process.env.SHOT_TRICKS } : {}), ...(process.env.SHOT_HOUR ? { hour: process.env.SHOT_HOUR } : {}), ...(process.env.SHOT_SETTINGS ? { settings: '1' } : {}), ...(process.env.SHOT_LESSONS ? { lessons: '1' } : {}), recipes: readRecipes(), ...(process.env.SHOT_EXPLAIN ? { explain: '1' } : {}), ...(process.env.SHOT_DEMO ? { demo: process.env.SHOT_DEMO } : {}), ...(process.env.SHOT_DRAG ? { drag: process.env.SHOT_DRAG } : {}), ...(process.env.SHOT_EYES ? { eyes: '1' } : {}), ...(process.env.SHOT_ASK ? { ask: process.env.SHOT_ASK } : {}), ...(process.env.SHOT_SCRIPT ? { script: fs.readFileSync(process.env.SHOT_SCRIPT, 'utf8') } : {}) },
+    query: { shot: SHOT_MODE ? '1' : '0', ...(process.env.STICKY_DEBUG ? { debug: '1' } : {}), speed: String(settings.speed), pictures: settings.pictures || process.env.SHOT_PICTURES ? '1' : '0', idle: SHOT_MODE ? (process.env.SHOT_IDLE_MODE || 'still') : (settings.idle || 'lively'), ...(process.env.SHOT_IDLE ? { idleshow: '1' } : {}), fun: JSON.stringify(Object.fromEntries(FUN_KEYS.map((k) => [k, process.env.SHOT_FUN && k in JSON.parse(process.env.SHOT_FUN) ? JSON.parse(process.env.SHOT_FUN)[k] : settings[k]]))), ...(process.env.SHOT_MOVES ? { moves: process.env.SHOT_MOVES } : {}), ...(process.env.SHOT_MOUSE ? { mouse: '1' } : {}), ...(process.env.SHOT_MUSIC ? { music: '1' } : {}), ...(process.env.SHOT_TRICKS ? { tricks: process.env.SHOT_TRICKS } : {}), ...(process.env.SHOT_HOUR ? { hour: process.env.SHOT_HOUR } : {}), ...(process.env.SHOT_SETTINGS ? { settings: process.env.SHOT_SETTINGS } : {}), ...(process.env.SHOT_LESSONS ? { lessons: process.env.SHOT_LESSONS } : {}), recipes: readRecipes(), ...(process.env.SHOT_EXPLAIN ? { explain: '1' } : {}), ...(process.env.SHOT_DEMO ? { demo: process.env.SHOT_DEMO } : {}), ...(process.env.SHOT_DRAG ? { drag: process.env.SHOT_DRAG } : {}), ...(process.env.SHOT_EYES ? { eyes: '1' } : {}), ...(process.env.SHOT_ASK ? { ask: process.env.SHOT_ASK } : {}), ...(process.env.SHOT_SCRIPT ? { script: fs.readFileSync(process.env.SHOT_SCRIPT, 'utf8') } : {}) },
   });
   win.once('ready-to-show', () => win.showInactive());
   startCursorWatch();
@@ -1035,6 +1046,7 @@ function readRecipes() {
 app.whenReady().then(() => {
   loadSettings();
   initMemory(); // before any Brain is built (createWindow / openReader)
+  setTimeout(updateMusicWatch, 2000); // dances to music, if that setting is on
   if (!SHOT_MODE) {
     // Baseline: text already there at start is "old" and is never attached by itself.
     pollOnce(true).then(() => { seen.copied = known.copied.text; seen.selected = known.selected.text; });
@@ -1062,6 +1074,7 @@ app.whenReady().then(() => {
   if (!SHOT_MODE) pageMode = attachPageMode({ dataDir: app.getPath('userData'), workDir: () => brain?.workDir, port: Number(settings.pagePort) || undefined, getSettings: () => settings, PageBrain });
 });
 
+app.on('will-quit', () => { musicWatch?.stop(); });
 app.on('will-quit', () => {
   globalShortcut.unregisterAll();
   pageMode?.brain.cancel();

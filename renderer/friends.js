@@ -11,6 +11,7 @@ import { ACCENTS, INK } from './engine/sketch.js';
 import { loadMoves, pickMove, playMove, duoList, duoSide } from './engine/moves.js';
 import { sound } from './sounds.js';
 import { throwMe } from './throw.js';
+import { beatSpeed } from './idle.js';
 
 const K = ((30 + 5) * 1.3) / 38; // their pixels → ours
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -18,7 +19,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export function createFriends({ stage, runner, me, borrowMe }) {
   const pals = []; // { a, busy, next }
-  let want = 0, duosOn = true, hidden = false, mainColor = INK;
+  let want = 0, duosOn = true, hidden = false, mainColor = INK, music = null;
 
   const floor = () => stage.homePoint()[1];
   const range = () => [stage.toStage(70, 0)[0], stage.homePoint()[0] - 80];
@@ -104,6 +105,13 @@ export function createFriends({ stage, runner, me, borrowMe }) {
 
   async function act(p) {
     const a = p.a, r = Math.random();
+    // Music playing: they dance too, in time, each its own dance.
+    if (music?.playing) {
+      await loadMoves();
+      const m = pickMove({ dance: 1 }, { maxSeconds: 6 });
+      if (m) { const speed = beatSpeed(m.d, music.beat); await playMove(a, m, { speed, loops: Math.max(1, Math.round(8 / (m.d / speed))) }); }
+      return;
+    }
     if (duosOn && r < 0.35) {
       const others = freePals(a);
       // Sometimes ours joins in (only when it's free: no lesson, ask box, drag…).
@@ -148,6 +156,7 @@ export function createFriends({ stage, runner, me, borrowMe }) {
   return {
     setCount(n) { want = Math.max(0, Math.min(5, Math.round(Number(n) || 0))); if (!hidden) sync(); },
     setDuos(v) { duosOn = !!v; },
+    setMusic(m) { music = m; if (m?.playing) for (const p of pals) p.next = Math.min(p.next, performance.now() + 300); },
     setMainColor(c) { mainColor = c || INK; pals.forEach((p, i) => { p.a.color = colours()[i % colours().length]; }); },
     // Lessons: they step off stage, and come back after.
     hide() { if (hidden) return; hidden = true; for (const p of pals) remove(p); pals.length = 0; },
