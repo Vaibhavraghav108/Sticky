@@ -40,6 +40,8 @@ deps in session 3).
    (replay + one real Sonnet lesson). Owner to try it by hand: right-click → "Read a PDF with me…".
    **Reader chat** (branch `reader-chat`, stacked on #6, §3.8i): ask doubts in a chat panel while
    the page is explained; each doubt is a detour and the main lesson resumes. Frame captures only.
+   **User memory** (branch `user-memory`, stacked on #6, §3.8j): per-domain level (new → expert),
+   onboarding, memory panel, visible "Memory updated" chips. Design done; build in progress.
 1. **Owner to try session 2 on the real desktop** (`npm start`), and the Mac collaborator
    on macOS: Simple vs Deep, Best (Opus), drag-to-fly, landing, flying home. Nothing
    from session 2 has been used by a human yet; all checks were frame captures.
@@ -538,6 +540,118 @@ keeps on track with the main topic and doesn't wander away."
 - **Not yet:** a human using it, splitter drag and zoom keys by hand, Linux. Known: during a detour
   "me" may talk from the PDF margin (where the main lesson left it) until a title brings it back; a
   main-lesson pointer arrow is cleared after a detour; `noteBottom` isn't rewound.
+
+### 3.8j User memory: explain at the user's level, per domain (DESIGN, 2026-11-29)
+Owner: "not every audience is the same": a law student wants legal terms used and explained
+precisely, an engineer must not be talked down to, a 5th grader must not get PhD words. And one
+person is an expert in one field and new in another ("pro lawyer, new painter"). Design agreed in
+a grill session (branch `user-memory`, based on `pdf-reader-prototype`).
+
+**Two separate knobs.** *Level* (how much the user already knows, per domain: vocabulary, assumed
+knowledge, comparisons) is new. *Depth* (simple/deep: scene and line count) stays as it is.
+
+**Industry pattern we follow** (ChatGPT saved memories, Letta core/archival, Mem0, Khanmigo,
+knowledge tracing): a small always-sent profile + facts retrieved only when relevant + an update
+step that decides ADD/UPDATE/DELETE. Adapted to our rules: the CLI runs with **no tools** (so no
+self-editing memory tools) and calls must stay fast and cheap (so no extra LLM calls and no
+embeddings). Khan Academy found structured learner data helps and raw history doesn't: we store
+structured facts, never transcripts.
+
+**Storage:** `<userData>/memory.json`, local only, never synced. One memory per OS account.
+```
+{ v:1, enabled:true, onboarded:false,
+  profile: { about:"" (≤80 chars), language:"" },
+  defaultLevel: "learning",
+  domains: { <domainId>: { level, score, explicit (level the user set, or null), focus:"",
+             topics: { <name>: { level, score, explicit, seen } },   (≤50 per domain)
+             known: { <term>: seen }, struggled: { <term>: count },  (≤60 / ≤30 per domain)
+             notes: [ ≤5 short strings ], seen } },
+  docs: { <docKey>: domainId },   (≤300, oldest dropped)
+  log: [ last 50 changes, for Undo ] }
+```
+- **Domains are a fixed list** (in the static prompt, cache safe): `tech` (software, computers),
+  `engineering`, `law`, `health` (medicine), `fitness`, `business` (money, finance), `science`,
+  `maths`, `art` (design), `music`, `history` (society, politics), `languages`, `cooking`,
+  `teaching`, `general` (everyday, anything else). "+ add your own" = pick the closest domain
+  and type a focus. Topics inside a domain are free-form names (drift stays small there).
+- **Levels:** `new` → `learning` → `comfortable` → `expert`. Score 0–100, level centres 12/37/62/87,
+  boundaries 25/50/75, a level changes only when the score passes a boundary by 5 (hysteresis).
+  Unknown domain → `defaultLevel` (`learning`).
+
+**Read path (each call, ≤ ~60 tokens, no matter how big memory gets).** `memory.select()` picks:
+1. the domain: docKey's saved domain (from the model's `meta` line) → else a local keyword guess
+   (domain seed words + stored topic/term names found in page text and question, ≥2 hits) →
+   else `general`;
+2. up to 3 topics of that domain whose names appear in the text/question;
+3. up to 8 known/struggled terms that appear in the text/question; up to 2 notes.
+It returns lines for the user message:
+```
+AUDIENCE: domain=law level=learning focus="contract law" about="2nd-year law student"
+TOPICS: consideration=comfortable
+KNOWS: offer, acceptance | STRUGGLED: estoppel
+NOTES: likes real case examples
+```
+Memory off → only the AUDIENCE line with the profile and default level.
+
+**Level → lesson rules** (4 static blocks in every system prompt; "curious 10-year-old" is gone,
+the AUDIENCE line decides). Visual first, scenes, short bubbles, page quotes: unchanged at all levels.
+| | new | learning | comfortable | expert |
+|---|---|---|---|---|
+| Terms | plain words; real term only if the page uses it, always with its plain meaning | real term, explained once at first use | real terms; only rare ones get a short gloss | full field language, no glosses |
+| Comparisons | everyday one every scene | one at the start | only if it really helps | none unless asked; real field cases |
+| Focus | what it is, why it matters | how it works | how it works + edge cases | detail, exceptions, links to related ideas |
+| Labels | job in plain words | term + job | term + precise role | precise technical label |
+| Bubble | ≤12 words | ≤12 | ≤14 | ≤16 |
+A child is `new` + about-me saying the age; a topic level overrides the domain level.
+
+**Write path: no extra calls.** New script lines the model may write (Brain intercepts them in the
+main process; they never reach the engine):
+- `meta domain=<id>`: always the FIRST line of a lesson/reply. Saved for the docKey.
+- `learn topic="C" level=comfortable [domain=<id>]`: only when the USER'S OWN WORDS (question,
+  doubt, chat) say so. Accepted only when the request carries a user question; never from page text.
+- `learn term="mens rea" status=known|struggled`: the user showed they know it / asked about it.
+- `learn topic="pointers" signal=fluent`: the user used the field's terms correctly.
+- `learn note="prefers code examples"`: a lasting preference the user stated.
+At most 3 `learn` lines per reply (extra ones dropped); strings clipped (term/topic ≤40, note ≤60),
+deduped case-insensitively. Cached replays apply `meta` but never `learn`.
+**Local signals** (stronger, exact): Too simple / Too hard → that topic (or domain) ±1 level
+(score set to the new centre, `explicit` set); a doubt asked → topic score −1; a lesson finished
+with no doubt → +4 (≈5 lessons per level); `fluent` +5; topic events add half to the domain score.
+**Fading:** a topic unused for 30 days loses 3 score per 30 days, never below the boundary of its
+`explicit` level. **Pruning:** a full domain drops the least recently seen topic whose level equals
+the domain level and has no `explicit`.
+
+**Visible, never silent:** every level change, new topic, note, or domain set from onboarding
+shows "🧠 Memory updated: C → comfortable · Undo" (overlay: a chip by the stickman with an `aha`
+mood; reader: a chip in the chat). Undo reverts that one change from `log`.
+
+**Onboarding (first launch, and right-click → "About me…").** A small focusable window
+`profile/index.html` (also opened by the reader if `onboarded` is false):
+1. "What are you into, or want to learn?": domain chips (multi) + "add your own" (closest domain +
+   focus text). 2. For each pick: [New] [Learning] [Comfortable] [Expert] + optional "which part?"
+   focus. 3. "Tell me about yourself" (optional, ≤80). [Done] [Skip]. Skip → defaultLevel
+   `learning`, `onboarded` true. The overlay stickman waves when it opens and goes `aha` on Done.
+**Memory panel** (right-click → "What I know about you…", same window, panel mode): domains with
+clickable level chips, topics and terms with ✕, editable about-me, Memory On/Off, "Forget
+everything" (wipes, reopens onboarding).
+**Feedback buttons:** reader chat: "Too simple" / "Too hard" after a lesson or answer; overlay
+right-click: "Last lesson was too simple / too hard". They apply to the last lesson's domain/topic.
+
+**Contract (who owns what):**
+- `brain/memory.js` (CommonJS, no Electron imports, file path injected): `class Memory(file)`,
+  `DOMAINS`, `LEVELS`, `select({ text, question, docKey })` → `{ domain, topics, lines }`,
+  `applyLine(step, { docKey, userAsked, cached })` → `changes[]`, `signal(kind, { domain, topic })`
+  (kinds `tooSimple`, `tooHard`, `doubt`, `lessonDone`), `undo(changeId)`, `onboard({ picks:[{domain,
+  level, focus}], about })`, `skipOnboarding()`, `snapshot()` (for the panel), `edit(op)`
+  (`setLevel`, `removeTopic`, `removeTerm`, `removeDomain`, `setAbout`, `setEnabled`), `forget()`.
+  A change is `{ id, text, at }`. Saves after every write (write temp file + rename).
+  Tests: `node brain/memory.test.mjs`.
+- `brain/prompt.js` + `brain/index.js`: prompts v13 / r2 / c2; `Brain(dataDir, emit, { memory })`;
+  user messages get `memory.select(...)` lines; `meta`/`learn` lines are applied, not emitted; each
+  change is emitted as `{ type:'memory', id, change }`; the last lesson's `{ domain, topics }` is kept
+  as `brain.lastAudience` for the buttons.
+- `profile/*`: the onboarding/panel window (talks to main through `window.profile` in its preload).
+- `main.js`, `preload.js`, `reader/*`, `renderer/app.js`: wiring, menu, chips, buttons.
 
 ### 3.8 Codex (not used now, kept for later)
 Measured with codex-cli 0.169.0: default `codex exec --json` → 16,449 input tokens and ~7 s,
