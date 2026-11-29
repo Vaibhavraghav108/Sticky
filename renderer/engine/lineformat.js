@@ -12,6 +12,7 @@
 const POSITIONAL = {
   spawn: ['id'], despawn: ['id'], remove: ['id'], icon: ['id', 'kind'], box: ['id'], token: ['id', 'text'],
   write: ['id', 'text'], text: ['id', 'text'], set: ['id', 'text'], move: ['id', 'to'], fly: ['id', 'path'],
+  anim: ['who', 'what'], dance: ['who'], celebrate: ['who'], flip: ['who'], backflip: ['who'], cartwheel: ['who'], bow: ['who'], clap: ['who'],
   walk: ['who', 'to'], run: ['who', 'to'], jump: ['who', 'to'], pose: ['who', 'pose'], point: ['who', 'at'],
   face: ['who', 'at'], say: ['who', 'text'], think: ['who', 'text'], pickup: ['who', 'item'], hold: ['who', 'item'],
   drop: ['who', 'into'], throw: ['who', 'to'], shoot: ['who', 'at'], fall: ['who'], rise: ['who'], shock: ['who'],

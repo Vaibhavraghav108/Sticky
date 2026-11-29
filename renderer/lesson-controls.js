@@ -14,7 +14,21 @@ export function createLessonControls({ runner, stage, overlay, stop }) {
     <button data-act="tooSimple">Too simple</button><button data-act="tooHard">Too hard</button>
     <button data-act="dismiss" aria-label="Dismiss lesson controls">×</button>`;
   document.body.append(el);
-  let current = null, saved = null, serial = 0;
+  let current = null, saved = null, serial = 0, hideTimer = null, hovered = false;
+  // A finished lesson's bar (Replay, Go deeper…) goes away by itself after a while: the board
+  // is gone and it was left floating alone in the middle of the screen. Replay stays in the menu.
+  const FINISHED_MS = 25000;
+  el.addEventListener('pointerenter', () => { hovered = true; });
+  el.addEventListener('pointerleave', () => { hovered = false; });
+  function hideLater() {
+    clearTimeout(hideTimer);
+    hideTimer = setTimeout(function tick() {
+      if (current || el.hidden) return;
+      if (hovered) { hideTimer = setTimeout(tick, 3000); return; }
+      el.classList.add('fading');
+      setTimeout(() => { el.classList.remove('fading'); if (!current) el.hidden = true; overlay.lessonState?.({ playing: false, replay: !!saved }); }, 400);
+    }, FINISHED_MS);
+  }
   const button = (name) => el.querySelector(`[data-act="${name}"]`);
   const speed = el.querySelector('select');
   function render() {
@@ -38,6 +52,9 @@ export function createLessonControls({ runner, stage, overlay, stop }) {
   }
   window.addEventListener('resize', place);
   overlay.onSettings?.((s) => { speed.value = String(s.speed); });
+  // The wheel must never change the speed: the bar floats over the user's page, and scrolling
+  // that page under it used to be able to change the lesson speed.
+  speed.addEventListener('wheel', (e) => e.preventDefault(), { passive: false });
   speed.addEventListener('change', () => {
     stage.clock.speed = Number(speed.value);
     overlay.setSetting?.('speed', stage.clock.speed);
@@ -75,7 +92,7 @@ export function createLessonControls({ runner, stage, overlay, stop }) {
     await runner.playStream(source);
     if (id !== serial) return;
     current = null;
-    if (!record.cancelled && !queue.error && record.items.length) saved = record;
+    if (!record.cancelled && !queue.error && record.items.length) { saved = record; hideLater(); }
     else el.hidden = true;
     render();
   }
