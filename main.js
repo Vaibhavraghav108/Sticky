@@ -6,7 +6,10 @@ const { app, BrowserWindow, ipcMain, screen, Menu, Tray, nativeImage, globalShor
 const { execFile } = require('child_process');
 const path = require('path');
 const fs = require('fs');
+const os = require('os');
+const crypto = require('crypto');
 const { Brain } = require('./brain');
+const { Memory } = require('./brain/memory');
 
 // Linux: transparent windows need this; we run through XWayland (see package.json)
 // because Wayland does not let apps keep a window above others.
@@ -19,6 +22,7 @@ const IS_MAC = process.platform === 'darwin';
 
 let win;
 let brain;
+let memory = null; // brain/memory.js: what the user knows, per domain (see AGENTS.md 3.8j)
 
 // --- Settings (stored in the per-user app data folder) ------------------------
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
@@ -80,6 +84,21 @@ function createWindow() {
 
   brain = new Brain(app.getPath('userData'), (ev) => {
     if (win && !win.isDestroyed()) win.webContents.send('brain', ev);
+    if (ev.type === 'memory') pushProfile();
+    // A finished lesson counts as understood, but only once the next one starts: a "too simple /
+    // too hard" correction in between cancels it (pendingDone, below).
+    if (ev.type === 'start') commitLessonDone('overlay');
+    if (ev.type === 'end' && !ev.cached && brain?.lastAudience) pendingDone.overlay = { ...brain.lastAudience };
+  }, { memory });
+
+  // First launch: wave, then ask who the user is (never in frame captures unless SHOT_ONBOARD=1).
+  win.webContents.once('did-finish-load', () => {
+    if (!wantOnboarding()) return;
+    setTimeout(() => {
+      if (!wantOnboarding()) return;
+      if (win && !win.isDestroyed()) win.webContents.send('command', 'wave');
+      openProfile('onboarding');
+    }, 1200);
   });
 
   if (SHOT_MODE) startShots();
@@ -461,7 +480,12 @@ function buildMenuTemplate() {
     { label: 'Read a PDF with me…', click: pickPdfForReader },
     { label: 'Go deeper on the last lesson', enabled: !!lastInput, click: () => explain(lastInput, { depth: 'deep' }) },
     { type: 'separator' },
-    { label: 'Explain: Simple (for a 10-year-old)', type: 'radio', checked: settings.depth !== 'deep', click: setDepth('simple') },
+    { label: 'About me…', click: () => openProfile('onboarding') },
+    { label: 'What I know about you…', click: () => openProfile('panel') },
+    { label: 'Last lesson was too simple', enabled: !!brain?.lastAudience, click: () => lessonFeedback('tooSimple', brain?.lastAudience, 'overlay') },
+    { label: 'Last lesson was too hard', enabled: !!brain?.lastAudience, click: () => lessonFeedback('tooHard', brain?.lastAudience, 'overlay') },
+    { type: 'separator' },
+    { label: 'Explain: Simple (short)', type: 'radio', checked: settings.depth !== 'deep', click: setDepth('simple') },
     { label: 'Explain: Deep (every part, inside out)', type: 'radio', checked: settings.depth === 'deep', click: setDepth('deep') },
     { type: 'separator' },
     { label: 'Quality: Fast (Haiku)', type: 'radio', checked: settings.tier === 'fast', click: setTier('fast') },
@@ -562,6 +586,7 @@ function startShots() {
 let readerWin = null;
 let readerBrain = null;
 let readerChatBrain = null;
+let readerLastRan = 'main'; // which reader brain ran last: 'main' | 'chat' (for the Too simple/hard buttons)
 let readerInit = null; // { name, bytes, shot, script, explain, chatScript, ask, askQuestion } handed to the page by 'reader:init'
 const READER_SHOT = !!process.env.SHOT_READER;
 const READER_MAX_BYTES = 300 * 1024 * 1024;
@@ -605,8 +630,10 @@ function openReader(file, { script = '', explain = null, chatScript = '', ask = 
     readerWin.show();
     if (IS_MAC) app.focus({ steal: true });
     readerWin.focus();
+    if (wantOnboarding()) openProfile('onboarding'); // first launch: ask who the user is, on top of the reader
   });
   readerWin.on('closed', () => {
+    commitLessonDone('reader');
     readerWin = null;
     readerBrain?.cancel();
     readerChatBrain?.cancel();
@@ -615,10 +642,18 @@ function openReader(file, { script = '', explain = null, chatScript = '', ask = 
   readerWin.loadFile(path.join(__dirname, 'reader', 'index.html'));
   readerBrain ||= new Brain(app.getPath('userData'), (ev) => {
     if (readerWin && !readerWin.isDestroyed()) readerWin.webContents.send('reader:brain', ev);
-  });
+    if (ev.type === 'start') { commitLessonDone('reader'); readerLastRan = 'main'; }
+    if (ev.type === 'memory') pushProfile();
+    // The stream ends long before the stickman finishes playing it, so a doubt can still come
+    // after 'end'. The lesson counts as understood only when the next one starts or the reader
+    // closes with no doubt or correction in between.
+    if (ev.type === 'end' && !ev.cached && readerBrain?.lastAudience) pendingDone.reader = { ...readerBrain.lastAudience };
+  }, { memory });
   readerChatBrain ||= new Brain(app.getPath('userData'), (ev) => {
     if (readerWin && !readerWin.isDestroyed()) readerWin.webContents.send('reader:chat', ev);
-  });
+    if (ev.type === 'start') readerLastRan = 'chat';
+    if (ev.type === 'memory') pushProfile();
+  }, { memory });
   return true;
 }
 
@@ -652,7 +687,11 @@ ipcMain.on('reader:ask', (e, req) => {
   const history = (Array.isArray(req.history) ? req.history : []).slice(-8)
     .map((h) => ({ role: h?.role === 'me' ? 'me' : 'user', text: clipStr(h?.text, 300) }))
     .filter((h) => h.text);
+  // Same key Brain uses for reader lessons (sha256 of the clipped path, 16 hex), so a doc's
+  // domain learned in the lesson is found again for its doubts.
+  const file = clipStr(req.file, 200);
   const chat = {
+    docKey: file ? crypto.createHash('sha256').update(file).digest('hex').slice(0, 16) : undefined,
     page: Math.max(1, Number(req.page) || 1),
     pageText: clipStr(req.pageText, 60000),
     question,
@@ -660,12 +699,133 @@ ipcMain.on('reader:ask', (e, req) => {
     topic,
     history,
   };
+  // A doubt is a mild "this was hard" signal for the topic being taught.
+  pendingDone.reader = null;
+  readerLastRan = 'chat';
+  const aud = readerBrain?.lastAudience || readerChatBrain.lastAudience;
+  if (memory && aud) pushMemoryChanges(memory.signal('doubt', { domain: aud.domain, topic: aud.topics?.[0] }), 'reader');
   readerChatBrain.explain({ chat, depth: chat.depth }, { tier: settings.tier });
+});
+// "Too simple" / "Too hard" buttons in the reader: apply to whichever brain taught last.
+ipcMain.on('reader:feedback', (e, kind) => {
+  if (!fromReader(e) || (kind !== 'tooSimple' && kind !== 'tooHard')) return;
+  const aud = (readerLastRan === 'chat' ? readerChatBrain?.lastAudience : readerBrain?.lastAudience) || readerBrain?.lastAudience || readerChatBrain?.lastAudience;
+  lessonFeedback(kind, aud, 'reader');
 });
 ipcMain.on('reader:askCancel', (e) => { if (fromReader(e)) readerChatBrain?.cancel(); });
 ipcMain.on('reader:cancel', (e) => { if (fromReader(e)) readerBrain?.cancel(); });
 ipcMain.on('reader:close', (e) => { if (fromReader(e)) readerWin.close(); });
 app.on('will-quit', () => { readerBrain?.cancel(); readerChatBrain?.cancel(); });
+
+// --- User memory plumbing (brain/memory.js, AGENTS.md 3.8j) --------------------------------
+// Frame captures never touch the real memory: SHOT_MEMORY=<path> or a fresh temp file.
+function initMemory() {
+  let file = path.join(app.getPath('userData'), 'memory.json');
+  if (SHOT_MODE || READER_SHOT) {
+    file = process.env.SHOT_MEMORY || path.join(os.tmpdir(), `sticky-shot-memory-${process.pid}.json`);
+    if (!process.env.SHOT_MEMORY) { try { fs.rmSync(file, { force: true }); } catch {} }
+  }
+  try { memory = new Memory(file); } catch (err) { console.warn('[memory] disabled:', err?.message || err); memory = null; }
+}
+
+// First-launch onboarding: not in frame captures unless SHOT_ONBOARD=1.
+const wantOnboarding = () => !!memory && !memory.onboarded && (!(SHOT_MODE || READER_SHOT) || process.env.SHOT_ONBOARD === '1');
+
+// Memory changes ({id,text,at}) become "Memory updated" chips in the window that caused them.
+function pushMemoryChanges(changes, target) {
+  const w = target === 'reader' ? readerWin : win;
+  const ch = target === 'reader' ? 'reader:chat' : 'brain';
+  if (w && !w.isDestroyed()) for (const change of changes || []) w.webContents.send(ch, { type: 'memory', change });
+  pushProfile();
+}
+// lessonDone waiting to be counted, per window ('overlay' | 'reader'); see the brain emit callbacks.
+const pendingDone = { overlay: null, reader: null };
+function commitLessonDone(target) {
+  const aud = pendingDone[target];
+  pendingDone[target] = null;
+  if (memory && aud) pushMemoryChanges(memory.signal('lessonDone', aud), target);
+}
+// Keeps an open profile panel in step with the memory.
+function pushProfile() {
+  if (memory && profileWin && !profileWin.isDestroyed()) profileWin.webContents.send('profile:update', memory.snapshot());
+}
+// Too simple / Too hard: the user corrects the level for the last lesson's domain and topic.
+function lessonFeedback(kind, aud, target) {
+  pendingDone[target] = null; // the user's correction replaces the implicit "understood"
+  if (!memory || !aud) return;
+  pushMemoryChanges(memory.signal(kind, { domain: aud.domain, topic: aud.topics?.[0] }), target);
+}
+
+// Undo a "Memory updated" chip. Sender is the overlay or the reader; answer on its own channel.
+ipcMain.on('memory:undo', (e, id) => {
+  const fromOverlay = !!win && !win.isDestroyed() && e.sender === win.webContents;
+  if (!memory || !(fromOverlay || fromReader(e)) || typeof id !== 'string' || !id || id.length > 64) return;
+  if (!memory.undo(id)) return;
+  (fromOverlay ? win : readerWin).webContents.send(fromOverlay ? 'brain' : 'reader:chat', { type: 'memoryUndone', id });
+  pushProfile();
+});
+
+// --- Profile window: onboarding card + "What I know about you" panel (profile/) -----------
+let profileWin = null;
+let profileMode = 'onboarding';
+function openProfile(mode) {
+  if (!memory) return;
+  profileMode = mode === 'panel' ? 'panel' : 'onboarding';
+  if (profileWin && !profileWin.isDestroyed()) { // single instance: switch mode (the page re-inits) and focus
+    profileWin.webContents.reload();
+    if (IS_MAC) app.focus({ steal: true });
+    profileWin.show(); profileWin.focus();
+    return;
+  }
+  const parent = readerWin && !readerWin.isDestroyed() ? readerWin : undefined;
+  profileWin = new BrowserWindow({
+    width: 520, height: 640, minWidth: 520, minHeight: 640,
+    title: 'About me', backgroundColor: '#f6f1e6', show: false,
+    ...(parent ? { parent } : {}),
+    webPreferences: { preload: path.join(__dirname, 'profile', 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
+  });
+  profileWin.once('ready-to-show', () => {
+    // The overlay sits at screen-saver level: without a reader to sit on, join it there so the card is not covered.
+    if (!parent) { profileWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true }); profileWin.setAlwaysOnTop(true, 'screen-saver'); }
+    profileWin.show();
+    if (IS_MAC) app.focus({ steal: true });
+    profileWin.focus();
+  });
+  profileWin.on('closed', () => { profileWin = null; });
+  profileWin.loadFile(path.join(__dirname, 'profile', 'index.html'));
+}
+
+const fromProfile = (e) => !!profileWin && !profileWin.isDestroyed() && e.sender === profileWin.webContents;
+const closeProfile = () => { if (profileWin && !profileWin.isDestroyed()) profileWin.close(); };
+ipcMain.handle('profile:init', (e) => (fromProfile(e) && memory ? { mode: profileMode, snapshot: memory.snapshot() } : null));
+ipcMain.handle('profile:onboard', (e, data) => {
+  if (!fromProfile(e) || !memory || !data || typeof data !== 'object') return null;
+  const picks = (Array.isArray(data.picks) ? data.picks : []).slice(0, 20)
+    .filter((p) => p && typeof p === 'object')
+    .map((p) => ({ domain: clipStr(p.domain, 40), level: clipStr(p.level, 20), focus: clipStr(p.focus, 80) }));
+  const target = readerWin && !readerWin.isDestroyed() ? 'reader' : 'overlay';
+  const changes = memory.onboard({ picks, about: clipStr(data.about, 200) });
+  setImmediate(closeProfile);
+  pushMemoryChanges(changes, target);
+  if (win && !win.isDestroyed()) win.webContents.send('command', 'aha');
+  return { ok: true };
+});
+ipcMain.handle('profile:skip', (e) => {
+  if (!fromProfile(e) || !memory) return null;
+  memory.skipOnboarding();
+  setImmediate(closeProfile);
+  return { ok: true };
+});
+ipcMain.handle('profile:edit', (e, op) => {
+  if (!fromProfile(e) || !memory || !op || typeof op !== 'object' || typeof op.op !== 'string') return null;
+  return memory.edit(op);
+});
+ipcMain.handle('profile:forget', (e) => {
+  if (!fromProfile(e) || !memory) return null;
+  memory.forget();
+  return memory.snapshot();
+});
+ipcMain.on('profile:close', (e) => { if (fromProfile(e)) closeProfile(); });
 
 function startReaderShots() {
   fs.mkdirSync(SHOT_DIR, { recursive: true });
@@ -684,6 +844,7 @@ if (IS_MAC && app.dock) app.dock.hide();
 
 app.whenReady().then(() => {
   loadSettings();
+  initMemory(); // before any Brain is built (createWindow / openReader)
   if (!SHOT_MODE) {
     // Baseline: text already there at start is "old" and is never attached by itself.
     pollOnce(true).then(() => { seen.copied = known.copied.text; seen.selected = known.selected.text; });
