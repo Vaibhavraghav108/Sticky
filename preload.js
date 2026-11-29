@@ -10,6 +10,10 @@ contextBridge.exposeInMainWorld('overlay', {
   // input: { source: 'selection' } | { text } | { url } | { file }
   explain: (input) => ipcRenderer.send('explain', input),
   cancel: () => ipcRenderer.send('cancel'),
+  // A lesson started/ended: main listens for Esc (anywhere) only while one plays.
+  lessonPlaying: (on) => ipcRenderer.send('lesson-playing', !!on),
+  // How a Claude lesson ended (growth: watched to the end, or stopped and how far).
+  lessonOutcome: (o) => ipcRenderer.send('lesson-outcome', o),
   onBrain: (fn) => ipcRenderer.on('brain', (_e, ev) => fn(ev)),
   onCursor: (fn) => ipcRenderer.on('cursor', (_e, p) => fn(p)),
   pathForFile: (file) => webUtils.getPathForFile(file),
