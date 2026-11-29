@@ -22,7 +22,7 @@ const IS_MAC = process.platform === 'darwin';
 
 let win;
 let brain;
-let memory = null; // brain/memory.js: what the user knows, per domain (see AGENTS.md 3.8j)
+let memory = null; // brain/memory.js: what the user knows, per domain (see AGENTS.md 3.8o)
 
 // --- Settings (stored in the per-user app data folder) ------------------------
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
@@ -72,9 +72,10 @@ function createWindow() {
   setHitRects([]);
   if (!IS_LINUX) win.setIgnoreMouseEvents(true, { forward: true });
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'), {
-    query: { shot: SHOT_MODE ? '1' : '0', ...(process.env.STICKY_DEBUG ? { debug: '1' } : {}), speed: String(settings.speed), ...(process.env.SHOT_EXPLAIN ? { explain: '1' } : {}), ...(process.env.SHOT_DEMO ? { demo: process.env.SHOT_DEMO } : {}), ...(process.env.SHOT_DRAG ? { drag: process.env.SHOT_DRAG } : {}), ...(process.env.SHOT_ASK ? { ask: process.env.SHOT_ASK } : {}), ...(process.env.SHOT_SCRIPT ? { script: fs.readFileSync(process.env.SHOT_SCRIPT, 'utf8') } : {}) },
+    query: { shot: SHOT_MODE ? '1' : '0', ...(process.env.STICKY_DEBUG ? { debug: '1' } : {}), speed: String(settings.speed), recipes: readRecipes(), ...(process.env.SHOT_EXPLAIN ? { explain: '1' } : {}), ...(process.env.SHOT_DEMO ? { demo: process.env.SHOT_DEMO } : {}), ...(process.env.SHOT_DRAG ? { drag: process.env.SHOT_DRAG } : {}), ...(process.env.SHOT_EYES ? { eyes: '1' } : {}), ...(process.env.SHOT_ASK ? { ask: process.env.SHOT_ASK } : {}), ...(process.env.SHOT_SCRIPT ? { script: fs.readFileSync(process.env.SHOT_SCRIPT, 'utf8') } : {}) },
   });
   win.once('ready-to-show', () => win.showInactive());
+  startCursorWatch();
 
   // Forward renderer console output to the terminal (handy while developing).
   win.webContents.on('console-message', (e) => {
@@ -108,6 +109,26 @@ function fitToWorkArea() {
   if (!win || win.isDestroyed()) return;
   const { workArea } = screen.getPrimaryDisplay();
   win.setBounds(workArea);
+}
+
+// --- Eyes follow the mouse ------------------------------------------------------
+// The overlay is click-through, so it gets no mouse events away from the stickman.
+// Poll the global cursor (~20/s) and send it only when it moved. Linux note: we run
+// under XWayland, which only knows the cursor while it is over X11 windows (like
+// ours, or apps started with X11); over native Wayland apps the position is stale.
+let cursorTimer = null;
+function startCursorWatch() {
+  if (cursorTimer || SHOT_MODE) return;
+  let last = '';
+  cursorTimer = setInterval(() => {
+    if (!win || win.isDestroyed() || !win.isVisible()) return;
+    const p = screen.getCursorScreenPoint();
+    const b = win.getBounds();
+    const key = `${p.x},${p.y}`;
+    if (key === last) return;
+    last = key;
+    win.webContents.send('cursor', { x: p.x - b.x, y: p.y - b.y });
+  }, 50);
 }
 
 // --- Click-through handling -------------------------------------------------
@@ -670,7 +691,7 @@ ipcMain.on('reader:explain', (e, req) => {
   readerBrain.explain({ reader, depth: req.depth === 'deep' ? 'deep' : 'simple' }, { tier: settings.tier });
 });
 // A doubt while reading: sanitise every field (the renderer is not trusted), then answer
-// on the chat brain. Shape: see the reader chat contract in AGENTS.md section 3.8h.
+// on the chat brain. Shape: see the reader chat contract in AGENTS.md section 3.8n.
 const clipStr = (v, n) => String(v ?? '').slice(0, n);
 ipcMain.on('reader:ask', (e, req) => {
   if (!fromReader(e) || !readerChatBrain || !req) return;
@@ -717,7 +738,7 @@ ipcMain.on('reader:cancel', (e) => { if (fromReader(e)) readerBrain?.cancel(); }
 ipcMain.on('reader:close', (e) => { if (fromReader(e)) readerWin.close(); });
 app.on('will-quit', () => { readerBrain?.cancel(); readerChatBrain?.cancel(); });
 
-// --- User memory plumbing (brain/memory.js, AGENTS.md 3.8j) --------------------------------
+// --- User memory plumbing (brain/memory.js, AGENTS.md 3.8o) --------------------------------
 // Frame captures never touch the real memory: SHOT_MEMORY=<path> or a fresh temp file.
 function initMemory() {
   let file = path.join(app.getPath('userData'), 'memory.json');
@@ -841,6 +862,11 @@ function startReaderShots() {
 // macOS: an accessory app (no Dock icon) is allowed to show its windows over
 // other apps' full-screen Spaces; a regular app is not.
 if (IS_MAC && app.dock) app.dock.hide();
+
+// Recipes (data/recipes.txt) go to the overlay at load; the prompt lists them too.
+function readRecipes() {
+  try { return fs.readFileSync(path.join(__dirname, 'data', 'recipes.txt'), 'utf8'); } catch { return ''; }
+}
 
 app.whenReady().then(() => {
   loadSettings();

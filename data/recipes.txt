@@ -1,0 +1,91 @@
+# RECIPES: named combinations of existing script actions. This is DATA, not engine code.
+# Claude writes one line (`battle a=north b=south`), the engine expands it into the lines
+# below and plays them. Adding a recipe never needs an engine change.
+#
+#   recipe NAME param param|alias=default ...     header; params can be given as key=value
+#                                                 or as bare words in header order
+#   | text                                        the one-line description Claude sees in the
+#                                                 prompt (keep it short: it costs tokens)
+#   any script line                               played in order; + = with the previous line
+#
+# Inside the lines:
+#   {p}              the value of param p. If a key's whole value is an empty {p}, the key
+#                    is left out (so `winner={winner}` disappears when no winner is given).
+#   {list.3}         item 3 of a list param ("a,b,c" or "a=1; b=2", split on ; if present)
+#   {count:list}     how many items the list has
+#   {across:list.3}  a spot for item 3 when the items are spread left to right
+#   {ring:list.3}    a spot for item 3 when the items sit in a ring
+#   {uid}            a number unique to this use of the recipe (for ids)
+#   [new] line       only if the line's id (or who) does not exist yet: "make it if missing"
+#   [if list.3] line only if the list has an item 3;  [if p] line: only if p is given
+# Defaults may use earlier params: alabel={a}. Recipes may call other recipes.
+
+recipe battle a|who|from b|at|vs|to alabel={a} blabel={b} n=5 with=gun winner= losses=3
+| two armies (made if new) march, fight with a volley or in a dust cloud, losers fall, winners cheer
+[new] group id={a} n={n} at=320,530 label="{alabel}" color=blue flag=1
+[new] group id={b} n={n} at=830,530 label="{blabel}" color=red flag=1
+walk who={a} to={b}
+attack who={a} at={b} with={with} losses={losses} winner={winner}
+
+recipe trade a|who|from b|to|with give=goods get=money alabel={a} blabel={b}
+| a and b swap goods (give="wheat" get="gold"): both travel at once, both end up happy
+[new] spawn id={a} at=230,540 label="{alabel}" color=blue
+[new] spawn id={b} at=770,540 label="{blabel}" color=orange
+[new] icon id={a}_goods kind={give} holder={a}
++[new] icon id={b}_goods kind={get} holder={b}
+arrow from={a} to={b} label="{give}" bend=0.3
++arrow from={b} to={a} label="{get}" bend=0.3
+send item={a}_goods from={a} to={b}
++send item={b}_goods from={b} to={a}
+mood who={a} mood=happy
++mood who={b} mood=happy
+
+recipe journey who|id stops|via|path|to label= kind=map-pin
+| who travels stop to stop (stops="Home,Forest,Castle", 2 to 5): each stop appears, a dashed road is drawn, they walk it
+[new] spawn id={who} at=200,540 label="{label}" color=blue
+icon id={who}_stop1 kind={kind} at={across:stops.1} label="{stops.1}"
+walk who={who} to={who}_stop1
+[if stops.2] icon id={who}_stop2 kind={kind} at={across:stops.2} label="{stops.2}"
+[if stops.2] arrow from={who}_stop1 to={who}_stop2 dashed=1
++[if stops.2] walk who={who} to={who}_stop2
+[if stops.3] icon id={who}_stop3 kind={kind} at={across:stops.3} label="{stops.3}"
+[if stops.3] arrow from={who}_stop2 to={who}_stop3 dashed=1
++[if stops.3] walk who={who} to={who}_stop3
+[if stops.4] icon id={who}_stop4 kind={kind} at={across:stops.4} label="{stops.4}"
+[if stops.4] arrow from={who}_stop3 to={who}_stop4 dashed=1
++[if stops.4] walk who={who} to={who}_stop4
+[if stops.5] icon id={who}_stop5 kind={kind} at={across:stops.5} label="{stops.5}"
+[if stops.5] arrow from={who}_stop4 to={who}_stop5 dashed=1
++[if stops.5] walk who={who} to={who}_stop5
+pose who={who} pose=cheer mood=happy
+
+recipe growth id={uid} items label= pick=
+| change over time: bars appear one time step after another (items="1900=5; 1950=20; 2000=80", up to 6)
+bars id=growth{id} items="{items.1}" label="{label}"
+[if items.2] bars id=growth{id} items="{items.1}; {items.2}"
+[if items.3] bars id=growth{id} items="{items.1}; {items.2}; {items.3}"
+[if items.4] bars id=growth{id} items="{items.1}; {items.2}; {items.3}; {items.4}"
+[if items.5] bars id=growth{id} items="{items.1}; {items.2}; {items.3}; {items.4}; {items.5}"
+[if items.6] bars id=growth{id} items="{items.1}; {items.2}; {items.3}; {items.4}; {items.5}; {items.6}"
+[if pick] bars id=growth{id} items="{items}" pick={pick}
+
+recipe cycle id={uid} items thing=it
+| things that go round and round (water cycle, life cycle, seasons): items="sea,cloud,rain,river" (3 to 6) in a ring with arrows, then thing="a water drop" travels all the way round
+icon id=c{id}_1 kind={items.1} at={ring:items.1} label="{items.1}"
+icon id=c{id}_2 kind={items.2} at={ring:items.2} label="{items.2}"
+[if items.3] icon id=c{id}_3 kind={items.3} at={ring:items.3} label="{items.3}"
+[if items.4] icon id=c{id}_4 kind={items.4} at={ring:items.4} label="{items.4}"
+[if items.5] icon id=c{id}_5 kind={items.5} at={ring:items.5} label="{items.5}"
+[if items.6] icon id=c{id}_6 kind={items.6} at={ring:items.6} label="{items.6}"
+arrow from=c{id}_1 to=c{id}_2
+[if items.3] arrow from=c{id}_2 to=c{id}_3
+[if items.4] arrow from=c{id}_3 to=c{id}_4
+[if items.5] arrow from=c{id}_4 to=c{id}_5
+[if items.6] arrow from=c{id}_5 to=c{id}_6
+arrow from=c{id}_{count:items} to=c{id}_1
+send item=c{id}_t text="{thing}" from=c{id}_1 to=c{id}_2
+[if items.3] send item=c{id}_t to=c{id}_3
+[if items.4] send item=c{id}_t to=c{id}_4
+[if items.5] send item=c{id}_t to=c{id}_5
+[if items.6] send item=c{id}_t to=c{id}_6
+send item=c{id}_t to=c{id}_1
