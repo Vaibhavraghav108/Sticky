@@ -15,6 +15,7 @@
 import { Sparkle, Poof } from './engine/props.js';
 import { sketchPath, drawPaths, drawText, ACCENTS, INK } from './engine/sketch.js';
 import { ease } from './engine/clock.js';
+import { loadMoves, pickMove, playMove } from './engine/moves.js';
 
 const MODES = {
   // seconds: first small act, rest between acts, when bigger acts start, when it falls asleep
@@ -187,9 +188,11 @@ export class Idle {
   choose(medium) {
     const day = new Date().toDateString();
     if (medium && this.morning && this.coffeeDay !== day) { this.coffeeDay = day; return 'coffee'; }
-    const small = [['stretch', 3], ['lookAround', 3], ['idea', 2], ['yawn', this.night ? 4 : 1]];
+    // 'gesture' / 'move' = one of ~2,300 ready-made moves (renderer/engine/moves.js), so it
+    // almost never does the same thing twice; our own acts stay in the mix.
+    const small = [['stretch', 3], ['lookAround', 3], ['idea', 2], ['yawn', this.night ? 4 : 1], ['gesture', 6]];
     if (!medium) return pick(small);
-    return pick([...small.map(([n, w]) => [n, w * 0.5]), ['sit', 3], ['read', 3], ['doodle', 2], ['juggle', 2], ['butterfly', 2], ['coffee', this.morning ? 2 : 0]]);
+    return pick([...small.map(([n, w]) => [n, w * 0.5]), ['sit', 3], ['read', 3], ['doodle', 2], ['juggle', 2], ['butterfly', 2], ['coffee', this.morning ? 2 : 0], ['move', 10]]);
   }
 
   // Play one act. Returns when it finishes or is interrupted.
@@ -222,6 +225,7 @@ export class Idle {
     this.wakeUp?.(); // a sleeping act ends (its step sees the new token)
     this.cleanProps();
     const me = this.me;
+    me.stopMove?.();
     me.kick = me.doze = me.calm = false;
     if (me.mood === 'sleep' || me.mood === 'sleepy' || me.mood === 'yawn') me.mood = null;
     if (!this.runner.playing) {
@@ -265,6 +269,28 @@ export class Idle {
     if (p.holder) { p.holder.held = null; this.runner.clearReach(p.holder); p.holder = null; }
     this.stage.effects.push(new Poof(p.x, p.y, '#8c959f', 12));
     await this.step(this.runner.fadeRemove(p, 220), tok);
+  }
+
+  // --- ready-made moves -----------------------------------------------------------------------
+  // A small one (a gesture or a feeling) after ~20 s; later anything: dances, acrobatics, sport,
+  // daily life, a bit of shadow boxing. Calm mode and late nights: no big acrobatics or dances.
+  async playReady(weights, tok) {
+    await this.step(loadMoves(), tok);
+    this.recent ||= [];
+    let m = null;
+    for (let i = 0; i < 6 && (!m || this.recent.includes(m.n)); i++) m = pickMove(weights, { maxSeconds: 8 });
+    if (!m) return;
+    this.recent = [m.n, ...this.recent].slice(0, 40);
+    // Face the screen, not the edge: lying-down and acrobatic moves reach out in front.
+    this.me.face(this.me.x - 10);
+    if (this.me.pose !== 'stand') this.me.setPose('stand');
+    await this.step(playMove(this.me, m, { loops: Math.min(m.t || 1, Math.max(1, Math.round(5 / m.d))) }), tok);
+    await this.wait(300, tok);
+  }
+  act_gesture(tok) { return this.playReady({ gesture: 3, emotion: 2 }, tok); }
+  act_move(tok) {
+    const quiet = this.mode === 'calm' || this.night;
+    return this.playReady({ dance: quiet ? 0.5 : 2.5, acrobatic: quiet ? 0.3 : 1.5, sport: 1, daily: 2, gesture: 1.5, emotion: 1.5, fight: quiet ? 0 : 0.5 }, tok);
   }
 
   // --- small acts (~20 s) ---------------------------------------------------------------------
@@ -476,7 +502,7 @@ export class Idle {
   }
 
   // Dev: play acts one after another (frame captures), ending asleep and then woken.
-  async showcase(names = ['stretch', 'lookAround', 'idea', 'yawn', 'sit', 'read', 'doodle', 'juggle', 'butterfly', 'coffee']) {
+  async showcase(names = ['stretch', 'lookAround', 'idea', 'yawn', 'gesture', 'sit', 'read', 'doodle', 'juggle', 'butterfly', 'coffee', 'move', 'move']) {
     const saved = this.mode;
     this.mode = 'still'; // no timer acts while the showcase runs
     for (const n of names) {

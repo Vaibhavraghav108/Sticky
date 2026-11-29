@@ -13,6 +13,9 @@ const BONE = Object.fromEntries(Object.entries({ spine: 30, neck: 5, head: 10.5,
 // A slightly big head reads as cuter and gives the face room. The face was drawn
 // for a head of 8.5; FACE_K scales it to the real size.
 const FACE_K = 10.5 / 8.5;
+// Their pixels (torso 38 px) to ours (spine + neck, ×SIZE): for a move's sideways step and air.
+const MOVE_SYMBOLS = new Set(['note', 'exclam', 'question', 'heart', 'zzz']);
+const MOVE_K = ((30 + 5) * SIZE) / 38;
 const KEYS = ['lean', 'tilt', 'aS', 'aE', 'bS', 'bE', 'aH', 'aK', 'bH', 'bK'];
 
 // a* = front arm/leg, b* = back arm/leg. S/E = shoulder/elbow, H/K = hip/knee.
@@ -126,6 +129,61 @@ export class Stickman {
     this.kick = false;       // sitting: legs kick happily
     this.doze = false;       // asleep: head droops, slow deep breaths
     this.calm = false;
+    // A ready-made body animation playing now (renderer/engine/moves.js, playMove).
+    this.act = null;
+    this.actGround = 0;  // 0..1: keep the lowest body point on the ground (fades out after a move)
+    this.actRotEase = false; // after a flip: ease the left-over body rotation back to 0
+    this.actDx = 0; this.actAir = 0;
+  }
+
+  /**
+   * Play a ready-made body animation. frames: Int16Array, 13 numbers per frame (see
+   * tools/build-moves.js): x, air, rotation, torso, head, front arm (shoulder, elbow), back arm,
+   * front leg (hip, knee), back leg, in degrees; the same joint convention as ours.
+   * Returns a promise that resolves when it ends (or stopMove() is called).
+   */
+  playMove(move, frames, { loops = move.t || 1, speed = 1, mood = null, prop = null } = {}) {
+    this.stopMove();
+    return new Promise((resolve) => {
+      this.act = { move, frames, n: move.c, t: 0, dur: (move.d * loops) / Math.max(0.2, speed), cyc: move.d / Math.max(0.2, speed), upper: !!move.h, resolve, prop, sym: MOVE_SYMBOLS.has(move.o) ? move.o : null, symT: 0 };
+      this.actRotEase = false;
+      if (mood) this.setMood(mood, this.act.dur + 0.3);
+    });
+  }
+
+  stopMove() {
+    const a = this.act;
+    if (!a) return;
+    this.act = null;
+    // A flip ends upright or nearly: take the shortest way back.
+    this.bodyRot = Math.atan2(Math.sin(this.bodyRot), Math.cos(this.bodyRot));
+    this.actRotEase = true;
+    a.resolve();
+  }
+
+  // Sample the current frame of the move into this.cur (called after the springs).
+  updateMove(dt) {
+    const a = this.act;
+    a.t += dt;
+    if (a.t >= a.dur) { this.stopMove(); return; }
+    const ph = ((a.t / a.cyc) % 1) * (a.n - 1);
+    const i = Math.floor(ph), k = ph - i;
+    const f0 = (a.move.s + i) * 13, f1 = (a.move.s + Math.min(a.n - 1, i + 1)) * 13;
+    const v = (j) => (a.frames[f0 + j] + (a.frames[f1 + j] - a.frames[f0 + j]) * k);
+    const rad = Math.PI / 180;
+    // Blend in over 0.2 s and out over the last 0.2 s, so it starts and ends smoothly.
+    const w = Math.min(1, a.t / 0.2, (a.dur - a.t) / 0.2 + (a.dur < 0.5 ? 1 : 0));
+    const set = (key, val) => { this.cur[key] += (val - this.cur[key]) * w; this.vel[key] = 0; };
+    set('lean', v(3) * rad); set('tilt', v(4) * rad);
+    set('aS', v(5) * rad); set('aE', v(6) * rad); set('bS', v(7) * rad); set('bE', v(8) * rad);
+    if (!a.upper) {
+      set('aH', v(9) * rad); set('aK', v(10) * rad); set('bH', v(11) * rad); set('bK', v(12) * rad);
+      this.bodyRot = v(2) * rad * this.facing * w;
+      this.actDx = v(0) * MOVE_K * this.facing * w;
+      this.actAir = v(1) * MOVE_K * w;
+      this.actGround = 1;
+    }
+    a.symT += dt;
   }
 
   // Keep the eyes on a point for a few seconds (the mouse cursor, a thing being explained).
@@ -230,6 +288,14 @@ export class Stickman {
       this.vel[key] += (k * (tgt[key] - this.cur[key]) - c * this.vel[key]) * dt;
       this.cur[key] += this.vel[key] * dt;
     }
+    if (this.act) this.updateMove(dt);
+    else if (this.actGround > 0 || this.actRotEase) {
+      this.bodyRot *= Math.max(0, 1 - dt * 10);
+      this.actDx *= Math.max(0, 1 - dt * 10); this.actAir *= Math.max(0, 1 - dt * 10);
+      this.actGround = Math.max(0, this.actGround - dt * 3);
+      if (Math.abs(this.bodyRot) < 0.002 && this.actGround === 0) { this.bodyRot = 0; this.actRotEase = false; this.actDx = 0; this.actAir = 0; }
+    }
+
     // Turning around squashes through zero width, like a quick spin.
     this.facingVis += (this.facing - this.facingVis) * Math.min(1, dt * 16);
 
@@ -309,14 +375,27 @@ export class Stickman {
       legA: leg(c.aH, c.aK),
       legB: leg(c.bH, c.bK),
     };
-    if (!this.bodyRot) return sk;
-    // Falling over: rotate every joint around the feet.
+    const moving = this.act || this.actGround > 0;
+    if (!this.bodyRot && !moving) return sk;
+    // Falling over: rotate every joint around the feet. A ready-made move (a flip, a cartwheel)
+    // rotates around the hip, like the program the moves come from.
     const cs = Math.cos(this.bodyRot), sn = Math.sin(this.bodyRot);
-    const px = this.x, py = this.y;
-    const r = ([x, y]) => [px + (x - px) * cs - (y - py) * sn, py + (x - px) * sn + (y - py) * cs];
-    for (const k of ['hip', 'chest', 'neckTop', 'head', 'shoulder']) sk[k] = r(sk[k]);
-    for (const k of ['armA', 'armB']) { sk[k].elbow = r(sk[k].elbow); sk[k].hand = r(sk[k].hand); }
-    for (const k of ['legA', 'legB']) { sk[k].knee = r(sk[k].knee); sk[k].foot = r(sk[k].foot); }
+    const [px, py] = moving ? hip : [this.x, this.y];
+    const map = (fn) => {
+      for (const k of ['hip', 'chest', 'neckTop', 'head', 'shoulder']) sk[k] = fn(sk[k]);
+      for (const k of ['armA', 'armB']) { sk[k].elbow = fn(sk[k].elbow); sk[k].hand = fn(sk[k].hand); }
+      for (const k of ['legA', 'legB']) { sk[k].knee = fn(sk[k].knee); sk[k].foot = fn(sk[k].foot); }
+    };
+    if (this.bodyRot) map(([x, y]) => [px + (x - px) * cs - (y - py) * sn, py + (x - px) * sn + (y - py) * cs]);
+    if (moving) {
+      // The lowest point of the body touches the ground (hands in a handstand, the back when
+      // lying down), lifted by the move's air; plus its sideways step.
+      let low = sk.head[1] + BONE.head;
+      for (const p of [sk.hip, sk.chest, sk.neckTop, sk.armA.elbow, sk.armA.hand, sk.armB.elbow, sk.armB.hand, sk.legA.knee, sk.legA.foot, sk.legB.knee, sk.legB.foot]) low = Math.max(low, p[1]);
+      const dy = (this.y + this.yOff + this.bob - this.actAir - low) * this.actGround;
+      const dx = this.actDx;
+      if (dx || dy) map(([x, y]) => [x + dx, y + dy]);
+    }
     return sk;
   }
 
@@ -338,6 +417,9 @@ export class Stickman {
     for (const [x, y] of pts) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
     y0 -= BONE.head;
     x0 -= BONE.head; x1 += BONE.head;
+    // A move's floating symbols (♪, Zzz) and held thing count too (Linux clips drawing to these).
+    if (this.act?.sym) { y0 -= 70; x0 -= 40; x1 += 40; }
+    if (this.act?.prop) { x0 -= 30; x1 += 30; y0 -= 30; }
     if (this.label) y1 += 18 * this.labelLines().length;
     return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
   }
@@ -400,11 +482,46 @@ export class Stickman {
     ctx.fill();
     stroke(this.color, 2.4);
 
+    if (this.act?.prop) this.drawMoveProp(ctx, sk);
+    // The face turns with the head (upside down in a flip, sideways when lying down).
+    const headRot = this.act || this.actGround > 0 ? Math.atan2(sk.head[0] - sk.neckTop[0], sk.neckTop[1] - sk.head[1]) : 0;
+    if (headRot) { ctx.save(); ctx.translate(sk.head[0], sk.head[1]); ctx.rotate(headRot); ctx.translate(-sk.head[0], -sk.head[1]); }
     this.drawFace(ctx, sk.head);
+    if (headRot) ctx.restore();
+    if (this.act?.sym) this.drawMoveSymbol(ctx, sk);
 
     // Long labels wrap onto two lines so neighbours' names don't run into each other.
     this.labelLines().forEach((l, i) => drawText(ctx, l, this.x, this.y + 12 + i * 15, { size: 15, color: this.color }));
     ctx.restore();
+  }
+
+  // A held thing during a move (book, guitar, phone…): an Icon from renderer/engine/moves.js,
+  // drawn at the front hand, along the forearm.
+  drawMoveProp(ctx, sk) {
+    const p = this.act.prop;
+    const [hx, hy] = sk.armA.hand;
+    p.x = hx + this.facing * 4; p.y = hy - 6;
+    p.flipX = this.facing < 0;
+    p.draw(ctx);
+  }
+
+  // Little symbols some moves come with: notes for a dance, "!", "?", a heart, "Zzz".
+  drawMoveSymbol(ctx, sk) {
+    const a = this.act;
+    const [x, y] = sk.head;
+    const t = a.symT;
+    if (a.sym === 'note' || a.sym === 'heart' || a.sym === 'zzz') {
+      const glyph = a.sym === 'note' ? ['♪', '♫'] : a.sym === 'heart' ? ['♥', '♥'] : ['z', 'Z'];
+      const color = a.sym === 'heart' ? '#c62f4a' : a.sym === 'note' ? '#8250df' : '#57606a';
+      for (let i = 0; i < 2; i++) {
+        const k = ((t / 1.6) + i / 2) % 1;
+        drawText(ctx, glyph[i], x + this.facing * (14 + k * 16) + Math.sin(k * 6 + i) * 5, y - 16 - k * 44, { size: 15 + k * 6, color, alpha: Math.sin(k * Math.PI) });
+      }
+    } else {
+      const glyph = a.sym === 'exclam' ? '!' : '?';
+      const pop = Math.min(1, t / 0.25);
+      drawText(ctx, glyph, x + this.facing * 6, y - 26 - pop * 4, { size: 22 * (0.6 + 0.4 * pop), color: a.sym === 'exclam' ? '#cf222e' : '#0969da', alpha: Math.min(1, (a.dur - a.t) / 0.3) });
+    }
   }
 
   labelLines() {

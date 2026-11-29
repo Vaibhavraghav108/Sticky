@@ -37,3 +37,7 @@ button:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px
 #lesson-controls button:disabled { opacity: .5; cursor: default; }
 
 #ask.reading #ask-chip-text { display: block; }
+
+/* The finished-lesson bar fades away after a while (lesson-controls.js hideLater). */
+#lesson-controls { transition: opacity 0.4s; }
+#lesson-controls.fading { opacity: 0; }
