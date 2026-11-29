@@ -1,27 +1,48 @@
 // The "brain": input → context → (cache or Claude) → script lines streamed to
 // the overlay. One request at a time; a new request cancels the old one.
+//
+// Memory (brain/memory.js, optional): before the call, memory.select() adds AUDIENCE/TOPICS/...
+// lines to the user message (so the cache key changes with the audience). `meta` / `learn`
+// lines the model writes are applied to memory, emitted as { type:'memory' } and never as
+// `line`; they stay in the cached lines so a replay re-applies `meta` (learn is ignored when cached).
 
 const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { buildContext, approxTokens } = require('./context');
+const { buildContext, approxTokens, trimToBudget } = require('./context');
 const { runClaude, startClaude } = require('./claude');
-const { SYSTEM_PROMPT, PROMPT_VERSION, buildUserMessage } = require('./prompt');
+let parseMemoryLine;
+try { ({ parseMemoryLine } = require('./memory')); } catch { parseMemoryLine = (raw) => (/^\+?\s*(meta|learn)\b/.test(raw) ? { do: 'ignored' } : null); }
+const { SYSTEM_PROMPT, PROMPT_VERSION, buildUserMessage, READER_PROMPT, READER_PROMPT_VERSION, buildReaderUserMessage, CHAT_PROMPT, CHAT_PROMPT_VERSION, buildChatUserMessage } = require('./prompt');
 
 const CACHE_MAX_FILES = 400;
 // A pre-started Claude process waits at most this long for a question, then it is
 // stopped (it has sent nothing to the API yet, so it cost nothing but memory).
 const WARM_MAX_MS = 60000;
 
+const sha = (s, n = 16) => crypto.createHash('sha256').update(s).digest('hex').slice(0, n);
+
+// Key for "which document is this" so memory can remember its domain. null = unknown.
+function docKeyFor(ctx, input) {
+  if (ctx.chat) return input?.chat?.docKey ? String(input.chat.docKey) : null;
+  if (ctx.reader) return ctx.file ? sha(ctx.file) : null;
+  const t = String(ctx.text || '').slice(0, 200);
+  return t ? sha(`${ctx.title || ''}${t}`) : null;
+}
+
 class Brain {
   /**
    * @param {string} dataDir  per-user app data folder (cache, logs, settings)
    * @param {(event: object) => void} emit  sends events to the overlay
+   * @param {{ memory?: object }} [opts]  memory: brain/memory.js Memory instance (optional)
    */
-  constructor(dataDir, emit) {
+  constructor(dataDir, emit, { memory } = {}) {
     this.dataDir = dataDir;
     this.emit = emit;
+    this.memory = memory || null;
+    this.lastAudience = null; // { domain, topics, docKey } of the last request, for Too simple/hard
+
     this.cacheDir = path.join(dataDir, 'cache');
     // Claude runs in an empty, private temp dir: no project files, and no username in
     // the path (the old <userData>/claude-workdir path contained it; an actor was once
@@ -81,7 +102,11 @@ class Brain {
     }
   }
 
-  // depth: 'simple' (short, for a 10-year-old) or 'deep' (every part, inside out).
+  // depth: 'simple' (short) or 'deep' (every part, inside out).
+  // input.reader = { file, page, pageText, question? } (+ input.depth) is the PDF reader:
+  // the reader window already extracted the page text, so nothing is parsed here.
+  // input.chat = { page, pageText, question, depth, topic, history } is a doubt asked while
+  // reading (reader chat); main.js has already sanitised it.
   async explain(input, { tier = 'fast', depth = 'simple' } = {}) {
     this.cancel();
     const req = { id: ++this.reqId, cancelled: false };
@@ -90,12 +115,16 @@ class Brain {
     this.emit({ type: 'start', id: req.id });
     // Start Claude now (or take the one started when the ask box opened), so its start-up
     // overlaps reading the page/PDF. Killed again on a cache hit or an error.
-    req.warm = this.takeWarm(tier) || startClaude({ system: SYSTEM_PROMPT, tier, cwd: this.workDir });
+    // Reader and chat use their own system prompt; a warm process with another prompt is useless.
+    const earlySystem = input?.chat ? CHAT_PROMPT : input?.reader ? READER_PROMPT : SYSTEM_PROMPT;
+    const taken = this.takeWarm(tier);
+    if (taken && taken.system !== earlySystem) taken.kill();
+    req.warm = (taken && taken.system === earlySystem ? taken : null) || startClaude({ system: earlySystem, tier, cwd: this.workDir });
     const dropReqWarm = () => { req.warm?.kill(); req.warm = null; };
 
     let ctx;
     try {
-      ctx = await buildContext(input);
+      ctx = input?.chat ? chatContext(input.chat) : input?.reader ? readerContext(input.reader) : await buildContext(input);
     } catch (err) {
       dropReqWarm();
       if (req.cancelled) return;
@@ -106,18 +135,48 @@ class Brain {
     }
     if (req.cancelled) return dropReqWarm();
 
+    if ((input?.reader || input?.chat) && input.depth) depth = input.depth;
     ctx.depth = depth === 'deep' ? 'deep' : 'simple';
-    const user = buildUserMessage(ctx);
-    const key = crypto.createHash('sha256').update(`${PROMPT_VERSION}\n${tier}\n${user}`).digest('hex').slice(0, 32);
+    const isReader = !!ctx.reader;
+    const isChat = !!ctx.chat;
+    const memory = this.memory;
+    const docKey = docKeyFor(ctx, input);
+    const userAsked = isChat || !!ctx.question;
+    if (memory) {
+      const sel = memory.select({ text: ctx.text, question: ctx.question, docKey });
+      ctx.audience = sel.lines;
+      this.lastAudience = { domain: sel.domain, topics: sel.topics, docKey };
+      memory.beginReply();
+    }
+    // Memory lines (meta/learn) are applied here and never reach the stage. True = swallowed.
+    const takeMemoryLine = (line, cached) => {
+      const step = parseMemoryLine(line);
+      if (!step) return false;
+      if (step.do === 'meta' && step.domain && this.lastAudience && step.domain !== this.lastAudience.domain) this.lastAudience.domain = step.domain;
+      if (memory && step.do !== 'ignored') {
+        let changes = [];
+        try { changes = memory.applyLine(step, { docKey, userAsked, cached }) || []; } catch (e) { console.log('[brain] memory.applyLine failed', e.message); }
+        if (!req.cancelled) for (const change of changes) this.emit({ type: 'memory', id: req.id, change });
+      }
+      return true;
+    };
+    const system = isChat ? CHAT_PROMPT : isReader ? READER_PROMPT : SYSTEM_PROMPT;
+    const version = isChat ? CHAT_PROMPT_VERSION : isReader ? READER_PROMPT_VERSION : PROMPT_VERSION;
+    const user = isChat ? buildChatUserMessage(ctx) : isReader ? buildReaderUserMessage(ctx) : buildUserMessage(ctx);
+    // Reader: version, file, page, question, depth and tier are all in the key (the user
+    // message repeats most of them, along with the page text). Chat: the user message already
+    // holds topic, history, question, page text and depth, so the key is version + tier + message.
+    const keyParts = isChat ? [version, tier, 'chat', user] : isReader ? [version, tier, 'reader', ctx.file, ctx.page, ctx.question, ctx.depth, user] : [version, tier, user];
+    const key = crypto.createHash('sha256').update(isReader || isChat ? keyParts.join('\n') : `${version}\n${tier}\n${user}`).digest('hex').slice(0, 32);
     const cacheFile = path.join(this.cacheDir, `${key}.json`);
-    const log = { at: new Date().toISOString(), kind: ctx.kind, tier, depth: ctx.depth, contentTokensApprox: approxTokens(ctx.text) };
+    const log = { at: new Date().toISOString(), kind: ctx.kind, ...(isReader ? { file: ctx.file, page: ctx.page } : isChat ? { page: ctx.page } : {}), tier, depth: ctx.depth, contentTokensApprox: approxTokens(ctx.text) };
 
     // 1) Cache hit: instant and free.
     if (fs.existsSync(cacheFile)) {
       try {
         const { lines } = JSON.parse(fs.readFileSync(cacheFile, 'utf8'));
         fs.utimesSync(cacheFile, new Date(), new Date());
-        for (const line of lines) this.emit({ type: 'line', id: req.id, line });
+        for (const line of lines) if (!takeMemoryLine(line, true)) this.emit({ type: 'line', id: req.id, line });
         this.emit({ type: 'end', id: req.id, cached: true });
         dropReqWarm();
         this.logUsage({ ...log, cached: true, ms: Date.now() - t0 });
@@ -130,21 +189,24 @@ class Brain {
     let pending = '';
     const lines = [];
     let firstLineMs = null;
+    let scriptLines = 0;
     const flush = (final) => {
       let nl;
       while ((nl = pending.indexOf('\n')) >= 0 || (final && pending.trim())) {
         const line = (nl >= 0 ? pending.slice(0, nl) : pending).trim();
         pending = nl >= 0 ? pending.slice(nl + 1) : '';
         if (!line || line.startsWith('```')) continue;
-        if (firstLineMs === null) firstLineMs = Date.now() - t0;
         lines.push(line);
+        if (!req.cancelled && takeMemoryLine(line, false)) continue;
+        scriptLines++;
+        if (firstLineMs === null) firstLineMs = Date.now() - t0;
         if (!req.cancelled) this.emit({ type: 'line', id: req.id, line });
       }
     };
     // How long Claude had been starting when the question was ready (≥ ~1000 = fully warm).
     const warmAgeMs = req.warm?.alive() ? Date.now() - req.warm.at : 0;
     req.run = runClaude({
-      system: SYSTEM_PROMPT,
+      system,
       user,
       tier,
       cwd: this.workDir,
@@ -160,7 +222,7 @@ class Brain {
       this.emit({ type: 'error', id: req.id, message: friendlyError(res.error) });
     } else {
       this.emit({ type: 'end', id: req.id, cached: false });
-      if (lines.length >= 3) this.saveCache(cacheFile, lines);
+      if (scriptLines >= 3) this.saveCache(cacheFile, lines, version);
     }
     this.logUsage({
       ...log,
@@ -169,7 +231,7 @@ class Brain {
       error: res.ok ? undefined : res.error,
       model: res.model,
       warmAgeMs,
-      lines: lines.length,
+      lines: scriptLines,
       firstLineMs,
       ms: Date.now() - t0,
       usage: res.usage && {
@@ -183,9 +245,9 @@ class Brain {
     if (this.current === req) this.current = null;
   }
 
-  saveCache(file, lines) {
+  saveCache(file, lines, version = PROMPT_VERSION) {
     try {
-      fs.writeFileSync(file, JSON.stringify({ v: PROMPT_VERSION, lines }));
+      fs.writeFileSync(file, JSON.stringify({ v: version, lines }));
       const files = fs.readdirSync(this.cacheDir).map((f) => path.join(this.cacheDir, f));
       if (files.length > CACHE_MAX_FILES) {
         files
@@ -205,6 +267,30 @@ class Brain {
     console.log('[brain]', JSON.stringify(entry));
     try { fs.appendFileSync(this.usageLog, JSON.stringify(entry) + '\n'); } catch {}
   }
+}
+
+// The reader sends { file, page, pageText, question? }; trim the page like any other content.
+function readerContext(r) {
+  const question = String(r.question || '').trim().slice(0, 500);
+  const raw = String(r.pageText || '').replace(/[ \t]+/g, ' ').trim();
+  if (raw.length < 20 && !question) throw new Error("I can't find any text on this page (is it a scan?)");
+  return {
+    reader: true, kind: 'pdf page', file: String(r.file || ''), page: Number(r.page) || 1, question,
+    text: raw ? trimToBudget(raw, question, 1100) : '(no text on this page)',
+  };
+}
+
+// A doubt asked in the reader: trim the page around the question (smaller budget than a
+// full explain, the answer should be short).
+function chatContext(c) {
+  const question = String(c.question || '').trim().slice(0, 500);
+  if (!question) throw new Error('nothing to explain');
+  const raw = String(c.pageText || '').replace(/[ \t]+/g, ' ').trim();
+  return {
+    chat: true, kind: 'chat', page: Number(c.page) || 1, question, depth: c.depth,
+    topic: c.topic || null, history: c.history || [],
+    text: raw ? trimToBudget(raw, question, 900) : '(no text on this page)',
+  };
 }
 
 function friendlyError(err = '') {

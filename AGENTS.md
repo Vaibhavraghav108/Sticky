@@ -16,7 +16,8 @@ make a significant decision or finish a milestone, update the relevant section.
 
 **State:** working Electron overlay. Tap the stickman → ask box (type a question and/or
 use freshly selected text) → Claude Code streams a compact script → our engine acts it
-out on a whiteboard docked bottom-right, in numbered scenes written for a 10-year-old.
+out on a whiteboard docked bottom-right, in numbered scenes pitched at the user's level in
+that field (per-user memory, §3.8r; it used to be a fixed 10-year-old).
 Right-click menu: Explain **Simple / Deep**, **Go deeper on the last lesson**, Quality
 **Fast (Haiku) / Smart (Sonnet) / Best (Opus)**, 4 demos (DNS, recursion, bird hunter,
 witness positions), speed, stop. Drag the stickman by its head; it **runs** onto the
@@ -39,6 +40,9 @@ wrap and count in the layout, line icons for nature words, prompt **v18** (small
 (§3.8o) merged in from its worktree: a Chrome extension puts the stickman on the web page
 you are reading (marks/points at real words, plucks a word out as a card, scrolls), the
 app is the brain over a localhost WebSocket with a pairing code. Not yet tried by a human.
+Branch `pdf-reader-prototype` (merged into `main`
+2026-11-29) adds the PDF reader (§3.8p), reader chat (§3.8q) and user memory (§3.8r); after
+the merge the prompts are **v19** / r4 / c4 (main's v18 rules + level-based audience wording).
 
 **Git:** https://github.com/Vaibhavraghav108/Sticky. `main` = sessions 2–5 + the Mac PRs
 (#1–#7). Sessions 4 and 5 were merged into `main` on 2026-11-28 through
@@ -50,6 +54,8 @@ this folder and can be removed (`git worktree remove`) once the owner is happy.
 New work goes on a new branch; merge only when the owner says (dev rule 4). `myenv/`, `node_modules/`, `shots/` are
 git-ignored; `npm install` after cloning (no new npm deps in sessions 3–4).
 
+**Open issues:** see [`issues.md`](issues.md) (dev rule 5).
+
 **Decision of session 4 (do not re-litigate):** keep our engine (Claude writes short
 scripts). Measured in §3.8k: Claude writing raw animation JS costs 7–12x the tokens,
 can't start until the whole file is written (14–19 s for one scene), Haiku draws it
@@ -58,6 +64,11 @@ building blocks, never per-topic code (owner asked twice; verified no topic-spec
 code in the engine). Growth from now on should be **data**, plus a small escape hatch.
 
 **Next steps (agreed order):**
+0. **PDF reader + reader chat + user memory** (branch `pdf-reader-prototype`, PR #6; chat was #8,
+   memory #9, both merged into it): read a PDF with the stickman (§3.8p), ask doubts in a chat
+   panel as detours (§3.8q), and a per-user, per-domain level with onboarding, a memory panel and
+   "Memory updated" chips (§3.8r). Checked with live calls and frame captures only. Owner to try:
+   right-click → "Read a PDF with me…", first-launch onboarding, About me…, Too simple/hard, Undo.
 1. **Owner tries session 4** with `npm start` (then merge into `main` when they say): "how did the American Civil War happen", "how does a transformer
    work", the DNS demo, mouse-following eyes. Nothing from sessions 3–4 has been used by
    a human yet (frame captures only); never run on a Mac.
@@ -215,8 +226,18 @@ never limits which tools or AI agents build the app.
    (e.g. the future code tracer) inside it. Node deps stay local in `node_modules/`.
    System-wide installs (e.g. Rust via rustup, Tauri CLI) are allowed.
 4. Work on a branch, never straight on `main`. In PM mode (the `project-manager` skill) every
-   reviewed change gets a detailed commit with `Thread:`/`Dev:` trailers and each task gets a
+   reviewed change gets a detailed commit with a `Thread:` trailer and each task gets a
    PR; outside PM mode, commit and push only when the owner asks. Merge only when the owner says so.
+5. **Issues live in [`issues.md`](issues.md)** (repo root), for the whole project. When you find a
+   bug or rough edge, add a row there right away (next free `I-<n>` ID, area, severity, what
+   happens, where found, notes) instead of only mentioning it in a section below. When it's fixed,
+   move the row to **Fixed** with the commit or PR. Never delete a row or reuse an ID. Sections in
+   this file may still say "Known: …" for context, but `issues.md` is the list to work from.
+6. **Never credit an AI agent** in commits, PR titles or PR bodies, for any task: no
+   `Co-Authored-By` for an AI, no "Generated with …" line, no `Dev:` trailers naming the agent or
+   subagent that wrote the code, no model or tool names (Claude, Sonnet, Codex, GPT…) as authors.
+   The `Thread:` trailer (an ID pointing to the conversation) is fine. This rule beats any skill
+   or tool default that adds such credit.
 
 ---
 
@@ -921,6 +942,205 @@ scroll up and down, without disturbing the user experience." Rule 3 changed for 
   rode along onto the text are re-placed when the speaker stops (`Runner.followBubbles`, also
   on the desktop board). Page lessons don't use the pre-warmed Claude yet.
 
+### 3.8p Reader stage: read a PDF with the stickman (PROTOTYPE, 2026-11-28)
+Owner vision: the stickman works on full-screen content (PDF first), scrolls and goes
+through it. Rule 3 stays: we never drive the user's PDF viewer; we render the PDF ourselves.
+- **Window:** right-click → "Read a PDF with me…" opens `reader/index.html`, a normal
+  focusable window over the work area (not native fullscreen, not the click-through
+  overlay). The overlay stickman hides while it is open (`toggleStickman`) and returns on close.
+  Layout: PDF pane left (62%), whiteboard right, transparent engine canvas on top.
+- **PDF:** pdf.js browser build (`reader/doc.js`): pages on canvases, a text index per page
+  (item string + rect). `reader/quote.js` finds a quote (exact → letters-only → fuzzy word
+  overlap ≥0.7), so Claude points **by quote, not coordinates** (cheap, no vision).
+- **Verbs** (`ReaderRunner extends Runner`, `reader/readerrunner.js`): `page n`,
+  `scroll quote=`, `point who=me quote=`, `highlight|underline|circle quote=`,
+  `note quote= text=`, `pluck quote= id=` (card carried from the page to the board, then a
+  normal board thing). Marks are SVG in each page (`reader/marks.js`). A quote not found is
+  skipped and logged to missing.jsonl. `title` brings "me" back to the board.
+- **Brain:** separate `READER_PROMPT` (`r1`, reuses BOARD_RULES by composition; SYSTEM_PROMPT
+  is byte-identical). The reader sends the current page's text; no file name goes to Claude.
+- **Dev:** `SHOT_READER=<pdf> SHOT_READER_SCRIPT=reader/demo-lines.txt npm run shot`
+  (frames `reader-NNN.png`); sample PDF: `npx electron tools/make-sample-pdf.js` → `shots/sample.pdf`.
+- **Status (2026-11-28, macOS, frame captures only):** replay of `reader/demo-lines.txt`
+  plays every verb cleanly; marks line up with the text (pointer arrow and note leader
+  never cross text; sub-word rects measured with `measureText`). One real run, Sonnet
+  (owner's tier), "Explain this page" on the sample PDF: 39 lines, first line 1.5 s, 7.3 s
+  total, $0.022, every quote found; 3 scenes with point/highlight/note/pluck + a cache
+  table lookup. Hook: `SHOT_READER_EXPLAIN=1|<question>` (real tokens). Not yet: a human
+  using it, the menu path, Linux, a real-world PDF (columns, scans), Haiku quality.
+  Known: circle starts ~1 char early; a `closeup` can cut an icon's label at the board edge.
+  Left out: Tour mode, Ask the whole doc, front-app doc grab, marks kept on resize,
+  huge-PDF page unloading, scanned PDFs (OCR).
+- Layout (2026-11-29): draggable splitter PDF | right column (`view.split` 0.3–0.75, default 0.5,
+  localStorage), PDF zoom −/Fit/+ and Ctrl/Cmd +/−/0 (fit-width × user zoom 0.5–3). Right column:
+  board on top (≤58% of the height), chat below. The toolbar ask box is gone (the chat replaces it).
+- Next (plan from the owner chat): Tour (outline pass + lazy per-section scripts), Ask the
+  doc (jump + highlight the answer), web articles and code files in the same reader, then
+  read-with-me sync via the browser extension, then a screen guide mode.
+
+### 3.8q Reader chat: doubts as detours that keep the main topic (2026-11-29)
+Owner: "continuous chatting while it explains my PDF page; when I have a doubt it answers it, but
+keeps on track with the main topic and doesn't wander away."
+- **Chat panel** (`reader/chat.js`): the user's doubts (right, yellow), the stickman's answers
+  (left), a grey transcript of what "me" says in the main lesson, and dividers for scene titles
+  (📖) and returns (↩ Back to: …). Enter sends, Shift+Enter newline. Typing never pauses; sending does.
+- **Staying on track is structural, not only prompted.** The main lesson is a fixed script; a doubt
+  is a *detour*: at the next step-group boundary (`Runner.betweenSteps`, the only hook in the shared
+  engine) `ReaderRunner.detour()` snapshots the board (the objects themselves, camera, offstage
+  memory, scroll, mark count), fades it away, plays the answer, removes the detour's things and page
+  marks, restores the snapshot and the main loop continues. Several doubts play in order. With no
+  lesson running a doubt plays as its own small lesson.
+- **Brain:** a second `Brain` (`readerChatBrain`, IPC `reader:ask` / `reader:askCancel` /
+  `reader:chat`) so a doubt never cancels the main stream. Static `CHAT_PROMPT` (`c1`, BOARD_RULES +
+  READER_VERBS + `chat`/`back`). The user message carries MAIN TOPIC (scene titles, current scene,
+  finished?), LAST SAID, CHAT SO FAR (last 8 turns, no transcript) and the page text. Rules: a
+  direct `chat` answer (≤45 words), a small `? …` board scene only when a picture helps, never
+  continue/redo the main lesson, far-off doubts = one chat line + back, last line `back text=` links
+  the answer to the current scene. The ask is sent the moment the doubt is sent (if no other doubt
+  is being answered), so the reply is usually ready when the current step ends.
+- **Measured:** Sonnet (owner's tier), "why does the resolver need a cache at all?" mid-lesson:
+  16 lines, first line 1.7 s, 4.6 s total, $0.019. Haiku, "who invented pizza?": 2 lines (answer +
+  side road, back), $0.0008.
+- **Dev:** `SHOT_READER_CHAT=reader/demo-chat-lines.txt` (canned detour, label `SHOT_READER_ASK_Q`)
+  or `SHOT_READER_ASK="<question>"` (real tokens), ~7 s after the main lesson starts; pair with
+  `SHOT_READER_SCRIPT=reader/demo-lines.txt`.
+- **Not yet:** a human using it, splitter drag and zoom keys by hand, Linux. Known: during a detour
+  "me" may talk from the PDF margin (where the main lesson left it) until a title brings it back; a
+  main-lesson pointer arrow is cleared after a detour; `noteBottom` isn't rewound.
+
+### 3.8r User memory: explain at the user's level, per domain (BUILT, frame captures only, 2026-11-29)
+Owner: "not every audience is the same": a law student wants legal terms used and explained
+precisely, an engineer must not be talked down to, a 5th grader must not get PhD words. And one
+person is an expert in one field and new in another ("pro lawyer, new painter"). Design agreed in
+a grill session (branch `user-memory`, based on `pdf-reader-prototype`).
+
+**Two separate knobs.** *Level* (how much the user already knows, per domain: vocabulary, assumed
+knowledge, comparisons) is new. *Depth* (simple/deep: scene and line count) stays as it is.
+
+**Industry pattern we follow** (ChatGPT saved memories, Letta core/archival, Mem0, Khanmigo,
+knowledge tracing): a small always-sent profile + facts retrieved only when relevant + an update
+step that decides ADD/UPDATE/DELETE. Adapted to our rules: the CLI runs with **no tools** (so no
+self-editing memory tools) and calls must stay fast and cheap (so no extra LLM calls and no
+embeddings). Khan Academy found structured learner data helps and raw history doesn't: we store
+structured facts, never transcripts.
+
+**Storage:** `<userData>/memory.json`, local only, never synced. One memory per OS account.
+```
+{ v:1, enabled:true, onboarded:false,
+  profile: { about:"" (≤80 chars), language:"" },
+  defaultLevel: "learning",
+  domains: { <domainId>: { level, score, explicit (level the user set, or null), focus:"",
+             topics: { <name>: { level, score, explicit, seen } },   (≤50 per domain)
+             known: { <term>: seen }, struggled: { <term>: count },  (≤60 / ≤30 per domain)
+             notes: [ ≤5 short strings ], seen } },
+  docs: { <docKey>: domainId },   (≤300, oldest dropped)
+  log: [ last 50 changes, for Undo ] }
+```
+- **Domains are a fixed list** (in the static prompt, cache safe): `tech` (software, computers),
+  `engineering`, `law`, `health` (medicine), `fitness`, `business` (money, finance), `science`,
+  `maths`, `art` (design), `music`, `history` (society, politics), `languages`, `cooking`,
+  `teaching`, `general` (everyday, anything else). "+ add your own" = pick the closest domain
+  and type a focus. Topics inside a domain are free-form names (drift stays small there).
+- **Levels:** `new` → `learning` → `comfortable` → `expert`. Score 0–100, level centres 12/37/62/87,
+  boundaries 25/50/75, a level changes only when the score passes a boundary by 5 (hysteresis).
+  Unknown domain → `defaultLevel` (`learning`).
+
+**Read path (each call, ≤ ~60 tokens, no matter how big memory gets).** `memory.select()` picks:
+1. the domain: docKey's saved domain (from the model's `meta` line) → else a local keyword guess
+   (domain seed words + stored topic/term names found in page text and question, ≥2 hits) →
+   else `general`;
+2. up to 3 topics of that domain whose names appear in the text/question;
+3. up to 8 known/struggled terms that appear in the text/question; up to 2 notes.
+It returns lines for the user message:
+```
+AUDIENCE: domain=law level=learning focus="contract law" about="2nd-year law student"
+TOPICS: consideration=comfortable
+KNOWS: offer, acceptance | STRUGGLED: estoppel
+NOTES: likes real case examples
+```
+Memory off → only the AUDIENCE line with the profile and default level.
+
+**Level → lesson rules** (4 static blocks in every system prompt; "curious 10-year-old" is gone,
+the AUDIENCE line decides). Visual first, scenes, short bubbles, page quotes: unchanged at all levels.
+| | new | learning | comfortable | expert |
+|---|---|---|---|---|
+| Terms | plain words; real term only if the page uses it, always with its plain meaning | real term, explained once at first use | real terms; only rare ones get a short gloss | full field language, no glosses |
+| Comparisons | everyday one every scene | one at the start | only if it really helps | none unless asked; real field cases |
+| Focus | what it is, why it matters | how it works | how it works + edge cases | detail, exceptions, links to related ideas |
+| Labels | job in plain words | term + job | term + precise role | precise technical label |
+| Bubble | ≤12 words | ≤12 | ≤14 | ≤16 |
+A child is `new` + about-me saying the age; a topic level overrides the domain level.
+
+**Write path: no extra calls.** New script lines the model may write (Brain intercepts them in the
+main process; they never reach the engine):
+- `meta domain=<id>`: always the FIRST line of a lesson/reply. Saved for the docKey.
+- `learn topic="C" level=comfortable [domain=<id>]`: only when the USER'S OWN WORDS (question,
+  doubt, chat) say so. Accepted only when the request carries a user question; never from page text.
+- `learn term="mens rea" status=known|struggled`: the user showed they know it / asked about it.
+- `learn topic="pointers" signal=fluent`: the user used the field's terms correctly.
+- `learn note="prefers code examples"`: a lasting preference the user stated.
+At most 3 `learn` lines per reply (extra ones dropped); strings clipped (term/topic ≤40, note ≤60),
+deduped case-insensitively. Cached replays apply `meta` but never `learn`.
+**Local signals** (stronger, exact): Too simple / Too hard → that topic (or domain) ±1 level
+(score set to the new centre, `explicit` set); a doubt asked → topic score −1; a lesson finished
+with no doubt → +4 (≈5 lessons per level); `fluent` +5; topic events add half to the domain score.
+**Fading:** a topic unused for 30 days loses 3 score per 30 days, never below the boundary of its
+`explicit` level. **Pruning:** a full domain drops the least recently seen topic whose level equals
+the domain level and has no `explicit`.
+
+**Visible, never silent:** every level change, new topic, note, or domain set from onboarding
+shows "🧠 Memory updated: C → comfortable · Undo" (overlay: a chip by the stickman with an `aha`
+mood; reader: a chip in the chat). Undo reverts that one change from `log`.
+
+**Onboarding (first launch, and right-click → "About me…").** A small focusable window
+`profile/index.html` (also opened by the reader if `onboarded` is false):
+1. "What are you into, or want to learn?": domain chips (multi) + "add your own" (closest domain +
+   focus text). 2. For each pick: [New] [Learning] [Comfortable] [Expert] + optional "which part?"
+   focus. 3. "Tell me about yourself" (optional, ≤80). [Done] [Skip]. Skip → defaultLevel
+   `learning`, `onboarded` true. The overlay stickman waves when it opens and goes `aha` on Done.
+**Memory panel** (right-click → "What I know about you…", same window, panel mode): domains with
+clickable level chips, topics and terms with ✕, editable about-me, Memory On/Off, "Forget
+everything" (wipes, reopens onboarding).
+**Feedback buttons:** reader chat: "Too simple" / "Too hard" after a lesson or answer; overlay
+right-click: "Last lesson was too simple / too hard". They apply to the last lesson's domain/topic.
+
+**Contract (who owns what):**
+- `brain/memory.js` (CommonJS, no Electron imports, file path injected): `class Memory(file)`,
+  `DOMAINS`, `LEVELS`, `select({ text, question, docKey })` → `{ domain, topics, lines }`,
+  `applyLine(step, { docKey, userAsked, cached })` → `changes[]`, `signal(kind, { domain, topic })`
+  (kinds `tooSimple`, `tooHard`, `doubt`, `lessonDone`), `undo(changeId)`, `onboard({ picks:[{domain,
+  level, focus}], about })`, `skipOnboarding()`, `snapshot()` (for the panel), `edit(op)`
+  (`setLevel`, `removeTopic`, `removeTerm`, `removeDomain`, `setAbout`, `setEnabled`), `forget()`.
+  A change is `{ id, text, at }`. Saves after every write (write temp file + rename).
+  Tests: `node brain/memory.test.mjs`.
+- `brain/prompt.js` + `brain/index.js`: prompts v13 / r2 / c2; `Brain(dataDir, emit, { memory })`;
+  user messages get `memory.select(...)` lines; `meta`/`learn` lines are applied, not emitted; each
+  change is emitted as `{ type:'memory', id, change }`; the last lesson's `{ domain, topics }` is kept
+  as `brain.lastAudience` for the buttons.
+- `profile/*`: the onboarding/panel window (talks to main through `window.profile` in its preload).
+- `main.js`, `preload.js`, `reader/*`, `renderer/app.js`: wiring, menu, chips, buttons.
+
+**Status (2026-11-29).** Built as above. Prompts v13 / r2 / c2 (each system prompt +~400 tokens,
+cached). `lessonDone` is counted only when the next lesson starts or the reader closes, because
+the stream ends long before playback does and a later doubt must cancel it.
+- Measured live, same tort-law page: Haiku at `law: new` → "claimant (the one hurt)", "Duty: a
+  responsibility to be careful"; at `law: expert` → field terms, case names, no glosses. `meta
+  domain=law` written as line 1 every time. Chat doubt "I'm comfortable with duty of care … what is
+  remoteness?": Haiku `learn topic="tort law" level=comfortable`; Sonnet `topic="duty of care"`
+  comfortable + `term="remoteness" status=struggled`. The first prompt said learn lines are
+  "usually none" and Haiku wrote none; concrete triggers fixed it. Cost unchanged (Haiku ~$0.001).
+- Frame captures: reader chat chip ("DNS → comfortable" · Undo) on a real doubt; overlay chip
+  ("cooking → new" · Undo) by the running stickman on a real ask; feedback row after a lesson;
+  profile window both modes (`npx electron tools/shot-profile.js`).
+- Tests: `node brain/memory.test.mjs` (22), `node tools/test-memory-prompt.js`,
+  `node tools/test-memory-wiring.js`.
+- Dev: captures never touch the real memory (temp file, or `SHOT_MEMORY=<path>`); onboarding
+  opens in captures only with `SHOT_ONBOARD=1`.
+- Not yet: a human using it; the onboarding window over the overlay on Linux/Windows; menu
+  items and Undo clicks by hand. Known: closing onboarding with the window's close button doesn't
+  count as Skip (it opens again next launch); the model sometimes names a topic after its domain
+  ("cooking" under cooking); Haiku misses `struggled` terms more often than Sonnet.
+
 ### 3.8 Codex (not used now, kept for later)
 Measured with codex-cli 0.169.0: default `codex exec --json` → 16,449 input tokens and ~7 s,
 with **no partial streaming** (the whole message arrives at the end). With
@@ -1352,6 +1572,11 @@ node tools/test-page-mode.js           # page mode harness: headless Chromium + 
 ---
 
 ## 8. History (newest first)
+- **2026-11-29:** Merged `main` (sessions 6–8: pictures, settings, pre-warm, page mode) into
+  `pdf-reader-prototype` (reader, reader chat, user memory), then the branch into `main` (PR #6).
+  Both sides had a "v18" prompt and §3.8m–o; the branch's sections are now §3.8p–r and the
+  prompts v19 / r4 / c4 (main's rules, the branch's level-based audience wording). Pre-warm now
+  starts Claude with the reader/chat prompt for reader requests; reader brains clean their temp dirs.
 - **2026-11-29 (session 8):** "read RESUME.md and continue". Reviewed session 7's
   uncommitted code (left by an agent that stopped part-way): fixed crowd spawn turning "team
   lead" into 5 people and ignoring `to=`, failed runs counted as lessons. Ran the checks it
