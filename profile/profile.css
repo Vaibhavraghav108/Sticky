@@ -86,3 +86,8 @@ input::placeholder { color: #a6a193; }
 .off { opacity: .55; }
 [hidden] { display: none !important; }
 .pill select { width: auto; field-sizing: content; }
+
+/* Handwriting gives headings personality; form controls stay easy to read. */
+html, body { font-family: system-ui, sans-serif; font-size: 15px; }
+.head h1 { font-family: 'Patrick Hand', cursive; }
+button, input, select { font-size: 14px; }

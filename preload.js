@@ -26,6 +26,11 @@ contextBridge.exposeInMainWorld('overlay', {
   // Undo a "Memory updated" chip (change id from the brain's { type:'memory' } event)
   undoMemory: (id) => ipcRenderer.send('memory:undo', String(id)),
   prewarm: () => ipcRenderer.send('prewarm'),
+  attachFile: () => ipcRenderer.invoke('attach-file'),
+  lessonState: (state) => ipcRenderer.send('lesson-state', state),
+  goDeeper: () => ipcRenderer.send('lesson-deeper'),
+  feedback: (kind) => ipcRenderer.send('lesson-feedback', kind),
+  openProfile: () => ipcRenderer.send('learning-profile'),
   // Settings panel
   getSettings: () => ipcRenderer.invoke('get-settings'),
   setSetting: (key, value) => ipcRenderer.invoke('set-setting', key, value),

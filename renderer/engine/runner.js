@@ -247,6 +247,9 @@ export class Runner {
   }
 
   async exec(step) {
+    // A streamed parallel action may arrive while the user has paused.
+    if (this.clock.paused) await this.clock.wait(1);
+    if (this.stopRequested) return;
     if (!step || typeof step !== 'object') return;
     // Count steps that show something (not speech), so a sentence can tell whether
     // anything moved while it was said (see showSentence).

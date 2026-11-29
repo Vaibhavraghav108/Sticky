@@ -1,0 +1,39 @@
+/* Paper and ink for the character; familiar controls for the person using it. */
+#ask { width: 380px; max-width: calc(100vw - 24px); padding: 14px 16px 12px;
+  border-width: 1.5px; border-radius: 16px; box-shadow: 0 0 0 2px #ffffffb3, 0 6px 18px #00000022;
+  font-family: system-ui, sans-serif; }
+#ask label { font: 21px 'Patrick Hand', cursive; color: #3d444d; margin-bottom: 10px; }
+#ask textarea { font: 15px/1.5 system-ui, sans-serif; min-height: 58px; padding: 8px 10px;
+  border: 1px solid #d5d4cb; border-radius: 8px; background: #ffffffaa; caret-color: #1f2328; }
+#ask textarea:focus { border-color: #727b85; box-shadow: 0 0 0 2px #fff3bf; }
+#ask textarea::placeholder { color: #737d86; }
+#ask::after { width: 12px; height: 12px; bottom: -8px; border-width: 1.5px; }
+#ask.below::after { top: -8px; }
+#ask .hint { font: 11px/1.4 system-ui, sans-serif; color: #656e77; margin-top: 8px; }
+#ask .allow { font: 12px system-ui, sans-serif; }
+#ask .chip { border: 1px solid #ded4a7; padding: 4px 7px; border-radius: 7px; gap: 5px; width: 100%; }
+#ask .chip button { font: 12px/1.5 system-ui, sans-serif; }
+#ask #ask-chip-text { text-align: left; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; color: #4d493a; }
+#ask #ask-chip-x { font-size: 18px; }
+#ask-preview { font: 12px/1.5 system-ui, sans-serif; max-height: 96px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 6px; padding: 8px; background: #f3efe3; border-radius: 6px; user-select: text; }
+.ask-actions { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; gap: 8px; }
+.ask-actions button, #lesson-controls button, #lesson-controls select { font: 12px system-ui, sans-serif; border: 1px solid #d0d0c7; border-radius: 7px; padding: 7px 10px; color: #30363d; background: #fffdf6; cursor: pointer; }
+#ask-submit { background: #ffe887; border-color: #d1b956; font-weight: 600; }
+#ask button:disabled { opacity: .5; cursor: default; }
+button:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px solid #0969da; outline-offset: 2px; }
+#settings { max-width: calc(100vw - 24px); max-height: calc(100vh - 24px); overflow: auto; font: 13px/1.4 system-ui, sans-serif; border-width: 1.5px; box-shadow: 0 0 0 2px #ffffffb3, 0 8px 24px #00000026; }
+#settings h2 { font-family: 'Patrick Hand', cursive; }
+#settings .sec > .name { font-size: 13px; font-weight: 600; }
+#settings .opt b, #settings .opts.small .opt b { font-size: 14px; line-height: 1.6; }
+#settings .opt small, #settings .row .txt small, #settings .note { font-size: 11px; line-height: 1.5; color: #656e77; }
+#settings .usage, #settings .keys, #settings .link, #settings kbd { font-size: 12px; }
+#settings details { margin-top: 12px; border-top: 1px solid #dfdcd1; padding-top: 8px; }
+#settings summary { cursor: pointer; }
+#lesson-controls { position: fixed; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px; max-width: min(560px, calc(100vw - 40px)); background: #fffdf6; color: #30363d; border: 1px solid #a1a3a1; border-radius: 12px; box-shadow: 0 3px 12px #0002; font: 12px system-ui, sans-serif; }
+#lesson-controls[hidden], #lesson-controls [hidden] { display: none; }
+#lesson-controls .lesson-status { padding: 0 5px; color: #656e77; }
+#lesson-controls label { display: flex; align-items: center; gap: 4px; }
+#lesson-controls button:hover, .ask-actions button:hover { background: #fff3bf; }
+#lesson-controls button:disabled { opacity: .5; cursor: default; }
+
+#ask.reading #ask-chip-text { display: block; }
