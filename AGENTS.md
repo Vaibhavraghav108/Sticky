@@ -162,6 +162,10 @@ code in the engine). Growth from now on should be **data**, plus a small escape 
    let go) and drop it slowly; right-click → "My lessons…" and replay one. Open: should a slow drop in
    mid-air also fall to the floor (now it stands where dropped, as before)?
 
+13. **Session 10 "just for fun" (branch `throw-and-lessons`), owner to try / decide:** Settings →
+   Just for fun: friends (try 2-3), sounds, music (play a song), throw it, sweep the mouse through it.
+   Decide which to keep (owner: "later we decide"). Mac friend: window climbing is untested on a Mac.
+
 **Testing tips (learned this session):** frame captures need the **screen awake**; with
 GNOME's idle blank screen the window gets ~1 fps and lessons run ~10x slow motion
 (§3.8h). Test runs open a real overlay; the owner's mouse over it can drag the stickman.
@@ -1335,6 +1339,51 @@ ad skipping, prank mode). Polytes (itch.io, no licence stated): ideas only, no c
   lit up, the list scrolled, Stop pressed mid-replay). Captures can't tell a person's mouse from the
   code; when frames look odd, check for that first.
 
+### 3.8w Just for fun: friends, two-player moves, ragdoll, mouse play, tricks, scenery, music, window climbing (session 10)
+Owner (2026-11-30): add the rest of Mascotte Stickman's / Polytes' features that work (Mac too), keep
+efficiency and cost; "later we decide what to keep". All local, **0 tokens**, no prompt change.
+Settings → "Just for fun" (folded): `color` (ours), `friends` 0-5 (default 0), `duos` (on), `mouse`
+(on), `tricks` (on), `scenery` (on), `sounds` (off), `music` (off, Linux), `climb` (on, macOS only).
+- **All 2,401 moves + props:** the 57 prop moves are back; `renderer/engine/moveprops.js` ports their
+  `Dessin.Objet` (balls kicked/thrown/rolled, bow + arrow, rope, beams, staff, shield, hoop, yo-yo,
+  hammer, guitar, umbrella…) onto our joints in our ink style (no Minecraft items). Flying props
+  widen `Stickman.bounds()`.
+- **32 two-player moves** (high five, hug, rock paper scissors, duel, the mirror, boost up…): not in
+  their web file; `tools/build-moves.js` takes their `ADeux()` from StickmanAnimations.cs, turns the
+  string-building into JS with mechanical replacements and runs it in a `vm` sandbox with ports of
+  `L`/`Courbe`/`Cles` (installing .NET to run their C# was refused by the safety check). English names
+  and lines from StickmanLangue.cs. `DUOS` in moves.js (`duoList`, `duoSide`).
+- **Friends** (`renderer/friends.js`): up to 5 more stickmen in their own colours along the bottom of the
+  screen; wander, play moves, meet each other or ours (through `Idle.borrow`, so a tap/lesson stops it)
+  for a duo with speech bubbles (screen-wide `Bubble.limits`); leave during lessons, come back after;
+  tapping one makes it wave.
+- **Ragdoll** (`renderer/engine/ragdoll.js`): Verlet points + bone links + soft limits; dragged by the
+  head every limb flops; thrown it flies, bounces off the screen edges, crumples, `fromRagdoll()` turns
+  the pose back into angles and the get-up move starts from it. Slow drop = stands where dropped.
+- **Mouse play** (`renderer/cursorplay.js`): a sweep faster than 2,200 px/s through a stickman knocks it
+  over (any stickman, via `throwMe`); a slow cursor 70-230 px from the head sometimes (every 20-40 s)
+  gets a punch/kick.
+- **Tricks** (idle acts, lively mode, not at night): giant (friends flee, screen shakes), shrink,
+  rainbow, split into three (clones `idle-clone*`, removed on interrupt).
+- **Scenery** (`renderer/scenery.js`, idle acts, ×3 likelier after 2 min alone): campfire + marshmallow,
+  a little house it goes into (window lights), a growing garden. Hand-drawn, not Minecraft blocks.
+- **Sounds** (`renderer/sounds.js`): Web Audio, synthesized, off by default.
+- **Music** (`brain/music.js`, Linux): `parec` on the default output's monitor, 8 kHz mono, loudness only
+  (nothing kept or sent); steady-beat detector (`brain/music.test.mjs`); ours and friends dance with
+  each cycle fitted to 1/2/4/8 beats (`beatSpeed`). macOS would need Screen Recording for system audio:
+  not done.
+- **Window climbing (macOS, NOT TESTED ON A MAC):** main.js `WIN_JXA` loop (CGWindowListCopyWindowInfo,
+  positions only, no titles/permission), every 0.4 s, restarted every 5 min; `windows` IPC (front to
+  back, overlay coordinates). Idle act `climb`: a visible stretch of a top edge (`edgeSpans`), walk, jump,
+  `perch` pose (legs dangle, kick), rides along when the window moves, falls off as a ragdoll when it
+  closes/is covered, hops down after ~30 s. Tested on Linux with pretend windows (`SHOT_WINDOWS`).
+- **Efficiency:** tokens 0. Stage capped at 30 fps outside lessons/drags/ask (`stage.capFps`). CPU
+  measured (one core, 20 s, idle mode still): nothing 7.2%, 2 friends 8.8%, 5 friends 12.3%. moves.js
+  1.78 MB (~0.46 MB gzipped), loaded on first use. Linux: friends and scenery are part of the click
+  region (their boxes block clicks to apps under them). macOS climbing: one osascript process while on.
+- **Dev hooks:** `SHOT_FUN='{"friends":3}'`, `SHOT_MOUSE=1`, `SHOT_TRICKS=1|scenery`, `SHOT_MUSIC=1`,
+  `SHOT_WINDOWS='[{"id":1,"x":300,"y":420,"w":620,"h":380}]'`, `SHOT_SETTINGS=fun`, `SHOT_DRAG=throw`.
+
 ### Polish from trying the product (session 10)
 - The finished lesson bar (Replay, Go deeper…) floated alone in mid-screen forever after the board
   faded: it now fades out after 25 s unless the mouse is on it (Replay stays in the menu).
@@ -1782,6 +1831,8 @@ node tools/test-page-mode.js           # page mode harness: headless Chromium + 
 ---
 
 ## 8. History (newest first)
+- **2026-11-30 (session 10, later):** "Just for fun" (§3.8w): all 2,401 moves with props, 32 two-player
+  moves, friends, true ragdoll, mouse play, tricks, scenery, sounds, music (Linux), window climbing (macOS, untested).
 - **2026-11-30 (session 10, later):** Grab and throw with tumbling, bounces and the library's
   landing/get-up moves; "My lessons" panel to replay saved lessons for free (§3.8v).
 - **2026-11-30 (session 10):** Growth cost fix merged (moves once per 3 lessons, clear-match offers).
