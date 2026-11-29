@@ -19,11 +19,19 @@ Needs [Claude Code](https://claude.com/claude-code) installed and logged in (`cl
 | Drop a PDF, code file, link or text onto the stickman | It explains that |
 | `Ctrl+Alt+E` | Explain the current selection without clicking |
 | Drag the stickman | Picks it up by the head and moves it |
-| Right-click the stickman | Menu: ask, explain a file, quality (Fast/Smart), demos (DNS, recursion, bird hunter, witness positions), stop, speed, quit |
+| Right-click the stickman | Menu: ask, explain a file, quality (Fast/Smart/Best), demos (DNS, recursion, bird hunter, witness positions), stop, speed, colour pictures (beta), Settings…, quit |
 | `Ctrl+Alt+Q` | Quit |
 
 `npm run shot` plays both demos and saves frames to `./shots` (for checking animations
 without watching the screen).
+
+## Page mode (browser extension)
+
+The stickman can also explain the web page you are reading **on the page itself**: it
+highlights the real words, points at them, lifts a word off the page and draws in the
+margins, and scrolls. Build with `node tools/build-extension.js`, load `extension/` unpacked
+in Chrome, pair it from the app's right-click menu, then press Ctrl+Shift+Y on any page.
+See [extension/README.md](extension/README.md).
 
 ## How it works
 
@@ -40,8 +48,10 @@ See AGENTS.md for the measurements and every design decision.
 main.js            Electron: transparent always-on-top window; only the parts in use catch clicks
 brain/             content extraction + trimming, Claude Code runner, prompt, cache
 tools/build-icons.js  builds renderer/assets/icons.js from Tabler Icons (MIT)
+tools/build-pictures.js  builds renderer/assets/pictures/ (colour pictures, beta setting, off by default) from Microsoft Fluent Emoji Flat (MIT); licence in that folder
 renderer/
   app.js           mouse, drag & drop, menu commands, streaming AI lines into the runner
+  settings.js/.css Settings panel (quality + cost, depth, speed, pictures, usage, shortcuts)
   demos.js         hand-written example lessons (same steps Claude generates)
   engine/
     stickman.js    skeleton, poses, walk/run cycle, springy joints, arm IK

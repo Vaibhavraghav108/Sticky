@@ -280,7 +280,7 @@ export class Stage {
           it.y = hand[1] - it.h * it.scale * 0.15;
           // Carried things sway a little with each step.
           it.rot = a.moving ? Math.sin(a.phase * 2) * 0.07 : 0;
-          it.flipX = a.facing < 0;
+          it.flipX = it.pic ? false : a.facing < 0; // pictures keep their own look (text on a newspaper…)
         }
         continue;
       }
@@ -302,6 +302,7 @@ export class Stage {
     }
     for (const e of this.effects) e.update(dt);
     this.effects = this.effects.filter((e) => !e.done);
+    this.onFrame?.(); // the runner's per-frame checks (bubbles that moved with their speaker)
     this.updateCamera(dt);
 
     this.draw();

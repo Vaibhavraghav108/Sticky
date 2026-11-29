@@ -2,11 +2,13 @@
 // alpha, scale and a draw-on `progress` (0→1) so it can "draw itself".
 
 import {
-  INK, sketchPath, drawPaths, drawText, measure, rectPoints, circlePoints, hashSeed,
+  INK, sketchPath, drawPaths, drawText, measure, wrap, rectPoints, circlePoints, hashSeed,
 } from './sketch.js';
 import { polyRects } from './layout.js';
+import { getPicture, SPRITE_PAD } from './iconlib.js';
 
 const SUBTLE = '#57606a';
+const ICON_LABEL = 18; // px, icon label text
 
 class Prop {
   constructor(spec) {
@@ -473,7 +475,14 @@ export class Icon extends Prop {
     this.kind = 'icon';
     this.label = spec.label || '';
     this.size = Number(spec.size) || 1;
-    if (spec.polys) {
+    if (spec.picture) {
+      // A colour picture (Fluent Emoji). Drawn from a sprite made by iconlib.loadPicture.
+      this.icon = spec.name;
+      this.pic = spec.name;
+      this.facesLeft = !!spec.facesLeft;
+      this.paths = [];
+      this.box = [80 * this.size, 80 * this.size];
+    } else if (spec.polys) {
       this.icon = spec.name || 'icon';
       const S = 3.3 * this.size;
       this.paths = spec.polys.map((pl, i) => sketchPath(pl.map(([x, y]) => [x * S, y * S]), this.seed + i, { wobble: 0.45, step: 9 }));
@@ -489,10 +498,26 @@ export class Icon extends Prop {
   }
   get w() { return this.box[0]; }
   get h() { return this.box[1]; }
+  // The label counts in the bounds with its real width, so auto-layout keeps neighbours'
+  // labels apart, not just the icons ("internal: battery 80%" ran into the next label).
   bounds() {
     const b = super.bounds();
-    if (this.label && !this.holder) b.h += 26;
+    if (this.label && !this.holder) {
+      const lines = this.labelLines();
+      const lw = Math.max(...lines.map((l) => measure(l, ICON_LABEL))) + 6;
+      if (lw > b.w) { b.x = this.x - lw / 2; b.w = lw; }
+      b.h += 8 + lines.length * 19;
+    }
     return b;
+  }
+  // Long labels wrap (at most 3 lines) instead of running sideways.
+  labelLines() {
+    if (this._lblKey !== this.label) {
+      const lines = this.label ? wrap(this.label, ICON_LABEL, 150) : [];
+      this._lbl = lines.length > 3 ? [...lines.slice(0, 2), `${lines.slice(2).join(' ').slice(0, 18)}…`] : lines;
+      this._lblKey = this.label;
+    }
+    return this._lbl;
   }
   bodyBounds() { return super.bounds(); } // without the label: arrows aim here
   draw(ctx) {
@@ -502,11 +527,53 @@ export class Icon extends Prop {
     ctx.translate(this.x, this.y + (this.alive ? this.bob || 0 : 0));
     if (this.rot) ctx.rotate(this.rot);
     const sy = this.flap ? 0.55 + 0.45 * Math.abs(Math.cos(this.flap)) : 1;
-    ctx.scale(this.scale * (this.flipX ? -1 : 1), this.scale * sy * (this.flipY ? -1 : 1));
-    drawPaths(ctx, this.paths, this.progress, { color: this.color, width: 2.2 / this.scale });
+    const fx = this.pic ? this.flipX !== this.facesLeft : this.flipX; // pictures mostly face left
+    ctx.scale(this.scale * (fx ? -1 : 1), this.scale * sy * (this.flipY ? -1 : 1));
+    if (this.pic) this.drawPicture(ctx);
+    else drawPaths(ctx, this.paths, this.progress, { color: this.color, width: 2.2 / this.scale });
     ctx.restore();
     if (this.label && this.progress > 0.7 && !this.holder) {
-      drawText(ctx, this.label, this.x, this.y + this.h / 2 + 12, { size: 18, color: SUBTLE, alpha: this.alpha });
+      this.labelLines().forEach((l, i) => drawText(ctx, l, this.x, this.y + this.h / 2 + 12 + i * 19, { size: ICON_LABEL, color: SUBTLE, alpha: this.alpha }));
+    }
+  }
+  // "Draws itself" like the line icons: the ink outline is traced round (a sweep),
+  // then the colour floods in with a small pop.
+  drawPicture(ctx) {
+    const sp = getPicture(this.pic);
+    if (!sp) return;
+    const W = this.box[0];
+    const k = W / (sp.size - SPRITE_PAD * 2); // sprite px → stage px
+    const D = sp.size * k;
+    const p = this.progress;
+    // A side colour (e.g. which army a tank belongs to): a soft ground patch under it.
+    if (this.color && this.color !== INK && p > 0.5 && !this.holder) {
+      ctx.save();
+      ctx.globalAlpha *= 0.35 * Math.min(1, (p - 0.5) * 2);
+      ctx.fillStyle = this.color;
+      ctx.beginPath();
+      ctx.ellipse(0, W * 0.42, W * 0.46, W * 0.13, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+    if (p < 1) {
+      const sweep = Math.min(1, p / 0.55);
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, D, -Math.PI / 2, -Math.PI / 2 + sweep * Math.PI * 2);
+      ctx.closePath();
+      ctx.clip();
+      ctx.drawImage(sp.outline, -D / 2, -D / 2, D, D);
+      ctx.restore();
+    }
+    if (p > 0.45) {
+      const t = Math.min(1, (p - 0.45) / 0.55);
+      const pop = 0.9 + 0.1 * t + Math.sin(t * Math.PI) * 0.06;
+      ctx.save();
+      ctx.globalAlpha *= t;
+      ctx.scale(pop, pop);
+      ctx.drawImage(sp.full, -D / 2, -D / 2, D, D);
+      ctx.restore();
     }
   }
   // Front tip in world space (e.g. a gun's muzzle) for a held, rotated icon.
@@ -691,6 +758,7 @@ export class Mark extends Prop {
 }
 
 // Speech bubble that types its text and follows the speaker's head.
+const BOARD_LIMITS = { x0: -20, x1: 1020, y0: -20 };
 export class Bubble {
   constructor(actor, text, size = 19) {
     this.actor = actor;
@@ -710,8 +778,9 @@ export class Bubble {
     const [hx, hy] = this.actor.headPoint();
     // Keep the bubble on the stage; the tail still points at the head.
     const [ox, oy] = this.offset;
-    const x = Math.max(-20, Math.min(1020 - this.bw, hx - this.bw / 2 + 30 + ox));
-    const y = Math.max(-20, hy - this.bh - 34 + oy);
+    const L = Bubble.limits || BOARD_LIMITS; // page mode: the visible part of the page
+    const x = Math.max(L.x0, Math.min(L.x1 - this.bw, hx - this.bw / 2 + 30 + ox));
+    const y = Math.max(L.y0, hy - this.bh - 34 + oy);
     return { x, y, w: this.bw, h: this.bh, tail: [hx + 4, hy - 13] };
   }
   bounds() {
