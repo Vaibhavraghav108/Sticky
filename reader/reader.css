@@ -56,6 +56,14 @@ body.dragging { cursor: col-resize; user-select: none; }
 .m.div::before, .m.div::after { content: ''; flex: 1; border-top: 2px dashed #bdb6a2; }
 .m.div.back { color: #b3541e; }
 .m.div.back::before, .m.div.back::after { border-color: #e3b999; }
+/* Memory chip and feedback row: small, soft, clearly not a message. */
+.m.mem, .m.fb { align-self: flex-start; max-width: 92%; display: flex; align-items: center; gap: 8px; font-size: 14px; white-space: normal; border-radius: 10px; padding: 2px 9px; }
+.m.mem { background: #eef6dc; border: 1.5px solid #b9d38a; color: #4a5a2c; }
+.m.mem.undone { background: #efece2; border-color: #d8d2c2; color: #8a867b; text-decoration: line-through; }
+.m.fb { color: #77736a; padding-left: 4px; }
+.m.mem button, .m.fb button { font-size: 14px; background: #fff; border: 1.5px solid #bdb6a2; border-radius: 8px; padding: 0 8px; cursor: pointer; }
+.m.mem button { border: none; background: none; color: #0969da; text-decoration: underline; padding: 0; }
+.m.fb button:hover { background: #fff3bf; }
 #chatstatus { min-height: 18px; padding: 0 14px; font-size: 15px; color: #77736a; }
 #composer { display: flex; gap: 8px; padding: 6px 10px 10px; border-top: 2px solid var(--ink); align-items: stretch; }
 #chatin { flex: 1 1 auto; resize: none; font-size: 18px; background: #fff; border: 2px solid var(--ink); border-radius: 10px 12px 9px 11px; padding: 5px 10px; outline: none; }

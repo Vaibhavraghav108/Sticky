@@ -21,6 +21,8 @@ export class Chat {
     this.follow = true;       // auto-scroll to the bottom unless the user scrolled up
     this.thinking = false;
     this.queued = 0;
+    this.memory = new Map();  // change id -> { el, label, undo } (memory chips in the list)
+    this.feedbackRow = null;  // the live "How was that?" row
     list.addEventListener('scroll', () => {
       this.follow = list.scrollTop + list.clientHeight >= list.scrollHeight - NEAR_BOTTOM;
     });
@@ -64,6 +66,49 @@ export class Chat {
   addLine(text) { this._add('line', text); }                         // main-lesson transcript
   addDivider(text, kind = '') { this._add(`div ${kind}`.trim(), text); }
   addError(text) { this._add('err', text); }
+
+  // "🧠 Memory updated: … · Undo" row. `onUndo(id)` asks main to revert it; markUndone(id) greys it.
+  addMemory(change, onUndo) {
+    if (!change || change.id == null || this.memory.has(change.id)) return;
+    const el = this._add('mem', '');
+    const label = document.createElement('span');
+    label.textContent = String(change.text || '🧠 Memory updated').slice(0, 140); // textContent only
+    const undo = document.createElement('button');
+    undo.textContent = 'Undo';
+    undo.onclick = () => { undo.disabled = true; onUndo?.(change.id); };
+    el.append(label, undo);
+    this.memory.set(change.id, { el, label, undo });
+  }
+  markUndone(id) {
+    const m = this.memory.get(id);
+    if (!m) return;
+    m.label.textContent = '↩ Undone';
+    m.undo.remove();
+    m.el.classList.add('undone');
+  }
+
+  // "How was that?  [Too simple] [Too hard]": only the newest row is alive, older ones go.
+  // `onPick('tooSimple' | 'tooHard')`; after a click the row says "Thanks!".
+  addFeedback(onPick) {
+    this.feedbackRow?.remove();
+    const el = this._add('fb', '');
+    const label = document.createElement('span');
+    label.textContent = 'How was that?';
+    el.append(label);
+    const btns = [['Too simple', 'tooSimple'], ['Too hard', 'tooHard']].map(([text, kind]) => {
+      const b = document.createElement('button');
+      b.textContent = text;
+      b.onclick = () => {
+        for (const x of btns) x.disabled = true;
+        label.textContent = 'Thanks!';
+        for (const x of btns) x.remove();
+        onPick?.(kind);
+      };
+      el.append(b);
+      return b;
+    });
+    this.feedbackRow = el;
+  }
 
   // Last few doubts + chat answers, without the doubt being asked now and without doubts
   // still waiting in the queue (the model has not seen those yet).

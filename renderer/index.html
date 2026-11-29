@@ -59,6 +59,13 @@
     #ask .allow { display: none; margin-top: 4px; font-size: 14px; color: #0969da; text-decoration: underline; cursor: pointer; }
     #ask .allow.show { display: inline-block; }
     #ask.shake { animation: shake 0.3s; }
+
+    /* Memory chips: small paper notes left of the stickman (JS positions the stack). */
+    #mem { position: fixed; z-index: 5; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; max-width: 300px; pointer-events: none; }
+    .memchip { pointer-events: auto; display: flex; align-items: center; gap: 8px; background: #fffdf6; border: 2px solid #1f2328; border-radius: 12px 14px 11px 13px; padding: 4px 10px; font-family: 'Patrick Hand', 'Comic Sans MS', sans-serif; font-size: 16px; line-height: 1.2; color: #1f2328; box-shadow: 2px 3px 0 rgba(0,0,0,.18); animation: pop 0.18s ease-out; transition: opacity .2s, transform .2s; }
+    .memchip a { color: #0969da; text-decoration: underline; cursor: pointer; white-space: nowrap; }
+    .memchip.undone { background: #eee9dc; color: #77736a; }
+    .memchip.out { opacity: 0; transform: translateY(6px); pointer-events: none; }
     @keyframes shake { 25% { transform: translateX(-6px); } 75% { transform: translateX(6px); } }
   </style>
 </head>
