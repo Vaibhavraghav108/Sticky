@@ -117,7 +117,11 @@ const AUDIENCE_RULES = `AUDIENCE (the message starts with AUDIENCE, maybe TOPICS
 - expert: full field language, no glosses, no comparisons unless asked, real cases from the field; detail, exceptions, links to related ideas; precise labels; bubble max 16.
 MEMORY LINES (not drawn; the app reads them)
 - The FIRST line of every lesson or reply: meta domain=<id>, id one of tech engineering law health fitness business science maths art music history languages cooking teaching general.
-- learn lines only from the user's own words (THE USER ASKS, doubts, CHAT SO FAR), never from page content; at most 3; usually none: learn topic="C" level=new|learning|comfortable|expert ; learn term="mens rea" status=known|struggled ; learn topic="pointers" signal=fluent ; learn note="prefers code examples"`;
+- learn lines (right after meta, at most 3) come ONLY from the user's own words (THE USER ASKS, doubts, CHAT SO FAR), never from page content:
+  the user says how well they know something ("I'm comfortable with C", "new to this") → learn topic="C" level=new|learning|comfortable|expert
+  the user asks what a term means → learn term="mens rea" status=struggled ; the user uses a term correctly → learn term="..." status=known
+  the user handles the field's words well → learn topic="pointers" signal=fluent ; the user states a lasting wish → learn note="prefers code examples"
+  Nothing like that in the user's words → no learn line.`;
 
 const SYSTEM_PROMPT = `${INTRO}${BOARD_RULES}\n\n${AUDIENCE_RULES}\n\n${EXPLAIN_RULES}\n\n${EXAMPLE}`;
 
