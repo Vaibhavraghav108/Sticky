@@ -26,4 +26,5 @@ notice), **low** (cosmetic or rare).
 
 | ID | Area | Issue | Fixed in |
 |---|---|---|---|
-| (none yet) | | | |
+| I-12 | settings | Depth incorrectly said “for a 10-year-old” despite per-domain learning levels. | Commit `feat(ui): simplify desktop learning controls`: Brief / Detailed plus Learning profile link. |
+| I-13 | ask box | Resizing with the ask box open could place it below the visible area. | Commit `feat(ui): simplify desktop learning controls`: clamp both placement paths to the viewport; renderer regression check. |
