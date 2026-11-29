@@ -10,12 +10,22 @@
 //   pluck quote="..." id=w1 [placing]   lift the sentence off the page onto the board as a card
 // `highlight`/`circle` without a quote still mark board things (target=).
 // A quote that is not on the page is skipped with a warning and logged as missing.
+//
+// Chat verbs (a doubt asked in the chat panel; see "doubts" below):
+//   chat text="..."                  a message from the stickman in the chat panel
+//   back text="..."                  last line of a detour: me says it, the chat gets a "Back to:" divider
+//
+// Doubts / detours: ask(doubt) queues a doubt. The main lesson pauses at the next step-group
+// boundary (Runner.betweenSteps, the one hook in runner.js), the board is put aside, the
+// answer plays on a clean board, then the board comes back and the main lesson goes on.
 
 import { Runner } from '../renderer/engine/runner.js';
 import { POSES } from '../renderer/engine/stickman.js';
 import { Label, Poof } from '../renderer/engine/props.js';
 import { ease, lerp } from '../renderer/engine/clock.js';
 import { unionRect } from './quote.js';
+
+const STEP_GAP = 350; // same pause as the engine between step groups (runner.js)
 
 // Pulling the page along: leaning in, both hands reaching forward and down.
 if (!POSES.pull) POSES.pull = { lean: 0.2, tilt: 0.1, aS: 1.35, aE: 0.55, bS: 1.15, bE: 0.7, aH: 0.2, aK: -0.35, bH: -0.15, bK: -0.3 };
@@ -39,6 +49,17 @@ export class ReaderRunner extends Runner {
     this.marks = marks;
     this.lessonPage = 0;           // quotes are searched from this page outward
     this._docQ = Promise.resolve(); // reader verbs run one at a time, even after a "+" line
+
+    // --- chat / doubts (all callbacks are set by reader.js; every one is optional) ---
+    this.doubts = [];       // FIFO of { question, start(): StepQueue | Promise<StepQueue> }
+    this.draining = false;  // a standalone doubt lesson loop is running
+    this.kind = null;       // 'main' | 'detour' | 'doubt' (a doubt played as its own lesson) | null
+    this.gen = 0;           // bumps per main lesson, so a finished old one can't touch a new one
+    this.topic = null;      // { page, titles, current, said, done } of the main lesson, for the model
+    this.onChat = null;     // (text) a stickman message for the chat
+    this.onLine = null;     // (text) transcript line: what "me" says in the main lesson
+    this.onDivider = null;  // (text, kind: 'scene' | 'back') chat divider
+    this.onQueue = null;    // (n) doubts waiting
   }
 
   // The board is drawn small in the reader window, so walk faster in stage units.
@@ -63,6 +84,16 @@ export class ReaderRunner extends Runner {
   }
 
   async endLesson() {
+    await this.clearStage();
+    const me = this.main;
+    await this.walkTo(me, this.stage.homePoint(), { run: true });
+    me.face(me.x + 10);
+    me.setPose('stand');
+  }
+
+  // Everything off the board (fade), helpers gone, "me" idle. Shared by the end of a lesson
+  // and by the end of a detour (before the main board is put back).
+  async clearStage() {
     const { stage } = this;
     const me = this.main;
     this.lastPlaced = null;
@@ -83,9 +114,6 @@ export class ReaderRunner extends Runner {
       ...[...stage.actors.values()].filter((a) => a !== me).map((a) => this.do_despawn({ id: a.id })),
     ]);
     me.yOff = 0; me.bodyRot = 0; me.mood = null; me.talking = false; me.tapFoot = false;
-    await this.walkTo(me, stage.homePoint(), { run: true });
-    me.face(me.x + 10);
-    me.setPose('stand');
   }
 
   // Bubbles may sit anywhere in the window (the stickman can be over the PDF pane).
@@ -99,6 +127,225 @@ export class ReaderRunner extends Runner {
     b.offset = [0, 0];
     a.bubble = b;
     st.bubbles.add(b);
+  }
+
+  // ------------------------------------------------------------------ doubts and detours
+  // A new main lesson: remember its topic (what the model needs to keep an answer on track).
+  async playStream(queue) {
+    if (this.playing) await this.stop();
+    const gen = ++this.gen;
+    this.kind = 'main';
+    this.topic = { page: this.lessonPage, titles: [], current: '', said: [], done: false };
+    await super.playStream(queue);
+    if (gen !== this.gen) return; // a newer lesson took over
+    if (this.topic && !this.stopRequested) this.topic.done = true;
+    this.kind = null;
+    await this.drainDoubts();     // doubts that arrived after the last step boundary
+  }
+
+  // Stop button / Esc / a new "Explain this page": pending doubts go too (reader.js cancels the ask).
+  async stop() {
+    if (this.doubts.length) { this.doubts.length = 0; this.onQueue?.(0); }
+    this.topic = null;
+    await super.stop();
+  }
+
+  // Remember what the main lesson did (for the chat transcript and the model's `topic`).
+  async exec(step) {
+    if (this.kind === 'main' && this.topic && step && typeof step === 'object') {
+      const t = this.topic;
+      if (step.do === 'title' && step.text) {
+        t.titles.push(String(step.text));
+        t.current = String(step.text);
+        this.onDivider?.(`📖 ${step.text}`, 'scene');
+      } else if ((step.do === 'say' || step.do === 'think') && (!step.who || step.who === 'me') && step.text) {
+        t.said.push(String(step.text));
+        if (t.said.length > 3) t.said.shift();
+        this.onLine?.(String(step.text));
+      }
+    }
+    return super.exec(step);
+  }
+
+  /**
+   * A doubt from the chat. `start()` is called when it is the doubt's turn (that is when the
+   * ask is sent) and returns the StepQueue the answer streams into.
+   * @param {{ question: string, start: () => (import('../renderer/engine/lineformat.js').StepQueue | Promise<any>) }} doubt
+   */
+  ask(doubt) {
+    // Ask the model at once when nothing else is being answered, so the reply is usually
+    // ready by the time the current step ends (only one ask is in flight at a time).
+    if (!this.doubts.length && this.kind !== 'detour' && this.kind !== 'doubt') doubt.ready = doubt.start();
+    this.doubts.push(doubt);
+    this.onQueue?.(this.doubts.length);
+    if (!this.playing) this.drainDoubts(); // nothing to pause: answer as its own lesson now
+  }
+
+  // Runner calls this after every step group (the hook in runner.js). Only the main lesson
+  // gets detours; a doubt played as its own lesson lets the next doubt wait for its end.
+  async betweenSteps() {
+    if (this.kind !== 'main') return;
+    while (this.doubts.length && !this.stopRequested) {
+      const d = this.doubts.shift();
+      this.onQueue?.(this.doubts.length);
+      await this.detour(d);
+    }
+  }
+
+  // No main lesson running: each queued doubt plays as a normal lesson (begin/end as usual).
+  async drainDoubts() {
+    if (this.draining) return;
+    this.draining = true;
+    try {
+      while (this.doubts.length && !this.playing) {
+        const d = this.doubts.shift();
+        this.onQueue?.(this.doubts.length);
+        this.kind = 'doubt';
+        try {
+          const q = await (d.ready ?? d.start());
+          await super.playStream(q); // the engine's loop; betweenSteps ignores kind 'doubt'
+        } catch (err) {
+          console.warn('doubt failed:', err?.message || err);
+        }
+        this.kind = null;
+      }
+    } finally {
+      this.draining = false;
+    }
+  }
+
+  // The detour: put the main board aside, play the answer, clear it, put the board back.
+  async detour(doubt) {
+    const { stage } = this;
+    const me = this.main;
+    this.kind = 'detour';
+    await this.do_say({ who: 'me', text: 'Good question!', ms: 150 });
+    if (this.stopRequested) { this.kind = 'main'; return; }
+
+    // 1. Snapshot: the objects themselves are kept, so everything comes back exactly as it was.
+    const snap = {
+      props: [...stage.props.values()],
+      actors: [...stage.actors.values()].filter((a) => a !== me),
+      holders: new Map([...stage.props.values()].map((p) => [p, p.holder])),
+      held: new Map([...stage.actors.values()].map((a) => [a, a.held])),
+      alpha: new Map([...stage.props.values(), ...stage.actors.values()].map((o) => [o, o.alpha])),
+      titleProp: this.titleProp, lastPlaced: this.lastPlaced, zoomFrame: this.zoomFrame, inZoom: this.inZoom,
+      offstage: new Map(this.offstage),
+      cam: { ...stage.cam }, camGoal: stage.camGoal ? { ...stage.camGoal } : null, camOn: stage.camOn, focus: new Map(stage.focus),
+      spot: [me.x, me.y], facing: me.facing, pose: me.pose,
+      marksN: this.marks.items.length, scrollTop: this.doc.scroller.scrollTop, lessonPage: this.lessonPage,
+    };
+
+    // 2. Take everything off the stage (quick fade) and out of the way.
+    await this.wideShot();
+    stage.bubbles.clear();
+    me.bubble = null;
+    for (const [a] of snap.held) a.held = null;
+    for (const [p] of snap.holders) p.holder = null;
+    this.clearReach(me);
+    me.setPose('stand');
+    const fading = [...snap.props, ...snap.actors];
+    await this.clock.tween(260, (k) => { for (const o of fading) o.alpha = snap.alpha.get(o) * (1 - k); });
+    for (const p of snap.props) if (stage.props.get(p.id) === p) stage.props.delete(p.id);
+    for (const a of snap.actors) stage.actors.delete(a.id);
+    this.titleProp = null; this.lastPlaced = null; this.zoomFrame = null; this.inZoom = false;
+    this.offstage.clear();
+
+    // 3. The answer plays like a lesson body (thinking bubble until the first line arrives).
+    const mainQueue = this.queue;
+    let stopped = false;
+    try {
+      await this.playDetourSteps(doubt.ready ?? doubt.start());
+    } catch (err) {
+      console.warn('detour failed:', err?.message || err);
+    }
+    stopped = this.stopRequested;
+    this.queue = mainQueue;
+    this.kind = 'main';
+
+    // 4. The detour's marks go; the main lesson's marks stay.
+    for (const it of this.marks.items.splice(snap.marksN)) it.node.remove();
+    this.marks.clearPointer();
+    if (stopped) return; // the lesson is ending: endLesson clears whatever is on the stage
+
+    // 5. Clear the detour's things completely, then bring the main board back.
+    await this.clearStage();
+    this.offstage = snap.offstage;
+    this.titleProp = snap.titleProp; this.lastPlaced = snap.lastPlaced; this.zoomFrame = snap.zoomFrame; this.inZoom = snap.inZoom;
+    for (const p of snap.props) { p.alpha = 0; stage.addProp(p); }
+    for (const a of snap.actors) { a.alpha = 0; stage.actors.set(a.id, a); }
+    for (const [p, h] of snap.holders) p.holder = h;
+    for (const [a, h] of snap.held) a.held = h;
+    this.lessonPage = snap.lessonPage;
+    const camBack = async () => {
+      if (!snap.camOn && Math.abs(snap.cam.z - 1) < 0.002) return;
+      if (snap.camOn) { // auto-follow: let the engine ease back in by itself
+        stage.focus.clear();
+        for (const [k, v] of snap.focus) stage.focus.set(k, v);
+        stage.camGoal = snap.camGoal; stage.camOn = true;
+        return;
+      }
+      const c0 = { ...stage.cam };
+      await this.clock.tween(450, (k) => {
+        for (const key of ['cx', 'cy', 'z']) stage.cam[key] = c0[key] + (snap.cam[key] - c0[key]) * k;
+        stage.applyCam();
+      });
+      stage.cam = { ...snap.cam };
+      stage.applyCam();
+    };
+    await Promise.all([
+      this.clock.tween(320, (k) => { for (const o of fading) o.alpha = snap.alpha.get(o) * k; }),
+      this.doc.scrollToY(snap.scrollTop),
+      camBack(),
+      this.walkTo(me, snap.spot, { run: true }),
+    ]);
+    me.face(me.x + (snap.facing || 1) * 10);
+    me.setPose('stand');
+  }
+
+  // The body of playStream for a detour: same group / parallel rules as the engine loop.
+  // (The engine's own loop cannot be reused: it begins and ends a whole lesson.)
+  async playDetourSteps(startQueue) {
+    const me = this.main;
+    const thinking = this.showThinking(me);
+    let queue = null;
+    try { queue = await startQueue; } catch (err) { console.warn('ask failed:', err?.message || err); }
+    if (!queue) { this.hideThinking(me, thinking); return; }
+    if (this.stopRequested) { queue.end(); this.hideThinking(me, thinking); return; }
+    this.queue = queue; // stop() ends whatever queue is current
+    let item = await queue.next();
+    this.hideThinking(me, thinking);
+    let group = [];
+    while (item && !this.stopRequested) {
+      if (!item.parallel && group.length) {
+        await Promise.all(group);
+        group = [];
+        await this.clock.wait(STEP_GAP);
+      }
+      if (this.stopRequested) break;
+      group.push(this.exec(item.step));
+      item = await queue.next();
+    }
+    await Promise.all(group);
+    if (queue.error && !this.stopRequested) await this.do_say({ who: 'me', text: queue.error, pose: 'shrug' });
+    if (!this.stopRequested) await this.clock.wait(queue.error ? 300 : 900); // let the answer be seen
+  }
+
+  // chat text="..."  a message from the stickman in the chat panel. Quick: the board goes on.
+  async do_chat(step) {
+    const text = String(step.text ?? '').trim();
+    if (!text) { console.warn('chat: needs text="..."'); return; }
+    this.onChat?.(text);
+    await this.clock.wait(250);
+  }
+
+  // back text="..."  the sentence that links the answer to the main lesson: me says it,
+  // the chat gets a divider. The app restores the main board right after the detour ends.
+  async do_back(step) {
+    const text = String(step.text ?? '').trim();
+    const current = this.topic?.current;
+    if (text) await this.do_say({ who: 'me', text });
+    this.onDivider?.(current ? `↩ Back to: ${current}` : `↩ ${text || 'Back to the lesson'}`, 'back');
   }
 
   // ------------------------------------------------------------------ helpers

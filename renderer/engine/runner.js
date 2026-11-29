@@ -135,6 +135,7 @@ export class Runner {
           if (!item.parallel && group.length) {
             await Promise.all(group);
             group = [];
+            if (this.betweenSteps) await this.betweenSteps(); // reader: doubts play here (never set by the overlay)
             await this.clock.wait(STEP_GAP);
           }
           if (this.stopRequested) break;
