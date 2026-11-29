@@ -38,6 +38,8 @@ deps in session 3).
 **Next steps:**
 0. **PDF reader prototype** (branch `pdf-reader-prototype`, PR #6, §3.8h): works in frame captures
    (replay + one real Sonnet lesson). Owner to try it by hand: right-click → "Read a PDF with me…".
+   **Reader chat** (branch `reader-chat`, stacked on #6, §3.8i): ask doubts in a chat panel while
+   the page is explained; each doubt is a detour and the main lesson resumes. Frame captures only.
 1. **Owner to try session 2 on the real desktop** (`npm start`), and the Mac collaborator
    on macOS: Simple vs Deep, Best (Opus), drag-to-fly, landing, flying home. Nothing
    from session 2 has been used by a human yet; all checks were frame captures.
@@ -500,9 +502,42 @@ through it. Rule 3 stays: we never drive the user's PDF viewer; we render the PD
   Known: circle starts ~1 char early; a `closeup` can cut an icon's label at the board edge.
   Left out: Tour mode, Ask the whole doc, front-app doc grab, marks kept on resize,
   huge-PDF page unloading, scanned PDFs (OCR).
+- Layout (2026-11-29): draggable splitter PDF | right column (`view.split` 0.3–0.75, default 0.5,
+  localStorage), PDF zoom −/Fit/+ and Ctrl/Cmd +/−/0 (fit-width × user zoom 0.5–3). Right column:
+  board on top (≤58% of the height), chat below. The toolbar ask box is gone (the chat replaces it).
 - Next (plan from the owner chat): Tour (outline pass + lazy per-section scripts), Ask the
   doc (jump + highlight the answer), web articles and code files in the same reader, then
   read-with-me sync via the browser extension, then a screen guide mode.
+
+### 3.8i Reader chat: doubts as detours that keep the main topic (2026-11-29)
+Owner: "continuous chatting while it explains my PDF page; when I have a doubt it answers it, but
+keeps on track with the main topic and doesn't wander away."
+- **Chat panel** (`reader/chat.js`): the user's doubts (right, yellow), the stickman's answers
+  (left), a grey transcript of what "me" says in the main lesson, and dividers for scene titles
+  (📖) and returns (↩ Back to: …). Enter sends, Shift+Enter newline. Typing never pauses; sending does.
+- **Staying on track is structural, not only prompted.** The main lesson is a fixed script; a doubt
+  is a *detour*: at the next step-group boundary (`Runner.betweenSteps`, the only hook in the shared
+  engine) `ReaderRunner.detour()` snapshots the board (the objects themselves, camera, offstage
+  memory, scroll, mark count), fades it away, plays the answer, removes the detour's things and page
+  marks, restores the snapshot and the main loop continues. Several doubts play in order. With no
+  lesson running a doubt plays as its own small lesson.
+- **Brain:** a second `Brain` (`readerChatBrain`, IPC `reader:ask` / `reader:askCancel` /
+  `reader:chat`) so a doubt never cancels the main stream. Static `CHAT_PROMPT` (`c1`, BOARD_RULES +
+  READER_VERBS + `chat`/`back`). The user message carries MAIN TOPIC (scene titles, current scene,
+  finished?), LAST SAID, CHAT SO FAR (last 8 turns, no transcript) and the page text. Rules: a
+  direct `chat` answer (≤45 words), a small `? …` board scene only when a picture helps, never
+  continue/redo the main lesson, far-off doubts = one chat line + back, last line `back text=` links
+  the answer to the current scene. The ask is sent the moment the doubt is sent (if no other doubt
+  is being answered), so the reply is usually ready when the current step ends.
+- **Measured:** Sonnet (owner's tier), "why does the resolver need a cache at all?" mid-lesson:
+  16 lines, first line 1.7 s, 4.6 s total, $0.019. Haiku, "who invented pizza?": 2 lines (answer +
+  side road, back), $0.0008.
+- **Dev:** `SHOT_READER_CHAT=reader/demo-chat-lines.txt` (canned detour, label `SHOT_READER_ASK_Q`)
+  or `SHOT_READER_ASK="<question>"` (real tokens), ~7 s after the main lesson starts; pair with
+  `SHOT_READER_SCRIPT=reader/demo-lines.txt`.
+- **Not yet:** a human using it, splitter drag and zoom keys by hand, Linux. Known: during a detour
+  "me" may talk from the PDF margin (where the main lesson left it) until a title brings it back; a
+  main-lesson pointer arrow is cleared after a detour; `noteBottom` isn't rewound.
 
 ### 3.8 Codex (not used now, kept for later)
 Measured with codex-cli 0.169.0: default `codex exec --json` → 16,449 input tokens and ~7 s,

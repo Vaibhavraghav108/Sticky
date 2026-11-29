@@ -15,6 +15,9 @@ pdfjs.GlobalWorkerOptions.workerSrc = `${PDFJS}build/pdf.worker.mjs`;
 export const GUTTER = 110;      // free space left and right of the page: the stickman stands there, notes go there
 const MAX_PAGE_W = 900;         // css px; wider screens get more gutter instead of a huge page
 const PAGE_GAP = 14;
+export const ZOOM_MIN = 0.5;    // user zoom on top of fit-to-width
+export const ZOOM_MAX = 3;
+const ZOOM_KEY = 'reader.zoom';
 
 const inOut = (t) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
 
@@ -39,7 +42,12 @@ export class PdfDoc {
     }));
     this.pages = [];      // { n, el, canvas, svg, w0, h0 (pdf units), index, rendered }
     this.pageCount = 0;
-    this.zoom = 1;
+    this.zoom = 1;        // css px per pdf unit right now = fit-to-width × userZoom
+    this.userZoom = 1;    // what the − / Fit / + buttons change (saved)
+    try {
+      const v = parseFloat(localStorage.getItem(ZOOM_KEY));
+      if (Number.isFinite(v)) this.userZoom = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, v));
+    } catch { /* storage can be blocked */ }
     this.onPage = null;   // (n) => void when the visible page changes
     this.io = new IntersectionObserver((es) => {
       for (const e of es) if (e.isIntersecting) this.renderPage(Number(e.target.dataset.n));
@@ -84,14 +92,33 @@ export class PdfDoc {
     this._lastPage = 1;
   }
 
-  // Fit pages to the pane. Called on open and when the window is resized.
+  // Set the user zoom (1 = fit width). The caller re-runs layout().
+  setUserZoom(z) {
+    this.userZoom = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, Math.round(z * 100) / 100));
+    try { localStorage.setItem(ZOOM_KEY, String(this.userZoom)); } catch { /* ignore */ }
+  }
+
+  // Fit pages to the pane width × the user zoom. Called on open, on window/split resize and
+  // on zoom. The pane scrolls sideways when the page is wider. The page that was in the
+  // middle of the pane stays in the middle (same spot inside it).
   layout() {
     const avail = this.scroller.clientWidth - GUTTER * 2;
     const first = this.pages[0];
     if (!first) return;
-    this.zoom = Math.max(0.4, Math.min(2.2, Math.min(avail, MAX_PAGE_W) / first.w0));
+    // Remember what is in view before the sizes change.
+    const sr = this.scroller.getBoundingClientRect();
+    const anchorY = sr.top + sr.height * 0.4;
+    const keep = this.currentPage();
+    const kr = this.pageEl(keep).getBoundingClientRect();
+    const frac = kr.height > 0 ? (anchorY - kr.top) / kr.height : 0;
+    const cx = this.scroller.scrollWidth > 0 ? (this.scroller.scrollLeft + this.scroller.clientWidth / 2) / this.scroller.scrollWidth : 0.5;
+
+    const fit = Math.max(0.4, Math.min(2.2, Math.min(avail, MAX_PAGE_W) / first.w0));
+    this.zoom = fit * this.userZoom;
+    let maxW = 0;
     for (const p of this.pages) {
       const w = p.w0 * this.zoom, h = p.h0 * this.zoom;
+      maxW = Math.max(maxW, w);
       p.el.style.width = `${w}px`;
       p.el.style.height = `${h}px`;
       p.el.style.margin = `${PAGE_GAP}px auto`;
@@ -100,6 +127,10 @@ export class PdfDoc {
       p.svg.setAttribute('height', h);
       p.rendered = 0; // canvas must be redrawn at the new size
     }
+    this.holder.style.minWidth = `${maxW + GUTTER * 2}px`; // wider than the pane → it scrolls sideways
+    const r2 = this.pageEl(keep).getBoundingClientRect();
+    this.scroller.scrollTop += r2.top + frac * r2.height - anchorY;
+    this.scroller.scrollLeft = Math.max(0, cx * this.scroller.scrollWidth - this.scroller.clientWidth / 2);
     for (const p of this.pages) {
       const r = p.el.getBoundingClientRect(), s = this.scroller.getBoundingClientRect();
       if (r.bottom > s.top - 1500 && r.top < s.bottom + 1500) this.renderPage(p.n);
@@ -257,6 +288,8 @@ export class PdfDoc {
     const s = this.scroller.getBoundingClientRect();
     return this.pageEl(n).getBoundingClientRect().top - s.top + this.scroller.scrollTop;
   }
+
+  scrollToY(top) { return this._scrollTo(top); } // back to where the pane was (tweened)
 
   scrollToPage(n) {
     n = Math.max(1, Math.min(this.pageCount, Math.round(n) || 1));

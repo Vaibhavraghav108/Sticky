@@ -553,11 +553,16 @@ function startShots() {
 // PDF itself with pdf.js and extracts the page text, so this side only reads the file,
 // relays the brain's script lines and hides the overlay stickman while the reader is up
 // (the overlay is always-on-top and would sit over the PDF).
+// Chat: doubts asked while a lesson plays go through a SECOND Brain (readerChatBrain), so a
+// doubt never cancels the main lesson's stream (Brain.explain cancels only its own request).
 // Dev: SHOT_READER=<pdf> [SHOT_READER_SCRIPT=<lines file> | SHOT_READER_EXPLAIN=1|<question>] npm run shot → opens only the
 // reader, plays the script with no Claude call and saves reader-NNN.png frames.
+// Chat dev hooks (same path): SHOT_READER_CHAT=<lines file> plays a canned detour reply (no Claude call),
+// SHOT_READER_ASK_Q=<label> is the question shown for it, SHOT_READER_ASK=<question> sends a REAL ask.
 let readerWin = null;
 let readerBrain = null;
-let readerInit = null; // { name, bytes, shot, script } handed to the page by 'reader:init'
+let readerChatBrain = null;
+let readerInit = null; // { name, bytes, shot, script, explain, chatScript, ask, askQuestion } handed to the page by 'reader:init'
 const READER_SHOT = !!process.env.SHOT_READER;
 const READER_MAX_BYTES = 300 * 1024 * 1024;
 
@@ -577,12 +582,13 @@ async function pickPdfForReader() {
   if (!r.canceled && r.filePaths[0]) openReader(r.filePaths[0]);
 }
 
-function openReader(file, { script = '', explain = null } = {}) {
+function openReader(file, { script = '', explain = null, chatScript = '', ask = null, askQuestion = '' } = {}) {
   const p = readerPdfPath(file);
   if (!p) { console.warn('[reader] not a readable .pdf:', file); return false; }
-  readerInit = { name: path.basename(p), bytes: fs.readFileSync(p), shot: READER_SHOT, script, explain };
+  readerInit = { name: path.basename(p), bytes: fs.readFileSync(p), shot: READER_SHOT, script, explain, chatScript, ask, askQuestion };
   if (readerWin && !readerWin.isDestroyed()) { // already open: just swap the document
     readerBrain?.cancel();
+    readerChatBrain?.cancel();
     readerWin.webContents.reload();
     readerWin.focus();
     return true;
@@ -603,11 +609,15 @@ function openReader(file, { script = '', explain = null } = {}) {
   readerWin.on('closed', () => {
     readerWin = null;
     readerBrain?.cancel();
+    readerChatBrain?.cancel();
     if (win && !win.isDestroyed() && !win.isVisible()) { if (IS_MAC) showStickman(); else win.showInactive(); }
   });
   readerWin.loadFile(path.join(__dirname, 'reader', 'index.html'));
   readerBrain ||= new Brain(app.getPath('userData'), (ev) => {
     if (readerWin && !readerWin.isDestroyed()) readerWin.webContents.send('reader:brain', ev);
+  });
+  readerChatBrain ||= new Brain(app.getPath('userData'), (ev) => {
+    if (readerWin && !readerWin.isDestroyed()) readerWin.webContents.send('reader:chat', ev);
   });
   return true;
 }
@@ -624,9 +634,38 @@ ipcMain.on('reader:explain', (e, req) => {
   };
   readerBrain.explain({ reader, depth: req.depth === 'deep' ? 'deep' : 'simple' }, { tier: settings.tier });
 });
+// A doubt while reading: sanitise every field (the renderer is not trusted), then answer
+// on the chat brain. Shape: see the reader chat contract in AGENTS.md section 3.8h.
+const clipStr = (v, n) => String(v ?? '').slice(0, n);
+ipcMain.on('reader:ask', (e, req) => {
+  if (!fromReader(e) || !readerChatBrain || !req) return;
+  const question = clipStr(req.question, 500).trim();
+  if (!question) return;
+  const t = req.topic;
+  const topic = t && typeof t === 'object' ? {
+    page: Math.max(1, Number(t.page) || 1),
+    titles: (Array.isArray(t.titles) ? t.titles : []).slice(-12).map((x) => clipStr(x, 80)),
+    current: clipStr(t.current, 80),
+    said: (Array.isArray(t.said) ? t.said : []).slice(-3).map((x) => clipStr(x, 120)),
+    done: !!t.done,
+  } : null;
+  const history = (Array.isArray(req.history) ? req.history : []).slice(-8)
+    .map((h) => ({ role: h?.role === 'me' ? 'me' : 'user', text: clipStr(h?.text, 300) }))
+    .filter((h) => h.text);
+  const chat = {
+    page: Math.max(1, Number(req.page) || 1),
+    pageText: clipStr(req.pageText, 60000),
+    question,
+    depth: req.depth === 'deep' ? 'deep' : 'simple',
+    topic,
+    history,
+  };
+  readerChatBrain.explain({ chat, depth: chat.depth }, { tier: settings.tier });
+});
+ipcMain.on('reader:askCancel', (e) => { if (fromReader(e)) readerChatBrain?.cancel(); });
 ipcMain.on('reader:cancel', (e) => { if (fromReader(e)) readerBrain?.cancel(); });
 ipcMain.on('reader:close', (e) => { if (fromReader(e)) readerWin.close(); });
-app.on('will-quit', () => readerBrain?.cancel());
+app.on('will-quit', () => { readerBrain?.cancel(); readerChatBrain?.cancel(); });
 
 function startReaderShots() {
   fs.mkdirSync(SHOT_DIR, { recursive: true });
@@ -656,7 +695,10 @@ app.whenReady().then(() => {
     // Dev only: just the reader (no overlay), see "Reader stage" above.
     const script = process.env.SHOT_READER_SCRIPT ? fs.readFileSync(process.env.SHOT_READER_SCRIPT, 'utf8') : '';
     const ex = process.env.SHOT_READER_EXPLAIN; // dev: click "Explain this page" ~1.5 s after open (value = the question unless "1")
-    if (openReader(process.env.SHOT_READER, { script, explain: ex ? (ex === '1' ? '' : ex) : null })) startReaderShots(); else app.quit();
+    const chatScript = process.env.SHOT_READER_CHAT ? fs.readFileSync(process.env.SHOT_READER_CHAT, 'utf8') : ''; // dev: canned detour reply
+    const ask = process.env.SHOT_READER_ASK || null; // dev: a REAL chat ask
+    const askQuestion = process.env.SHOT_READER_ASK_Q || ''; // dev: label for the canned chatScript
+    if (openReader(process.env.SHOT_READER, { script, explain: ex ? (ex === '1' ? '' : ex) : null, chatScript, ask, askQuestion })) startReaderShots(); else app.quit();
   } else setTimeout(createWindow, IS_LINUX ? 300 : 0);
   if (IS_MAC && !SHOT_MODE) createTray();
   globalShortcut.register('CommandOrControl+Alt+Q', () => app.quit());

@@ -17,7 +17,12 @@
     <span id="pageinfo">Page 1/1</span>
     <button id="next" title="Next page">&#8250;</button>
     <button id="explain" class="primary">Explain this page</button>
-    <input id="ask" type="text" maxlength="400" placeholder="Ask about this page…" autocomplete="off" />
+    <span id="zoom">
+      <button id="zout" title="Zoom out (Ctrl/Cmd -)">&minus;</button>
+      <button id="zfit" title="Fit width (Ctrl/Cmd 0)">Fit</button>
+      <button id="zin" title="Zoom in (Ctrl/Cmd +)">+</button>
+      <span id="zlabel">100%</span>
+    </span>
     <select id="depth" title="How deep to explain">
       <option value="simple">Simple</option>
       <option value="deep">Deep</option>
@@ -26,7 +31,18 @@
     <button id="close" title="Close (Esc)">Close</button>
   </div>
   <div id="pdfpane"><div id="pages"></div></div>
-  <div id="boardpane"></div>
+  <div id="splitter" title="Drag to resize"></div>
+  <div id="right">
+    <div id="boardpane"></div>
+    <div id="chat">
+      <div id="msgs"></div>
+      <div id="chatstatus"></div>
+      <div id="composer">
+        <textarea id="chatin" rows="2" maxlength="500" placeholder="Ask a doubt… (the lesson pauses, then continues)"></textarea>
+        <button id="chatsend" class="primary" title="Send (Enter)">Send</button>
+      </div>
+    </div>
+  </div>
   <canvas id="stage"></canvas>
   <div id="status">Opening…</div>
   <script type="module" src="reader.js"></script>

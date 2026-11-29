@@ -1,0 +1,15 @@
+# Demo for SHOT_READER_CHAT: a canned detour reply (what Claude would answer to a doubt),
+# no Claude call. Pair it with SHOT_READER_SCRIPT=reader/demo-lines.txt: ~7 s into that lesson the
+# doubt "what is a cache?" is posted (set SHOT_READER_ASK_Q="..." for another label) and this plays
+# as the detour, then the main lesson resumes. The quote= text matches shots/sample.pdf (page 1).
+chat text="A cache is a small memory of recent answers."
+chat text="It lets the resolver reply without asking anyone else."
+title text="? What is a cache?"
+point who=me quote="A cache is a small memory of answers it has found recently"
+highlight quote="a small memory of answers it has found recently"
+icon id=res kind=server label="resolver"
+box id=mem label="cache" left=res
+say who=me text="It keeps answers it already found."
+send item=q2 text="example.com?" from=res to=mem
+say who=me text="Found it, so no long trip!"
+back text="So the resolver checks its cache first, then goes on."
