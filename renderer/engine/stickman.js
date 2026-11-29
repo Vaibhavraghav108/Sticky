@@ -469,6 +469,11 @@ export class Stickman {
       if (FAR_PROPS.has(this.act.obj)) { if (this.facing > 0) x1 += PROP_REACH; else x0 -= PROP_REACH; y0 -= 160; }
     }
     if (this.label) y1 += 18 * this.labelLines().length;
+    // Drawn scaled around the feet (pop-in, a giant, a tiny one): the box scales the same way.
+    if (this.scale !== 1 && this.scale > 0) {
+      const S = this.scale, fx = this.x, fy = this.y;
+      x0 = fx + (x0 - fx) * S; x1 = fx + (x1 - fx) * S; y0 = fy + (y0 - fy) * S; y1 = fy + (y1 - fy) * S;
+    }
     return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
   }
 

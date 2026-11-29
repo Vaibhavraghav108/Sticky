@@ -15,7 +15,11 @@
 import { Sparkle, Poof } from './engine/props.js';
 import { sketchPath, drawPaths, drawText, ACCENTS, INK } from './engine/sketch.js';
 import { ease } from './engine/clock.js';
-import { loadMoves, pickMove, playMove } from './engine/moves.js';
+import { loadMoves, pickMove, playMove, findMove } from './engine/moves.js';
+import { Stickman } from './engine/stickman.js';
+import { Dust } from './engine/props.js';
+import { sound } from './sounds.js';
+import { Campfire, House, Garden } from './scenery.js';
 
 const MODES = {
   // seconds: first small act, rest between acts, when bigger acts start, when it falls asleep
@@ -192,7 +196,14 @@ export class Idle {
     // almost never does the same thing twice; our own acts stay in the mix.
     const small = [['stretch', 3], ['lookAround', 3], ['idea', 2], ['yawn', this.night ? 4 : 1], ['gesture', 6]];
     if (!medium) return pick(small);
-    return pick([...small.map(([n, w]) => [n, w * 0.5]), ['sit', 3], ['read', 3], ['doodle', 2], ['juggle', 2], ['butterfly', 2], ['coffee', this.morning ? 2 : 0], ['move', 10]]);
+    const idleMin = (performance.now() - this.lastPoke) / 60000;
+    const bored = idleMin >= 2 ? 3 : 1;
+    // Special tricks (setting `tricks`): rare, and never at night or in calm mode.
+    const tricks = this.tricks && this.mode === 'lively' && !this.night ? 0.8 : 0;
+    return pick([...small.map(([n, w]) => [n, w * 0.5]), ['sit', 3], ['read', 3], ['doodle', 2], ['juggle', 2], ['butterfly', 2], ['coffee', this.morning ? 2 : 0], ['move', 10],
+      ['giant', tricks], ['rainbow', tricks], ['split', tricks], ['shrink', tricks],
+      // Scenery (setting `scenery`): more likely the longer it's been left alone ("bored").
+      ...(this.scenery ? [['campfire', bored], ['house', bored], ['garden', bored]] : [])]);
   }
 
   // Play one act. Returns when it finishes or is interrupted.
@@ -226,6 +237,10 @@ export class Idle {
     this.cleanProps();
     const me = this.me;
     me.stopMove?.();
+    me.alpha = 1; // inside the little house
+    // A trick in progress: back to normal size and colour at once.
+    me.scale = 1;
+    if (this.baseColor) { me.color = this.baseColor; this.baseColor = null; }
     me.kick = me.doze = me.calm = false;
     if (me.mood === 'sleep' || me.mood === 'sleepy' || me.mood === 'yawn') me.mood = null;
     if (!this.runner.playing) {
@@ -245,6 +260,7 @@ export class Idle {
       this.runner.offstage?.delete(id);
     }
     if (me.held?.id?.startsWith?.('idle-')) me.held = null;
+    for (const id of [...stage.actors.keys()]) if (id.startsWith('idle-')) stage.actors.delete(id); // split-in-three clones
     for (const e of stage.effects) if (e.idle) e.done = true;
   }
 
@@ -310,6 +326,142 @@ export class Idle {
   act_move(tok) {
     const quiet = this.mode === 'calm' || this.night;
     return this.playReady({ dance: quiet ? 0.5 : 2.5, acrobatic: quiet ? 0.3 : 1.5, sport: 1, daily: 2, gesture: 1.5, emotion: 1.5, fight: quiet ? 0 : 0.5 }, tok);
+  }
+
+  // --- special tricks (setting `tricks`, ideas from Mascotte Stickman) ------------------------
+  // Turns giant and stomps across the screen (friends run away), then shrinks back.
+  async act_giant(tok) {
+    const me = this.me;
+    me.face(me.x - 10);
+    me.setMood('happy', 3);
+    sound('grow');
+    await this.tween(900, (k) => { me.scale = 1 + 2.1 * k; }, ease.softBack, tok);
+    this.onGiant?.(me.x);
+    for (let i = 0; i < 3; i++) {
+      await this.step(this.runner.walkTo(me, [me.x - 70, me.y]), tok);
+      this.stage.shake(220, 5);
+      this.stage.effects.push(new Dust(me.x, me.y, 0, 6, 1.6));
+      sound('coup');
+      await this.wait(250, tok);
+    }
+    me.setPose('cheer');
+    await this.wait(800, tok);
+    me.setPose('stand');
+    sound('shrink');
+    await this.tween(700, (k) => { me.scale = 3.1 - 2.1 * k; }, ease.smooth, tok);
+    me.scale = 1;
+    await this.goHome(tok);
+  }
+
+  // Shrinks and scurries about, then pops back to its size.
+  async act_shrink(tok) {
+    const me = this.me;
+    sound('shrink');
+    await this.tween(500, (k) => { me.scale = 1 - 0.65 * k; }, ease.smooth, tok);
+    me.setMood('happy', 4);
+    for (const dx of [-90, 60, -40, 70]) await this.step(this.runner.walkTo(me, [me.x + dx, me.y], { run: true }), tok);
+    sound('grow');
+    await this.tween(400, (k) => { me.scale = 0.35 + 0.65 * k; }, ease.softBack, tok);
+    me.scale = 1;
+    await this.goHome(tok);
+  }
+
+  // Rainbow: its colour cycles for a few seconds while it does a happy move.
+  async act_rainbow(tok) {
+    const me = this.me;
+    this.baseColor = me.color;
+    sound('tada');
+    await this.step(loadMoves(), tok);
+    const m = findMove('joy') || pickMove({ dance: 1 });
+    const t = this.tween(5000, (k) => { me.color = `hsl(${Math.round(k * 720) % 360}, 80%, 45%)`; }, ease.linear, tok);
+    if (m) playMove(me, m, { loops: 2 });
+    await t;
+    me.color = this.baseColor;
+    this.baseColor = null;
+    me.stopMove();
+  }
+
+  // Splits into three: two copies pop out beside it, all three dance the same dance, then
+  // the copies run back into it.
+  async act_split(tok) {
+    const me = this.me, { stage } = this;
+    await this.step(loadMoves(), tok);
+    const m = pickMove({ dance: 1 }, { maxSeconds: 5 });
+    if (!m) return;
+    sound('poof');
+    const clones = [-70, 70].map((dx, i) => {
+      const c = new Stickman({ id: `idle-clone${i}`, x: me.x, y: me.y, color: me.color });
+      c.alpha = 0.85;
+      c.facing = c.facingVis = me.facing;
+      stage.addActor(c);
+      return [c, dx];
+    });
+    me.squish(0.3);
+    await Promise.all(clones.map(([c, dx]) => this.step(this.runner.walkTo(c, [me.x + dx, me.y], { run: true }), tok)));
+    await this.step(Promise.all([me, ...clones.map(([c]) => c)].map((a) => playMove(a, m, { loops: Math.max(1, Math.round(3 / m.d)) }))), tok);
+    await Promise.all(clones.map(([c]) => this.step(this.runner.walkTo(c, [me.x, me.y], { run: true }), tok)));
+    for (const [c] of clones) stage.actors.delete(c.id);
+    sound('poof');
+    me.squish(0.3);
+  }
+
+  // --- scenery for when you're bored (renderer/scenery.js) ---------------------------------
+  // A campfire: it sits beside it and roasts a marshmallow.
+  async act_campfire(tok) {
+    const me = this.me;
+    const fire = new Campfire(me.x - 70, me.y);
+    this.stage.effects.push(fire);
+    await this.tween(500, (k) => { fire.alpha = k; }, ease.smooth, tok);
+    sound('poof');
+    me.face(fire.x);
+    me.setPose('sit');
+    me.calm = true;
+    me.setMood('happy', 14);
+    fire.roast = me;
+    fire.roastT = 0;
+    for (let i = 0; i < 24; i++) { await this.wait(500, tok); fire.roastT += 0.5; }
+    fire.roast = null;
+    me.calm = false;
+    me.setPose('stand');
+    await this.tween(600, (k) => { fire.alpha = 1 - k; }, ease.smooth, tok);
+    fire.done = true;
+  }
+
+  // A little house draws itself; it goes inside (the window lights up), comes out, waves.
+  async act_house(tok) {
+    const me = this.me;
+    const house = new House(me.x - 150, me.y);
+    this.stage.effects.push(house);
+    await this.tween(1600, (k) => { house.progress = k; }, ease.smooth, tok);
+    await this.step(this.runner.walkTo(me, house.door()), tok);
+    await this.tween(300, (k) => { me.alpha = 1 - k; }, ease.smooth, tok);
+    house.inside = true;
+    await this.wait(5000, tok);
+    house.inside = false;
+    await this.tween(300, (k) => { me.alpha = k; }, ease.smooth, tok);
+    me.setPose('wave');
+    await this.wait(900, tok);
+    me.setPose('stand');
+    await this.goHome(tok);
+    await this.tween(900, (k) => { house.progress = 1 - k; }, ease.smooth, tok);
+    house.done = true;
+  }
+
+  // A hill, a tree growing, flowers popping up; it watches, pleased, then it fades.
+  async act_garden(tok) {
+    const me = this.me;
+    const g = new Garden(me.x - 190, me.y);
+    this.stage.effects.push(g);
+    me.face(g.x);
+    await this.tween(1200, (k) => { g.progress = k; }, ease.smooth, tok);
+    me.setPose('explain');
+    sound('grow');
+    await this.tween(3000, (k) => { g.grow = k * 1.3; }, ease.smooth, tok);
+    me.setPose('stand');
+    me.setMood('happy', 3);
+    await this.wait(15000, tok);
+    await this.tween(1000, (k) => { g.alpha = 1 - k; }, ease.smooth, tok);
+    g.done = true;
   }
 
   // --- small acts (~20 s) ---------------------------------------------------------------------
