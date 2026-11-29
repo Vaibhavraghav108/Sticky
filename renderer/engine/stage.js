@@ -257,7 +257,7 @@ export class Stage {
     const dtMs = Math.min(60, now - this.last);
     this.last = now;
     this.clock.update(dtMs);
-    const dt = (dtMs / 1000) * this.clock.speed;
+    const dt = this.clock.paused ? 0 : (dtMs / 1000) * this.clock.speed;
 
     for (const a of this.actors.values()) a.update(dt);
     // Carried items follow the hands; hands grip the item.

@@ -30,6 +30,7 @@ export class Clock {
   constructor() {
     this.tweens = new Set();
     this.speed = 1;
+    this.paused = false;
     this.aborted = false;
   }
 
@@ -50,6 +51,7 @@ export class Clock {
   }
 
   update(dtMs) {
+    if (this.paused) return;
     for (const tw of [...this.tweens]) {
       tw.t += dtMs * this.speed;
       const p = Math.min(1, tw.t / tw.dur);
@@ -63,6 +65,7 @@ export class Clock {
 
   // Jump every running tween to its end; new tweens finish instantly until reset().
   abort() {
+    this.paused = false;
     this.aborted = true;
     for (const tw of [...this.tweens]) {
       tw.fn(tw.e(1));
@@ -72,6 +75,7 @@ export class Clock {
   }
 
   reset() {
+    this.paused = false;
     this.aborted = false;
   }
 }

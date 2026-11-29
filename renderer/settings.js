@@ -11,8 +11,8 @@ const TIERS = [
   { id: 'best', name: 'Best', model: 'Opus' },
 ];
 const DEPTHS = [
-  { id: 'simple', name: 'Simple', sub: 'for a 10-year-old' },
-  { id: 'deep', name: 'Deep', sub: 'every part, inside out' },
+  { id: 'simple', name: 'Brief', sub: 'the main ideas' },
+  { id: 'deep', name: 'Detailed', sub: 'explore each part' },
 ];
 const SPEEDS = [
   { id: 0.6, name: 'Slow' },
@@ -49,7 +49,8 @@ export function createSettings({ overlay, stage, me, isBusy = () => false }) {
       ${k(...m, 'Space')}<span>ask a question</span>
       ${k(...m, 'E')}<span>explain the selected text</span>
       ${k(...m, 'Q')}<span>quit</span>
-      <span><kbd>tap</kbd></span><span>ask · tap again to stop a lesson</span>`;
+      <span><kbd>tap</kbd></span><span>ask · tap again to stop a lesson</span>
+      ${k('Esc')}<span>stop a lesson</span>`;
   }
 
   function render() {
@@ -59,28 +60,28 @@ export function createSettings({ overlay, stage, me, isBusy = () => false }) {
     el.innerHTML = `
       <button class="x" title="Close (Esc)">×</button>
       <h2>Settings</h2>
-      <div class="sec"><div class="name">How smart</div><div class="opts">
+      <div class="sec"><div class="name">Quality</div><div class="opts">
         ${TIERS.map((t) => opt('tier', t, `<b>${t.name}</b><small>${t.model}</small><small class="cost">${perLesson(u.perLesson[t.id])} a lesson</small>`)).join('')}
       </div><div class="note">Fast is fine for most things. Best draws clearer lessons but costs ~40x more.</div></div>
-      <div class="sec"><div class="name">How deep</div><div class="opts">
+      <div class="sec"><div class="name">Lesson depth</div><div class="opts">
         ${DEPTHS.map((d) => opt('depth', d, `<b>${d.name}</b><small>${d.sub}</small>`)).join('')}
-      </div></div>
+      </div><div class="note">Learning level is set in your <button class="link" data-act="profile">Learning profile</button>.</div></div>
       <div class="sec"><div class="name">Speed</div><div class="opts small">
         ${SPEEDS.map((v) => opt('speed', v, `<b>${v.name}</b>`)).join('')}
       </div></div>
       <div class="sec"><div class="name">When I'm not busy</div><div class="opts small">
         ${IDLES.map((v) => opt('idle', v, `<b>${v.name}</b>`)).join('')}
       </div><div class="note">Lively: little acts now and then, naps when left alone. Still: just breathes.</div></div>
-      <div class="sec"><div class="row${s.pictures ? ' on' : ''}" data-toggle="pictures">
+      <div class="sec"><div class="row${s.pictures ? ' on' : ''}" data-toggle="pictures" role="switch" tabindex="0" aria-checked="${!!s.pictures}">
         <div class="txt">Colour pictures <span style="color:#8c959f">(beta)</span><small>cartoon pictures instead of line drawings</small></div>
-        <div class="switch" role="switch" aria-checked="${!!s.pictures}"></div>
+        <div class="switch" aria-hidden="true"></div>
       </div></div>
       <hr>
       <div class="usage">Today: <b>${u.today.lessons} ${u.today.lessons === 1 ? 'lesson' : 'lessons'} · ${money(u.today.cost)}</b>
         &nbsp; All time: <b>${u.total.lessons} ${u.total.lessons === 1 ? 'lesson' : 'lessons'} · ${money(u.total.cost)}</b></div>
       <div class="note">Prices are what Claude Code reports (API prices). Repeats are free: they replay from memory.</div>
       <div class="keys">${keys(mod)}</div>
-      <div class="foot"><button class="link" data-act="clear">Forget saved explanations</button><span class="done"></span></div>`;
+      <details><summary>Storage</summary><div class="foot"><button class="link" data-act="clear">Forget saved explanations</button><span class="done" role="status"></span></div></details>`;
   }
 
   async function refresh() {
@@ -89,10 +90,14 @@ export function createSettings({ overlay, stage, me, isBusy = () => false }) {
     render();
   }
 
+  el.addEventListener('keydown', (e) => {
+    if (e.target.matches('[data-toggle]') && [' ', 'Enter'].includes(e.key)) { e.preventDefault(); e.target.click(); }
+  });
   el.addEventListener('click', async (e) => {
     const b = e.target.closest('button, [data-toggle]');
     if (!b || !state) return;
     if (b.classList.contains('x')) return close();
+    if (b.dataset.act === 'profile') { close(); overlay.openProfile?.(); return; }
     if (b.dataset.act === 'clear') {
       overlay.clearCache?.();
       cleared = true;
@@ -125,6 +130,8 @@ export function createSettings({ overlay, stage, me, isBusy = () => false }) {
     el.style.top = `${top}px`;
     el.style.setProperty('--tail', `${Math.max(16, Math.min(w - 34, sx - left - 9))}px`);
   }
+
+  window.addEventListener('resize', () => { if (isOpen) place(); });
 
   async function open() {
     if (isOpen) return;

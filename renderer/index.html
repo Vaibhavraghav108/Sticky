@@ -69,13 +69,16 @@
     @keyframes shake { 25% { transform: translateX(-6px); } 75% { transform: translateX(6px); } }
   </style>
   <link rel="stylesheet" href="settings.css" />
+  <link rel="stylesheet" href="desktop.css" />
 </head>
 <body>
   <canvas id="stage"></canvas>
   <div id="ask">
-    <label>What do you want to understand?</label>
+    <label for="ask-input">What do you want to understand?</label>
     <textarea id="ask-input" rows="1" maxlength="500" placeholder="e.g. how does a vaccine work?"></textarea>
-    <div class="chip" id="ask-chip"><span id="ask-chip-text"></span><button id="ask-chip-x" title="Don't use the selected text">×</button></div>
+    <div class="chip" id="ask-chip"><button id="ask-chip-text" aria-expanded="false" aria-controls="ask-preview"></button><button id="ask-chip-x" title="Don't use the selected text">×</button></div>
+    <div id="ask-preview" hidden></div>
+    <div class="ask-actions"><button id="ask-attach">Attach file</button><button id="ask-submit">Ask →</button></div>
     <div class="hint" id="ask-hint">Enter to ask · Esc to close</div>
     <a class="allow" id="ask-allow" href="#">Allow reading selected text</a>
   </div>

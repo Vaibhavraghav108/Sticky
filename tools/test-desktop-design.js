@@ -1,0 +1,94 @@
+// Isolated renderer regression: no Claude calls, real settings or memory writes.
+// Run with: npx electron tools/test-desktop-design.js
+const { app, BrowserWindow, ipcMain } = require('electron');
+const fs = require('fs');
+const path = require('path');
+const assert = require('node:assert/strict');
+const root = path.join(__dirname, '..');
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+let inputs = [], states = [], feedback = [], settings = { speed: 1, tier: 'fast', depth: 'simple', pictures: false };
+app.whenReady().then(async () => {
+  let win;
+  try {
+    ipcMain.handle('peek-selection', () => ({ text: 'Antibodies recognise specific antigens.', source: 'selected' }));
+    ipcMain.handle('attach-file', () => ({ name: 'sample.pdf', path: '/test/sample.pdf' }));
+    ipcMain.handle('get-settings', () => ({ settings, mod: 'mac', usage: { today: { lessons: 0, cost: 0 }, total: { lessons: 0, cost: 0 }, perLesson: { fast: .001, smart: .02, best: .04 } } }));
+    ipcMain.handle('set-setting', (_e, key, value) => { settings[key] = value; return settings; });
+    ipcMain.on('explain', (_e, data) => inputs.push(data));
+    ipcMain.on('lesson-state', (_e, data) => states.push(data));
+    ipcMain.on('lesson-feedback', (_e, data) => feedback.push(data));
+    win = new BrowserWindow({ width: 1100, height: 800, show: true, backgroundColor: '#20252c', webPreferences: { preload: path.join(root, 'preload.js'), contextIsolation: true, sandbox: true, backgroundThrottling: false } });
+    const errors = [];
+    win.webContents.on('console-message', (event) => { if (event.level === 'error') errors.push(event.message); });
+    const js = async (code) => { try { return await win.webContents.executeJavaScript(code); } catch (e) { console.error('Failed script:', code); throw e; } };
+    const check = async (code, message) => assert.ok(await js(code), message);
+    const command = async (cmd) => { win.webContents.send('command', cmd); await wait(400); };
+    const shot = async (name) => { fs.mkdirSync(path.join(root, 'shots'), { recursive: true }); fs.writeFileSync(path.join(root, 'shots', name + '.png'), (await win.webContents.capturePage()).toPNG()); };
+    await win.loadFile(path.join(root, 'renderer/index.html'), { query: { debug: '1' } });
+    await wait(300);
+    await command('ask');
+    await check(`document.querySelector('#ask').classList.contains('open')`, 'ask opens');
+    await js(`document.querySelector('#ask-chip-text').click()`);
+    await check(`!document.querySelector('#ask-preview').hidden && document.querySelector('#ask-preview').textContent.includes('Antibodies')`, 'selection preview expands');
+    await shot('design-ask');
+    await js(`document.querySelector('#ask-attach').click()`);
+    await wait(100);
+    await js(`document.querySelector('#ask-input').value='Explain this example'; document.querySelector('#ask-input').dispatchEvent(new Event('input')); document.querySelector('#ask-submit').click()`);
+    await wait(100);
+    assert.deepEqual(inputs[0], { question: 'Explain this example', file: '/test/sample.pdf' });
+    await command('settings');
+    await check(`document.querySelector('#settings').textContent.includes('Brief') && !document.querySelector('#settings').textContent.includes('10-year-old')`, 'depth labels');
+    await check(`!!document.querySelector('#settings details summary')`, 'storage section');
+    await shot('design-settings');
+    await command('settings');
+    await js(`window.lessonTest = window.playText(${JSON.stringify('title text="A small example"\nicon id=book kind=book label="A useful idea" at=450,300\nwait ms=2000')}); true`);
+    await wait(1500);
+    await js(`document.querySelector('[data-act=pause]').click(); window.testX = __sticky.me.x; window.testTweens = [...__sticky.stage.clock.tweens].map(t=>t.t);`);
+    await wait(200);
+    await check(`__sticky.stage.clock.paused && __sticky.me.x === testX && JSON.stringify(testTweens) === JSON.stringify([...__sticky.stage.clock.tweens].map(t=>t.t))`, 'pause freezes clock and motion');
+    await shot('design-paused');
+    await js(`document.querySelector('[data-act=pause]').click(); __sticky.stage.clock.speed=1.3; true`);
+    await js(`window.lessonTest.then(()=>true)`);
+    await check(`!document.querySelector('[data-act=replay]').hidden`, 'completed lesson can replay');
+    await js(`document.querySelector('[data-act=replay]').click()`);
+    await wait(100);
+    await check(`!document.querySelector('[data-act=pause]').hidden`, 'replay starts');
+    assert.equal(inputs.length, 1, 'replay sends no request');
+    await js(`document.querySelector('[data-act=pause]').click(); document.querySelector('[data-act=stop]').click()`);
+    await wait(3000);
+    await check(`!__sticky.stage.clock.paused && document.querySelector('#lesson-controls').hidden`, 'stop unblocks a paused lesson');
+    win.webContents.send('brain', { type: 'start', id: 'test' });
+    win.webContents.send('brain', { type: 'line', id: 'test', line: 'say who=me text="Hello"' });
+    win.webContents.send('brain', { type: 'end', id: 'test' });
+    await wait(10000);
+    await check(`!document.querySelector('[data-act=tooHard]').hidden`, 'completed AI lesson exposes feedback');
+    await js(`document.querySelector('[data-act=tooHard]').click()`);
+    await wait(50);
+    assert.deepEqual(feedback, ['tooHard']);
+    await shot('design-finished');
+    // A late parallel line must wait for Resume, even if it needs no tween.
+    win.webContents.send('brain', { type: 'start', id: 'late' });
+    await wait(60);
+    await js(`document.querySelector('[data-act=pause]').click()`);
+    win.webContents.send('brain', { type: 'line', id: 'late', line: '+ text id=late text="Wait for me" at=450,300' });
+    await wait(100);
+    await check(`!__sticky.stage.props.has('late')`, 'late streaming line waits while paused');
+    await command('stop');
+    await command('ask');
+    await js(`document.querySelector('#ask-chip-x').click()`);
+    await check(`document.querySelector('#ask-submit').disabled && document.querySelector('#ask-preview').hidden`, 'removing selection disables empty submit');
+    await js(`document.querySelector('#ask-input').value='Keep this draft'; document.querySelector('#ask-input').dispatchEvent(new Event('input'));`);
+    win.setSize(420, 480);
+    await win.webContents.capturePage();
+    await wait(500);
+    // Resize delivery can wait for a display frame on an idle desktop.
+    await js(`window.dispatchEvent(new Event('resize'))`);
+    await check(`(()=>{const r=document.querySelector('#ask').getBoundingClientRect();return r.left>=0 && r.right<=innerWidth && r.top>=0 && r.bottom<=innerHeight})()`, 'ask fits small window');
+    await command('settings');
+    await check(`(()=>{const r=document.querySelector('#settings').getBoundingClientRect();return r.left>=0 && r.right<=innerWidth && r.top>=0 && r.bottom<=innerHeight})()`, 'settings scrolls within small window');
+    assert.ok(states.some(s => s.playing) && states.some(s => s.replay));
+    assert.deepEqual(errors, []);
+    console.log('PASS: attachment + question, selection preview, settings, pause/resume, free replay, stop while paused, feedback and state IPC.');
+  } catch (error) { console.error(error); process.exitCode = 1; }
+  finally { win?.destroy(); app.exit(process.exitCode || 0); }
+});

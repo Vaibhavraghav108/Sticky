@@ -577,14 +577,34 @@ ipcMain.on('missing', (_e, m) => {
   try { fs.appendFileSync(path.join(app.getPath('userData'), 'missing.jsonl'), JSON.stringify(entry) + '\n'); } catch {}
 });
 
-async function pickFile() {
+async function chooseFile() {
   const r = await dialog.showOpenDialog(win, {
     title: 'Pick something to explain',
     properties: ['openFile'],
     filters: [{ name: 'Documents & code', extensions: ['pdf', 'txt', 'md', 'html', 'htm', 'py', 'js', 'ts', 'java', 'c', 'cpp', 'go', 'rs', 'rb', 'cs', 'kt', 'swift', 'json'] }, { name: 'All files', extensions: ['*'] }],
   });
-  if (!r.canceled && r.filePaths[0]) explain({ file: r.filePaths[0] });
+  return r.canceled ? null : r.filePaths[0] || null;
 }
+
+async function pickFile() {
+  const file = await chooseFile();
+  if (file) explain({ file });
+}
+let lessonState = { playing: false, replay: false };
+const fromOverlay = (e) => !!win && !win.isDestroyed() && e.sender === win.webContents;
+ipcMain.handle('attach-file', async (e) => {
+  if (!fromOverlay(e)) return null;
+  const file = await chooseFile();
+  return file ? { path: file, name: path.basename(file) } : null;
+});
+ipcMain.on('lesson-state', (e, state) => {
+  if (fromOverlay(e)) lessonState = { playing: !!state?.playing, replay: !!state?.replay };
+});
+ipcMain.on('lesson-deeper', (e) => { if (fromOverlay(e) && lastInput) explain(lastInput, { depth: 'deep', deeper: true }); });
+ipcMain.on('lesson-feedback', (e, kind) => {
+  if (fromOverlay(e) && ['tooSimple', 'tooHard'].includes(kind)) lessonFeedback(kind, brain?.lastAudience, 'overlay');
+});
+ipcMain.on('learning-profile', (e) => { if (fromOverlay(e)) openProfile('panel'); });
 
 // Menu label says where the text will come from (same source logic as the chip).
 function explainLabel() {
@@ -598,47 +618,25 @@ function explainLabel() {
 // One menu template shared by the right-click popup and the macOS menu bar icon.
 function buildMenuTemplate() {
   const send = (cmd) => () => { if (cmd !== 'stop') showStickman(); win.webContents.send('command', cmd); };
-  const setTier = (tier) => () => setSetting('tier', tier);
-  const setDepth = (depth) => () => setSetting('depth', depth);
-  const setSpeed = (s) => () => setSetting('speed', s);
   return [
     { label: 'Ask a question…', accelerator: 'CommandOrControl+Alt+Space', click: send('ask') },
     { label: explainLabel(), click: explainPicked },
-    { label: 'Explain a file (PDF, code, text)…', click: pickFile },
-    { label: 'Read a PDF with me…', click: pickPdfForReader },
-    { label: 'Go deeper on the last lesson', enabled: !!lastInput, click: () => explain(lastInput, { depth: 'deep', deeper: true }) },
+    { label: 'Open a file…', click: pickFile },
+    { label: 'Read a PDF together…', click: pickPdfForReader },
+    { label: 'Connect browser…', enabled: !!pageMode, click: showPairing },
+    ...(lessonState.playing ? [{ label: 'Stop lesson', click: send('stop') }] :
+      lessonState.replay ? [{ label: 'Replay last lesson', click: send('replay') }] : []),
+    { label: 'Try a demo', submenu: [
+      { label: 'How DNS works', click: send('demo:dns') },
+      { label: 'Recursion (factorial)', click: send('demo:recursion') },
+      { label: 'Bird hunter (story)', click: send('demo:hunter') },
+      { label: 'Witness positions (legal)', click: send('demo:case') },
+    ] },
     { type: 'separator' },
-    { label: 'About me…', click: () => openProfile('onboarding') },
-    { label: 'What I know about you…', click: () => openProfile('panel') },
-    { label: 'Last lesson was too simple', enabled: !!brain?.lastAudience, click: () => lessonFeedback('tooSimple', brain?.lastAudience, 'overlay') },
-    { label: 'Last lesson was too hard', enabled: !!brain?.lastAudience, click: () => lessonFeedback('tooHard', brain?.lastAudience, 'overlay') },
-    { type: 'separator' },
-    { label: 'Explain: Simple (short)', type: 'radio', checked: settings.depth !== 'deep', click: setDepth('simple') },
-    { label: 'Explain: Deep (every part, inside out)', type: 'radio', checked: settings.depth === 'deep', click: setDepth('deep') },
-    { type: 'separator' },
-    { label: 'Quality: Fast (Haiku)', type: 'radio', checked: settings.tier === 'fast', click: setTier('fast') },
-    { label: 'Quality: Smart (Sonnet)', type: 'radio', checked: settings.tier === 'smart', click: setTier('smart') },
-    { label: 'Quality: Best (Opus, costs more)', type: 'radio', checked: settings.tier === 'best', click: setTier('best') },
-    { type: 'separator' },
-    { label: 'Demo: How DNS works', click: send('demo:dns') },
-    { label: 'Demo: Recursion (factorial)', click: send('demo:recursion') },
-    { label: 'Demo: Bird hunter (story)', click: send('demo:hunter') },
-    { label: 'Demo: Witness positions (legal)', click: send('demo:case') },
-    { type: 'separator' },
-    { label: 'Stop', click: send('stop') },
-    { label: 'Speed: slow', type: 'radio', checked: settings.speed < 1, click: setSpeed(0.6) },
-    { label: 'Speed: normal', type: 'radio', checked: settings.speed === 1, click: setSpeed(1) },
-    { label: 'Speed: quick', type: 'radio', checked: settings.speed > 1, click: setSpeed(1.3) },
-    { label: 'When idle: lively', type: 'radio', checked: (settings.idle || 'lively') === 'lively', click: () => setSetting('idle', 'lively') },
-    { label: 'When idle: calm', type: 'radio', checked: settings.idle === 'calm', click: () => setSetting('idle', 'calm') },
-    { label: 'When idle: still', type: 'radio', checked: settings.idle === 'still', click: () => setSetting('idle', 'still') },
-    { label: 'Colour pictures (beta)', type: 'checkbox', checked: !!settings.pictures, click: () => setSetting('pictures', !settings.pictures) },
-    { label: 'Forget saved explanations', click: () => brain.clearCache() },
-    { label: 'Page mode: pair a browser…', enabled: !!pageMode, click: showPairing },
-    { type: 'separator' },
+    { label: 'Learning profile…', click: () => openProfile('panel') },
     { label: 'Settings…', click: send('settings') },
     { type: 'separator' },
-    { label: 'Quit stickman', click: () => app.quit() },
+    { label: 'Quit Sticky', click: () => app.quit() },
   ];
 }
 
@@ -943,7 +941,7 @@ function openProfile(mode) {
   const parent = readerWin && !readerWin.isDestroyed() ? readerWin : undefined;
   profileWin = new BrowserWindow({
     width: 520, height: 640, minWidth: 520, minHeight: 640,
-    title: 'About me', backgroundColor: '#f6f1e6', show: false,
+    title: 'Learning profile', backgroundColor: '#f6f1e6', show: false,
     ...(parent ? { parent } : {}),
     webPreferences: { preload: path.join(__dirname, 'profile', 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
   });

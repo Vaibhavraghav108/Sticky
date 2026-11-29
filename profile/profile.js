@@ -211,7 +211,7 @@
 
     const empty = !snap.domains.length && !snap.about;
     const body = h('div', { class: 'scroll' });
-    body.append(h('div', { class: 'head' }, makeStickStatic(), h('div', null, h('h1', { text: 'What I know about you' }))));
+    body.append(h('div', { class: 'head' }, makeStickStatic(), h('div', null, h('h1', { text: 'Learning profile' }))));
     if (empty) {
       body.append(h('div', { class: 'empty' }, h('div', { text: "I don't know much about you yet." }),
         h('button', { type: 'button', class: 'primary', text: "Let's get to know each other", onclick: () => { ob = null; renderOnboarding(); } })));

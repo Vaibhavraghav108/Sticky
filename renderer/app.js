@@ -14,6 +14,7 @@ import { Runner } from './engine/runner.js';
 import { parseLine, StepQueue } from './engine/lineformat.js';
 import { DEMOS, TEXT_DEMOS } from './demos.js';
 import { setPictures } from './engine/iconlib.js';
+import { createLessonControls } from './lesson-controls.js';
 import { createSettings } from './settings.js';
 import { Idle } from './idle.js';
 
@@ -56,6 +57,8 @@ const idle = new Idle({
 });
 window.idle = idle; // DevTools
 
+const lessonControls = createLessonControls({ runner, stage, overlay, stop: stopEverything });
+
 // Eyes follow the mouse anywhere on screen (the main process sends the cursor).
 // Not while dragging (it's hanging from the cursor) or mid-lesson thinking.
 function lookAtScreen(x, y) {
@@ -74,7 +77,7 @@ overlay.onCursor?.((p) => lookAtScreen(p.x, p.y));
 
 function playDemo(name) {
   if (TEXT_DEMOS[name]) return window.playText(TEXT_DEMOS[name]);
-  if (DEMOS[name]) return runner.play(DEMOS[name]);
+  if (DEMOS[name]) return lessonControls.play(DEMOS[name]);
   return window.playText(TEXT_DEMOS.dns);
 }
 
@@ -90,7 +93,7 @@ overlay.onBrain((ev) => {
     activeId = ev.id;
     queue?.end();
     queue = new StepQueue();
-    runner.playStream(queue);
+    lessonControls.playStream(queue, { feedback: true });
     return;
   }
   if (ev.id !== activeId || !queue) return;
@@ -136,8 +139,10 @@ window.addEventListener('keydown', (e) => {
 });
 
 async function stopEverything() {
+  lessonControls.cancel();
   overlay.cancel();
   queue?.end();
+  activeId = null;
   await runner.stop();
 }
 
@@ -234,6 +239,10 @@ const askChipText = document.getElementById('ask-chip-text');
 const askHint = document.getElementById('ask-hint');
 let askOpen = false;
 let askSelection = '';
+let askFile = null;
+let attaching = false;
+const askPreview = document.getElementById('ask-preview');
+const askSubmit = document.getElementById('ask-submit');
 let askSource = 'selected'; // where askSelection came from: 'selected' | 'copied'
 let askReading = false; // main process is reading the selection (it may activate another app)
 let askToken = 0; // guards the async fill against a closed/reopened box
@@ -257,12 +266,14 @@ function placeAsk() {
   const w = askEl.offsetWidth || 360, h = askEl.offsetHeight || 120;
   const left = Math.max(12, Math.min(window.innerWidth - w - 12, sx - w + 70));
   const below = sy - h - 34 < 12;
-  const top = below ? Math.min(window.innerHeight - h - 12, feetY + 24) : sy - h - 34;
+  const top = Math.max(12, Math.min(window.innerHeight - h - 12, below ? feetY + 24 : sy - h - 34));
   askEl.classList.toggle('below', below);
   askEl.style.left = `${left}px`;
   askEl.style.top = `${top}px`;
   askEl.style.setProperty('--tail', `${Math.max(16, Math.min(w - 34, sx - left - 9))}px`);
 }
+
+window.addEventListener('resize', () => { if (askOpen) placeAsk(); });
 
 // Keep the box glued to the stickman while it's dragged or lands (every frame while open).
 function followAsk() {
@@ -279,21 +290,26 @@ function resetAskIdle() {
   clearTimeout(askIdleTimer);
   askIdleTimer = setTimeout(() => {
     // Only when nothing is typed: never throw away a half-written question.
-    if (askOpen && !askInput.value.trim()) closeAsk();
+    if (askOpen && !attaching && !askFile && !askInput.value.trim()) closeAsk();
   }, ASK_IDLE_MS);
 }
 
 function updateAskHint() {
   const q = askInput.value.trim();
-  askHint.textContent = !q && askSelection ? `Enter to explain the ${askSource} text · Esc to close` : 'Enter to ask · Esc to close';
+  askSubmit.disabled = !q && !askSelection && !askFile;
+  askSubmit.textContent = !q && (askSelection || askFile) ? 'Explain →' : 'Ask →';
+  askHint.textContent = !q && askFile ? 'Enter to explain the file · Esc to close' : !q && askSelection ? `Enter to explain the ${askSource} text · Esc to close` : 'Enter to ask · Esc to close';
 }
 
 function showAskChip() {
   const reading = askEl.classList.contains('reading');
   askChipText.textContent = reading ? 'reading the text you selected…'
-    : askSelection ? `with ${askSource} text: "${askSelection.replace(/\s+/g, ' ').slice(0, 60)}"` : '';
-  askChip.classList.toggle('show', reading || !!askSelection);
-  document.getElementById('ask-chip-x').title = `Don't use the ${askSource} text`;
+    : askFile ? askFile.name : askSelection ? `with ${askSource} text: "${askSelection.replace(/\s+/g, ' ').slice(0, 60)}"` : '';
+  askChip.classList.toggle('show', reading || !!askSelection || !!askFile);
+  askPreview.textContent = askFile ? askFile.name : askSelection;
+  if (!askSelection || askFile) { askPreview.hidden = true; askChipText.setAttribute('aria-expanded', 'false'); }
+  document.getElementById('ask-chip-x').title = askFile ? 'Remove attached file' : `Don't use the ${askSource} text`;
+  document.getElementById('ask-chip-x').setAttribute('aria-label', document.getElementById('ask-chip-x').title);
   updateAskHint();
   placeAsk();
 }
@@ -301,6 +317,7 @@ function showAskChip() {
 async function openAsk() {
   if (runner.playing) await stopEverything();
   if (askOpen || askPending) return;
+  lessonControls.hide();
   if (settingsPanel.isOpen()) settingsPanel.close();
   // Start Claude now: its ~1 s start-up overlaps the typing (costs nothing if unused).
   if (!SHOT_MODE || params.get('ask')) overlay.prewarm?.();
@@ -308,6 +325,8 @@ async function openAsk() {
   const t0 = performance.now();
   askSelection = '';
   askSource = 'selected';
+  askPreview.hidden = true;
+  askChipText.setAttribute('aria-expanded', 'false');
   askAllow.classList.remove('show');
   askAllow.textContent = 'Allow reading selected text';
   // Instant feedback on the tap, while the text is read (on macOS that can take a moment).
@@ -360,6 +379,34 @@ async function openAsk() {
   setTimeout(() => askInput.focus(), 40);
 }
 
+document.getElementById('ask-submit').addEventListener('click', submitAsk);
+askChipText.addEventListener('click', () => {
+  if (!askSelection || askFile) return;
+  askPreview.hidden = !askPreview.hidden;
+  askChipText.setAttribute('aria-expanded', String(!askPreview.hidden));
+  resetAskIdle();
+});
+document.getElementById('ask-attach').addEventListener('click', async () => {
+  if (attaching) return;
+  attaching = true;
+  clearTimeout(askIdleTimer);
+  const token = askToken;
+  try {
+    const file = await overlay.attachFile?.();
+    if (file && token === askToken && askOpen) {
+      askFile = file;
+      askSelection = '';
+      showAskChip();
+    }
+  } finally {
+    attaching = false;
+    if (askOpen) { resetAskIdle(); overlay.focusWindow?.(); askInput.focus(); }
+  }
+});
+document.addEventListener('keydown', (e) => {
+  if (askOpen && e.key === 'Escape' && !attaching) { e.preventDefault(); closeAsk(); }
+});
+
 askAllow.addEventListener('click', (e) => {
   e.preventDefault();
   overlay.requestAccessibility?.();
@@ -410,13 +457,14 @@ function closeAsk() {
 
 function submitAsk() {
   const question = askInput.value.trim();
-  if (!question && !askSelection) {
+  if (!question && !askSelection && !askFile) {
     askEl.classList.remove('shake');
     void askEl.offsetWidth;
     askEl.classList.add('shake');
     return;
   }
-  overlay.explain({ question, text: askSelection || undefined });
+  overlay.explain({ question, ...(askFile ? { file: askFile.path } : { text: askSelection || undefined }) });
+  askFile = null;
   overlay.selectionUsed?.();
   askInput.value = '';
   closeAsk();
@@ -424,7 +472,7 @@ function submitAsk() {
 
 askInput.addEventListener('keydown', (e) => {
   resetAskIdle();
-  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submitAsk(); }
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); submitAsk(); }
   else if (e.key === 'Escape') { e.preventDefault(); closeAsk(); }
 });
 askInput.addEventListener('input', () => {
@@ -436,6 +484,9 @@ askInput.addEventListener('input', () => {
 });
 document.getElementById('ask-chip-x').addEventListener('click', () => {
   askSelection = '';
+  askFile = null;
+  askPreview.hidden = true;
+  askChipText.setAttribute('aria-expanded', 'false');
   overlay.selectionUsed?.(); // don't offer this one again
   askChip.classList.remove('show');
   updateAskHint();
@@ -443,7 +494,7 @@ document.getElementById('ask-chip-x').addEventListener('click', () => {
 });
 // Not while the selection is being read: on macOS the Cmd+C fallback briefly activates the
 // other app (so we blur), and closing here would throw the text away.
-window.addEventListener('blur', () => { if (askOpen && !askReading && !askInput.value.trim()) closeAsk(); });
+window.addEventListener('blur', () => { if (askOpen && !askReading && !attaching && !askFile && !askInput.value.trim()) closeAsk(); });
 // Clicking back into the box after using another app: the click reaches our window, but
 // on macOS (no Dock icon, accessory app) that doesn't make it key again, so the textarea
 // looks focused and typing goes nowhere (found by tools/test-ui-scenarios.js, scenario D).
@@ -454,14 +505,14 @@ askEl.addEventListener('pointerdown', (e) => {
   if (!document.hasFocus() || document.activeElement !== askInput) {
     overlay.focusWindow?.();
     if (e.target !== askInput && !e.target.closest('button, a')) e.preventDefault();
-    setTimeout(() => { if (askOpen && document.activeElement !== askInput) askInput.focus(); }, 30);
+    if (!e.target.closest('button, a')) setTimeout(() => { if (askOpen && document.activeElement !== askInput) askInput.focus(); }, 30);
   }
 });
 window.addEventListener('focus', () => { if (askOpen && !askReading) setTimeout(() => askOpen && askInput.focus(), 0); });
 // The box is HTML on top of the canvas, so it must be part of the click region too.
 askEl.addEventListener('pointermove', () => { if (askOpen) resetAskIdle(); });
 stage.extraScreenRects = () => {
-  const out = [...settingsPanel.rects(), ...memChipRects()]; // settings panel + memory chips are clickable too
+  const out = [...lessonControls.rects(), ...settingsPanel.rects(), ...memChipRects()]; // settings panel + memory chips are clickable too
   if (askClosing) return [...out, askClosing.rect];
   if (!askOpen) return out;
   const r = askEl.getBoundingClientRect();
@@ -592,6 +643,7 @@ canvas.addEventListener('drop', (e) => {
 
 function isInteractive(x, y) {
   if (press) return true; // mid-press/drag: keep getting mouse events, or the release is lost
+  if (lessonControls.contains(x, y)) return true;
   if (settingsPanel.contains(x, y)) return true;
   if (askOpen) {
     const r = askEl.getBoundingClientRect();
@@ -608,6 +660,7 @@ function isInteractive(x, y) {
 overlay.onCommand(async (cmd) => {
   if (cmd === 'ask') { if (askOpen) closeAsk(); else openAsk(); }
   else if (cmd.startsWith('demo:')) { overlay.cancel(); closeAsk(); activeId = null; playDemo(cmd.slice(5)); }
+  else if (cmd === 'replay') lessonControls.replay();
   else if (cmd === 'stop') stopEverything();
   else if (cmd === 'wave') { // say hello (the About me window opened); never over a lesson
     if (runner.playing || dragging || askOpen) return;
@@ -695,10 +748,10 @@ if (SHOT_MODE && !params.has('explain') && !params.has('ask') && !params.has('sc
 }
 
 // Handy from DevTools: play([...steps]) or playText(`say who=me text="hi"`)
-window.play = (script) => runner.play(script);
+window.play = (script) => lessonControls.play(script);
 window.playText = (text) => {
   const q = new StepQueue();
   for (const l of text.split('\n')) { const it = parseLine(l); if (it) q.push(it); }
   q.end();
-  return runner.playStream(q);
+  return lessonControls.playStream(q);
 };

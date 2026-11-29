@@ -14,6 +14,26 @@ make a significant decision or finish a milestone, update the relevant section.
 
 **Last updated: 2026-11-29 (session 8: reviewed session 7, merged page mode).**
 
+**Desktop design update (2026-11-29, merged into local `main`):**
+Implemented on `design/desktop-controls`; branch removed after merging at the owner’s request.
+The right-click/tray menu now groups demos and puts quality/depth/speed/pictures in Settings.
+Learning profile opens the editable memory panel; first-launch onboarding remains separate.
+Ask has a lighter paper bubble, system-font input, Ask button, file attachment, and an
+expandable selected/copied-text chip. An attachment replaces selected text for that request;
+questions and attachments survive closing the box. Settings uses Brief / Detailed (stored
+values remain simple/deep), separate from learning level, and a collapsed Storage section.
+Desktop lessons have Pause/Resume, Speed and Stop above the board; completed lessons offer
+local Replay and (AI lessons only) Go deeper / Too simple / Too hard. Replay retains the last
+completed script in renderer memory, costs no tokens, and is available in the menu. Stopped or
+failed lessons are not replayable. The engine clock freezes tweens and actor updates during
+pause; late streamed actions wait too. Reader/page-mode UI is unchanged.
+Verification: `env -u ELECTRON_RUN_AS_NODE npx electron tools/test-desktop-design.js` uses a
+real renderer with fake IPC (no Claude, settings or memory writes); covers attachment + question,
+selection preview/removal, settings, pause/resume, replay, stop while paused, late stream,
+feedback and small-window positioning. Captures in `shots/design-*.png`. Memory (22 cases),
+prompt/wiring and reader quote checks pass. Native file dialog, real desktop click-through and
+Linux hand testing remain unverified. Existing user edit to issues.md (I-11) was preserved.
+
 **State:** working Electron overlay. Tap the stickman → ask box (type a question and/or
 use freshly selected text) → Claude Code streams a compact script → our engine acts it
 out on a whiteboard docked bottom-right, in numbered scenes pitched at the user's level in
@@ -129,10 +149,10 @@ code in the engine). Growth from now on should be **data**, plus a small escape 
 
 10. **Session 9, owner to try:** Esc during a lesson (with Brave focused: XWayland may not
    see the key, see the test log), leave the stickman alone for 20 s / 1 min / 5 min, the
-   "When idle" setting, a few real lessons to see "📘 Learned a new move" chips and a later lesson
+   "When I'm not busy" setting (Settings panel), a few real lessons to see "📘 Learned a new move" chips and a later lesson
    reusing one. Open questions: is the extra ~$0.0005 move call per watched lesson OK (it could
    run only every few lessons), and Haiku sometimes plans for ~8 s when YOUR RECIPES is offered
-   (issues.md I-12).
+   (issues.md I-15).
 
 **Testing tips (learned this session):** frame captures need the **screen awake**; with
 GNOME's idle blank screen the window gets ~1 fps and lessons run ~10x slow motion
@@ -1189,8 +1209,8 @@ app.js; `window.idle` in DevTools).
 - **Engine additions (additive):** poses stretch, yawn, read (sitting), sip, juggle; moods sleepy,
   sleep, yawn; Stickman flags `kick`, `doze`, `calm`. `calm` poses and `lowFps` effects (Zzz) keep
   the stage at the ~20 fps idle rate (a 5-minute nap doesn't run at 60 fps).
-- **Setting** `idle` (lively | calm | still) in settings.json, the panel ("When I'm not busy") and
-  the menu ("When idle: …"). Frame captures default to still (no surprise acts in other tests).
+- **Setting** `idle` (lively | calm | still) in settings.json, the Settings panel ("When I'm not busy").
+  Not in the right-click menu: since the desktop-controls redesign all settings live in the panel. Frame captures default to still (no surprise acts in other tests).
 - **Dev:** `SHOT_IDLE=1 npm run shot` plays every act, sleeps, then a fake cursor wakes it;
   `SHOT_HOUR=8` pretends it's 8 am; `SHOT_IDLE_MODE=lively` lets the timer run in captures.
 
@@ -1231,7 +1251,7 @@ ended is the outcome. `brain/growth.js` (`Growth`, `<userData>/growth.json`, loc
 - **Prompt v20:** DEPTH short, HISTORY WITH THIS USER rules, YOUR RECIPES; no in-lesson move rule.
 - **Measured** (Haiku, simple, four live runs of A bank queue → B kitchen orders → C bank queue
   again → [2 simulated early stops] → D rainbow): lessons $0.0006–0.0018, first line ~2 s (B with
-  YOUR RECIPES offered: 2.1 / 7.3 / 8.4 s in three runs, I-12); moves learned: serve_in_turn,
+  YOUR RECIPES offered: 2.1 / 7.3 / 8.4 s in three runs, I-15); moves learned: serve_in_turn,
   pass_along_chain, split_and_send_parts; C reused serve_in_turn once; asked-before and short pace
   fired as designed. App capture (`SHOT_GROWTH=<file> SHOT_ASK=…`): chip, 24-line 3-scene lesson.
 - **Not done:** page mode and the reader don't use growth (overlay lessons only); no panel listing
