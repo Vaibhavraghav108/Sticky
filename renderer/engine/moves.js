@@ -101,6 +101,27 @@ export const duoList = () => lib?.duos || [];
 /** One side of a duo as a move the player can play. */
 export const duoSide = (d, side) => ({ n: d.n, f: 'duo', d: d[side].d, t: 1, s: d[side].s, c: d[side].c });
 
+// Categories people can ask for (right-click → "Show me something fun"), chosen by the prop a
+// move uses or by its family. Also used by idle life so these show up often enough.
+const KINDS = {
+  sword: (m) => m.o === 'epee',
+  ball: (m) => ['ballonpied', 'ballonmain', 'ballontir', 'ballonroule', 'ballonjongle'].includes(m.o),
+  laser: (m) => ['rayon', 'boule', 'onde', 'aura'].includes(m.o),
+  archery: (m) => ['arc', 'shuriken', 'javelot'].includes(m.o),
+  sports: (m) => ['corde', 'raquette', 'club', 'haltere', 'cerceau', 'barre', 'planche'].includes(m.o),
+  martial: (m) => m.f === 'fight' && !m.o,
+  acrobatics: (m) => m.f === 'acrobatic' && !m.o,
+  dance: (m) => m.f === 'dance',
+};
+export const FUN_KINDS = Object.keys(KINDS);
+/** A random move of one of those categories ('surprise' = any of them). */
+export function pickKind(kind, { exclude = [] } = {}) {
+  if (!lib) return null;
+  const k = KINDS[kind] ? kind : FUN_KINDS[Math.floor(Math.random() * FUN_KINDS.length)];
+  const pool = lib.moves.filter((m) => KINDS[k](m) && !m.m && m.d * (m.t || 1) <= 9 && !exclude.includes(m.n));
+  return pool.length ? pool[Math.floor(Math.random() * pool.length)] : null;
+}
+
 /** The library's own landing ('land'), getting up from lying down ('getup') and stands. */
 export function baseMove(kind) { return lib?.moves.find((m) => m.f === kind) || null; }
 

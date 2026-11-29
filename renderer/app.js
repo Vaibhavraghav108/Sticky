@@ -724,6 +724,7 @@ overlay.onCommand(async (cmd) => {
   else if (cmd.startsWith('demo:')) { overlay.cancel(); closeAsk(); activeId = null; playDemo(cmd.slice(5)); }
   else if (cmd === 'replay') lessonControls.replay();
   else if (cmd === 'lessons') lessonsPanel.toggle();
+  else if (cmd.startsWith('fun:')) { if (!runner.playing) { closeAsk(); idle.showKind(cmd.slice(4)); } }
   else if (cmd === 'stop') stopEverything();
   else if (cmd === 'wave') { // say hello (the About me window opened); never over a lesson
     if (runner.playing || dragging || askOpen) return;
@@ -804,6 +805,8 @@ if (SHOT_MODE && params.get('windows')) {
   setTimeout(() => { wins = wins.map((w, i) => (i === 0 ? { ...w, x: w.x + 160 } : w)); send(); }, 7000);
   setTimeout(() => { wins = wins.slice(1); send(); }, 12000);
 }
+// SHOT_KINDS="sword;ball;laser": the "Show me something fun" menu items, one after another.
+if (SHOT_MODE && params.get('kinds')) setTimeout(async () => { for (const k of params.get('kinds').split(';')) { console.log('[fun]', k); await idle.showKind(k); await sleep(400); } }, 900);
 // SHOT_MUSIC=1: pretend music plays at 120 bpm for 14 s.
 if (SHOT_MODE && params.get('music')) { setTimeout(() => onMusic({ playing: true, beat: 0.5 }), 1000); setTimeout(() => onMusic({ playing: false, beat: 0.5 }), 15000); }
 if (SHOT_MODE && params.get('tricks')) setTimeout(() => idle.showcase(params.get('tricks') === 'scenery' ? ['campfire', 'house', 'garden'] : ['giant', 'rainbow', 'split', 'shrink']), 800); // SHOT_TRICKS=1|scenery
@@ -869,7 +872,7 @@ if (SHOT_MODE && params.get('drag')) {
   }, 800);
 }
 
-if (SHOT_MODE && !params.has('explain') && !params.has('ask') && !params.has('script') && !params.has('drag') && !params.has('eyes') && !params.has('settings') && !params.has('lessons') && !params.has('idleshow') && !params.has('moves') && !params.has('mouse') && !params.has('tricks') && !params.has('music') && !params.has('windows')) {
+if (SHOT_MODE && !params.has('explain') && !params.has('ask') && !params.has('script') && !params.has('drag') && !params.has('eyes') && !params.has('settings') && !params.has('lessons') && !params.has('idleshow') && !params.has('moves') && !params.has('mouse') && !params.has('tricks') && !params.has('music') && !params.has('windows') && !params.has('kinds')) {
   setTimeout(async () => {
     if (runner.playing) return;
     if (params.get('demo')) return playDemo(params.get('demo'));

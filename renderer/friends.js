@@ -1,8 +1,8 @@
-// Friends: up to 5 more stickmen (6 with ours) living along the bottom of the screen, each in
+// Friends: up to 2 more stickmen (owner: "two is enough"; 5 cost 3x the CPU of 2) living along the bottom of the screen, each in
 // its own colour (idea from Mascotte Stickman). They potter about on their own: wander, play a
 // ready-made move, and, with "Two-player moves" on, go and meet each other (or ours, when it's
 // free) for one of the 32 two-player moves: high five, hug, rock paper scissors, a duel…
-// Settings: `friends` (0-5, default 0 = off), `duos` (on). They step off stage during lessons.
+// Settings: `friends` (0-2, default 0 = off), `duos` (on). They step off stage during lessons.
 // All local, 0 tokens. Cost: CPU while they move (the stage runs at 30 fps outside lessons).
 
 import { Stickman } from './engine/stickman.js';
@@ -154,7 +154,7 @@ export function createFriends({ stage, runner, me, borrowMe }) {
   }, 400);
 
   return {
-    setCount(n) { want = Math.max(0, Math.min(5, Math.round(Number(n) || 0))); if (!hidden) sync(); },
+    setCount(n) { want = Math.max(0, Math.min(2, Math.round(Number(n) || 0))); if (!hidden) sync(); },
     setDuos(v) { duosOn = !!v; },
     setMusic(m) { music = m; if (m?.playing) for (const p of pals) p.next = Math.min(p.next, performance.now() + 300); },
     setMainColor(c) { mainColor = c || INK; pals.forEach((p, i) => { p.a.color = colours()[i % colours().length]; }); },

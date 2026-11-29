@@ -1342,7 +1342,7 @@ ad skipping, prank mode). Polytes (itch.io, no licence stated): ideas only, no c
 ### 3.8w Just for fun: friends, two-player moves, ragdoll, mouse play, tricks, scenery, music, window climbing (session 10)
 Owner (2026-11-30): add the rest of Mascotte Stickman's / Polytes' features that work (Mac too), keep
 efficiency and cost; "later we decide what to keep". All local, **0 tokens**, no prompt change.
-Settings → "Just for fun" (folded): `color` (ours), `friends` 0-5 (default 0), `duos` (on), `mouse`
+Settings → "Just for fun" (folded): `color` (ours), `friends` 0-2 (default 0; was 0-5, owner: "two is enough"), `duos` (on), `mouse`
 (on), `tricks` (on), `scenery` (on), `sounds` (off), `music` (off, Linux), `climb` (on, macOS only).
 - **All 2,401 moves + props:** the 57 prop moves are back; `renderer/engine/moveprops.js` ports their
   `Dessin.Objet` (balls kicked/thrown/rolled, bow + arrow, rope, beams, staff, shield, hoop, yo-yo,
@@ -1353,7 +1353,7 @@ Settings → "Just for fun" (folded): `color` (ours), `friends` 0-5 (default 0),
   string-building into JS with mechanical replacements and runs it in a `vm` sandbox with ports of
   `L`/`Courbe`/`Cles` (installing .NET to run their C# was refused by the safety check). English names
   and lines from StickmanLangue.cs. `DUOS` in moves.js (`duoList`, `duoSide`).
-- **Friends** (`renderer/friends.js`): up to 5 more stickmen in their own colours along the bottom of the
+- **Friends** (`renderer/friends.js`): up to 2 more stickmen in their own colours along the bottom of the
   screen; wander, play moves, meet each other or ours (through `Idle.borrow`, so a tap/lesson stops it)
   for a duo with speech bubbles (screen-wide `Bubble.limits`); leave during lessons, come back after;
   tapping one makes it wave.
@@ -1381,7 +1381,10 @@ Settings → "Just for fun" (folded): `color` (ours), `friends` 0-5 (default 0),
   measured (one core, 20 s, idle mode still): nothing 7.2%, 2 friends 8.8%, 5 friends 12.3%. moves.js
   1.78 MB (~0.46 MB gzipped), loaded on first use. Linux: friends and scenery are part of the click
   region (their boxes block clicks to apps under them). macOS climbing: one osascript process while on.
-- **Dev hooks:** `SHOT_FUN='{"friends":3}'`, `SHOT_MOUSE=1`, `SHOT_TRICKS=1|scenery`, `SHOT_MUSIC=1`,
+- **"Show me something fun"** (right-click menu): sword fight, ball games, laser and energy, bow and arrow,
+  sports, martial arts, acrobatics, dance, surprise me: three moves of that kind (`pickKind`, `Idle.showKind`).
+  Idle life also picks a prop move 40% of the time (these were too rare among 1,400 dances).
+- **Dev hooks:** `SHOT_KINDS="sword;ball"`, `SHOT_FUN='{"friends":2}'`, `SHOT_MOUSE=1`, `SHOT_TRICKS=1|scenery`, `SHOT_MUSIC=1`,
   `SHOT_WINDOWS='[{"id":1,"x":300,"y":420,"w":620,"h":380}]'`, `SHOT_SETTINGS=fun`, `SHOT_DRAG=throw`.
 
 ### Polish from trying the product (session 10)
