@@ -292,22 +292,22 @@ class Brain {
     if (this.current === req) this.current = null;
   }
 
-  // After a lesson the user watched to the end: one small Haiku call turns its script into a
-  // reusable move (brain/growth.js). Not for cache replays (that lesson was learned from before).
-  // Returns the recipe block text, or null.
-  async learnMove(taken = []) {
-    const got = this.lessonLines;
-    this.lessonLines = null;
-    if (!got || got.cached || got.lines.length < 8) return null;
+  // Learn one reusable move from a batch of watched lessons (brain/growth.js queueForMove):
+  // one small Haiku call for 3 lessons instead of one per lesson. Returns the reply text
+  // (`from N` + the recipe block) or null.
+  async learnMove(batch = [], taken = []) {
+    if (!batch.length) return null;
     const t0 = Date.now();
     let text = '';
-    const run = runClaude({ system: MOVE_PROMPT, user: buildMoveMessage({ lines: got.lines, taken }), tier: 'fast', cwd: this.workDir, onText: (t) => { text += t; } });
+    const run = runClaude({ system: MOVE_PROMPT, user: buildMoveMessage({ scripts: batch.map((b) => b.lines), taken }), tier: 'fast', cwd: this.workDir, onText: (t) => { text += t; } });
     const res = await run.done;
-    this.logUsage({ at: new Date().toISOString(), kind: 'move', tier: 'fast', cached: false, ok: res.ok, model: res.model, ms: Date.now() - t0,
+    this.logUsage({ at: new Date().toISOString(), kind: 'move', tier: 'fast', cached: false, ok: res.ok, model: res.model, ms: Date.now() - t0, lessons: batch.length,
       usage: res.usage && { input: res.usage.input_tokens, cacheRead: res.usage.cache_read_input_tokens, output: res.usage.output_tokens }, costUsd: res.costUsd });
     if (!res.ok) return null;
-    // The last `recipe … end` block in the reply (Haiku sometimes thinks out loud first).
-    const blocks = text.replace(/```\w*/g, '').match(/^recipe\s+[a-z_]+[^\n]*\n[\s\S]*?^end\s*$/gim) || [];
+    // The last `recipe … end` block in the reply (Haiku sometimes thinks out loud first),
+    // with the `from N` line just before it if there is one.
+    const clean = text.replace(/```\w*/g, '');
+    const blocks = clean.match(/^(?:from\s+\d+\s*\n)?recipe\s+[a-z_]+[^\n]*\n[\s\S]*?^end\s*$/gim) || [];
     return blocks.length ? blocks[blocks.length - 1].trim() : null;
   }
 

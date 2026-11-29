@@ -177,18 +177,21 @@ HISTORY WITH THIS USER (lines in the message, often none)
 // After a lesson the user watched to the end, ONE small separate call turns it into a reusable
 // "move" (brain/growth.js). Separate, because asking for the move inside the lesson made Haiku
 // plan first (first line ~2 s → 11-16 s). Runs while the stickman walks home; ~$0.0002 on Haiku.
-const MOVE_PROMPT_VERSION = 'm1';
-const MOVE_PROMPT = `You read a finished stickman lesson script and save ONE reusable move from it: a pattern of 3 to 8 lines that would also help explain OTHER topics (people served one by one, a filter letting some things through, a thing passed along a chain, two sides swapping, something growing step by step).
-Output ONLY the move, or the single word none if the script has no such pattern. No prose, no code fences. Do not plan or deliberate first: start writing the move immediately.
+const MOVE_PROMPT_VERSION = 'm2';
+const MOVE_PROMPT = `You read finished stickman lesson scripts (SCRIPT 1, SCRIPT 2, ...) and save the ONE most reusable move from them: a pattern of 3 to 8 lines that would also help explain OTHER topics (people served one by one, a filter letting some things through, a thing passed along a chain, two sides swapping, something growing step by step).
+Output ONLY the move, or the single word none if no script has such a pattern. No prose, no code fences. Do not plan or deliberate first: start writing the move immediately.
 Shape:
+from N   (the number of the script it came from)
 recipe NAME param param=default
 | what it shows, a few plain words
 <3 to 8 lines taken from the script, with the topic-specific ids, names and texts replaced by {param}>
 end
 Rules: NAME is snake_case and says what happens (serve_in_turn, filter_through). Every line is "action key=value ...", exactly like the script's lines. Only {param} placeholders; no topic words left inside. No title, clear, zoom, say, think, meta or learn lines. Never a name listed under TAKEN.`;
-function buildMoveMessage({ lines = [], taken = [] } = {}) {
-  const script = lines.filter((l) => !/^\+?\s*(meta|learn)\b/.test(l)).slice(0, 120).join('\n');
-  return `TAKEN: ${taken.join(', ') || '(none)'}\n\nSCRIPT:\n${script}\n\nWrite the move (or none).`;
+// scripts: [[line, ...], ...] (up to 3 watched lessons); a single list of lines also works.
+function buildMoveMessage({ scripts = [], lines = null, taken = [] } = {}) {
+  const list = lines ? [lines] : scripts;
+  const body = list.map((ls, i) => `SCRIPT ${i + 1}:\n${ls.filter((l) => !/^\+?\s*(meta|learn)\b/.test(l)).slice(0, 120).join('\n')}`).join('\n\n');
+  return `TAKEN: ${taken.join(', ') || '(none)'}\n\n${body}\n\nWrite the move (or none).`;
 }
 
 const SYSTEM_PROMPT = `${INTRO}${BOARD_RULES}\n\n${RECIPE_RULES}\n\n${AUDIENCE_RULES}\n\n${EXPLAIN_RULES}\n\n${EXAMPLE}`;
