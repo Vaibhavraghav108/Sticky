@@ -3,12 +3,16 @@
 
 const crypto = require('crypto');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { buildContext, approxTokens } = require('./context');
-const { runClaude } = require('./claude');
+const { runClaude, startClaude } = require('./claude');
 const { SYSTEM_PROMPT, PROMPT_VERSION, buildUserMessage } = require('./prompt');
 
 const CACHE_MAX_FILES = 400;
+// A pre-started Claude process waits at most this long for a question, then it is
+// stopped (it has sent nothing to the API yet, so it cost nothing but memory).
+const WARM_MAX_MS = 60000;
 
 class Brain {
   /**
@@ -19,17 +23,60 @@ class Brain {
     this.dataDir = dataDir;
     this.emit = emit;
     this.cacheDir = path.join(dataDir, 'cache');
-    this.workDir = path.join(dataDir, 'claude-workdir'); // empty dir, so no project files load
+    // Claude runs in an empty, private temp dir: no project files, and no username in
+    // the path (the old <userData>/claude-workdir path contained it; an actor was once
+    // named after the username). mkdtemp makes it 0700 with a random name.
+    try { this.workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sticky-')); } catch { this.workDir = path.join(dataDir, 'claude-workdir'); }
+    this.warm = null; // a pre-started Claude process (see prewarm)
     this.usageLog = path.join(dataDir, 'usage.jsonl');
     fs.mkdirSync(this.cacheDir, { recursive: true });
     this.current = null;
     this.reqId = 0;
   }
 
+  // Start Claude before the question is known (the ask box just opened), so the CLI's
+  // ~1 s start-up overlaps the user's typing. Sends nothing to the API until used.
+  prewarm(tier = 'fast') {
+    const w = this.warm;
+    if (w && w.alive() && w.tier === tier && Date.now() - w.at < WARM_MAX_MS - 10000) return;
+    this.dropWarm();
+    const proc = startClaude({ system: SYSTEM_PROMPT, tier, cwd: this.workDir });
+    if (!proc) return;
+    proc.timer = setTimeout(() => { if (this.warm === proc) this.dropWarm(); }, WARM_MAX_MS);
+    this.warm = proc;
+  }
+
+  takeWarm(tier) {
+    const w = this.warm;
+    this.warm = null;
+    if (w) clearTimeout(w.timer);
+    if (w && w.alive() && w.tier === tier) return w;
+    w?.kill();
+    return null;
+  }
+
+  dropWarm() {
+    if (!this.warm) return;
+    clearTimeout(this.warm.timer);
+    this.warm.kill();
+    this.warm = null;
+  }
+
+  // On quit: stop Claude and remove our temp dir (only the one we made: checked).
+  dispose() {
+    this.cancel();
+    this.dropWarm();
+    const dir = this.workDir;
+    if (path.dirname(dir) === os.tmpdir() && /^sticky-[A-Za-z0-9]+$/.test(path.basename(dir))) {
+      try { fs.rmSync(dir, { recursive: true, force: true }); } catch {}
+    }
+  }
+
   cancel() {
     if (this.current) {
       this.current.cancelled = true;
       this.current.run?.cancel();
+      this.current.warm?.kill();
       this.current = null;
     }
   }
@@ -41,18 +88,23 @@ class Brain {
     this.current = req;
     const t0 = Date.now();
     this.emit({ type: 'start', id: req.id });
+    // Start Claude now (or take the one started when the ask box opened), so its start-up
+    // overlaps reading the page/PDF. Killed again on a cache hit or an error.
+    req.warm = this.takeWarm(tier) || startClaude({ system: SYSTEM_PROMPT, tier, cwd: this.workDir });
+    const dropReqWarm = () => { req.warm?.kill(); req.warm = null; };
 
     let ctx;
     try {
       ctx = await buildContext(input);
     } catch (err) {
+      dropReqWarm();
       if (req.cancelled) return;
       const nothing = err.message === 'nothing to explain';
       this.emit({ type: nothing ? 'empty' : 'error', id: req.id, message: nothing ? '' : err.message });
       this.current = null;
       return;
     }
-    if (req.cancelled) return;
+    if (req.cancelled) return dropReqWarm();
 
     ctx.depth = depth === 'deep' ? 'deep' : 'simple';
     const user = buildUserMessage(ctx);
@@ -67,6 +119,7 @@ class Brain {
         fs.utimesSync(cacheFile, new Date(), new Date());
         for (const line of lines) this.emit({ type: 'line', id: req.id, line });
         this.emit({ type: 'end', id: req.id, cached: true });
+        dropReqWarm();
         this.logUsage({ ...log, cached: true, ms: Date.now() - t0 });
         this.current = null;
         return;
@@ -88,13 +141,17 @@ class Brain {
         if (!req.cancelled) this.emit({ type: 'line', id: req.id, line });
       }
     };
+    // How long Claude had been starting when the question was ready (≥ ~1000 = fully warm).
+    const warmAgeMs = req.warm?.alive() ? Date.now() - req.warm.at : 0;
     req.run = runClaude({
       system: SYSTEM_PROMPT,
       user,
       tier,
       cwd: this.workDir,
+      warm: req.warm,
       onText: (t) => { pending += t; flush(false); },
     });
+    req.warm = null;
     const res = await req.run.done;
     if (req.cancelled) return;
     flush(true);
@@ -111,6 +168,7 @@ class Brain {
       ok: res.ok,
       error: res.ok ? undefined : res.error,
       model: res.model,
+      warmAgeMs,
       lines: lines.length,
       firstLineMs,
       ms: Date.now() - t0,

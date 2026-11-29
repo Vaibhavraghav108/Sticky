@@ -13,6 +13,8 @@ import { Stickman } from './engine/stickman.js';
 import { Runner } from './engine/runner.js';
 import { parseLine, StepQueue } from './engine/lineformat.js';
 import { DEMOS, TEXT_DEMOS } from './demos.js';
+import { setPictures } from './engine/iconlib.js';
+import { createSettings } from './settings.js';
 
 const overlay = window.overlay || {
   setHitRects() {}, setInteractive() {}, showMenu() {}, onCommand() {}, explain() {}, cancel() {}, onBrain() {},
@@ -39,6 +41,9 @@ window.addEventListener('resize', () => {
 });
 runner.onMissing = (type, name) => overlay.reportMissing?.(type, name);
 runner.setRecipes(params.get('recipes') || '');
+// Colour pictures are a beta setting (off = line icons, the default).
+setPictures(params.get('pictures') === '1');
+const settingsPanel = createSettings({ overlay, stage, me, isBusy: () => runner.playing || askOpen });
 
 // Eyes follow the mouse anywhere on screen (the main process sends the cursor).
 // Not while dragging (it's hanging from the cursor) or mid-lesson thinking.
@@ -177,6 +182,7 @@ canvas.addEventListener('pointerup', async () => {
   if (!press) return;
   if (endPress()) return;
   if (runner.playing) await stopEverything();
+  else if (settingsPanel.isOpen()) settingsPanel.close();
   else if (askOpen || askPending) closeAsk();
   else openAsk();
 });
@@ -256,6 +262,9 @@ function showAskChip() {
 async function openAsk() {
   if (runner.playing) await stopEverything();
   if (askOpen || askPending) return;
+  if (settingsPanel.isOpen()) settingsPanel.close();
+  // Start Claude now: its ~1 s start-up overlaps the typing (costs nothing if unused).
+  if (!SHOT_MODE || params.get('ask')) overlay.prewarm?.();
   const token = ++askToken;
   const t0 = performance.now();
   askSelection = '';
@@ -413,10 +422,11 @@ window.addEventListener('focus', () => { if (askOpen && !askReading) setTimeout(
 // The box is HTML on top of the canvas, so it must be part of the click region too.
 askEl.addEventListener('pointermove', () => { if (askOpen) resetAskIdle(); });
 stage.extraScreenRects = () => {
-  if (askClosing) return [askClosing.rect];
-  if (!askOpen) return [];
+  const out = settingsPanel.rects();
+  if (askClosing) return [...out, askClosing.rect];
+  if (!askOpen) return out;
   const r = askEl.getBoundingClientRect();
-  return [{ x: r.left - 8, y: r.top - 8, width: r.width + 16, height: r.height + 24 }];
+  return [...out, { x: r.left - 8, y: r.top - 8, width: r.width + 16, height: r.height + 24 }];
 };
 
 canvas.addEventListener('contextmenu', (e) => {
@@ -447,6 +457,7 @@ canvas.addEventListener('drop', (e) => {
 
 function isInteractive(x, y) {
   if (press) return true; // mid-press/drag: keep getting mouse events, or the release is lost
+  if (settingsPanel.contains(x, y)) return true;
   if (askOpen) {
     const r = askEl.getBoundingClientRect();
     if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return true;
@@ -460,7 +471,12 @@ overlay.onCommand(async (cmd) => {
   else if (cmd.startsWith('demo:')) { overlay.cancel(); closeAsk(); playDemo(cmd.slice(5)); }
   else if (cmd === 'stop') stopEverything();
   else if (cmd.startsWith('speed:')) stage.clock.speed = Number(cmd.slice(6)) || 1;
+  else if (cmd === 'settings') { closeAsk(); settingsPanel.toggle(); }
+  else if (cmd.startsWith('pictures:')) setPictures(cmd === 'pictures:on');
 });
+
+// Dev: SHOT_SETTINGS=1 npm run shot → opens the settings panel (for frame captures).
+if (SHOT_MODE && params.get('settings')) setTimeout(() => settingsPanel.open(), 700);
 
 // Dev: `npm run shot` plays both demos automatically while frames are captured
 // (unless SHOT_EXPLAIN is set, in which case the main process starts an explanation).
@@ -517,7 +533,7 @@ if (SHOT_MODE && params.get('drag')) {
   }, 800);
 }
 
-if (SHOT_MODE && !params.has('explain') && !params.has('ask') && !params.has('script') && !params.has('drag') && !params.has('eyes')) {
+if (SHOT_MODE && !params.has('explain') && !params.has('ask') && !params.has('script') && !params.has('drag') && !params.has('eyes') && !params.has('settings')) {
   setTimeout(async () => {
     if (runner.playing) return;
     if (params.get('demo')) return playDemo(params.get('demo'));
