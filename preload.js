@@ -28,6 +28,8 @@ contextBridge.exposeInMainWorld('overlay', {
   prewarm: () => ipcRenderer.send('prewarm'),
   attachFile: () => ipcRenderer.invoke('attach-file'),
   lessonState: (state) => ipcRenderer.send('lesson-state', state),
+  listLessons: () => ipcRenderer.invoke('lessons:list'),
+  getLesson: (id) => ipcRenderer.invoke('lessons:get', id),
   goDeeper: () => ipcRenderer.send('lesson-deeper'),
   feedback: (kind) => ipcRenderer.send('lesson-feedback', kind),
   openProfile: () => ipcRenderer.send('learning-profile'),

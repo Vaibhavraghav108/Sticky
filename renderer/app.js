@@ -16,8 +16,10 @@ import { DEMOS, TEXT_DEMOS } from './demos.js';
 import { setPictures } from './engine/iconlib.js';
 import { createLessonControls } from './lesson-controls.js';
 import { createSettings } from './settings.js';
+import { createLessons } from './lessons.js';
 import { Idle } from './idle.js';
 import { loadMoves, findMove, playMove } from './engine/moves.js';
+import { throwMe, releaseVelocity, isFlying, THROW_SPEED } from './throw.js';
 
 const overlay = window.overlay || {
   setHitRects() {}, setInteractive() {}, showMenu() {}, onCommand() {}, explain() {}, cancel() {}, onBrain() {},
@@ -53,12 +55,14 @@ const idle = new Idle({
   stage, me, runner,
   mode: params.get('idle') || (SHOT_MODE ? 'still' : 'lively'), // captures: no surprise acts
   hour: params.get('hour') != null ? Number(params.get('hour')) : null,
-  canAct: () => !runner.playing && !askOpen && !askPending && !dragging && !press && !settingsPanel.isOpen()
-    && !memChips.size && !me.bubble && (!me.moving || !!idle.acting),
+  canAct: () => !runner.playing && !askOpen && !askPending && !dragging && !press && !isFlying() && !settingsPanel.isOpen()
+    && !lessonsPanel.isOpen() && !memChips.size && !me.bubble && (!me.moving || !!idle.acting),
 });
 window.idle = idle; // DevTools
 
 const lessonControls = createLessonControls({ runner, stage, overlay, stop: stopEverything });
+// "My lessons": watch a past lesson again, free (renderer/lessons.js).
+const lessonsPanel = createLessons({ overlay, stage, me, isBusy: () => runner.playing || askOpen, play: (text) => { overlay.cancel(); closeAsk(); activeId = null; return window.playText(text); } });
 
 // Eyes follow the mouse anywhere on screen (the main process sends the cursor).
 // Not while dragging (it's hanging from the cursor) or mid-lesson thinking.
@@ -150,12 +154,13 @@ async function stopEverything() {
 // --- mouse --------------------------------------------------------------------
 let press = null;
 let dragging = false;
+let dragTrail = []; // last positions while dragging: a fast release throws it (renderer/throw.js)
 let lastWave = 0;
 let lastInteractive = null;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 canvas.addEventListener('pointerdown', (e) => {
-  if (e.button !== 0) return;
+  if (e.button !== 0 || isFlying()) return;
   if (!stage.hitActor(me, e.clientX, e.clientY)) return;
   press = { x: e.clientX, y: e.clientY };
   idle.interrupt();
@@ -192,6 +197,8 @@ canvas.addEventListener('pointermove', (e) => {
   }
   if (!dragging && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 6 && !runner.playing) {
     dragging = true;
+    dragTrail = [];
+    me.stopMove();
     me.setPose('dangle');
   }
   if (dragging) {
@@ -200,8 +207,16 @@ canvas.addEventListener('pointermove', (e) => {
     const cx = Math.max(30, Math.min(window.innerWidth - 30, e.clientX));
     const cy = Math.max(30, Math.min(window.innerHeight - 105 * stage.s - 6, e.clientY));
     const [sx, sy] = stage.toStage(cx, cy);
+    // Arms and legs swing behind the movement, like a doll held by the head.
+    const dx = sx - me.x;
+    if (Math.abs(dx) < 200) {
+      const k = Math.max(-0.9, Math.min(0.9, dx * 0.05)) * me.facing;
+      me.vel.aH -= k * 6; me.vel.bH -= k * 5; me.vel.aS -= k * 6; me.vel.bS -= k * 5;
+    }
     me.x = sx;
     me.y = sy + 105;
+    dragTrail.push({ t: performance.now(), x: me.x, y: me.y });
+    if (dragTrail.length > 8) dragTrail.shift();
   }
 });
 
@@ -213,6 +228,12 @@ function endPress() {
   press = null;
   dragging = false;
   if (wasDrag) {
+    const [vx, vy] = releaseVelocity(dragTrail);
+    dragTrail = [];
+    if (Math.hypot(vx, vy) > THROW_SPEED) {
+      throwMe({ stage, me, vx, vy }).then(() => idle.poke());
+      return wasDrag;
+    }
     me.setPose('crouch');
     setTimeout(() => { if (me.pose === 'crouch') me.setPose('stand'); }, 180);
   }
@@ -513,7 +534,7 @@ window.addEventListener('focus', () => { if (askOpen && !askReading) setTimeout(
 // The box is HTML on top of the canvas, so it must be part of the click region too.
 askEl.addEventListener('pointermove', () => { if (askOpen) resetAskIdle(); });
 stage.extraScreenRects = () => {
-  const out = [...lessonControls.rects(), ...settingsPanel.rects(), ...memChipRects()]; // settings panel + memory chips are clickable too
+  const out = [...lessonControls.rects(), ...settingsPanel.rects(), ...lessonsPanel.rects(), ...memChipRects()]; // settings panel + memory chips are clickable too
   if (askClosing) return [...out, askClosing.rect];
   if (!askOpen) return out;
   const r = askEl.getBoundingClientRect();
@@ -645,6 +666,7 @@ canvas.addEventListener('drop', (e) => {
 function isInteractive(x, y) {
   if (press) return true; // mid-press/drag: keep getting mouse events, or the release is lost
   if (lessonControls.contains(x, y)) return true;
+  if (lessonsPanel.contains(x, y)) return true;
   if (settingsPanel.contains(x, y)) return true;
   if (askOpen) {
     const r = askEl.getBoundingClientRect();
@@ -662,6 +684,7 @@ overlay.onCommand(async (cmd) => {
   if (cmd === 'ask') { if (askOpen) closeAsk(); else openAsk(); }
   else if (cmd.startsWith('demo:')) { overlay.cancel(); closeAsk(); activeId = null; playDemo(cmd.slice(5)); }
   else if (cmd === 'replay') lessonControls.replay();
+  else if (cmd === 'lessons') lessonsPanel.toggle();
   else if (cmd === 'stop') stopEverything();
   else if (cmd === 'wave') { // say hello (the About me window opened); never over a lesson
     if (runner.playing || dragging || askOpen) return;
@@ -680,6 +703,11 @@ overlay.onCommand(async (cmd) => {
 
 // Dev: SHOT_SETTINGS=1 npm run shot → opens the settings panel (for frame captures).
 if (SHOT_MODE && params.get('settings')) setTimeout(() => settingsPanel.open(), 700);
+// SHOT_LESSONS=1 opens "My lessons"; SHOT_LESSONS=play also presses the first ▶.
+if (SHOT_MODE && params.get('lessons')) setTimeout(async () => {
+  await lessonsPanel.open();
+  if (params.get('lessons') === 'play') { await sleep(1500); document.querySelector('#lessons .row')?.click(); }
+}, 700);
 
 // Dev: `npm run shot` plays both demos automatically while frames are captured
 // (unless SHOT_EXPLAIN is set, in which case the main process starts an explanation).
@@ -735,7 +763,23 @@ if (SHOT_MODE && params.get('drag')) {
   // SHOT_DRAG=ask: open the ask box first, drag (the box must follow), then leave it
   // empty so it vanishes into the stickman after ASK_IDLE_MS. No demo.
   const withAsk = params.get('drag') === 'ask';
-  setTimeout(async () => {
+  // SHOT_DRAG=throw: two throws (up-left, then hard to the right into the wall).
+  if (params.get('drag') === 'throw') setTimeout(async () => {
+    const fling = async (dx, dy) => {
+      const [hx, hy] = me.headPoint();
+      let x = hx * stage.s + stage.ox, y = hy * stage.s + stage.oy + 6;
+      const ev = (type) => canvas.dispatchEvent(new PointerEvent(type, { clientX: x, clientY: y, button: 0, buttons: type === 'pointerup' ? 0 : 1, pointerId: 1, bubbles: true }));
+      ev('pointerdown');
+      for (let i = 0; i < 12; i++) { x += dx * 0.15; y += dy * 0.15; ev('pointermove'); await sleep(30); } // pick up
+      for (let i = 0; i < 6; i++) { x += dx; y += dy; ev('pointermove'); await sleep(16); } // flick
+      ev('pointerup');
+      while (isFlying()) await sleep(100);
+      await sleep(1800);
+    };
+    await fling(-38, -30);
+    await fling(70, -14);
+  }, 800);
+  else setTimeout(async () => {
     if (withAsk) { await openAsk(); await sleep(900); }
     const [hx, hy] = me.headPoint();
     let x = hx * stage.s + stage.ox, y = hy * stage.s + stage.oy + 30;
@@ -750,7 +794,7 @@ if (SHOT_MODE && params.get('drag')) {
   }, 800);
 }
 
-if (SHOT_MODE && !params.has('explain') && !params.has('ask') && !params.has('script') && !params.has('drag') && !params.has('eyes') && !params.has('settings') && !params.has('idleshow') && !params.has('moves')) {
+if (SHOT_MODE && !params.has('explain') && !params.has('ask') && !params.has('script') && !params.has('drag') && !params.has('eyes') && !params.has('settings') && !params.has('lessons') && !params.has('idleshow') && !params.has('moves')) {
   setTimeout(async () => {
     if (runner.playing) return;
     if (params.get('demo')) return playDemo(params.get('demo'));

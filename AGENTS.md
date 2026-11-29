@@ -158,6 +158,10 @@ code in the engine). Growth from now on should be **data**, plus a small escape 
    joy), DevTools `playMove('backflip')`. Open: lesson bar auto-hide time (25 s), whether moves should
    also play in page mode (the extension has the data, nothing uses it there yet).
 
+12. **Session 10 (branch `throw-and-lessons`), owner to try:** fling the stickman (fast drag and
+   let go) and drop it slowly; right-click → "My lessons…" and replay one. Open: should a slow drop in
+   mid-air also fall to the floor (now it stands where dropped, as before)?
+
 **Testing tips (learned this session):** frame captures need the **screen awake**; with
 GNOME's idle blank screen the window gets ~1 fps and lessons run ~10x slow motion
 (§3.8h). Test runs open a real overlay; the owner's mouse over it can drag the stickman.
@@ -1311,6 +1315,26 @@ ad skipping, prank mode). Polytes (itch.io, no licence stated): ideas only, no c
   scene, not awaited (lessons don't get longer), stopped when that stickman walks or poses.
 - **Dev:** `SHOT_MOVES="backflip;wave;happy dance" npm run shot`; DevTools `playMove('cartwheel')`.
 
+### 3.8v Grab and throw, My lessons (session 10, 2026-11-30)
+- **Throw** (`renderer/throw.js`, ideas from Mascotte Stickman / Polytes, our own code): while dragged,
+  arms and legs swing behind the movement (spring impulses). A release faster than `THROW_SPEED`
+  (1,100 stage units/s, from the last 90 ms of the drag) throws it: gravity, air drag, tumbling
+  (`Stickman.tumble`: rotates around the hip, no ground snap, face turns), bounces off the screen's
+  left/right/top edges (dust, squash) and off the floor (≤2), lands at the home spot's height. On its
+  feet → the library's landing move; otherwise its get-up move ("ouch"), then dizzy stars + a head
+  scratch. Moves now blend their rotation in from the current body angle, the short way round (a
+  flip's 360° is upright). A slow drop still leaves it where it was put (unchanged). Idle life waits
+  while it flies. Dev: `SHOT_DRAG=throw npm run shot` (two throws).
+- **My lessons** (menu → "My lessons…", `renderer/lessons.js` + `lessons.css`): the saved desktop
+  lessons, newest watched first (`Brain.listLessons`, 40), each with ▶; replaying is free (cache,
+  `Brain.getLesson`, id must be 32 hex). New cache files keep `q` (question/title, ≤90 chars), kind,
+  depth, tier, time; older ones are named after their first scene title, else their first sentence.
+  Reader/chat/page lessons are left out (they need their page). IPC `lessons:list` / `lessons:get`
+  (overlay only). Dev: `SHOT_LESSONS=1` (open) / `SHOT_LESSONS=play` (press the first ▶).
+- **Testing note:** captures on 2026-11-30 were disturbed by a real mouse over the test window (rows
+  lit up, the list scrolled, Stop pressed mid-replay). Captures can't tell a person's mouse from the
+  code; when frames look odd, check for that first.
+
 ### Polish from trying the product (session 10)
 - The finished lesson bar (Replay, Go deeper…) floated alone in mid-screen forever after the board
   faded: it now fades out after 25 s unless the mouse is on it (Replay stays in the menu).
@@ -1758,6 +1782,8 @@ node tools/test-page-mode.js           # page mode harness: headless Chromium + 
 ---
 
 ## 8. History (newest first)
+- **2026-11-30 (session 10, later):** Grab and throw with tumbling, bounces and the library's
+  landing/get-up moves; "My lessons" panel to replay saved lessons for free (§3.8v).
 - **2026-11-30 (session 10):** Growth cost fix merged (moves once per 3 lessons, clear-match offers).
   Reviewed Mascotte Stickman and Polytes; added Mascotte's 2,349 moves (MIT) to idle life and lessons
   (§3.8u), checked bone by bone against their formula. Tried the product with two live Haiku lessons:
