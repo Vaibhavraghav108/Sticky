@@ -153,6 +153,11 @@ code in the engine). Growth from now on should be **data**, plus a small escape 
    reusing one (since the `growth-cost` branch a move is learned once per 3 watched lessons,
    so the first chip comes after the 3rd watched lesson).
 
+11. **Session 10 (branch `mascotte-animations`), owner to try:** leave it alone for a minute
+   (dances, flips, gestures between the old acts), a lesson with a happy moment (a small jump for
+   joy), DevTools `playMove('backflip')`. Open: lesson bar auto-hide time (25 s), whether moves should
+   also play in page mode (the extension has the data, nothing uses it there yet).
+
 **Testing tips (learned this session):** frame captures need the **screen awake**; with
 GNOME's idle blank screen the window gets ~1 fps and lessons run ~10x slow motion
 (§3.8h). Test runs open a real overlay; the owner's mouse over it can drag the stickman.
@@ -1266,6 +1271,54 @@ ended is the outcome. `brain/growth.js` (`Growth`, `<userData>/growth.json`, loc
   the learned moves yet (the memory panel could show them); recipes learned on one machine stay there.
 - Tests: `node brain/growth.test.mjs` (12).
 
+### 3.8u Ready-made moves: 2,349 body animations (session 10, 2026-11-30)
+Owner liked https://github.com/Minecraft-2048/mascotte-stickman ("can we add all its animations?").
+Its licence is **MIT** (copyright Minecraft_2048), so its motion data may ship in a paid product with
+the licence kept: `renderer/assets/moves/LICENSE` (also copied into the extension). Only the MOTION is
+used: our stickman keeps its own look, face and moods (product rule 4). Not taken (owner agreed): their
+look (thick solid colour, solid head, no face = Alan Becker's style), Minecraft scenes, their
+characters, window climbing (GNOME Wayland can't), anything that clicks other apps (spell checker,
+ad skipping, prank mode). Polytes (itch.io, no licence stated): ideas only, no code.
+- **Data:** their web export `docs/animations.json` (commit 9660f616): every animation as poses of 13
+  numbers in degrees (x, air, body rotation, torso, head, front arm shoulder/elbow, back arm, front
+  leg hip/knee, back leg). `node tools/build-moves.js <animations.json>` keeps every 2nd frame (~15 fps,
+  the player interpolates), drops the 57 that need props we can't draw (balls, bows, ropes, beams) and
+  writes `renderer/assets/moves.js` (1.7 MB base64 Int16, ~450 KB gzipped; loaded on first use by
+  `renderer/engine/moves.js`). Families: dance 1,410, daily 165, gesture 166, fight 161, acrobatic 141,
+  travel 105, emotion 105, sport 91, + stand/land/get-up.
+- **Same joint convention as ours** (shoulders/hips from straight down, + = forward, elbows/knees relative),
+  so the player maps degrees → radians 1:1. `Stickman.playMove(move, frames)` / `updateMove`: drives the
+  joints directly after the springs (blend in/out 0.2 s), `bodyRot` = their rotation × facing, rotates
+  around the **hip** during a move (ours rotates around the feet for falling), keeps the lowest body
+  point on the ground + their air/x offset (×`MOVE_K`, their 38 px torso → ours), the face turns with
+  the head (flips, lying down), symbols ♪ ! ? ♥ Zzz float, props (book, laptop, phone, guitar,
+  umbrella, hammer, pencil, sword, barbell, microphone) are our line icons in the front hand.
+  `bounds()` includes the symbols (Linux clips drawing to the hit shape). The stage stays at 60 fps
+  while one plays.
+- **Checked exactly:** `node tools/test-moves.mjs` ports their skeleton formula (Dessin.Calculer) and
+  compares every bone direction for every move, facing both ways: 129,080 bones, worst 0.001°, always
+  on the ground.
+- **Search** (`findMove`, 0 tokens): words of the English names, aliases (celebrate → joy, sad →
+  sadness, hello → wave…), fewer extra words win, dances only when a dance is asked, random among
+  equals. `pickMove({family: weight})` for idle.
+- **Idle life:** new acts `gesture` (small tier: gesture/emotion) and `move` (medium tier: dance,
+  acrobatic, sport, daily, gesture, emotion, a little fight; calm mode / night: few dances, no fights),
+  no repeat within the last 40, ≤8 s, interrupted like every act (`stopMove`).
+- **Lessons:** `anim who what=<any move>` (+ `dance`, `celebrate`, `flip`, `backflip`, `cartwheel`,
+  `bow`, `clap`; groupable), ≤4 s, follows the engine clock (pause, speed, stop). One prompt line
+  (**v21**, ~40 tokens). Haiku didn't use it in two live lessons (vaccines, Wright brothers), so the
+  engine adds one itself: `pose cheer` / `mood happy` → a short joy/victory move, at most once per
+  scene, not awaited (lessons don't get longer), stopped when that stickman walks or poses.
+- **Dev:** `SHOT_MOVES="backflip;wave;happy dance" npm run shot`; DevTools `playMove('cartwheel')`.
+
+### Polish from trying the product (session 10)
+- The finished lesson bar (Replay, Go deeper…) floated alone in mid-screen forever after the board
+  faded: it now fades out after 25 s unless the mouse is on it (Replay stays in the menu).
+- A capture's stray mouse wheel changed the bar's speed dropdown and **saved** speed=Quick to the
+  owner's settings: test runs (`--shot`) never save settings now, and the wheel never changes that
+  dropdown (scrolling a page under the bar could have changed the lesson speed). Owner's speed reset to 1.
+- Replays of cached scripts no longer warn about `meta`/`learn` lines.
+
 ### 3.8 Codex (not used now, kept for later)
 Measured with codex-cli 0.169.0: default `codex exec --json` → 16,449 input tokens and ~7 s,
 with **no partial streaming** (the whole message arrives at the end). With
@@ -1705,6 +1758,10 @@ node tools/test-page-mode.js           # page mode harness: headless Chromium + 
 ---
 
 ## 8. History (newest first)
+- **2026-11-30 (session 10):** Growth cost fix merged (moves once per 3 lessons, clear-match offers).
+  Reviewed Mascotte Stickman and Polytes; added Mascotte's 2,349 moves (MIT) to idle life and lessons
+  (§3.8u), checked bone by bone against their formula. Tried the product with two live Haiku lessons:
+  fixed the floating finished-lesson bar, test runs saving settings, wheel on the speed dropdown.
 - **2026-11-29 (session 9):** Page mode setup steps for snap Brave given. Esc stops a lesson.
   Idle life (§3.8s) and growth (§3.8t). Growth went through four designs in live tests (in-lesson
   move "may" → never used; "every lesson" → Haiku planned 11–18 s and copied the example; after

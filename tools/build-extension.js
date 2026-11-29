@@ -40,6 +40,9 @@ for (const f of fs.readdirSync(path.join(ROOT, 'renderer', 'engine'))) {
   files++;
 }
 copy(path.join(ROOT, 'renderer', 'assets', 'icons.js'), path.join(shared, 'assets', 'icons.js'));
+// Ready-made body moves (renderer/engine/moves.js loads them on first use) + their licence.
+copy(path.join(ROOT, 'renderer', 'assets', 'moves.js'), path.join(shared, 'assets', 'moves.js'));
+copy(path.join(ROOT, 'renderer', 'assets', 'moves'), path.join(shared, 'assets', 'moves'));
 const pics = path.join(ROOT, 'renderer', 'assets', 'pictures');
 if (fs.existsSync(pics)) {
   copy(path.join(ROOT, 'renderer', 'assets', 'pictures.js'), path.join(shared, 'assets', 'pictures.js'));

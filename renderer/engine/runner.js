@@ -11,6 +11,7 @@ import { findIcon, specificKind, iconPolylines, loadPicture, FLAPPERS, FACES_LEF
 import { ACCENTS, measure } from './sketch.js';
 import { obstacles, findSpot, besidePoint, readPlacement, bubbleOffset, polyRects, cost } from './layout.js';
 import { parseRecipes, expandRecipe } from './recipes.js';
+import { loadMoves, findMove, playMove } from './moves.js';
 
 const NAMED_COLORS = {
   blue: ACCENTS[0], orange: ACCENTS[1], green: ACCENTS[2], purple: ACCENTS[3], red: ACCENTS[4], teal: ACCENTS[5],
@@ -43,7 +44,7 @@ const CROWDS = new Set(('army armies troops soldiers militia navy rebels knights
 const ONE_OF = new Set(('lead leader general captain commander chief king queen president boss head coach manager ' +
   'member spokesperson sergeant officer colonel major founder').split(' '));
 // Actions that a group id can be used with: each member does it (keeping formation).
-const GROUPABLE = new Set(['walk', 'run', 'jump', 'pose', 'mood', 'fall', 'rise', 'shock', 'despawn', 'remove', 'shoot', 'move', 'fly', 'say', 'think', 'face', 'point']);
+const GROUPABLE = new Set(['anim', 'walk', 'run', 'jump', 'pose', 'mood', 'fall', 'rise', 'shock', 'despawn', 'remove', 'shoot', 'move', 'fly', 'say', 'think', 'face', 'point']);
 const NON_HUMAN = new Set(('bird eagle crow sparrow pigeon duck parrot hawk dove owl chicken hen rooster ' +
   'dog puppy cat kitten fish shark whale dolphin horse cow pig sheep goat deer rabbit mouse rat lion tiger bear wolf fox ' +
   'elephant monkey snake frog turtle butterfly bee bug insect spider ant animal pet ' +
@@ -530,6 +531,7 @@ export class Runner {
 
   async walkTo(a, dest, { run = false } = {}) {
     if (!dest) return;
+    a.stopMove?.(); // a celebration move still playing ends when it has to go somewhere
     const [x0, y0] = [a.x, a.y];
     const dist = Math.hypot(dest[0] - x0, dest[1] - y0);
     if (dist < 3) return;
@@ -799,6 +801,7 @@ export class Runner {
   async do_pose({ who, pose, at, ms, mood }) {
     const a = this.actor(who);
     if (!a) return;
+    a.stopMove?.();
     this.clearReach(a);
     // A mood word used as a pose ("pose=happy") sets the face instead.
     if (!POSES[pose] && MOODS.has(String(pose).toLowerCase())) { mood = String(pose).toLowerCase(); pose = a.pose; }
@@ -810,6 +813,7 @@ export class Runner {
       a.squish(-0.25); // jump for joy
       const [hx, hy] = a.headPoint();
       this.stage.effects.push(new Sparkle(hx, hy - 10, { r: 40, n: 6 }));
+      this.joyMove(a);
     }
     const p = at && this.point(at);
     if (p) {
@@ -1439,6 +1443,7 @@ export class Runner {
 
   async do_title({ text, id }) {
     if (!text) return;
+    this.sceneNo = (this.sceneNo || 0) + 1;
     await this.wideShot();
     // A new title starts a new scene on a fresh board, even if the script forgot
     // to clear (Haiku never does). Things it needs again come back by id (revive).
@@ -1804,6 +1809,34 @@ export class Runner {
     for (const m of W) if (m.pose === 'cheer') m.setPose('stand');
   }
 
+  // anim who what=backflip|bow|celebrate|dance|kick|yoga…: a ready-made body move, any word
+  // (renderer/engine/moves.js matches it among ~2,300 moves, locally). At most ~4 s in a lesson.
+  async do_anim(step) {
+    const a = this.actor(step.who || step.id || 'me');
+    const what = step.what || step.name || step.move || step.how || step.style || step.text || (step._args || []).join(' ');
+    if (!a || !what) return;
+    await loadMoves();
+    const m = findMove(what);
+    if (!m) { this.onMissing?.('move', String(what)); return; }
+    const loops = Math.max(1, Math.min(m.t || 1, Math.floor(4 / m.d)));
+    const done = playMove(a, m, { loops });
+    // The engine clock (pause, speed, stop) decides when it's over.
+    await Promise.race([done, this.clock.wait(m.d * loops * 1000 + 250)]);
+    a.stopMove();
+  }
+  do_dance(step) { return this.do_anim({ ...step, what: `${step.what || step.style || ''} dance`.trim() }); }
+  do_celebrate(step) { return this.do_anim({ ...step, what: step.what || 'celebrate' }); }
+  do_flip(step) { return this.do_anim({ ...step, what: step.what || 'flip' }); }
+  do_backflip(step) { return this.do_anim({ ...step, what: 'backflip' }); }
+  do_cartwheel(step) { return this.do_anim({ ...step, what: 'cartwheel' }); }
+  do_bow(step) { return this.do_anim({ ...step, what: 'bow' }); }
+  do_clap(step) { return this.do_anim({ ...step, what: 'clap' }); }
+
+  // Memory lines (brain/memory.js) are read by the brain; in a replayed cached script they reach
+  // the engine too and mean nothing here.
+  do_meta() {}
+  do_learn() {}
+
   // Words Claude naturally reaches for.
   do_march(step) { return this.exec({ ...step, do: 'walk' }); }
   do_charge(step) { return step.at && !step.to ? this.do_attack(step) : this.exec({ ...step, do: 'run' }); }
@@ -1900,7 +1933,20 @@ export class Runner {
     a.setMood(m, ms ? ms / 1000 : 3);
     if (m === 'aha') { const [hx, hy] = a.headPoint(); this.stage.effects.push(new Sparkle(hx, hy - 12, { r: 30 })); }
     if (m === 'surprised' || m === 'aha') a.squish(-0.18);
+    if (m === 'happy') this.joyMove(a);
     await this.clock.wait(250);
+  }
+
+  // A big happy moment (pose cheer, mood happy) gets a real move: a jump for joy, a victory
+  // pose. At most once per scene, short, and not waited for (lessons don't get longer); it
+  // stops when that stickman has to walk or pose. 0 tokens: Claude doesn't have to ask.
+  joyMove(a) {
+    if (this.joyScene === this.sceneNo || a.moving || a.held || a.bodyRot) return;
+    this.joyScene = this.sceneNo;
+    loadMoves().then(() => {
+      const m = findMove(['joy', 'victory', 'jumps for joy', 'silent cheer', 'proud'][Math.floor(Math.random() * 5)]);
+      if (m && m.d <= 2.5 && !a.moving && this.playing) playMove(a, m, { loops: 1 });
+    }).catch(() => {});
   }
 
   async wideShot() {

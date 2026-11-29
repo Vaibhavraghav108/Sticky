@@ -17,6 +17,7 @@ import { setPictures } from './engine/iconlib.js';
 import { createLessonControls } from './lesson-controls.js';
 import { createSettings } from './settings.js';
 import { Idle } from './idle.js';
+import { loadMoves, findMove, playMove } from './engine/moves.js';
 
 const overlay = window.overlay || {
   setHitRects() {}, setInteractive() {}, showMenu() {}, onCommand() {}, explain() {}, cancel() {}, onBrain() {},
@@ -714,6 +715,17 @@ if (SHOT_MODE && params.get('eyes')) {
 
 // Dev: SHOT_IDLE=1 npm run shot → plays every idle act, falls asleep, a fake cursor wakes it.
 if (SHOT_MODE && params.get('idleshow')) setTimeout(() => idle.showcase(), 800);
+// SHOT_MOVES="backflip;wave;happy dance": play ready-made moves by name (renderer/engine/moves.js).
+if (SHOT_MODE && params.get('moves')) setTimeout(async () => {
+  await loadMoves();
+  for (const name of params.get('moves').split(';')) {
+    const m = findMove(name.trim());
+    console.log('[moves]', name, '→', m ? `${m.n} (${m.f}, ${(m.d * (m.t || 1)).toFixed(1)} s)` : 'none');
+    if (m) await playMove(me, m);
+    await stage.clock.wait(500);
+  }
+}, 800);
+window.playMove = async (name) => { await loadMoves(); const m = findMove(name); if (m) await playMove(me, m); return m?.n; }; // DevTools
 
 if (SHOT_MODE && params.get('script')) setTimeout(() => window.playText(params.get('script')), 600);
 
@@ -738,7 +750,7 @@ if (SHOT_MODE && params.get('drag')) {
   }, 800);
 }
 
-if (SHOT_MODE && !params.has('explain') && !params.has('ask') && !params.has('script') && !params.has('drag') && !params.has('eyes') && !params.has('settings') && !params.has('idleshow')) {
+if (SHOT_MODE && !params.has('explain') && !params.has('ask') && !params.has('script') && !params.has('drag') && !params.has('eyes') && !params.has('settings') && !params.has('idleshow') && !params.has('moves')) {
   setTimeout(async () => {
     if (runner.playing) return;
     if (params.get('demo')) return playDemo(params.get('demo'));

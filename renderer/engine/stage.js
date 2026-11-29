@@ -233,7 +233,7 @@ export class Stage {
     for (const p of this.props.values()) if (p.alive) return true;
     // Standing or hovering at home is "idle" (a hovering bob at ~20 fps looks fine).
     // calm: a slow idle pose (sitting, reading, dozing) also looks fine at ~20 fps.
-    for (const a of this.actors.values()) if (a.moving || a.squash || a.talking || (a.pose !== 'stand' && a.pose !== 'float' && !a.calm) || Math.abs(a.facingVis - a.facing) > 0.01) return true;
+    for (const a of this.actors.values()) if (a.act || a.actGround > 0 || a.moving || a.squash || a.talking || (a.pose !== 'stand' && a.pose !== 'float' && !a.calm) || Math.abs(a.facingVis - a.facing) > 0.01) return true;
     return false;
   }
 
