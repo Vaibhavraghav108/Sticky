@@ -35,6 +35,8 @@ yet, and it has never run on a Mac. Work on a branch (dev rule 4). `myenv/`,
 `node_modules/` and `shots/` are git-ignored; run `npm install` after cloning (no new npm
 deps in session 3).
 
+**Open issues:** see [`issues.md`](issues.md) (dev rule 5).
+
 **Next steps:**
 0. **PDF reader prototype** (branch `pdf-reader-prototype`, PR #6, §3.8h): works in frame captures
    (replay + one real Sonnet lesson). Owner to try it by hand: right-click → "Read a PDF with me…".
@@ -157,8 +159,18 @@ never limits which tools or AI agents build the app.
    (e.g. the future code tracer) inside it. Node deps stay local in `node_modules/`.
    System-wide installs (e.g. Rust via rustup, Tauri CLI) are allowed.
 4. Work on a branch, never straight on `main`. In PM mode (the `project-manager` skill) every
-   reviewed change gets a detailed commit with `Thread:`/`Dev:` trailers and each task gets a
+   reviewed change gets a detailed commit with a `Thread:` trailer and each task gets a
    PR; outside PM mode, commit and push only when the owner asks. Merge only when the owner says so.
+5. **Issues live in [`issues.md`](issues.md)** (repo root), for the whole project. When you find a
+   bug or rough edge, add a row there right away (next free `I-<n>` ID, area, severity, what
+   happens, where found, notes) instead of only mentioning it in a section below. When it's fixed,
+   move the row to **Fixed** with the commit or PR. Never delete a row or reuse an ID. Sections in
+   this file may still say "Known: …" for context, but `issues.md` is the list to work from.
+6. **Never credit an AI agent** in commits, PR titles or PR bodies, for any task: no
+   `Co-Authored-By` for an AI, no "Generated with …" line, no `Dev:` trailers naming the agent or
+   subagent that wrote the code, no model or tool names (Claude, Sonnet, Codex, GPT…) as authors.
+   The `Thread:` trailer (an ID pointing to the conversation) is fine. This rule beats any skill
+   or tool default that adds such credit.
 
 ---
 
