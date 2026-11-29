@@ -13,11 +13,11 @@ let loading = null;
 export function loadMoves() {
   if (lib) return Promise.resolve(lib);
   if (!loading) {
-    loading = import('../assets/moves.js').then(({ MOVES, DATA }) => {
+    loading = import('../assets/moves.js').then(({ MOVES, DUOS, DATA }) => {
       const bin = atob(DATA);
       const bytes = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-      lib = { moves: MOVES, frames: new Int16Array(bytes.buffer) };
+      lib = { moves: MOVES, duos: DUOS || [], frames: new Int16Array(bytes.buffer) };
       for (const m of MOVES) m.words = words(m.n);
       return lib;
     }).catch((e) => { loading = null; throw e; });
@@ -95,6 +95,11 @@ export function pickMove(weights, { exclude = null, maxSeconds = 9, noProps = fa
   const pool = lib.moves.filter((m) => m.f === fam && !m.m && m !== exclude && m.d * (m.t || 1) <= maxSeconds && (!noProps || !m.o || SYMBOLS.has(m.o)));
   return pool.length ? pool[Math.floor(Math.random() * pool.length)] : null;
 }
+
+/** The two-player moves (32): { n, dist, a, b, say, end, sounds, random?, dance? }. */
+export const duoList = () => lib?.duos || [];
+/** One side of a duo as a move the player can play. */
+export const duoSide = (d, side) => ({ n: d.n, f: 'duo', d: d[side].d, t: 1, s: d[side].s, c: d[side].c });
 
 /** The library's own landing ('land'), getting up from lying down ('getup') and stands. */
 export function baseMove(kind) { return lib?.moves.find((m) => m.f === kind) || null; }

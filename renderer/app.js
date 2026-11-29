@@ -20,6 +20,8 @@ import { createLessons } from './lessons.js';
 import { Idle } from './idle.js';
 import { loadMoves, findMove, playMove } from './engine/moves.js';
 import { throwMe, releaseVelocity, isFlying, THROW_SPEED } from './throw.js';
+import { createFriends } from './friends.js';
+import { setSounds } from './sounds.js';
 
 const overlay = window.overlay || {
   setHitRects() {}, setInteractive() {}, showMenu() {}, onCommand() {}, explain() {}, cancel() {}, onBrain() {},
@@ -59,6 +61,23 @@ const idle = new Idle({
     && !lessonsPanel.isOpen() && !memChips.size && !me.bubble && (!me.moving || !!idle.acting),
 });
 window.idle = idle; // DevTools
+
+// Fun extras (settings panel → "Just for fun"): our colour, friends, sounds… All local, 0 tokens.
+let fun = {};
+try { fun = JSON.parse(params.get('fun') || '{}'); } catch {}
+const friends = createFriends({ stage, runner, me, borrowMe: (fn) => idle.borrow(fn) });
+window.friends = friends; // DevTools
+function applyFun(s) {
+  fun = { ...fun, ...s };
+  if (fun.color) { me.color = fun.color; friends.setMainColor(fun.color); }
+  friends.setDuos(fun.duos !== false);
+  friends.setCount(fun.friends || 0);
+  setSounds(!!fun.sounds);
+}
+applyFun({});
+overlay.onSettings?.((s) => applyFun(s));
+// 30 fps outside lessons and drags (friends and idle moves look fine; half the CPU).
+stage.capFps = () => (runner.playing || dragging || press || isFlying() || askOpen ? 0 : 30);
 
 const lessonControls = createLessonControls({ runner, stage, overlay, stop: stopEverything });
 // "My lessons": watch a past lesson again, free (renderer/lessons.js).
@@ -132,6 +151,7 @@ function explainSelection() {
 let playingLesson = null; // { id, ended } of the Claude lesson on stage
 runner.onPlaying = (on) => {
   overlay.lessonPlaying(on);
+  if (on) friends.hide(); else setTimeout(() => { if (!runner.playing) friends.show(); }, 1500);
   if (on) { idle.interrupt(); playingLesson = activeId != null ? { id: activeId, ended: false } : null; }
   else if (playingLesson && runner.lastOutcome) {
     overlay.lessonOutcome?.({ id: playingLesson.id, ended: playingLesson.ended, ...runner.lastOutcome });
@@ -161,6 +181,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 canvas.addEventListener('pointerdown', (e) => {
   if (e.button !== 0 || isFlying()) return;
+  const pal = friends.list().find((a) => stage.hitActor(a, e.clientX, e.clientY));
+  if (pal && !stage.hitActor(me, e.clientX, e.clientY)) { friends.tap(pal); return; }
   if (!stage.hitActor(me, e.clientX, e.clientY)) return;
   press = { x: e.clientX, y: e.clientY };
   idle.interrupt();
@@ -200,6 +222,7 @@ canvas.addEventListener('pointermove', (e) => {
     dragTrail = [];
     me.stopMove();
     me.setPose('dangle');
+    me.startRagdoll(); // held by the head: every limb flops on its own (engine/ragdoll.js)
   }
   if (dragging) {
     // Hold it by the head: the head follows the cursor. Kept fully on screen: dropped
@@ -207,15 +230,9 @@ canvas.addEventListener('pointermove', (e) => {
     const cx = Math.max(30, Math.min(window.innerWidth - 30, e.clientX));
     const cy = Math.max(30, Math.min(window.innerHeight - 105 * stage.s - 6, e.clientY));
     const [sx, sy] = stage.toStage(cx, cy);
-    // Arms and legs swing behind the movement, like a doll held by the head.
-    const dx = sx - me.x;
-    if (Math.abs(dx) < 200) {
-      const k = Math.max(-0.9, Math.min(0.9, dx * 0.05)) * me.facing;
-      me.vel.aH -= k * 6; me.vel.bH -= k * 5; me.vel.aS -= k * 6; me.vel.bS -= k * 5;
-    }
-    me.x = sx;
-    me.y = sy + 105;
-    dragTrail.push({ t: performance.now(), x: me.x, y: me.y });
+    if (me.ragdoll) me.ragdoll.pin = [sx, sy + 8];
+    else { me.x = sx; me.y = sy + 105; }
+    dragTrail.push({ t: performance.now(), x: sx, y: sy });
     if (dragTrail.length > 8) dragTrail.shift();
   }
 });
@@ -234,6 +251,8 @@ function endPress() {
       throwMe({ stage, me, vx, vy }).then(() => idle.poke());
       return wasDrag;
     }
+    // A slow drop: it stands where it was let go (the ragdoll pose springs back to standing).
+    if (me.ragdoll) me.fromRagdoll();
     me.setPose('crouch');
     setTimeout(() => { if (me.pose === 'crouch') me.setPose('stand'); }, 180);
   }
