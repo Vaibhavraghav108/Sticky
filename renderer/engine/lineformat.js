@@ -85,9 +85,11 @@ export class StepQueue {
     this.waiters = [];
     this.closed = false;
     this.error = null;
+    this.total = 0; // lines received (growth: how much of the lesson was played)
   }
   push(item) {
     if (this.closed) return;
+    this.total++;
     const w = this.waiters.shift();
     if (w) w(item);
     else this.items.push(item);

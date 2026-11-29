@@ -50,17 +50,23 @@ export const POSES = {
   raise:   { lean: -0.03, tilt: -0.1, aS: 2.85, aE: 0.12, bS: -0.1,  bE: 0.2,  aH: 0.06, aK: -0.04, bH: -0.06, bK: -0.04 },
   // Anticipation before moving off: knees bend, body leans back, arms swing back.
   ready:   { lean: -0.12, tilt: -0.06, aS: -0.4, aE: 0.5, bS: 0.35, bE: 0.45, aH: 0.35, aK: -0.7, bH: 0.15, bK: -0.55 },
+  // Idle life (renderer/idle.js): what it does when nobody needs it.
+  stretch: { lean: -0.14, tilt: -0.3, aS: 2.95, aE: 0.1, bS: -2.95, bE: -0.1, aH: 0.04, aK: -0.02, bH: -0.04, bK: -0.02 },
+  yawn:    { lean: -0.08, tilt: -0.35, aS: 2.35, aE: 1.75, bS: -0.5, bE: 0.4, aH: 0.06, aK: -0.04, bH: -0.06, bK: -0.04 },
+  read:    { lean: 0.06, tilt: 0.42, aS: 0.75, aE: 0.95, bS: 0.55, bE: 1.15, aH: 1.5, aK: -0.12, bH: 1.35, bK: -0.3 },
+  sip:     { lean: -0.04, tilt: -0.12, aS: 2.05, aE: 1.75, bS: -0.12, bE: 0.2, aH: 0.06, aK: -0.04, bH: -0.06, bK: -0.04 },
+  juggle:  { lean: 0, tilt: -0.22, aS: 1.0, aE: 0.6, bS: 1.0, bE: 0.6, aH: 0.08, aK: -0.04, bH: -0.08, bK: -0.04 },
 };
 
 // Faces. The mood follows the pose unless something sets one on purpose
 // (setMood, or mood= on say/pose).
-export const MOODS = new Set(['neutral', 'happy', 'surprised', 'confused', 'think', 'aha', 'ouch', 'sad', 'curious', 'angry']);
-const POSE_MOOD = { thumbsup: 'happy', nod: 'happy', big: 'happy', scratch: 'confused', raise: 'curious', cheer: 'happy', wave: 'happy', surprised: 'surprised', think: 'think', shrug: 'confused', hit: 'ouch', down: 'ouch', catch: 'surprised', fly: 'happy' };
+export const MOODS = new Set(['neutral', 'happy', 'surprised', 'confused', 'think', 'aha', 'ouch', 'sad', 'curious', 'angry', 'sleepy', 'sleep', 'yawn']);
+const POSE_MOOD = { stretch: 'happy', yawn: 'yawn', read: 'curious', sip: 'happy', juggle: 'happy', thumbsup: 'happy', nod: 'happy', big: 'happy', scratch: 'confused', raise: 'curious', cheer: 'happy', wave: 'happy', surprised: 'surprised', think: 'think', shrug: 'confused', hit: 'ouch', down: 'ouch', catch: 'surprised', fly: 'happy' };
 
 // Poses that move the holding arm on purpose. In every other pose, a held
 // one-hand object (gun, phone…) stays carried forward instead of, say, a rifle
 // swinging over the head when the stickman is surprised.
-const FREE_ARM_POSES = new Set(['down', 'fly', 'float', 'hit', 'dangle', 'crouch', 'windup', 'release', 'point']);
+const FREE_ARM_POSES = new Set(['sip', 'down', 'fly', 'float', 'hit', 'dangle', 'crouch', 'windup', 'release', 'point']);
 
 const dir = (a, f) => [Math.sin(a) * f, Math.cos(a)];
 const add = (p, l, d) => [p[0] + l * d[0], p[1] + l * d[1]];
@@ -115,6 +121,11 @@ export class Stickman {
     this.wasMoving = false;
     this.watch = null;       // a point (stage units) to keep the eyes on, e.g. the mouse
     this.watchUntil = 0;     // time (this.time) the watch expires
+    // Idle life (renderer/idle.js). calm = a slow pose (sitting, reading, dozing): the
+    // stage may draw it at the idle frame rate instead of 60 fps.
+    this.kick = false;       // sitting: legs kick happily
+    this.doze = false;       // asleep: head droops, slow deep breaths
+    this.calm = false;
   }
 
   // Keep the eyes on a point for a few seconds (the mouse cursor, a thing being explained).
@@ -171,6 +182,11 @@ export class Stickman {
     if (this.talking) { tgt.lean += Math.sin(t * 3.1) * 0.035; tgt.tilt += Math.sin(t * 4.3) * 0.07; }
     // Impatient foot tap while waiting for Claude.
     if (this.tapFoot && !this.moving) { const tap = Math.max(0, Math.sin(t * 8)); tgt.aH += 0.22 * tap; tgt.aK -= 0.45 * tap; }
+    // Idle life: kicking legs while sitting, juggling hands, dozing off.
+    if (this.kick && this.pose === 'sit') { tgt.aK += 0.3 * Math.sin(t * 5); tgt.bK += 0.3 * Math.sin(t * 5 + 2.2); }
+    if (this.pose === 'juggle') { tgt.aS += 0.35 * Math.sin(t * 7); tgt.bS -= 0.35 * Math.sin(t * 7); }
+    if (this.pose === 'read') tgt.tilt += 0.06 * Math.sin(t * 0.7);
+    if (this.doze) { tgt.tilt = 0.75 + Math.sin(t * 1.3) * 0.08; tgt.lean = 0.12 + Math.sin(t * 1.3) * 0.03; }
     if (this.pose === 'dangle') { const s = Math.sin(t * 3.2) * 0.25; tgt.aH += s; tgt.bH += s; tgt.aS += s; tgt.bS += s; }
     // Flying: legs flutter in the wind. Floating: slow bob and lazy legs.
     if (this.pose === 'fly') { tgt.aK += Math.sin(t * 9) * 0.25; tgt.bK += Math.sin(t * 9 + 1.3) * 0.25; tgt.aS += Math.sin(t * 5) * 0.06; }
@@ -431,6 +447,10 @@ export class Stickman {
       const [[x1, y1], [x2, y2]] = eyes;
       path([[x1 - 1.5, y1 - 1.4], [x1 + 1.2, y1], [x1 - 1.5, y1 + 1.4]]); // > <
       path([[x2 + 1.5, y2 - 1.4], [x2 - 1.2, y2], [x2 + 1.5, y2 + 1.4]]);
+    } else if (mood === 'sleep' || mood === 'yawn') {
+      for (const [x, y] of eyes) { ctx.beginPath(); ctx.arc(x, y - 0.6, 1.6, Math.PI * 0.15, Math.PI * 0.85); ctx.stroke(); } // closed: ‿ ‿
+    } else if (mood === 'sleepy') {
+      for (const [x, y] of eyes) { dot(x, y + 0.5, 1.2, 0.7 * open); path([[x - 1.7, y - 0.4], [x + 1.7, y - 0.4]]); } // heavy lids
     } else if (mood === 'surprised' || mood === 'aha') {
       for (const [x, y] of eyes) dot(x, y, 1.75, 1.95 * open);
     } else {
@@ -444,7 +464,11 @@ export class Stickman {
 
     // Mouth
     const mx = cx + f * 0.6, my = head[1] + R * 0.42;
-    if (this.talking && mood !== 'ouch') {
+    if (mood === 'yawn') {
+      ctx.beginPath(); ctx.ellipse(mx, my + 0.6, 2.2, 3.0, 0, 0, Math.PI * 2); ctx.fillStyle = ink; ctx.fill(); // big O
+    } else if (mood === 'sleep') {
+      ctx.beginPath(); ctx.ellipse(mx, my + 0.4, 0.9, 1.0 + 0.4 * Math.sin(this.time * 1.3), 0, 0, Math.PI * 2); ctx.stroke(); // tiny snore
+    } else if (this.talking && mood !== 'ouch') {
       const o = 0.35 + 0.65 * Math.abs(Math.sin(this.time * 17));
       ctx.beginPath(); ctx.ellipse(mx, my, 2.1, 1.7 * o + 0.3, 0, 0, Math.PI * 2); ctx.stroke();
     } else if (mood === 'happy' || mood === 'aha') {

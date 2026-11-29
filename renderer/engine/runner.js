@@ -112,7 +112,8 @@ export class Runner {
     this.stage = stage;
     this.clock = stage.clock;
     stage.onFrame = () => this.followBubbles();
-    this.playing = false;
+    this.onPlaying = null; // (on) → told when a lesson starts/ends (overlay: Esc stops it)
+    this._playing = false;
     this.colorIdx = 0;
     this.autoId = 0;
     this.onMissing = null; // (type, name) → report things the engine lacks
@@ -122,6 +123,13 @@ export class Runner {
   }
 
   get main() { return this.stage.actors.get('me'); }
+
+  get playing() { return this._playing; }
+  set playing(on) {
+    if (on === this._playing) return;
+    this._playing = on;
+    try { this.onPlaying?.(on); } catch (err) { console.warn('onPlaying failed:', err); }
+  }
 
   // ------------------------------------------------------------------ control
   async play(script) {
@@ -156,6 +164,7 @@ export class Runner {
     this.playing = true;
     this.stopRequested = false;
     this.queue = queue;
+    this.stepsRun = 0; // how much of the lesson was played (growth: stopped early or watched?)
     const run = (async () => {
       const me = this.main;
       let thinking = null;
@@ -176,6 +185,7 @@ export class Runner {
           }
           if (this.stopRequested) break;
           group.push(this.exec(item.step));
+          this.stepsRun++;
           item = await queue.next();
         }
         await Promise.all(group);
@@ -186,6 +196,7 @@ export class Runner {
         console.error('lesson failed:', err?.stack || err);
       }
       if (thinking) this.hideThinking(me, thinking);
+      this.lastOutcome = { stopped: !!this.stopRequested, steps: this.stepsRun, got: queue.total || 0, streamDone: !!queue.closed && !this.stopRequested };
       this.clock.reset();
       await this.endLesson();
       this.playing = false;
@@ -266,7 +277,15 @@ export class Runner {
   // ------------------------------------------------------------------ recipes
   setRecipes(text) {
     this.recipes = parseRecipes(text);
+    this.builtIn = new Set(this.recipes.keys());
     console.log(`recipes: ${[...this.recipes.keys()].join(', ') || 'none'}`);
+  }
+
+  // Recipes the user's lessons taught it (brain/growth.js), or one Claude just defined: added on
+  // top of the built-in ones. A built-in name is never replaced.
+  addRecipes(text) {
+    this.recipes ||= new Map();
+    for (const [name, r] of parseRecipes(text)) if (!this.builtIn?.has(name)) this.recipes.set(name, r);
   }
 
   // Play a recipe's lines like a small script: + lines run together, [new] lines only
