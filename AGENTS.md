@@ -51,9 +51,9 @@ commits, owner's rule). Left as is on the owner's decision: `origin/pdf-reader-p
 blocks in 7 files against main, mainly brain/prompt.js) — don't merge it unasked. Still to
 tidy: the page-mode worktree `.claude/worktrees/agent-ab8067297a845d1d5` (merged; remove with
 `git worktree remove` when the owner agrees) and the stale `RESUME.md` (owner to delete).
-**Uncommitted after the merge:** clearer pairing dialog text in `main.js` (`showPairing`:
-the steps to load the extension in Chrome/Brave and the folder path) + this file. The
-working folder was left on `main`: make a new branch before committing (dev rule 4).
+After the merge: branch `session-8-page-mode-setup` (pushed, not merged into `main`) has the
+clearer pairing dialog text in `main.js` (`showPairing`: the steps to load the extension in
+Chrome/Brave and the folder path) and this section's update. Merge it when the owner says.
 New work goes on a new branch; merge only when the owner says (dev rule 4). `myenv/`, `node_modules/`, `shots/` are
 git-ignored; `npm install` after cloning (no new npm deps in sessions 3–4).
 
