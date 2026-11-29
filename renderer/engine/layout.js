@@ -10,6 +10,11 @@
 
 // y0 = 66: the strip above is for scene titles (prompt: y<70 is for titles).
 const STAGE = { x0: 12, y0: 66, x1: 988, y1: 588 };
+// Page mode (§3.8o) has no fixed board: the free area is the visible part of the web
+// page, which changes as it scrolls. The page stage sets it before things are placed.
+export function setLayoutBounds(b) {
+  if (b) Object.assign(STAGE, b);
+}
 const GAP = 14; // breathing room kept around every obstacle
 const REL_GAP = 36; // distance between a thing and the thing it's placed next to
 export const RELATIONS = ['right', 'left', 'above', 'below', 'near'];
@@ -63,6 +68,8 @@ export function obstacles(stage, { exclude = [], actors = true, bubbles = false 
     }
   }
   if (bubbles) for (const b of stage.bubbles) if (!ex.has(b)) list.push({ rect: b.bounds(), weight: 1, owner: b });
+  // Page mode: the page's own text blocks (soft) and the words being explained (hard).
+  if (stage.extraObstacles) list.push(...stage.extraObstacles());
   return list;
 }
 

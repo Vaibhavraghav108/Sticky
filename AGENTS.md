@@ -12,7 +12,7 @@ make a significant decision or finish a milestone, update the relevant section.
 
 ## 0. START HERE: where we left off (keep this section current)
 
-**Last updated: 2026-11-28 (session 5: recipes).**
+**Last updated: 2026-11-29 (session 8: reviewed session 7, merged page mode).**
 
 **State:** working Electron overlay. Tap the stickman → ask box (type a question and/or
 use freshly selected text) → Claude Code streams a compact script → our engine acts it
@@ -27,12 +27,26 @@ not just said (§3.8i); `table`/`lookup`, `bars`/`links`/`grid`/`vector`/`row` f
 data (§3.8h); `group`/`attack`/`act` for crowds, battles, work and daily life (§3.8j);
 `closeup` only when Claude asks (§3.8f); slower pacing. Session 5, prompt **v17**:
 **recipes** (§3.8l), one line that plays a whole event (`battle`, `trade`, `journey`,
-`growth`, `cycle`), stored as data in `data/recipes.txt`.
+`growth`, `cycle`), stored as data in `data/recipes.txt`. Session 6: **colour cartoon
+pictures** (§3.8m): 1,586 Microsoft Fluent Emoji (MIT); the owner didn't like them, so since
+session 7 they are **off by default** (setting "Colour pictures (beta)"). Session 7 (§3.8n):
+a **Settings panel** (menu → "Settings…": quality with cost per lesson, depth, speed,
+pictures, usage today/total, shortcuts), **pre-warmed Claude** (starts when the ask box
+opens: first line ~0.5–0.9 s sooner), CLI runs in a private temp dir (privacy), icon labels
+wrap and count in the layout, line icons for nature words, prompt **v18** (small merge +
+"no filler kinds" rule). Session 8: reviewed session 7's code and finished its checks
+(frame captures of all 4 demos, a cached-lesson replay, settings panel); **page mode**
+(§3.8o) merged in from its worktree: a Chrome extension puts the stickman on the web page
+you are reading (marks/points at real words, plucks a word out as a card, scrolls), the
+app is the brain over a localhost WebSocket with a pairing code. Not yet tried by a human.
 
 **Git:** https://github.com/Vaibhavraghav108/Sticky. `main` = sessions 2–5 + the Mac PRs
 (#1–#7). Sessions 4 and 5 were merged into `main` on 2026-11-28 through
 `session-5-recipes` (session 4 = §3.8h–§3.8k: motion polish, eyes follow mouse, data
 pictures, show-every-sentence, groups/attack/act; session 5 = recipes §3.8l, prompt v17).
+Sessions 6, 7 and 8 (incl. page mode) are on `session-6-cartoon-pictures` (uncommitted, not
+merged yet). The page-mode worktree `.claude/worktrees/agent-ab8067297a845d1d5` is merged into
+this folder and can be removed (`git worktree remove`) once the owner is happy.
 New work goes on a new branch; merge only when the owner says (dev rule 4). `myenv/`, `node_modules/`, `shots/` are
 git-ignored; `npm install` after cloning (no new npm deps in sessions 3–4).
 
@@ -51,10 +65,10 @@ code in the engine). Growth from now on should be **data**, plus a small escape 
    Still open: Claude defines a new recipe in a lesson and we save it (user recipes file
    in `<userData>`, merged by `readRecipes()` in main.js; would make the prompt
    per-user, so keep saved ones out of the static prompt or bump the cache key).
-3. **Cartoon-style picture set** (owner: objects look plain). Today: Tabler outline icons
-   (UI icons). Candidate: Microsoft Fluent Emoji (believed MIT) or Twemoji (CC-BY 4.0,
-   needs credit). **Confirm the licence allows a paid product before using it.** Swap
-   in through `iconlib.js` lookup (data); keep Tabler as fallback.
+3. ~~**Cartoon-style picture set**~~: built in session 6 (§3.8m); the owner didn't find
+   them good, so they are **off by default** since session 7 (beta toggle). Don't make them
+   the default again unasked. If the owner still wants "less plain" objects, try making the
+   line icons livelier instead (fill colour accents, thicker key lines) rather than emoji.
 4. **Escape hatch:** when nothing fits, Claude (Opus) writes a small drawing function
    (20–40 lines) for just that object/motion; it runs sandboxed (no node, no files;
    like the `exp/harness.js` setup in §3.8k), is cached and reused; popular ones get
@@ -65,14 +79,24 @@ code in the engine). Growth from now on should be **data**, plus a small escape 
 6. Smaller: Haiku lessons got shorter with v17 (25–33 lines, below the 28–42 target),
    partly because recipes pack several actions into one line; watch it. `spawn` with a
    label containing a PLACES word ("South: leaves the country") becomes an icon, so a
-   later `walk` on it fails (seen in the v17 Civil War script). Icons for nature words
-   are poor (sea → fish, river → canoe, rain → house with waves): synonym table data.
+   later `walk` on it fails (seen in the v17 Civil War script). Nature words (sea,
+   river, rain) were poor icons: fixed in the line `SYNONYMS` table in session 7.
+   Haiku still sometimes pairs a `say` with only a pose/mood (robot lesson v18: ~4 of 10)
+   and spawns an army as one stickman (Civil War v18), despite the rules.
    Haiku `zoom` in Deep mode: Haiku never uses `zoom` in Deep mode (enforce in the engine, or default to
    Opus for Deep); long lessons need pause/replay/skip; chapters ("go deeper on this
    part") to keep big topics cheap.
-7. Older open items: **privacy check** (an actor was once named `asta`, the username,
-   probably from the CLI's working-directory context: run the CLI in a neutral temp
-   dir); screenshot input; legal/professional mode (see §5).
+7. Older open items: ~~privacy check~~ (session 7: the CLI now runs in a private
+   `mkdtemp` dir with no username in the path, §3.8n); screenshot input;
+   legal/professional mode (see §5).
+8. Session 7 follow-ups: the owner tries the Settings panel by hand (Linux + Mac: clicks
+   through the panel, Esc, click-away closes it); Sonnet's cost per lesson is an estimate
+   until real Smart runs are logged (the panel then shows the measured average).
+9. **Owner tries page mode** (§3.8o, `extension/README.md`): `node tools/build-extension.js`,
+   load `extension/` unpacked in Chrome, pair from the app's menu ("Page mode: pair a
+   browser…"), Ctrl+Shift+Y on a blog. Open questions for them: stickman size on the page,
+   whether arrows across the text are OK (they fade back after 2.6 s), Opus vs Haiku for
+   page lessons. Page lessons could also use the pre-warm (not wired yet).
 
 **Testing tips (learned this session):** frame captures need the **screen awake**; with
 GNOME's idle blank screen the window gets ~1 fps and lessons run ~10x slow motion
@@ -117,6 +141,8 @@ commands (flagged an unchecked `rm -rf`). Asks for commits/pushes explicitly.
 | American Civil War lesson | Armies were single stickmen; a fort became a person | `group`, `attack` (fight cloud / volley), `act` (build, eat, push, plant), places are icons (§3.8j) |
 | "Are we adding things to the engine forever? Why not let Claude write the JS?" | | Experiment §3.8k: keep the engine; grow via data (recipes, pictures) + sandboxed escape hatch |
 | Eyes follow the mouse (Ubuntu, Wayland) | Eyes didn't follow, it didn't turn left when the mouse went left | Cause: GNOME Wayland hides the mouse from apps (even XWayland) except over their own window; GNOME 50 blocks `Shell.Eval`. A GNOME Shell extension (D-Bus) and stronger eyes/turning/head tilt were built, then **all removed at the owner's request** (session 5). Eye-follow is back to the session 4 behaviour; don't re-add these unasked |
+| Colour pictures (Fluent Emoji, session 6) | "I didn't find them good, you can remove them" | Off by default (line icons, exactly as before session 6); kept as "Colour pictures (beta)" in Settings / the menu (`pictures` in settings.json). The vague-kind fix (`kind=cell label="camera…"` → camera) now works for line icons too (§3.8n) |
+| (request) "Better UI and settings, low latency and cost" | Settings only in the right-click menu | Settings panel (§3.8n) and pre-warmed Claude; usage/cost shown in the panel |
 
 To debug a user's bad run: the script is in `<userData>/cache/<newest>.json`; replay it
 with `SHOT_SCRIPT=<file with the lines> npm run shot` (no Claude call) and look at the frames.
@@ -162,8 +188,11 @@ never limits which tools or AI agents build the app.
 2. **Visual first, minimal reading.** Speech bubbles stay short (one sentence). Never
    fall back to paragraphs of text.
 3. **The stickman makes its own props on its own stage.** It does **not** grab or move
-   real windows or real page text (we considered that and the owner explicitly
-   preferred self-made props; it's also simpler and works on Wayland).
+   real windows. Exception, **page mode** (owner decision 2026-11-29, reversing the earlier
+   "no real page text" rule): in a web page, through the browser extension, it may point at,
+   highlight, circle and underline the page's real words, lift **copies** of them, and scroll
+   the page. It never changes the page's real content, never clicks or types into the page,
+   and the overlay never catches the page's mouse events (§3.8o).
 4. **Style inspiration** is Alan Becker's *Animator vs. Animation* (the energy of a
    stick figure that's alive on a computer). **But the character must be original.**
    Do not copy Becker's characters, colours, look or scenes. We build in the genre and
@@ -669,6 +698,229 @@ the data file; no engine code, and the prompt lists it automatically.
   then used `battle`. "how does the water cycle work": 33 lines, 655 tokens, 5.4 s,
   **$0.0013**; it used `cycle` for the recap. Input ≈ 4.8k tokens (whole static prompt).
 
+### 3.8m Colour pictures (session 6, 2026-11-29)
+**Since session 7: OFF by default** (owner: "I didn't find them good"). Everything below
+only applies when the "Colour pictures (beta)" setting is on (`setPictures(true)` in
+iconlib.js; `pictures` in settings.json, `SHOT_PICTURES=1` for frame captures).
+Owner: "objects look plain". Lessons now use colour cartoon pictures; the line icons stay as
+the fallback. **0 tokens and no prompt change** (the picture list is never sent to Claude;
+PROMPT_VERSION still v17, so cached scripts replay with pictures).
+- **Source:** Microsoft Fluent Emoji, Flat style, **MIT** (checked the repo's LICENSE file
+  via the GitHub API on 2026-11-29), from the Iconify package `@iconify-json/fluent-emoji-flat`
+  (dev dep). Keywords from `emojilib` (MIT). Licence text: `renderer/assets/pictures/LICENSE`
+  (keep it in the shipped app). Licence survey done for the owner: Fluent MIT, Noto images
+  Apache 2.0, Twemoji graphics CC-BY 4.0 (needs credit), Lucide ISC (outline, adds nothing over
+  Tabler), game-icons CC-BY 3.0 (credit per artist), OpenMoji CC-BY-SA (avoid: share-alike).
+  Only one style is used so pictures don't mix looks.
+- **Build:** `node tools/build-pictures.js` → `renderer/assets/pictures/<name>.svg` (1,586
+  files, 2.7 MB, skin-tone variants dropped; loaded only when used) + `renderer/assets/pictures.js`
+  (106 KB index: name → [category rank, keywords]). Fluent has no country flags.
+- **Lookup** (`findIcon` in iconlib.js), in order: picture synonyms (`PIC_SYNONYMS`, data:
+  sea → water-wave, fort → castle, virus → microbe…) / exact picture name → line icon exact
+  name + old `SYNONYMS` (server, router, cell…) → picture search (whole words of the name,
+  then emojilib keywords; never a smiley face for a thing, keyword hits must be objects not
+  symbols; multi-word kinds try the last word) → the old Tabler fallbacks. `LINE_ONLY` keeps
+  line icons for weapons and tools held along the arm (emoji draw them diagonally; the pistol
+  emoji is a water gun), `flag` (takes the army colour), and server/database/router/file/cell.
+  `findIcon(kind, { lineOnly: true })` is the fallback if a picture fails to load (600 ms cap).
+- **Drawing** (`Icon.drawPicture`): each picture is rendered once into a sprite (256 px +
+  thin ink outline + white halo, so it matches the ink lines and reads on any background,
+  `makeSprite`). "Draws itself": the ink outline is traced round (clock sweep), then the
+  colour pops in. A `color=` (e.g. a group's side) shows as a soft ground patch. Held
+  pictures scale 0.45 and are never mirrored (text on a newspaper). Emoji animals mostly face
+  left: `FACES_LEFT` (data) mirrors them so flying/swimming goes head first. `FLAPPERS` gained
+  the picture birds/insects.
+- **Vague kinds** (`specificKind`): Haiku wrote `icon kind=cell label="camera: the eyes"` for
+  13 of 15 icons in a real robot-sensors lesson (`cell` is an example word in the prompt).
+  If the kind is vague (cell, thing, object, item…) and a label/id word has a picture, that
+  word is drawn instead; not if the label contains the kind ("white blood cell"). Picture
+  words only (line-icon names include verbs: "sends" → send). Replay: camera, microphone,
+  battery, thermometer, speaker, cup instead of hexagons.
+- **Verified** with frame captures: a test script (house, castle, tree, sea, rain, germ,
+  computer, server stays a line icon, money, apple held and eaten, bird flying both ways, a
+  group of tanks), a 50-picture animal/vehicle gallery, and all 4 demos (no errors).
+
+### 3.8n Settings, pre-warm, polish (session 7, 2026-11-29)
+Owner: "test the product, make it better looking, good UI and settings, keep latency, cost
+and tokens low; the colourful objects didn't look good, you can remove them".
+- **Pictures off by default.** `iconlib.js setPictures(on)` (default false; clears the lookup
+  cache). Off = exactly the pre-session-6 line lookup. Setting `pictures` in settings.json,
+  passed in the load query and live via the `pictures:on|off` command. All picture code stays.
+- **Vague kinds for line icons:** `specificKind` now also works with pictures off: a label/id
+  word counts if it is in the line `SYNONYMS` table or an exact Tabler/custom name, minus a
+  stop-list of verbs/adjectives (`NOT_THINGS`: send, check, search, left, change…; "sends"
+  used to become a paper plane). Robot-sensors replay: camera, microphone, radar (sensor,
+  LiDAR), battery, thermometer, cup, rotate (encoder) instead of 13 `cell` hexagons;
+  "ultrasonic: sends sound" stays a cell. Prompt v18 also says "kind is the real thing, never
+  a filler like cell" and the icon example list no longer contains `cell` (that example is
+  probably why Haiku used it); a fresh v18 robot lesson used no filler kinds.
+- **Nature words** (line `SYNONYMS`, data): sea/ocean/lake/river/wave → ripple, rain →
+  cloud-rain, storm → cloud-storm, snow/ice → snowflake, fog → mist, steam/vapour → cloud,
+  island → beach, plus camera, microphone, sensor/lidar → radar, battery, thermometer, sound
+  → volume, wall, cup. Three old synonyms pointed at names Tabler doesn't have (police, cow,
+  knife): fixed or removed (checked with a script that resolves every synonym).
+- **Icon labels** wrap (≤ 150 px, max 3 lines) and their real width/height is part of
+  `Icon.bounds()`, so auto-layout keeps neighbours' labels apart (two icons 140 apart had
+  their labels run into each other). Arrows still aim at `bodyBounds()`.
+- **`walk`/`run` on an icon** (Haiku: `walk who=robot` where the robot is an icon) moves the
+  thing (`do_move`, stops beside a target thing) instead of being skipped.
+- **Settings panel** (`renderer/settings.js` + `settings.css`; menu → "Settings…"): a paper
+  sheet above the stickman's head with a tail, same look as the ask box (Patrick Hand, ink
+  border, yellow marker highlight on the chosen option). Quality (Fast/Smart/Best with cost
+  per lesson), depth (Simple/Deep), speed (Slow 0.6 / Normal 1 / Quick 1.3), Colour pictures
+  (beta) switch, usage (lessons and $ today / all time, from usage.jsonl), keyboard
+  shortcuts (⌘⌥ on Mac), "Forget saved explanations". Saved through `set-setting` IPC
+  (main.js validates each key: `SETTING_OK`), the menu uses the same `setSetting()`, and
+  both stay in sync (`settings-changed`). Linux: the panel's rect is added to the hit region
+  (`stage.extraScreenRects`); macOS: `isInteractive` includes it. Closes on Esc, ×, clicking
+  the stickman, or clicking another app (window blur). Cost per lesson = the measured
+  average of the last 20 real runs of that tier once there are ≥3, else defaults: Fast
+  $0.001, Smart $0.02 (estimate: Sonnet 5.5 is $2/$10 per 1M tokens, half of Opus 5.5's
+  $4/$20; never measured here), Best $0.04 (§3.8d). `SHOT_SETTINGS=1 npm run shot` opens it.
+- **Pre-warmed Claude.** Measured: the CLI needs **~1.0 s** to start before it even reads the
+  question (stream-json `system:init` 987 ms after writing stdin; a process started 5 s
+  earlier answered init in 59 ms). With plain-text stdin the CLI gives up after 3 s of empty
+  stdin ("no stdin data received in 3s"), so the question is now sent as one stream-json line
+  (`--input-format stream-json`). `Brain.prewarm(tier)` starts a process when the ask box
+  opens (IPC `prewarm`); nothing reaches the API until the question is written, so an unused
+  one costs no tokens; it is killed after 60 s, on a tier change, or on quit. `explain()` also
+  starts Claude at once, in parallel with fetching the page/PDF, and kills it on a cache hit.
+  The usage log has `warmAgeMs` (how long Claude had been starting when the question came).
+  Real Haiku lessons (v18, one run each): cold 1.69 s to the first line, warm 1.19 s (water
+  cycle) and 1.68 s (robot, but that run also wrote the 4.7k-token prompt cache); tiny
+  prompt: first token 2.15 s cold vs 1.22 s warm.
+- **Privacy:** the CLI ran in `<userData>/claude-workdir` (path contains the username). It
+  now runs in a private `mkdtemp` dir (`/tmp/sticky-XXXX`, 0700), removed on quit (path
+  checked). `--system-prompt` replaces the default prompt (which is where cwd/env info
+  lives); the CLI debug log says "project memory is off". The CLI still adds ~600 tokens of
+  its own per call (measured with a 5-word system prompt: 640 input tokens); its content
+  couldn't be seen (the model refuses to echo it).
+- **Prompt v18 / tokens:** merged duplicated HOW TO EXPLAIN rules (cause/effect twice,
+  speech length twice, clear-then-title), added the no-filler-kind rule and "places are
+  icons": 10,863 → 10,758 chars (−1%). Our prompt is ~4,000 tokens (input 4,669 = 4,085
+  cached + 584 per call). Honest finding: trimming the prompt isn't worth much. The CLI uses
+  a **1-hour prompt cache**, so after the first lesson of the hour the prompt costs 10%:
+  measured v18 Haiku lesson **$0.00045** with the cache warm vs **$0.0014** on a cache write.
+  Output tokens (500–1,000 per lesson) are now most of the cost.
+- **Crowds as one stickman** (Haiku, v18 Civil War: `spawn id=north_army label="Union army"`):
+  `spawn` whose id/label has a crowd word (army, troops, soldiers, crowd, team, workers…,
+  `CROWDS` in runner.js) makes a `group` of 5 instead (soldiers for army words), moved off the
+  narrator; `to=` then marches the group. Not when a word names one person of it (`ONE_OF`:
+  "team lead", "army general", captain, king…; session 8 fix: "team lead" became 5 people).
+- **Usage numbers:** failed runs count toward cost but not as lessons (session 8).
+- **Verified** with frame captures: settings panel, the robot-sensors replay (line icons),
+  three fresh v18 lessons, the picture test with pictures off and on, all 4 demos. Not
+  verified by hand: real clicks in the panel on Linux (setShape) and macOS.
+
+### 3.8o Page mode: the stickman on the web page (session 6, 2026-11-29)
+Owner: "when I'm reading a blog, instead of the whiteboard the stickman should work with the
+whole screen: point out the words, take out the word, make me visualize on the whole page,
+scroll up and down, without disturbing the user experience." Rule 3 changed for this (§1).
+- **Shape:** a Chrome MV3 extension in `extension/` (Firefox-compatible manifest keys; not
+  tested in Firefox). Permissions: `activeTab`, `scripting`, `storage` only: nothing runs on a
+  site until the user presses the toolbar button or **Ctrl+Shift+Y** (Mac Cmd+Shift+Y); then
+  `background.js` injects `content.js`, which `import()`s `page/main.js` from the extension.
+  The **same engine** runs in the page: `tools/build-extension.js` copies `renderer/engine/*`,
+  icons, pictures, font and recipes into `extension/shared/` (ignored by git; Chrome won't
+  follow symlinks out of an unpacked extension). Run it after engine changes.
+- **Overlay:** a `<sticky-page-overlay>` element with a closed shadow root: full-window canvas,
+  `pointer-events: none` (the page stays fully usable), z-index max; only a small div over the
+  stickman catches clicks (ask / stop). Font loaded from bytes (`new FontFace(name, buffer)`), so
+  page CSP can't block it. Verified on a page with `default-src 'self'` CSP: engine, font and
+  colour pictures all load (Chrome lets content scripts load web-accessible extension files).
+- **Coordinates** (`page/pagestage.js`, `PageStage extends Stage`): stage units are PAGE units
+  (document px / scale, scale = clamp(window height / 820, 0.8, 1), stickman about 95-117 px), so
+  everything drawn next to a paragraph scrolls with it; `ox/oy` follow `scrollX/Y` every frame.
+  Only actors with `rides` (the stickman "me") move with the window, so it is always on screen.
+  No whiteboard, no camera (`closeup`/`zoom` become a scroll / a heading). Loose props get a
+  paper card behind them; actors get a soft shadow (they "stand on the page"). Scene titles,
+  if used, sit fixed at the top centre on a paper strip (the page prompt says not to use them).
+- **Claude's numbers:** an `x,y` from Claude still means the 1000x600 picture: `PageRunner`
+  maps it once per line to that spot of the visible window (`mapStep`, `_pm` flag). Engine
+  hooks added for this (additive): `Runner.clampPt()` method (page: clamp to the window),
+  `layout.setLayoutBounds()` (page: the visible window), `stage.extraObstacles()` read by
+  `layout.obstacles()` (page: the page's text blocks, menus, side bars and pictures at weight
+  0.35, so things go into the margins when there are margins), `Bubble.limits`.
+- **Layout on the page:** things with no position flow into the wider margin (`freeArea`); the
+  reading column is found from where most text is (`PageText.column`, weighted by text length,
+  so side bars don't count). The stickman stands **beside** the words, in the margin, at the
+  height where its arm points level at them (`markSpot`), stays in the margin it is in unless the
+  words are near the other edge, and goes home to the nearer bottom corner. A far point gets a
+  dotted arrow from the hand to the words. Arrows that cross the text fade to 30% after 2.6 s.
+  A mark in the bottom quarter of the window (or under the top strip) first scrolls the page so
+  it sits at 42% height.
+- **New verbs** (page mode only; forgiving like the rest):
+  - `mark id text="exact words" [in=<block>] [style=highlight|underline|circle|box]`:
+    `PageText.find` (TreeWalker over text nodes, per-block normalized index: case, quotes,
+    dashes, spaces) tries block `in` first, then blocks nearest the screen; exact (whole words
+    preferred), else the longest run of the phrase's words that is on the page (Haiku wrote
+    "like a key fits only one lock", the page says "the way a key fits only one lock": found).
+    The result is a DOM Range; `PageMark` (`page/pagemark.js`) draws over its line boxes every
+    frame, counts as a heavy obstacle (weight 3: nothing is placed on the words being explained),
+    and is a normal thing for point/arrow/near=/highlight/circle. Also `mark target=m1 style=circle`
+    restyles, `highlight text="..."` / `underline text="..."` work. The user's selection is mark
+    `sel` (shown as soon as the lesson starts). Marks survive `clear` (the words are still there).
+  - `point who=me at=<mark>`: walks beside the words, points, the words glow.
+  - `pluck id from=<mark> [text="key word"] [to=me|<box>|<thing>]`: a copy of the words appears
+    exactly over them at the page's font size, peels off (rises, turns into a yellow card,
+    shrinks to card size), a dashed outline stays on the original; then it flies to a hand, a
+    box or a free spot beside the words. Long phrases are cut to about 22 characters (a long card
+    covered the page wherever it was carried, MDN test).
+  - `scroll to=<mark|thing|block number>|down|up|top|bottom`: on the engine clock
+    (`window.scrollTo` each frame, `behavior: 'instant'` so CSS smooth-scrolling doesn't fight
+    it); the stickman rides along with a "pulling" pose.
+- **Protocol:** extension `background.js` to app `brain/pagebridge.js`, a hand-rolled RFC 6455
+  WebSocket server (about 100 lines, no new npm dependency; Node has a WebSocket client but no
+  server) on `127.0.0.1:47213` (`settings.pagePort` to change). Accepts only `/page?token=<code>`
+  (constant-time compare) and an extension Origin (or none); web pages get 403, wrong codes 401
+  (tested: good code → hello, wrong/no code → refused, 100 KB message parsed).
+  The code (96 bits, `xxxx-...`, file `<userData>/page-token.txt`, mode 600) is shown by the app
+  menu **Page mode: pair a browser...** (Copy code) and pasted into the extension's options page.
+  Messages: ext→app `{type:'hello'}`, `{type:'explain', question, selection, title, url, blocks,
+  visible}`, `{type:'cancel'}`; app→ext `{type:'hello', tier, depth}`, `start`/`line`/`end`/`error`.
+  The WebSocket lives in the service worker, so the page never sees the code and local-network
+  rules for web pages don't apply.
+- **Brain:** `brain/page.js` (`PageBrain`, its own request slot, so a page lesson and a desktop
+  lesson don't cancel each other; same cache folder and `usage.jsonl`, kind `page`) and
+  `brain/pageprompt.js`: `PAGE_SYSTEM_PROMPT` = the static desktop prompt + a page-mode part
+  (about 560 tokens: the 4 verbs, "explain THIS page: mark, point, pluck, then show", no x,y, no
+  title/closeup/zoom, shorter lessons, a 13-line example), its own version `p1-<hash>-<PROMPT_VERSION>` (so it follows the desktop prompt, now v18).
+  User message: `TYPE: web page`, site **host name only** (not the full URL), title, selection
+  (mark sel), question, depth, `VISIBLE NOW: blocks a-b`, then `PAGE BLOCKS` `[n] text`. Blocks:
+  text grouped by nearest block-level element, from 1.5 screens above to 2.5 below (nav, footer,
+  scripts skipped); the app keeps the visible blocks (up to 70% of the budget) and fills the rest
+  with `trimToBudget` (1,100 tokens total).
+- **Measured** (Haiku, simple, one run each, 2026-11-29, page prompt p1):
+
+  | page, question | lines | output tok | first line | total | cost |
+  |---|---|---|---|---|---|
+  | sample blog (`tools/fixtures`), "what are antibodies and antigens?" + selection; first call, prompt cache written (6,725 input) | 31 | 705 | 2.0 s | 5.7 s | $0.0017 |
+  | Wikipedia "Photosynthesis" (headless got a 429 error page; Haiku said so on the page, then explained) | 26 | 1,659 (deliberated) | 7.4 s | 9.3 s | $0.0011 |
+  | MDN "How does the Internet work?", selection only | 20 | 430 | 1.8 s | 4.4 s | $0.0006 |
+
+  Page system prompt about 5.0k tokens (4,999 cache-read on repeats); user message 0.9-1.5k.
+  Haiku used mark (exact and paraphrased phrases, all found), point, pluck, underline/box/
+  circle styles, scroll, clear. It still wrote some `at=x,y` (mapped to the window) and long
+  plucks (now cut; the prompt now asks for `text="the key word"`).
+- **Harness:** `node tools/test-page-mode.js` (see §7) loads the real extension into
+  Playwright's Chromium (headless, so the screen can be off), opens a page, injects like the
+  button, plays a script or a real `ASK=`, saves frames (and `user.txt`, `script.txt`,
+  `usage.json` for real calls). The test copy of the extension gets host permissions so it can
+  be injected without a click; the shipped manifest has none.
+- **Not done / known limits:** not tried by a human, not on a Mac, not in Firefox; inner
+  scrolling boxes (web apps) don't scroll; dense pages with side bars everywhere have no free
+  margins (pictures land on the side bars); the desktop stickman doesn't hand over to page mode
+  when tapped over a browser (optional idea); YouTube transcript panel not read yet; Chrome's
+  PDF viewer can't be scripted. Page text goes to Claude as-is (a test on Wikimedia's error
+  page sent the IP address shown on that page): same trust model as explaining a selection.
+- **Merged into the main folder in session 8** (2026-11-29). Fixes while merging: `PageBrain`
+  runs Claude in the desktop Brain's private temp dir (it still used `<userData>/claude-workdir`,
+  the path with the username; `workDir` getter, the Brain is made 300 ms after start-up on
+  Linux); a plucked card with no `to=` treats the page text as solid while it is placed and
+  settles (`stage.textWeight = 3`; it landed on the line above "memory cells"); bubbles that
+  rode along onto the text are re-placed when the speaker stops (`Runner.followBubbles`, also
+  on the desktop board). Page lessons don't use the pre-warmed Claude yet.
+
 ### 3.8 Codex (not used now, kept for later)
 Measured with codex-cli 0.169.0: default `codex exec --json` → 16,449 input tokens and ~7 s,
 with **no partial streaming** (the whole message arrives at the end). With
@@ -708,10 +960,12 @@ preload.js          contextBridge `window.overlay`: setHitRects, setInteractive,
 brain/
   index.js          Brain: context → cache → Claude → stream lines; cancel; usage log
   context.js        text extraction (web/PDF/YouTube/file/selection) + trimToBudget
-  claude.js         lean `claude -p` runner (flags above), finds the claude binary
+  claude.js         lean `claude -p` runner (flags above, stream-json input), finds the
+                    claude binary; startClaude() = pre-warmed process (§3.8n)
   prompt.js         SYSTEM_PROMPT (static), PROMPT_VERSION (bump on change), user message
 renderer/
   index.html        canvas + CSP + local font
+  settings.js/.css  Settings panel (HTML over the canvas, like the ask box; §3.8n)
   app.js            creates Stage, main stickman "me", Runner; mouse: click = ask box /
                     stop, drag = hold it by the head and move it,
                     hover = wave, drop file/link/text = explain it; brain
@@ -730,7 +984,8 @@ renderer/
                     cards), Icon, Measure, Doodle, Arrow (movable label), Mark
                     (highlight/cross/circle), Bubble (offset + side tails), Flash,
                     Projectile, Burst, Exclaim, Poof
-    iconlib.js      icon lookup (hand-made → custom → synonyms → Tabler → tags)
+    iconlib.js      icon lookup (colour picture → hand-made/custom → synonyms → Tabler →
+                    tags), picture sprites (§3.8m)
     stage.js        Stage: registry, frame loop, held-item hand IK, draw order,
                     hit rects, stage↔screen transform
     runner.js       Runner: plays a script; one `do_<action>` method per action; also
@@ -740,7 +995,24 @@ renderer/
                     bubble spot
     recipes.js      recipes: parse data/recipes.txt, expand one recipe line (§3.8l)
 data/recipes.txt    the recipe library (data; also read by brain/prompt.js)
+brain/page.js       PageBrain: page-mode requests from the browser extension (§3.8o)
+brain/pageprompt.js page-mode prompt part + user message (numbered page blocks)
+brain/pagebridge.js localhost WebSocket server for the extension (pairing code)
+extension/          Chrome MV3 extension, page mode (§3.8o, extension/README.md):
+  background.js     toolbar/shortcut → inject; WebSocket relay to the app
+  content.js        loads page/main.js once per tab
+  page/main.js      overlay (shadow DOM canvas, pointer-events none), ask box, wiring
+  page/pagestage.js PageStage: stage in page units, follows scrolling, no whiteboard
+  page/pagerunner.js PageRunner: mark/pluck/scroll, 1000x600 points → visible window
+  page/pagemark.js  PageMark: marks on the page's real words
+  page/pagetext.js  PageText: numbered blocks for Claude, phrase → DOM Range
+  options.html/.js  pairing page; shared/ + icons/ are built (not in the repo)
+tools/build-extension.js   copies the engine etc. into extension/shared, draws its icons
+tools/test-page-mode.js    page-mode harness (headless Chromium + the real extension)
+tools/fixtures/sample-blog.html   test article for it
   assets/icons.js   4,606 Tabler icons (built by tools/build-icons.js)
+  assets/pictures/  1,586 Fluent Emoji SVGs + LICENSE; assets/pictures.js = search index
+                    (built by tools/build-pictures.js, §3.8m)
 ```
 
 ### 4.1 Stickman rig (`stickman.js`)
@@ -838,6 +1110,9 @@ to the stage. The main stickman id is `"me"`. Any position can be `[x,y]` or an 
 | `bars` | `id`, `items` ("name=value; …"), `label?`, `pick?`, placing |
 | recipes (`battle`, `trade`, `journey`, `growth`, `cycle`) | see `data/recipes.txt` and §3.8l |
 | `grid` / `vector` | `id`, `values` ("1,2; 3,4" / "1,2,3"), `rows?`, `cols?`, `label?`, placing |
+| `mark` *(page mode)* | `id`, `text` (exact words from a page block), `in?` (block number), `style?` (highlight, underline, circle, box); or `target=<mark>` + `style` to restyle |
+| `pluck` *(page mode)* | `id`, `from` (a mark or thing), `text?`, `to?` (actor, box, thing or point) |
+| `scroll` *(page mode)* | `to` (mark/thing, block number, `down`, `up`, `top`, `bottom`), `ms?` |
 
 See `renderer/demos.js` for two complete, tested examples.
 
@@ -975,9 +1250,10 @@ the value back and despawn). The LLM only adds narration. Later: JS via Babel
 instrumentation.
 
 ### Step 3: Browser extension (also the fix for YouTube)
-A small Chrome/Firefox extension that sends the page URL, title, selected text, the
-**visible part of the page**, and on YouTube the **transcript panel's text** to the app
-over a localhost WebSocket (accept only the extension, with a pairing token).
+**Built as page mode (§3.8o):** Chrome extension, localhost WebSocket with a pairing code,
+visible text blocks + selection, and the lesson plays on the page itself. Still to do: the
+YouTube transcript panel's text, Firefox testing, and handing over from the desktop stickman
+when it is tapped over a browser.
 
 ### Step 4: Latency and cost
 - Keep a warm CLI session instead of spawning per tap.
@@ -1024,6 +1300,14 @@ node tools/test-ui-scenarios.js all    # macOS e2e UI: typing/focus, idle close,
 node tools/test-mac-selection.js all   # macOS e2e: selected/copied text in TextEdit, Notes, Safari,
                                        # Chrome, VS Code (real hover + click; quit your instance first)
 STICKY_DEBUG=1 npm start               # prints a [sel] trace of how the ask box picked its text
+SHOT_SETTINGS=1 npm run shot           # opens the settings panel (frame captures)
+node tools/build-extension.js          # page mode: copy the engine etc. into extension/shared (§3.8o)
+node tools/test-page-mode.js           # page mode harness: headless Chromium + the real extension on
+                                       # tools/fixtures/sample-blog.html, built-in script, frames in
+                                       # shots/page (no Claude call). Env: SCRIPT=<file>, PAGE=<file|URL>,
+                                       # SELECT="words", ASK="question" (real call through the app's
+                                       # bridge, ~$0.001 Haiku), SHOT_DIR, SHOT_EVERY, TIER, DEPTH,
+                                       # CHROME=<binary> (default: Playwright's Chromium in ~/.cache)
 ```
 - Test runs open a real overlay on the desktop: if someone moves the mouse over it, it
   reacts (a "mystery" drag in a capture was the owner's real mouse). Test runs never
@@ -1068,6 +1352,27 @@ STICKY_DEBUG=1 npm start               # prints a [sel] trace of how the ask box
 ---
 
 ## 8. History (newest first)
+- **2026-11-29 (session 8):** "read RESUME.md and continue". Reviewed session 7's
+  uncommitted code (left by an agent that stopped part-way): fixed crowd spawn turning "team
+  lead" into 5 people and ignoring `to=`, failed runs counted as lessons. Ran the checks it
+  never finished (4 demos, cached robot lesson replay, settings panel, crowd test: no
+  errors). Merged page mode (§3.8o) from its worktree; fixed its Claude work dir (privacy),
+  plucked cards landing on the page text, bubbles riding onto the text. RESUME.md is now
+  out of date (everything in it is done or recorded here); delete it.
+- **2026-11-29 (session 6, page mode):** Owner: the stickman should work on the web page
+  itself (point at words, take a word out, scroll), not on a whiteboard. Product rule 3
+  changed. Built the Chrome extension + page engine (§3.8o), the app's WebSocket bridge and
+  page prompt, and a headless Chromium harness; 3 real Haiku calls ($0.0033 total).
+  Built in a separate worktree; merged in session 8.
+- **2026-11-29 (session 7):** Owner: "test the product, make it better looking, good UI and
+  settings, low latency and cost; the colourful objects didn't look good, you can remove
+  them". Pictures off by default (beta toggle), Settings panel, pre-warmed Claude (stream-json
+  input), private temp dir for the CLI, prompt v18, icon labels wrap and count in layout,
+  walk on an icon moves it, nature-word line icons (§3.8n). Same branch, uncommitted.
+- **2026-11-29 (session 6):** Owner asked whether new features cost latency/tokens (answer:
+  pictures, controls 0; building blocks ~50–100 cached prompt tokens; escape hatch only when
+  used) and which free picture sets allow a paid product. Built colour pictures (§3.8m) from
+  Fluent Emoji (MIT). On `session-6-cartoon-pictures`.
 - **2026-11-28 (session 5):** Recipes (§3.8l): data file + expander + prompt v17; 5 recipes;
   verified by replay and two real Haiku lessons that used them. On `session-5-recipes`.
 - **2026-11-28:** Merged session 2 + the Mac collaborator's PR #1 into `main`. Ask box
