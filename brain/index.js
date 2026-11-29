@@ -6,7 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const { buildContext, approxTokens, trimToBudget } = require('./context');
 const { runClaude } = require('./claude');
-const { SYSTEM_PROMPT, PROMPT_VERSION, buildUserMessage, READER_PROMPT, READER_PROMPT_VERSION, buildReaderUserMessage } = require('./prompt');
+const { SYSTEM_PROMPT, PROMPT_VERSION, buildUserMessage, READER_PROMPT, READER_PROMPT_VERSION, buildReaderUserMessage, CHAT_PROMPT, CHAT_PROMPT_VERSION, buildChatUserMessage } = require('./prompt');
 
 const CACHE_MAX_FILES = 400;
 
@@ -37,6 +37,8 @@ class Brain {
   // depth: 'simple' (short, for a 10-year-old) or 'deep' (every part, inside out).
   // input.reader = { file, page, pageText, question? } (+ input.depth) is the PDF reader:
   // the reader window already extracted the page text, so nothing is parsed here.
+  // input.chat = { page, pageText, question, depth, topic, history } is a doubt asked while
+  // reading (reader chat); main.js has already sanitised it.
   async explain(input, { tier = 'fast', depth = 'simple' } = {}) {
     this.cancel();
     const req = { id: ++this.reqId, cancelled: false };
@@ -46,7 +48,7 @@ class Brain {
 
     let ctx;
     try {
-      ctx = input?.reader ? readerContext(input.reader) : await buildContext(input);
+      ctx = input?.chat ? chatContext(input.chat) : input?.reader ? readerContext(input.reader) : await buildContext(input);
     } catch (err) {
       if (req.cancelled) return;
       const nothing = err.message === 'nothing to explain';
@@ -56,18 +58,20 @@ class Brain {
     }
     if (req.cancelled) return;
 
-    if (input?.reader && input.depth) depth = input.depth;
+    if ((input?.reader || input?.chat) && input.depth) depth = input.depth;
     ctx.depth = depth === 'deep' ? 'deep' : 'simple';
     const isReader = !!ctx.reader;
-    const system = isReader ? READER_PROMPT : SYSTEM_PROMPT;
-    const version = isReader ? READER_PROMPT_VERSION : PROMPT_VERSION;
-    const user = isReader ? buildReaderUserMessage(ctx) : buildUserMessage(ctx);
+    const isChat = !!ctx.chat;
+    const system = isChat ? CHAT_PROMPT : isReader ? READER_PROMPT : SYSTEM_PROMPT;
+    const version = isChat ? CHAT_PROMPT_VERSION : isReader ? READER_PROMPT_VERSION : PROMPT_VERSION;
+    const user = isChat ? buildChatUserMessage(ctx) : isReader ? buildReaderUserMessage(ctx) : buildUserMessage(ctx);
     // Reader: version, file, page, question, depth and tier are all in the key (the user
-    // message repeats most of them, along with the page text).
-    const keyParts = isReader ? [version, tier, 'reader', ctx.file, ctx.page, ctx.question, ctx.depth, user] : [version, tier, user];
-    const key = crypto.createHash('sha256').update(isReader ? keyParts.join('\n') : `${version}\n${tier}\n${user}`).digest('hex').slice(0, 32);
+    // message repeats most of them, along with the page text). Chat: the user message already
+    // holds topic, history, question, page text and depth, so the key is version + tier + message.
+    const keyParts = isChat ? [version, tier, 'chat', user] : isReader ? [version, tier, 'reader', ctx.file, ctx.page, ctx.question, ctx.depth, user] : [version, tier, user];
+    const key = crypto.createHash('sha256').update(isReader || isChat ? keyParts.join('\n') : `${version}\n${tier}\n${user}`).digest('hex').slice(0, 32);
     const cacheFile = path.join(this.cacheDir, `${key}.json`);
-    const log = { at: new Date().toISOString(), kind: ctx.kind, ...(isReader ? { file: ctx.file, page: ctx.page } : {}), tier, depth: ctx.depth, contentTokensApprox: approxTokens(ctx.text) };
+    const log = { at: new Date().toISOString(), kind: ctx.kind, ...(isReader ? { file: ctx.file, page: ctx.page } : isChat ? { page: ctx.page } : {}), tier, depth: ctx.depth, contentTokensApprox: approxTokens(ctx.text) };
 
     // 1) Cache hit: instant and free.
     if (fs.existsSync(cacheFile)) {
@@ -166,6 +170,19 @@ function readerContext(r) {
   return {
     reader: true, kind: 'pdf page', file: String(r.file || ''), page: Number(r.page) || 1, question,
     text: raw ? trimToBudget(raw, question, 1100) : '(no text on this page)',
+  };
+}
+
+// A doubt asked in the reader: trim the page around the question (smaller budget than a
+// full explain, the answer should be short).
+function chatContext(c) {
+  const question = String(c.question || '').trim().slice(0, 500);
+  if (!question) throw new Error('nothing to explain');
+  const raw = String(c.pageText || '').replace(/[ \t]+/g, ' ').trim();
+  return {
+    chat: true, kind: 'chat', page: Number(c.page) || 1, question, depth: c.depth,
+    topic: c.topic || null, history: c.history || [],
+    text: raw ? trimToBudget(raw, question, 900) : '(no text on this page)',
   };
 }
 

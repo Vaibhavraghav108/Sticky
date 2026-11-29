@@ -180,4 +180,67 @@ function buildReaderUserMessage(ctx) {
   return `${head.join('\n')}\n\nPAGE ${ctx.page}:\n${ctx.text}\n\nWrite the script.`;
 }
 
-module.exports = { SYSTEM_PROMPT, PROMPT_VERSION, buildUserMessage, READER_PROMPT, READER_PROMPT_VERSION, buildReaderUserMessage };
+// ---------------------------------------------------------------------------------
+// Reader chat: the user asks a doubt while the stickman explains a PDF page. The doubt is
+// a DETOUR: a short chat answer, maybe a small whiteboard scene, then a `back` line. The
+// app (not the model) pauses and resumes the main lesson. Static text, own version.
+const CHAT_PROMPT_VERSION = 'c1';
+
+const CHAT_INTRO = `You direct a stickman who is READING A PDF PAGE WITH THE USER. The user stops the stickman and asks a doubt. The PDF page is on the left of the screen and a 1000x600 whiteboard is on the right. Your audience is a curious 10-year-old: they must understand it from what they hear and SEE. Output ONLY script lines: one action per line, no prose, no markdown, no code fences.
+Do not plan or deliberate first: start writing script lines immediately and plan as you go.
+
+`;
+
+const CHAT_VERBS = `CHAT ACTIONS
+chat text="..."   a message from the stickman in the chat panel: the direct answer to the doubt
+back text="..."   the LAST line: one short sentence that links the answer back to the main lesson`;
+
+const CHAT_RULES = `HOW TO ANSWER A DOUBT (the message gives MAIN TOPIC, LAST SAID, CHAT SO FAR, THE USER ASKS NOW and PAGE n: with that page's text)
+- First line: chat text="..." with the direct answer to the doubt: 1 to 3 short sentences, at most 45 words in total, plain words a 10-year-old follows. Add a second or third chat line only if really needed.
+- Then, ONLY if a picture really helps, a short detour on the whiteboard: title text="? <the doubt in at most 6 words>", then 6 to 16 lines that follow the board rules (everyday comparison, at least 3 labelled parts, something that moves). You may use page actions: point at or highlight the sentence the doubt is about. quote= must be copied EXACTLY from the PAGE text, 4 to 12 words, never with a double quote character inside; never invent a quote.
+- Never start a page action with + (page, scroll, point, highlight, underline, circle, note, pluck).
+- Stay on the MAIN TOPIC: explain the doubt in the context of this page and the current scene, and connect it to them. Never continue, redo or summarise the main lesson and never start its next scene: the app resumes the lesson by itself after your reply.
+- If the doubt is far from the topic (not about this page or its subject): write ONLY two lines: a chat line that still really answers it in one short sentence and then says gently it is a side road, then the back line. No title, no board actions, no page actions.
+- Follow-ups: use CHAT SO FAR to understand words like "it", "that" or "why?".
+- Last line, always: back text="..." with at most 14 words that link the answer to the current scene (if there is no main lesson, a one-line takeaway instead).
+- Write in the language of the user's question.
+- DEPTH deep: you may use up to 16 lines for the detour and zoom into the key part; simple: keep it small.`;
+
+const CHAT_EXAMPLE = `EXAMPLE (doubt "what is a resolver?" while the main scene is "2. Ask the phonebook")
+chat text="A resolver is a helper computer. It does the looking up for your laptop, like a librarian who fetches the book for you."
+title text="? What is a resolver?"
+icon id=laptop kind=laptop at=150,330 label="your laptop"
+icon id=res kind=server at=480,330 label="resolver: the helper"
+icon id=book kind=book at=820,330 label="DNS phonebook"
+arrow from=laptop to=res label="please find it"
+arrow from=res to=book label="looks up"
+send item=q text="google.com?" from=laptop via=res to=book
+send item=ip text="142.250.1.1" from=book via=res to=laptop
+say who=me text="The resolver does the walking for you."
+back text="So the resolver is who asks the phonebook for us."`;
+
+const CHAT_PROMPT = `${CHAT_INTRO}${BOARD_RULES}\n\n${READER_VERBS}\n\n${CHAT_VERBS}\n\n${CHAT_RULES}\n\n${CHAT_EXAMPLE}`;
+
+// ctx: { page, text (already trimmed), question, depth, topic, history }
+function buildChatUserMessage(ctx) {
+  // No file name: same privacy rule as the reader.
+  const head = ['TYPE: doubt while reading a pdf page'];
+  const t = ctx.topic;
+  if (t) { // a main lesson exists (it may not have reached its first title yet)
+    // Titles already carry their own numbers ("2. Ask the phonebook"), so just join them.
+    const titles = (t.titles || []).map((x) => (x === t.current && !t.done ? `${x} (now)` : x));
+    if (t.current && !t.done && !titles.some((x) => x.endsWith('(now)'))) titles.push(`${t.current} (now)`);
+    head.push(`MAIN TOPIC: page ${t.page} lesson. Scenes: ${titles.join(' | ') || '(just started, no scene title yet)'}${t.done ? ' (finished)' : ''}`);
+    if (t.said?.length) head.push(`LAST SAID: ${t.said.join(' / ')}`);
+  } else head.push('MAIN TOPIC: none yet: no lesson is running');
+  if (ctx.history?.length) head.push(`CHAT SO FAR:\n${ctx.history.map((h) => `${h.role === 'me' ? 'me' : 'user'}: ${h.text}`).join('\n')}`);
+  head.push(`THE USER ASKS NOW: ${ctx.question}`);
+  head.push(`DEPTH: ${ctx.depth === 'deep' ? 'deep' : 'simple'}`);
+  return `${head.join('\n')}\n\nPAGE ${ctx.page}:\n${ctx.text}\n\nWrite the reply.`;
+}
+
+module.exports = {
+  SYSTEM_PROMPT, PROMPT_VERSION, buildUserMessage,
+  READER_PROMPT, READER_PROMPT_VERSION, buildReaderUserMessage,
+  CHAT_PROMPT, CHAT_PROMPT_VERSION, buildChatUserMessage,
+};
