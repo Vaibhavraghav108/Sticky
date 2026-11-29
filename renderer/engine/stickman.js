@@ -5,7 +5,7 @@
 // Every joint is driven by a spring toward the current pose, which gives the
 // movement a bit of follow-through and overshoot for free.
 
-import { INK, HALO, drawText } from './sketch.js';
+import { INK, HALO, drawText, wrap } from './sketch.js';
 import { clamp } from './clock.js';
 
 export const SIZE = 1.3; // overall stickman size
@@ -39,14 +39,23 @@ export const POSES = {
   hit:     { lean: -0.38, tilt: -0.35, aS: 1.3, aE: 0.7, bS: -1.0,  bE: 0.5,  aH: -0.25, aK: -0.1, bH: 0.35, bK: -0.35 },
   surprised: { lean: -0.12, tilt: -0.2, aS: 2.2, aE: 1.2, bS: -2.2, bE: -1.2, aH: 0.1,  aK: -0.05, bH: -0.1, bK: -0.05 },
   down:    { lean: 0,    tilt: 0.15, aS: 0.9,  aE: 0.35, bS: -0.8,  bE: 0.45, aH: 0.15, aK: -0.25, bH: -0.2, bK: -0.35 },
+  // Gestures (session 4). Arm angles: 0 = down, π/2 = forward, π = up; elbows relative.
+  sit:     { lean: -0.06, tilt: 0.05, aS: 0.55, aE: 0.55, bS: 0.35, bE: 0.6,  aH: 1.5,  aK: -0.12, bH: 1.35, bK: -0.3 },
+  big:     { lean: 0,    tilt: -0.08, aS: 1.65, aE: -0.12, bS: -1.65, bE: 0.12, aH: 0.12, aK: -0.04, bH: -0.12, bK: -0.04 },
+  stop:    { lean: -0.05, tilt: -0.04, aS: 1.5, aE: 0.95, bS: -0.1,  bE: 0.2,  aH: 0.06, aK: -0.04, bH: -0.1, bK: -0.06 },
+  scratch: { lean: 0,    tilt: 0.3,  aS: 2.55, aE: 1.95, bS: -0.1,  bE: 0.25, aH: 0.06, aK: -0.04, bH: -0.06, bK: -0.04 },
+  type:    { lean: 0.14, tilt: 0.2,  aS: 1.1,  aE: 0.7,  bS: 0.95,  bE: 0.85, aH: 0.06, aK: -0.04, bH: -0.06, bK: -0.04 },
+  thumbsup:{ lean: -0.02, tilt: -0.08, aS: 1.15, aE: 1.25, bS: -0.12, bE: 0.2, aH: 0.06, aK: -0.04, bH: -0.06, bK: -0.04 },
+  nod:     { lean: 0.03, tilt: 0.05, aS: 0.15, aE: 0.25, bS: -0.12, bE: 0.2,  aH: 0.06, aK: -0.04, bH: -0.06, bK: -0.04 },
+  raise:   { lean: -0.03, tilt: -0.1, aS: 2.85, aE: 0.12, bS: -0.1,  bE: 0.2,  aH: 0.06, aK: -0.04, bH: -0.06, bK: -0.04 },
   // Anticipation before moving off: knees bend, body leans back, arms swing back.
   ready:   { lean: -0.12, tilt: -0.06, aS: -0.4, aE: 0.5, bS: 0.35, bE: 0.45, aH: 0.35, aK: -0.7, bH: 0.15, bK: -0.55 },
 };
 
 // Faces. The mood follows the pose unless something sets one on purpose
 // (setMood, or mood= on say/pose).
-export const MOODS = new Set(['neutral', 'happy', 'surprised', 'confused', 'think', 'aha', 'ouch', 'sad', 'curious']);
-const POSE_MOOD = { cheer: 'happy', wave: 'happy', surprised: 'surprised', think: 'think', shrug: 'confused', hit: 'ouch', down: 'ouch', catch: 'surprised', fly: 'happy' };
+export const MOODS = new Set(['neutral', 'happy', 'surprised', 'confused', 'think', 'aha', 'ouch', 'sad', 'curious', 'angry']);
+const POSE_MOOD = { thumbsup: 'happy', nod: 'happy', big: 'happy', scratch: 'confused', raise: 'curious', cheer: 'happy', wave: 'happy', surprised: 'surprised', think: 'think', shrug: 'confused', hit: 'ouch', down: 'ouch', catch: 'surprised', fly: 'happy' };
 
 // Poses that move the holding arm on purpose. In every other pose, a held
 // one-hand object (gun, phone…) stays carried forward instead of, say, a rifle
@@ -103,6 +112,15 @@ export class Stickman {
     this.squash = 0;         // + = squashed (wide, short), - = stretched (tall, thin)
     this.squashV = 0;
     this.tapFoot = false;    // impatient foot tap (while Claude is thinking)
+    this.wasMoving = false;
+    this.watch = null;       // a point (stage units) to keep the eyes on, e.g. the mouse
+    this.watchUntil = 0;     // time (this.time) the watch expires
+  }
+
+  // Keep the eyes on a point for a few seconds (the mouse cursor, a thing being explained).
+  watchPoint(pt, seconds = 4) {
+    this.watch = pt;
+    this.watchUntil = this.time + seconds;
   }
 
   // A jelly-like push: positive squashes, negative stretches; a spring wobbles it back.
@@ -139,13 +157,27 @@ export class Stickman {
     if (this.pose === 'wave') tgt.aE = 0.5 + Math.sin(t * 11) * 0.55;
     if (this.pose === 'write') { tgt.aE += Math.sin(t * 19) * 0.22; tgt.aS += Math.sin(t * 8) * 0.08; }
     if (this.pose === 'explain') { tgt.aE += Math.sin(t * 3.3) * 0.25; tgt.bE += Math.sin(t * 2.7 + 1) * 0.2; }
+    // Gesture animation.
+    if (this.pose === 'scratch') tgt.aE += Math.sin(t * 15) * 0.18;
+    if (this.pose === 'type') { tgt.aE += Math.sin(t * 21) * 0.13; tgt.bE += Math.sin(t * 21 + 1.7) * 0.13; }
+    if (this.pose === 'nod') tgt.tilt += 0.32 * Math.max(0, Math.sin(t * 7));
+    if (this.pose === 'big') { tgt.aS += Math.sin(t * 3) * 0.05; tgt.bS -= Math.sin(t * 3) * 0.05; }
+    // Secondary motion from the mood: head tilts on a question, droops when sad.
+    const mood = this.faceMood();
+    if (mood === 'curious') tgt.tilt += 0.22;
+    if (mood === 'confused') { tgt.tilt += 0.3; tgt.lean -= 0.03; }
+    if (mood === 'sad') { tgt.tilt += 0.38; tgt.lean += 0.06; tgt.aS *= 0.5; tgt.bS *= 0.5; }
+    // Talking: the head and body bob a little with the words.
+    if (this.talking) { tgt.lean += Math.sin(t * 3.1) * 0.035; tgt.tilt += Math.sin(t * 4.3) * 0.07; }
     // Impatient foot tap while waiting for Claude.
     if (this.tapFoot && !this.moving) { const tap = Math.max(0, Math.sin(t * 8)); tgt.aH += 0.22 * tap; tgt.aK -= 0.45 * tap; }
     if (this.pose === 'dangle') { const s = Math.sin(t * 3.2) * 0.25; tgt.aH += s; tgt.bH += s; tgt.aS += s; tgt.bS += s; }
     // Flying: legs flutter in the wind. Floating: slow bob and lazy legs.
     if (this.pose === 'fly') { tgt.aK += Math.sin(t * 9) * 0.25; tgt.bK += Math.sin(t * 9 + 1.3) * 0.25; tgt.aS += Math.sin(t * 5) * 0.06; }
     if (this.pose === 'float') { tgt.aH += Math.sin(t * 1.7) * 0.12; tgt.bH += Math.sin(t * 1.7 + 2) * 0.12; tgt.aE += Math.sin(t * 2.2) * 0.15; }
-    const bobTarget = this.pose === 'float' ? Math.sin(t * 2.1) * 5 : 0;
+    // Floating bobs; a happy stickman standing around does a tiny bounce.
+    const bobTarget = this.pose === 'float' ? Math.sin(t * 2.1) * 5
+      : mood === 'happy' && !this.moving && !this.held ? -Math.abs(Math.sin(t * 5)) * 2.2 : 0;
     this.bob += (bobTarget - this.bob) * Math.min(1, dt * 6);
 
     if (this.moving) {
@@ -169,6 +201,13 @@ export class Stickman {
       tgt.aE = 0.55;
     }
 
+    // Follow-through: starting to move, the body lags back; stopping, it tips
+    // forward and the head nods, then the springs settle it.
+    if (this.moving !== this.wasMoving) {
+      if (this.moving) this.vel.lean -= 1.4;
+      else { this.vel.lean += 2.4; this.vel.tilt += 1.3; }
+      this.wasMoving = this.moving;
+    }
     // Spring every joint toward its target.
     const k = this.moving ? 320 : 170, c = this.moving ? 30 : 15;
     for (const key of KEYS) {
@@ -203,7 +242,16 @@ export class Stickman {
         this.nextGlance = 3.5 + Math.random() * 5;
       }
     } else this.lookGoal = [0, 0];
-    const goal = this.faceMood() === 'think' ? [0.4, -1] : this.lookGoal;
+    let goal = this.lookGoal;
+    if (this.watch && this.time < this.watchUntil) {
+      // Eyes point at the watched spot: x relative to the way it faces, y up/down.
+      const [hx, hy] = this.headPoint();
+      const dx = (this.watch[0] - hx) * this.facing, dy = this.watch[1] - hy;
+      const d = Math.hypot(dx, dy) || 1;
+      const reach = Math.min(1, d / 60); // close by: eyes move less
+      goal = [clamp((dx / d) * reach * 1.2, -1, 1), clamp((dy / d) * reach * 1.2, -1, 1)];
+    }
+    if (this.faceMood() === 'think') goal = [0.4, -1];
     this.look[0] += (goal[0] - this.look[0]) * Math.min(1, dt * 12);
     this.look[1] += (goal[1] - this.look[1]) * Math.min(1, dt * 12);
     if (this.mood && this.moodT !== Infinity) { this.moodT -= dt; if (this.moodT <= 0) this.mood = null; }
@@ -274,7 +322,7 @@ export class Stickman {
     for (const [x, y] of pts) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
     y0 -= BONE.head;
     x0 -= BONE.head; x1 += BONE.head;
-    if (this.label) y1 += 18;
+    if (this.label) y1 += 18 * this.labelLines().length;
     return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
   }
 
@@ -338,8 +386,19 @@ export class Stickman {
 
     this.drawFace(ctx, sk.head);
 
-    if (this.label) drawText(ctx, this.label, this.x, this.y + 12, { size: 15, color: this.color });
+    // Long labels wrap onto two lines so neighbours' names don't run into each other.
+    this.labelLines().forEach((l, i) => drawText(ctx, l, this.x, this.y + 12 + i * 15, { size: 15, color: this.color }));
     ctx.restore();
+  }
+
+  labelLines() {
+    if (!this.label) return [];
+    if (this._lblKey !== this.label) {
+      const lines = wrap(this.label, 15, 96);
+      this._lbl = lines.length > 2 ? [lines[0], `${lines.slice(1).join(' ').slice(0, 16)}…`] : lines;
+      this._lblKey = this.label;
+    }
+    return this._lbl;
   }
 
   // A tiny face on the side it is looking at: two eyes and a mouth that show the mood.
@@ -347,8 +406,8 @@ export class Stickman {
     const f = this.facingVis;
     const mood = this.faceMood();
     const R = BONE.head / FACE_K;
-    const cx = head[0] + f * R * 0.3 + this.look[0] * 1.2;
-    const ey = head[1] - R * 0.12 + this.look[1] * 1.1;
+    const cx = head[0] + f * R * 0.3 + this.look[0] * f * 1.9;
+    const ey = head[1] - R * 0.12 + this.look[1] * 1.7;
     const gap = 2.9 * Math.max(0.25, Math.abs(f)); // eyes close up while turning
     const eyes = [[cx - gap, ey], [cx + gap, ey]];
     const open = this.blinkT > 0 ? 0.15 : 1;
@@ -381,6 +440,7 @@ export class Stickman {
     if (mood === 'confused') path([[eyes[1][0] - 1.6, ey - 4.2], [eyes[1][0] + 1.8, ey - 5.3]]);
     if (mood === 'curious' || mood === 'surprised') for (const [x] of eyes) path([[x - 1.4, ey - 4.4], [x + 1.4, ey - 4.6]]);
     if (mood === 'sad') { path([[eyes[0][0] - 1.6, ey - 3.6], [eyes[0][0] + 1.4, ey - 4.6]]); path([[eyes[1][0] - 1.4, ey - 4.6], [eyes[1][0] + 1.6, ey - 3.6]]); }
+    if (mood === 'angry') { path([[eyes[0][0] - 1.7, ey - 4.6], [eyes[0][0] + 1.5, ey - 3.2]]); path([[eyes[1][0] - 1.5, ey - 3.2], [eyes[1][0] + 1.7, ey - 4.6]]); } // brows down in the middle
 
     // Mouth
     const mx = cx + f * 0.6, my = head[1] + R * 0.42;
@@ -396,6 +456,8 @@ export class Stickman {
       path([[mx - 2.8, my + 0.4], [mx - 1, my - 0.6], [mx + 0.8, my + 0.6], [mx + 2.6, my - 0.4]]); // wavy
     } else if (mood === 'think') {
       path([[mx - 0.6 * f, my + 0.3], [mx + 2.4 * f, my - 0.5]]); // small sideways mouth
+    } else if (mood === 'angry') {
+      path([[mx - 2.4, my + 0.6], [mx + 2.4, my + 0.6]]); // tight flat mouth
     } else if (mood === 'sad') {
       ctx.beginPath(); ctx.arc(mx, my + 2.6, 2.6, Math.PI * 1.18, Math.PI * 1.82); ctx.stroke();
     } else if (mood === 'curious') {

@@ -1,4 +1,4 @@
-// Per-user memory (AGENTS.md §3.8j): what the user knows, per domain, so lessons are pitched at
+// Per-user memory (AGENTS.md §3.8o): what the user knows, per domain, so lessons are pitched at
 // their level. Local JSON file, no Electron, no network, no extra model calls.
 // Everything that comes in (renderer, model output, page text) is untrusted: it is type-checked,
 // clipped, and prototype keys are refused. Dictionaries are null-prototype objects.

@@ -8,7 +8,8 @@
 //
 // All of this is plain geometry on ~30 rectangles, so it costs well under 1 ms.
 
-const STAGE = { x0: 12, y0: 12, x1: 988, y1: 588 };
+// y0 = 66: the strip above is for scene titles (prompt: y<70 is for titles).
+const STAGE = { x0: 12, y0: 66, x1: 988, y1: 588 };
 const GAP = 14; // breathing room kept around every obstacle
 const REL_GAP = 36; // distance between a thing and the thing it's placed next to
 export const RELATIONS = ['right', 'left', 'above', 'below', 'near'];
