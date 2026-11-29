@@ -10,6 +10,7 @@ import { Bubble, Poof, Dust } from './engine/props.js';
 import { ACCENTS, INK } from './engine/sketch.js';
 import { loadMoves, pickMove, playMove, duoList, duoSide } from './engine/moves.js';
 import { sound } from './sounds.js';
+import { throwMe } from './throw.js';
 
 const K = ((30 + 5) * 1.3) / 38; // their pixels → ours
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -154,6 +155,25 @@ export function createFriends({ stage, runner, me, borrowMe }) {
     list: () => pals.map((p) => p.a),
     // Tapped a friend: it hops and waves.
     tap(a) { a.squish(0.3); stage.effects.push(new Dust(a.x, a.y, 0, 4, 0.7)); a.setPose('wave'); a.setMood('happy', 1.5); setTimeout(() => { if (a.pose === 'wave') a.setPose('stand'); }, 1100); },
+    // Ours turned giant (idle trick): everyone runs away from it.
+    flee(fromX) {
+      for (const p of pals) {
+        if (p.busy) continue;
+        p.busy = true;
+        p.a.setMood('surprised', 2);
+        const [l] = range();
+        const x = Math.max(l, p.a.x - 220 - Math.random() * 120);
+        runner.walkTo(p.a, [x, floor()], { run: true }).finally(() => { p.busy = false; p.next = performance.now() + 4000; });
+      }
+    },
+    // Knocked over by a fast mouse (renderer/cursorplay.js): it flies a little and gets up.
+    knock(a, vx, vy) {
+      const p = pals.find((x) => x.a === a);
+      if (!p) return;
+      p.busy = true;
+      a.stopMove();
+      throwMe({ stage, me: a, vx, vy, gentle: true }).finally(() => { p.busy = false; p.next = performance.now() + rand(3000, 8000); });
+    },
     dispose() { clearInterval(timer); },
   };
 }

@@ -13,8 +13,8 @@ import { sound } from './sounds.js';
 const MAX_SPEED = 3600;
 export const THROW_SPEED = 1100; // a release faster than this is a throw, slower is a drop
 
-let flying = false;
-export const isFlying = () => flying;
+const flying = new Set(); // stickmen in the air right now (ours, or a friend knocked over)
+export const isFlying = (a) => (a ? flying.has(a) : flying.size > 0);
 
 // Velocity of the drag from its last few samples ({ t ms, x, y } in stage units).
 export function releaseVelocity(samples) {
@@ -26,9 +26,9 @@ export function releaseVelocity(samples) {
   return [(b.x - a.x) / dt, (b.y - a.y) / dt];
 }
 
-export async function throwMe({ stage, me, vx, vy }) {
-  if (flying) return;
-  flying = true;
+export async function throwMe({ stage, me, vx, vy, gentle = false }) {
+  if (flying.has(me)) return;
+  flying.add(me);
   const sp = Math.hypot(vx, vy);
   if (sp > MAX_SPEED) { vx *= MAX_SPEED / sp; vy *= MAX_SPEED / sp; }
   loadMoves().catch(() => {}); // for the landing, while it flies
@@ -44,7 +44,7 @@ export async function throwMe({ stage, me, vx, vy }) {
   me.setMood('surprised', 6);
   me.face(me.x + (vx || 1));
   stage.forceBusy = true;
-  sound('whoosh');
+  sound(gentle ? 'boing' : 'whoosh');
   const t0 = performance.now();
   let lastBump = 0, landed = false;
   try {
@@ -85,7 +85,7 @@ export async function throwMe({ stage, me, vx, vy }) {
   } finally {
     if (me.ragdoll === rd) me.fromRagdoll();
     me.tumble = false;
-    stage.forceBusy = false;
-    flying = false;
+    flying.delete(me);
+    if (!flying.size) stage.forceBusy = false;
   }
 }

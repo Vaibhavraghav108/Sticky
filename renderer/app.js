@@ -21,6 +21,7 @@ import { Idle } from './idle.js';
 import { loadMoves, findMove, playMove } from './engine/moves.js';
 import { throwMe, releaseVelocity, isFlying, THROW_SPEED } from './throw.js';
 import { createFriends } from './friends.js';
+import { createCursorPlay } from './cursorplay.js';
 import { setSounds } from './sounds.js';
 
 const overlay = window.overlay || {
@@ -67,16 +68,22 @@ let fun = {};
 try { fun = JSON.parse(params.get('fun') || '{}'); } catch {}
 const friends = createFriends({ stage, runner, me, borrowMe: (fn) => idle.borrow(fn) });
 window.friends = friends; // DevTools
+idle.onGiant = (x) => friends.flee(x);
 function applyFun(s) {
   fun = { ...fun, ...s };
   if (fun.color) { me.color = fun.color; friends.setMainColor(fun.color); }
   friends.setDuos(fun.duos !== false);
   friends.setCount(fun.friends || 0);
   setSounds(!!fun.sounds);
+  idle.tricks = fun.tricks !== false;
+  idle.scenery = fun.scenery !== false;
 }
 applyFun({});
 overlay.onSettings?.((s) => applyFun(s));
 // 30 fps outside lessons and drags (friends and idle moves look fine; half the CPU).
+// Playing with the mouse: a fast sweep knocks a stickman over, a hovering cursor gets sparred with.
+const cursorPlay = createCursorPlay({ stage, me, friends, idle, enabled: () => fun.mouse !== false,
+  isBusy: () => runner.playing || dragging || !!press || askOpen || askPending || settingsPanel.isOpen() || lessonsPanel.isOpen() });
 stage.capFps = () => (runner.playing || dragging || press || isFlying() || askOpen ? 0 : 30);
 
 const lessonControls = createLessonControls({ runner, stage, overlay, stop: stopEverything });
@@ -87,6 +94,7 @@ const lessonsPanel = createLessons({ overlay, stage, me, isBusy: () => runner.pl
 // Not while dragging (it's hanging from the cursor) or mid-lesson thinking.
 function lookAtScreen(x, y) {
   if (dragging) return;
+  cursorPlay.feed(x, y);
   const pt = stage.toStage(x, y);
   // The mouse comes close (about 150 px on screen): a sleeping stickman wakes up.
   const [hx0, hy0] = me.headPoint();
@@ -208,6 +216,7 @@ window.addEventListener('pointermove', (e) => {
 
 canvas.addEventListener('pointermove', (e) => {
   if (!press) {
+    cursorPlay.feed(e.clientX, e.clientY);
     // Say hi when the cursor comes close (not more than every few seconds).
     if (stage.hitActor(me, e.clientX, e.clientY)) idle.near();
     if (!runner.playing && !idle.acting && stage.hitActor(me, e.clientX, e.clientY) && performance.now() - lastWave > 6000) {
@@ -762,6 +771,18 @@ if (SHOT_MODE && params.get('eyes')) {
 
 // Dev: SHOT_IDLE=1 npm run shot → plays every idle act, falls asleep, a fake cursor wakes it.
 if (SHOT_MODE && params.get('idleshow')) setTimeout(() => idle.showcase(), 800);
+if (SHOT_MODE && params.get('tricks')) setTimeout(() => idle.showcase(params.get('tricks') === 'scenery' ? ['campfire', 'house', 'garden'] : ['giant', 'rainbow', 'split', 'shrink']), 800); // SHOT_TRICKS=1|scenery
+// SHOT_MOUSE=1: a fast fake mouse sweep through the stickman (knocked over), then the cursor
+// hovers close by (it spars with it).
+if (SHOT_MODE && params.get('mouse')) setTimeout(async () => {
+  const head = () => { const [hx, hy] = me.headPoint(); return [hx * stage.s + stage.ox, hy * stage.s + stage.oy]; };
+  let [x, y] = head();
+  for (let i = 0; i <= 8; i++) { window.lookAtScreen(x - 320 + i * 80, y + 40); await sleep(24); }
+  await sleep(6000);
+  cursorPlay.soon();
+  [x, y] = head();
+  for (let i = 0; i < 40; i++) { window.lookAtScreen(x - 150 + Math.sin(i / 6) * 8, y + 10); await sleep(60); }
+}, 1000);
 // SHOT_MOVES="backflip;wave;happy dance": play ready-made moves by name (renderer/engine/moves.js).
 if (SHOT_MODE && params.get('moves')) setTimeout(async () => {
   await loadMoves();
@@ -813,7 +834,7 @@ if (SHOT_MODE && params.get('drag')) {
   }, 800);
 }
 
-if (SHOT_MODE && !params.has('explain') && !params.has('ask') && !params.has('script') && !params.has('drag') && !params.has('eyes') && !params.has('settings') && !params.has('lessons') && !params.has('idleshow') && !params.has('moves')) {
+if (SHOT_MODE && !params.has('explain') && !params.has('ask') && !params.has('script') && !params.has('drag') && !params.has('eyes') && !params.has('settings') && !params.has('lessons') && !params.has('idleshow') && !params.has('moves') && !params.has('mouse') && !params.has('tricks')) {
   setTimeout(async () => {
     if (runner.playing) return;
     if (params.get('demo')) return playDemo(params.get('demo'));
