@@ -14,6 +14,26 @@ make a significant decision or finish a milestone, update the relevant section.
 
 **Last updated: 2026-11-29 (session 8: reviewed session 7, merged page mode).**
 
+**Desktop design update (2026-11-29, merged into local `main`):**
+Implemented on `design/desktop-controls`; branch removed after merging at the owner’s request.
+The right-click/tray menu now groups demos and puts quality/depth/speed/pictures in Settings.
+Learning profile opens the editable memory panel; first-launch onboarding remains separate.
+Ask has a lighter paper bubble, system-font input, Ask button, file attachment, and an
+expandable selected/copied-text chip. An attachment replaces selected text for that request;
+questions and attachments survive closing the box. Settings uses Brief / Detailed (stored
+values remain simple/deep), separate from learning level, and a collapsed Storage section.
+Desktop lessons have Pause/Resume, Speed and Stop above the board; completed lessons offer
+local Replay and (AI lessons only) Go deeper / Too simple / Too hard. Replay retains the last
+completed script in renderer memory, costs no tokens, and is available in the menu. Stopped or
+failed lessons are not replayable. The engine clock freezes tweens and actor updates during
+pause; late streamed actions wait too. Reader/page-mode UI is unchanged.
+Verification: `env -u ELECTRON_RUN_AS_NODE npx electron tools/test-desktop-design.js` uses a
+real renderer with fake IPC (no Claude, settings or memory writes); covers attachment + question,
+selection preview/removal, settings, pause/resume, replay, stop while paused, late stream,
+feedback and small-window positioning. Captures in `shots/design-*.png`. Memory (22 cases),
+prompt/wiring and reader quote checks pass. Native file dialog, real desktop click-through and
+Linux hand testing remain unverified. Existing user edit to issues.md (I-11) was preserved.
+
 **State:** working Electron overlay. Tap the stickman → ask box (type a question and/or
 use freshly selected text) → Claude Code streams a compact script → our engine acts it
 out on a whiteboard docked bottom-right, in numbered scenes pitched at the user's level in
