@@ -16,6 +16,7 @@ import { DEMOS, TEXT_DEMOS } from './demos.js';
 import { setPictures } from './engine/iconlib.js';
 import { createLessonControls } from './lesson-controls.js';
 import { createSettings } from './settings.js';
+import { Idle } from './idle.js';
 
 const overlay = window.overlay || {
   setHitRects() {}, setInteractive() {}, showMenu() {}, onCommand() {}, explain() {}, cancel() {}, onBrain() {},
@@ -45,6 +46,16 @@ runner.setRecipes(params.get('recipes') || '');
 // Colour pictures are a beta setting (off = line icons, the default).
 setPictures(params.get('pictures') === '1');
 const settingsPanel = createSettings({ overlay, stage, me, isBusy: () => runner.playing || askOpen });
+// Idle life (renderer/idle.js): small cute acts when nobody needs it, sleeps after a while.
+// Dev: SHOT_IDLE=1 plays every act once; SHOT_HOUR=8 pretends it's 8 in the morning.
+const idle = new Idle({
+  stage, me, runner,
+  mode: params.get('idle') || (SHOT_MODE ? 'still' : 'lively'), // captures: no surprise acts
+  hour: params.get('hour') != null ? Number(params.get('hour')) : null,
+  canAct: () => !runner.playing && !askOpen && !askPending && !dragging && !press && !settingsPanel.isOpen()
+    && !memChips.size && !me.bubble && (!me.moving || !!idle.acting),
+});
+window.idle = idle; // DevTools
 
 const lessonControls = createLessonControls({ runner, stage, overlay, stop: stopEverything });
 
@@ -53,6 +64,10 @@ const lessonControls = createLessonControls({ runner, stage, overlay, stop: stop
 function lookAtScreen(x, y) {
   if (dragging) return;
   const pt = stage.toStage(x, y);
+  // The mouse comes close (about 150 px on screen): a sleeping stickman wakes up.
+  const [hx0, hy0] = me.headPoint();
+  if (Math.hypot(x - (hx0 * stage.s + stage.ox), y - (hy0 * stage.s + stage.oy)) < 150) idle.near();
+  if (idle.asleep) return; // asleep: eyes closed, it doesn't turn to look
   me.watchPoint(pt, 4);
   // Idle and the mouse goes behind it: it turns around to look.
   if (!runner.playing && !askOpen && !me.moving && Math.abs(pt[0] - me.x) > 70) me.face(pt[0]);
@@ -82,11 +97,13 @@ overlay.onBrain((ev) => {
     return;
   }
   if (ev.id !== activeId || !queue) return;
+  if (ev.type === 'recipes') { runner.addRecipes(ev.text); return; } // learned / just-defined moves
   if (ev.type === 'line') {
     const item = parseLine(ev.line);
     if (item) queue.push(item);
     else console.warn('skipped line:', ev.line);
   } else if (ev.type === 'end') {
+    if (playingLesson?.id === ev.id) playingLesson.ended = true;
     queue.end();
   } else if (ev.type === 'error') {
     queue.end(ev.message || 'Something went wrong.');
@@ -103,6 +120,23 @@ overlay.onBrain((ev) => {
 function explainSelection() {
   overlay.explain({ source: 'selection' });
 }
+
+// Esc stops the lesson (main.js holds Esc as a global key only while one plays).
+// Growth (brain/growth.js): tell the main process how each Claude lesson ended (watched to
+// the end, or stopped and how far), so it can learn from it. Demos are not reported.
+let playingLesson = null; // { id, ended } of the Claude lesson on stage
+runner.onPlaying = (on) => {
+  overlay.lessonPlaying(on);
+  if (on) { idle.interrupt(); playingLesson = activeId != null ? { id: activeId, ended: false } : null; }
+  else if (playingLesson && runner.lastOutcome) {
+    overlay.lessonOutcome?.({ id: playingLesson.id, ended: playingLesson.ended, ...runner.lastOutcome });
+    playingLesson = null;
+  }
+  idle.poke();
+};
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && runner.playing && !askOpen) { e.preventDefault(); stopEverything(); }
+});
 
 async function stopEverything() {
   lessonControls.cancel();
@@ -123,6 +157,8 @@ canvas.addEventListener('pointerdown', (e) => {
   if (e.button !== 0) return;
   if (!stage.hitActor(me, e.clientX, e.clientY)) return;
   press = { x: e.clientX, y: e.clientY };
+  idle.interrupt();
+  idle.poke();
   try { canvas.setPointerCapture(e.pointerId); } catch {} // synthetic test events have no real pointer
 });
 
@@ -145,7 +181,8 @@ window.addEventListener('pointermove', (e) => {
 canvas.addEventListener('pointermove', (e) => {
   if (!press) {
     // Say hi when the cursor comes close (not more than every few seconds).
-    if (!runner.playing && stage.hitActor(me, e.clientX, e.clientY) && performance.now() - lastWave > 6000) {
+    if (stage.hitActor(me, e.clientX, e.clientY)) idle.near();
+    if (!runner.playing && !idle.acting && stage.hitActor(me, e.clientX, e.clientY) && performance.now() - lastWave > 6000) {
       lastWave = performance.now();
       me.setPose('wave');
       setTimeout(() => { if (me.pose === 'wave') me.setPose('stand'); }, 1100);
@@ -555,6 +592,7 @@ function showMemoryChip(change) {
     overlay.undoMemory?.(id);
     undo.style.display = 'none'; // one click; the result arrives as 'memoryUndone'
   });
+  if (change.noUndo) undo.style.display = 'none'; // a note, nothing to undo
   el.append(label, undo);
   // Hover pauses the timer.
   el.addEventListener('pointerenter', () => clearTimeout(memChips.get(id)?.timer));
@@ -621,7 +659,7 @@ function isInteractive(x, y) {
 // --- menu commands -----------------------------------------------------------
 overlay.onCommand(async (cmd) => {
   if (cmd === 'ask') { if (askOpen) closeAsk(); else openAsk(); }
-  else if (cmd.startsWith('demo:')) { overlay.cancel(); closeAsk(); playDemo(cmd.slice(5)); }
+  else if (cmd.startsWith('demo:')) { overlay.cancel(); closeAsk(); activeId = null; playDemo(cmd.slice(5)); }
   else if (cmd === 'replay') lessonControls.replay();
   else if (cmd === 'stop') stopEverything();
   else if (cmd === 'wave') { // say hello (the About me window opened); never over a lesson
@@ -636,6 +674,7 @@ overlay.onCommand(async (cmd) => {
   } else if (cmd.startsWith('speed:')) stage.clock.speed = Number(cmd.slice(6)) || 1;
   else if (cmd === 'settings') { closeAsk(); settingsPanel.toggle(); }
   else if (cmd.startsWith('pictures:')) setPictures(cmd === 'pictures:on');
+  else if (cmd.startsWith('idle:')) idle.setMode(cmd.slice(5));
 });
 
 // Dev: SHOT_SETTINGS=1 npm run shot → opens the settings panel (for frame captures).
@@ -673,6 +712,9 @@ if (SHOT_MODE && params.get('eyes')) {
   }, 800);
 }
 
+// Dev: SHOT_IDLE=1 npm run shot → plays every idle act, falls asleep, a fake cursor wakes it.
+if (SHOT_MODE && params.get('idleshow')) setTimeout(() => idle.showcase(), 800);
+
 if (SHOT_MODE && params.get('script')) setTimeout(() => window.playText(params.get('script')), 600);
 
 // Dev: SHOT_DRAG=1 npm run shot → drags the stickman, drops it, plays the DNS demo
@@ -696,7 +738,7 @@ if (SHOT_MODE && params.get('drag')) {
   }, 800);
 }
 
-if (SHOT_MODE && !params.has('explain') && !params.has('ask') && !params.has('script') && !params.has('drag') && !params.has('eyes') && !params.has('settings')) {
+if (SHOT_MODE && !params.has('explain') && !params.has('ask') && !params.has('script') && !params.has('drag') && !params.has('eyes') && !params.has('settings') && !params.has('idleshow')) {
   setTimeout(async () => {
     if (runner.playing) return;
     if (params.get('demo')) return playDemo(params.get('demo'));

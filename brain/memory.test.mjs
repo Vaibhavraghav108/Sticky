@@ -337,6 +337,21 @@ test('onboarding, skip, persistence', () => {
   assert.equal(s.snapshot().domains.length, 0);
 });
 
+test('re-opened onboarding keeps about-me and learned scores (I-11)', () => {
+  const m = mk();
+  m.onboard({ picks: [{ domain: 'law', level: 'learning' }], about: '3rd year law student' });
+  m.signal('lessonDone', { domain: 'law' });
+  const score = m.s.domains.law.score;
+  // the form re-opened prefilled and only sends changed picks; nothing changed here
+  m.onboard({ picks: [{ domain: 'art', level: 'new' }], about: '3rd year law student' });
+  assert.equal(m.snapshot().about, '3rd year law student');
+  assert.equal(m.s.domains.law.score, score);
+  m.onboard({ picks: [] }); // no about field at all: keep the saved one
+  assert.equal(m.snapshot().about, '3rd year law student');
+  m.onboard({ picks: [], about: '' }); // cleared on purpose
+  assert.equal(m.snapshot().about, '');
+});
+
 test('edit ops', () => {
   const m = mk();
   const dom = (id) => m.snapshot().domains.find((d) => d.id === id);

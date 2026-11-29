@@ -20,6 +20,12 @@ const SPEEDS = [
   { id: 1.3, name: 'Quick' },
 ];
 
+const IDLES = [
+  { id: 'lively', name: 'Lively' },
+  { id: 'calm', name: 'Calm' },
+  { id: 'still', name: 'Still' },
+];
+
 const perLesson = (v) => (v < 0.001 ? 'under $0.001' : v < 0.01 ? `~$${v.toFixed(3)}` : `~$${v.toFixed(2)}`);
 const money = (v) => (!v ? '$0' : v < 0.001 ? '<$0.001' : v < 1 ? `$${v.toFixed(3)}` : `$${v.toFixed(2)}`);
 
@@ -43,7 +49,8 @@ export function createSettings({ overlay, stage, me, isBusy = () => false }) {
       ${k(...m, 'Space')}<span>ask a question</span>
       ${k(...m, 'E')}<span>explain the selected text</span>
       ${k(...m, 'Q')}<span>quit</span>
-      <span><kbd>tap</kbd></span><span>ask · tap again to stop a lesson</span>`;
+      <span><kbd>tap</kbd></span><span>ask · tap again to stop a lesson</span>
+      ${k('Esc')}<span>stop a lesson</span>`;
   }
 
   function render() {
@@ -62,6 +69,9 @@ export function createSettings({ overlay, stage, me, isBusy = () => false }) {
       <div class="sec"><div class="name">Speed</div><div class="opts small">
         ${SPEEDS.map((v) => opt('speed', v, `<b>${v.name}</b>`)).join('')}
       </div></div>
+      <div class="sec"><div class="name">When I'm not busy</div><div class="opts small">
+        ${IDLES.map((v) => opt('idle', v, `<b>${v.name}</b>`)).join('')}
+      </div><div class="note">Lively: little acts now and then, naps when left alone. Still: just breathes.</div></div>
       <div class="sec"><div class="row${s.pictures ? ' on' : ''}" data-toggle="pictures" role="switch" tabindex="0" aria-checked="${!!s.pictures}">
         <div class="txt">Colour pictures <span style="color:#8c959f">(beta)</span><small>cartoon pictures instead of line drawings</small></div>
         <div class="switch" aria-hidden="true"></div>
@@ -76,7 +86,7 @@ export function createSettings({ overlay, stage, me, isBusy = () => false }) {
 
   async function refresh() {
     try { state = await overlay.getSettings?.(); } catch { state = null; }
-    if (!state) state = { settings: { tier: 'fast', depth: 'simple', speed: 1, pictures: false }, usage: { today: { lessons: 0, cost: 0 }, total: { lessons: 0, cost: 0 }, perLesson: { fast: 0.001, smart: 0.02, best: 0.04 } }, mod: 'ctrl' };
+    if (!state) state = { settings: { tier: 'fast', depth: 'simple', speed: 1, pictures: false, idle: 'lively' }, usage: { today: { lessons: 0, cost: 0 }, total: { lessons: 0, cost: 0 }, perLesson: { fast: 0.001, smart: 0.02, best: 0.04 } }, mod: 'ctrl' };
     render();
   }
 

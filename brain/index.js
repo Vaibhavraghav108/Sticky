@@ -12,9 +12,10 @@ const os = require('os');
 const path = require('path');
 const { buildContext, approxTokens, trimToBudget } = require('./context');
 const { runClaude, startClaude } = require('./claude');
+const { parseBlock } = require('./growth');
 let parseMemoryLine;
 try { ({ parseMemoryLine } = require('./memory')); } catch { parseMemoryLine = (raw) => (/^\+?\s*(meta|learn)\b/.test(raw) ? { do: 'ignored' } : null); }
-const { SYSTEM_PROMPT, PROMPT_VERSION, buildUserMessage, READER_PROMPT, READER_PROMPT_VERSION, buildReaderUserMessage, CHAT_PROMPT, CHAT_PROMPT_VERSION, buildChatUserMessage } = require('./prompt');
+const { MOVE_PROMPT, buildMoveMessage, SYSTEM_PROMPT, PROMPT_VERSION, buildUserMessage, READER_PROMPT, READER_PROMPT_VERSION, buildReaderUserMessage, CHAT_PROMPT, CHAT_PROMPT_VERSION, buildChatUserMessage } = require('./prompt');
 
 const CACHE_MAX_FILES = 400;
 // A pre-started Claude process waits at most this long for a question, then it is
@@ -37,10 +38,12 @@ class Brain {
    * @param {(event: object) => void} emit  sends events to the overlay
    * @param {{ memory?: object }} [opts]  memory: brain/memory.js Memory instance (optional)
    */
-  constructor(dataDir, emit, { memory } = {}) {
+  constructor(dataDir, emit, { memory, growth } = {}) {
     this.dataDir = dataDir;
     this.emit = emit;
     this.memory = memory || null;
+    this.growth = growth || null; // brain/growth.js: journal, learned recipes, pace (overlay lessons)
+    this.lessonId = null;         // growth id of the lesson playing now (finished by main.js)
     this.lastAudience = null; // { domain, topics, docKey } of the last request, for Too simple/hard
 
     this.cacheDir = path.join(dataDir, 'cache');
@@ -148,11 +151,47 @@ class Brain {
       this.lastAudience = { domain: sel.domain, topics: sel.topics, docKey };
       memory.beginReply();
     }
+    // Growth (overlay lessons only): history lines for the message, learned recipes to offer.
+    const growth = !isReader && !isChat ? this.growth : null;
+    let lessonId = null;
+    if (growth) {
+      if (this.lessonId) growth.abandon(this.lessonId);
+      try {
+        const g = growth.prepare({ question: ctx.question || ctx.title || '', text: ctx.text, domain: this.lastAudience?.domain || 'general', deeper: !!input?.deeper });
+        lessonId = g.id;
+        ctx.growth = g.lines;
+        if (g.pace) ctx.pace = g.pace;
+        if (g.recipesText) this.emit({ type: 'recipes', id: req.id, text: g.recipesText });
+        for (const change of g.changes) this.emit({ type: 'memory', id: req.id, change });
+      } catch (e) { console.log('[brain] growth.prepare failed', e.message); }
+      this.lessonId = lessonId;
+      this.lessonReq = req.id; // the overlay reports the outcome by request id
+      this.lessonLines = null; // the script, for learnMove() once it has been watched
+    }
+    // `recipe NAME …` … `end`: a new move Claude defines. Collected, sent to the renderer as a
+    // whole (it must know the recipe before the line that uses it), never drawn as lines.
+    let block = null;
+    const takeRecipeLine = (line) => {
+      if (block === null) {
+        if (!/^recipe\s+[a-z_]+/i.test(line)) return false;
+        block = [line];
+        return true;
+      }
+      block.push(line);
+      const done = line === 'end' || block.length > 14;
+      if (!done) return true;
+      const text = block.join('\n');
+      block = null;
+      const r = growth ? growth.define(lessonId, text) : parseBlock(text); // reader/chat: play it, don't keep it
+      if (r && !req.cancelled) this.emit({ type: 'recipes', id: req.id, text: r.text });
+      return true;
+    };
     // Memory lines (meta/learn) are applied here and never reach the stage. True = swallowed.
     const takeMemoryLine = (line, cached) => {
       const step = parseMemoryLine(line);
       if (!step) return false;
       if (step.do === 'meta' && step.domain && this.lastAudience && step.domain !== this.lastAudience.domain) this.lastAudience.domain = step.domain;
+      if (step.do === 'meta' && step.domain && lessonId) growth?.setDomain(lessonId, step.domain);
       if (memory && step.do !== 'ignored') {
         let changes = [];
         try { changes = memory.applyLine(step, { docKey, userAsked, cached }) || []; } catch (e) { console.log('[brain] memory.applyLine failed', e.message); }
@@ -176,8 +215,13 @@ class Brain {
       try {
         const { lines } = JSON.parse(fs.readFileSync(cacheFile, 'utf8'));
         fs.utimesSync(cacheFile, new Date(), new Date());
-        for (const line of lines) if (!takeMemoryLine(line, true)) this.emit({ type: 'line', id: req.id, line });
+        for (const line of lines) {
+          if (takeRecipeLine(line) || takeMemoryLine(line, true)) continue;
+          if (lessonId) growth.noteLine(lessonId, line);
+          this.emit({ type: 'line', id: req.id, line });
+        }
         this.emit({ type: 'end', id: req.id, cached: true });
+        if (lessonId) this.lessonLines = { lines, cached: true };
         dropReqWarm();
         this.logUsage({ ...log, cached: true, ms: Date.now() - t0 });
         this.current = null;
@@ -197,7 +241,9 @@ class Brain {
         pending = nl >= 0 ? pending.slice(nl + 1) : '';
         if (!line || line.startsWith('```')) continue;
         lines.push(line);
+        if (takeRecipeLine(line)) continue;
         if (!req.cancelled && takeMemoryLine(line, false)) continue;
+        if (lessonId) growth.noteLine(lessonId, line);
         scriptLines++;
         if (firstLineMs === null) firstLineMs = Date.now() - t0;
         if (!req.cancelled) this.emit({ type: 'line', id: req.id, line });
@@ -223,6 +269,7 @@ class Brain {
     } else {
       this.emit({ type: 'end', id: req.id, cached: false });
       if (scriptLines >= 3) this.saveCache(cacheFile, lines, version);
+      if (lessonId) this.lessonLines = { lines, cached: false };
     }
     this.logUsage({
       ...log,
@@ -243,6 +290,25 @@ class Brain {
       costUsd: res.costUsd,
     });
     if (this.current === req) this.current = null;
+  }
+
+  // After a lesson the user watched to the end: one small Haiku call turns its script into a
+  // reusable move (brain/growth.js). Not for cache replays (that lesson was learned from before).
+  // Returns the recipe block text, or null.
+  async learnMove(taken = []) {
+    const got = this.lessonLines;
+    this.lessonLines = null;
+    if (!got || got.cached || got.lines.length < 8) return null;
+    const t0 = Date.now();
+    let text = '';
+    const run = runClaude({ system: MOVE_PROMPT, user: buildMoveMessage({ lines: got.lines, taken }), tier: 'fast', cwd: this.workDir, onText: (t) => { text += t; } });
+    const res = await run.done;
+    this.logUsage({ at: new Date().toISOString(), kind: 'move', tier: 'fast', cached: false, ok: res.ok, model: res.model, ms: Date.now() - t0,
+      usage: res.usage && { input: res.usage.input_tokens, cacheRead: res.usage.cache_read_input_tokens, output: res.usage.output_tokens }, costUsd: res.costUsd });
+    if (!res.ok) return null;
+    // The last `recipe … end` block in the reply (Haiku sometimes thinks out loud first).
+    const blocks = text.replace(/```\w*/g, '').match(/^recipe\s+[a-z_]+[^\n]*\n[\s\S]*?^end\s*$/gim) || [];
+    return blocks.length ? blocks[blocks.length - 1].trim() : null;
   }
 
   saveCache(file, lines, version = PROMPT_VERSION) {

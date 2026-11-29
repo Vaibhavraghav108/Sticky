@@ -468,7 +468,7 @@ class Memory {
       const dom = this._dom(p.domain);
       Object.assign(dom, { level: p.level, score: CENTRE[LEVELS.indexOf(p.level)], explicit: p.level, focus: clean(p.focus, 40) || dom.focus || '', seen: this.now() });
     }
-    this.s.profile.about = clean(about, 80);
+    if (typeof about === 'string') this.s.profile.about = clean(about, 80); // no field = keep the saved one
     this.s.onboarded = true;
     return this._finish({ all: before }, ['set up your profile']);
   }

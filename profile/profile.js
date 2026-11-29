@@ -57,7 +57,16 @@
 
   // ---------- onboarding ----------
   function renderOnboarding() {
-    if (!ob) ob = { picks: [], about: '' }; // picks: { key, domain, label, level, focus, custom }
+    // picks: { key, domain, label, level, focus, custom, was }. Re-opening ("About me…") starts
+    // from what is saved, so pressing Done without retyping keeps the about-me and the levels
+    // (issue I-11: it used to start empty and Done wiped the saved about-me).
+    if (!ob) ob = {
+      about: snap.about || '',
+      picks: (snap.domains || []).filter((d) => d.id !== 'general').map((d) => {
+        const level = d.explicit || d.level, focus = d.focus || '';
+        return { domain: d.id, label: d.label, level, focus, was: { level, focus } };
+      }),
+    };
     mode = 'onboarding';
     app.replaceChildren();
     stick = makeStick();
@@ -135,7 +144,9 @@
       anim('cheer');
       await new Promise((r) => setTimeout(r, 450));
       await window.profile.onboard({
-        picks: ob.picks.map((p) => ({ domain: p.domain, level: p.level, focus: (p.focus || '').trim().slice(0, 40) })),
+        // Only new or changed picks: an untouched one keeps the score it has learned since.
+        picks: ob.picks.filter((p) => !p.was || p.was.level !== p.level || p.was.focus.trim() !== (p.focus || '').trim())
+          .map((p) => ({ domain: p.domain, level: p.level, focus: (p.focus || '').trim().slice(0, 40) })),
         about: ob.about.trim().slice(0, 80),
       });
     });

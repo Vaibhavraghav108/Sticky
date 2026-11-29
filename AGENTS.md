@@ -63,6 +63,13 @@ app is the brain over a localhost WebSocket with a pairing code. Not yet tried b
 Branch `pdf-reader-prototype` (merged into `main`
 2026-11-29) adds the PDF reader (§3.8p), reader chat (§3.8q) and user memory (§3.8r); after
 the merge the prompts are **v19** / r4 / c4 (main's v18 rules + level-based audience wording).
+Session 9 (branch `idle-and-growth`, on top of the uncommitted Esc change from
+`esc-stops-lesson`): **Esc stops a lesson** (global key only while one plays), **idle life**
+(§3.8s: small acts, naps, wakes when the mouse comes near, morning coffee / night yawns,
+Lively/Calm/Still setting) and **growth** (§3.8t, Hermes-style: a lesson journal, "moves"
+learned from lessons watched to the end and offered again, shorter lessons for users who stop
+long ones, "asked before" → explained another way, Go deeper twice → deeper in that field).
+Prompt **v20**. Checked with unit tests, real Haiku calls and frame captures; not by hand yet.
 
 **Git:** https://github.com/Vaibhavraghav108/Sticky. `main` = sessions 2–5 + the Mac PRs
 (#1–#7). Sessions 4 and 5 were merged into `main` on 2026-11-28 through
@@ -140,6 +147,13 @@ code in the engine). Growth from now on should be **data**, plus a small escape 
    whether arrows across the text are OK (they fade back after 2.6 s), Opus vs Haiku for
    page lessons. Page lessons could also use the pre-warm (not wired yet).
 
+10. **Session 9, owner to try:** Esc during a lesson (with Brave focused: XWayland may not
+   see the key, see the test log), leave the stickman alone for 20 s / 1 min / 5 min, the
+   "When I'm not busy" setting (Settings panel), a few real lessons to see "📘 Learned a new move" chips and a later lesson
+   reusing one. Open questions: is the extra ~$0.0005 move call per watched lesson OK (it could
+   run only every few lessons), and Haiku sometimes plans for ~8 s when YOUR RECIPES is offered
+   (issues.md I-15).
+
 **Testing tips (learned this session):** frame captures need the **screen awake**; with
 GNOME's idle blank screen the window gets ~1 fps and lessons run ~10x slow motion
 (§3.8h). Test runs open a real overlay; the owner's mouse over it can drag the stickman.
@@ -185,6 +199,9 @@ commands (flagged an unchecked `rm -rf`). Asks for commits/pushes explicitly.
 | Eyes follow the mouse (Ubuntu, Wayland) | Eyes didn't follow, it didn't turn left when the mouse went left | Cause: GNOME Wayland hides the mouse from apps (even XWayland) except over their own window; GNOME 50 blocks `Shell.Eval`. A GNOME Shell extension (D-Bus) and stronger eyes/turning/head tilt were built, then **all removed at the owner's request** (session 5). Eye-follow is back to the session 4 behaviour; don't re-add these unasked |
 | Colour pictures (Fluent Emoji, session 6) | "I didn't find them good, you can remove them" | Off by default (line icons, exactly as before session 6); kept as "Colour pictures (beta)" in Settings / the menu (`pictures` in settings.json). The vague-kind fix (`kind=cell label="camera…"` → camera) now works for line icons too (§3.8n) |
 | (request) "Better UI and settings, low latency and cost" | Settings only in the right-click menu | Settings panel (§3.8n) and pre-warmed Claude; usage/cost shown in the panel |
+| (request) "It should not stay idle; do some cute animation" + time of day | | Idle life (§3.8s): stretch, look around, idea, yawn; sit and kick, read, doodle a heart, juggle, butterfly, morning coffee; nap with Zzz (sooner at night); wakes when the mouse comes near. Setting Lively/Calm/Still. Frame captures of every act (`SHOT_IDLE=1`) |
+| (request) "It should keep growing with the user, like Hermes" | | Growth (§3.8t): journal, learned moves, pace, asked-before, prefers-deep, chips with Undo. Tests + live Haiku runs + an app capture |
+| (request) "Show a way to stop the lesson" | No stop key while it explains (only clicking the stickman or the menu's Stop) | **Esc stops the lesson.** `Runner.onPlaying` tells main.js when a lesson starts/ends; main holds `Escape` as a global shortcut ONLY while one plays (released right after, so Esc stays the other apps' key). Verified with a frame capture (XTEST Esc 10 s into the DNS demo: the lesson stops, the stickman goes home). Not verified: Esc pressed by hand while a native Wayland app (e.g. Brave) has focus, since XWayland key grabs may not see it |
 
 To debug a user's bad run: the script is in `<userData>/cache/<newest>.json`; replay it
 with `SHOT_SCRIPT=<file with the lines> npm run shot` (no Claude call) and look at the frames.
@@ -1172,6 +1189,75 @@ the stream ends long before playback does and a later doubt must cancel it.
   count as Skip (it opens again next launch); the model sometimes names a topic after its domain
   ("cooking" under cooking); Haiku misses `struggled` terms more often than Sonnet.
 
+### 3.8s Idle life (session 9, 2026-11-29)
+Owner: "our stickman should not stay idle, it should do some cute animation" + "a sleepy yawn late
+at night, a coffee cup in the morning". All local, 0 tokens. `renderer/idle.js` (`Idle`, made in
+app.js; `window.idle` in DevTools).
+- **Tiers by how long it's been left alone** (Lively; Calm is about 2x slower, Still = none):
+  20 s small acts (stretch, lookAround, idea = scratch → think → aha + sparkle, yawn), 60 s medium
+  acts too (sit and kick its legs, read a tiny book, doodle a heart/star in the air with a finger,
+  juggle three balls, a butterfly flies by and it follows a few steps, coffee), 300 s (150 s from
+  22:00 to 5:00) it yawns, sits and falls asleep (head droops, "z Z z"). Rest 10–22 s between acts.
+  Morning (5–11): the first medium act of the day is coffee (sips with eyes closed, steam). Night:
+  yawns are 4x as likely.
+- **Wakes** when the mouse comes within ~150 px of its head (`near()`; cursor from main.js, or
+  hovering it): surprised hop, then a wave. Asleep it doesn't turn to watch the mouse.
+- **Never in the way:** `canAct()` = no lesson, ask box, settings, drag/press, memory chip, bubble.
+  Anything else needing it calls `interrupt()`: a token bump stops the act at its next await
+  (`step()`), props `idle-*` and effects with `idle` are removed at once, pose back to stand. It
+  stays at its home corner (the butterfly walk goes back home).
+- **Engine additions (additive):** poses stretch, yawn, read (sitting), sip, juggle; moods sleepy,
+  sleep, yawn; Stickman flags `kick`, `doze`, `calm`. `calm` poses and `lowFps` effects (Zzz) keep
+  the stage at the ~20 fps idle rate (a 5-minute nap doesn't run at 60 fps).
+- **Setting** `idle` (lively | calm | still) in settings.json, the Settings panel ("When I'm not busy").
+  Not in the right-click menu: since the desktop-controls redesign all settings live in the panel. Frame captures default to still (no surprise acts in other tests).
+- **Dev:** `SHOT_IDLE=1 npm run shot` plays every act, sleeps, then a fake cursor wakes it;
+  `SHOT_HOUR=8` pretends it's 8 am; `SHOT_IDLE_MODE=lively` lets the timer run in captures.
+
+### 3.8t Growth: the stickman grows with the user (session 9, 2026-11-29)
+Owner: "whoever is using it, it should keep growing with the user, like Hermes". Hermes' pattern:
+a user model + skills learned from experience and reused + learning from outcomes. Ours:
+memory (§3.8r) is the user model; **moves** (recipes, §3.8l format) are the skills; how each lesson
+ended is the outcome. `brain/growth.js` (`Growth`, `<userData>/growth.json`, local only).
+- **Journal:** per lesson the question (≤80 chars), domain (from `meta`), finished/stopped and how
+  far (`played`), Go deeper or not, moves used. ≤200, facts only, never lesson text.
+- **Outcome:** the renderer reports it when a Claude lesson leaves the stage
+  (`runner.lastOutcome`: stopped, steps played, lines received; IPC `lesson-outcome`, matched by
+  request id). played ≥ 0.85 or not stopped = watched. Stopped before 60%: memory's
+  "lessonDone" (understood) is no longer counted for it (it used to be, even after Esc).
+- **Moves (skills):** after a lesson watched to the end, ONE small separate Haiku call
+  (`Brain.learnMove`, `MOVE_PROMPT` m1) reads the finished script and writes one reusable move
+  (`recipe NAME params` / `| desc` / 3–8 key=value lines with {params} / `end`) or `none`.
+  `parseBlock` gates it: name not an action/built-in/`example_move`, 2–12 lines, every line
+  key=value, no title/clear/zoom/say/think/meta/learn; same lines under another name = not new.
+  Kept moves are offered in later lessons whose words (or field) match: `YOUR RECIPES` lines in
+  the user message (max 3) + their text sent to the renderer (`{type:'recipes'}` →
+  `runner.addRecipes`; built-in names are never replaced). `tidy()` at start-up drops moves used
+  once and untouched for 60 days, merges duplicates, max 40.
+  - **Why a separate call:** asking for the move inside the lesson (first, or "after the last
+    line") made Haiku plan: first line ~2 s → 11–18 s, 3–6x output tokens. Measured. Haiku also
+    copied the prompt's example move, so the prompt describes the shape in words only. The move
+    call: ~3 s after the lesson (while it walks home), $0.0004–0.0006 usually (once ~$0.001 when it
+    deliberated), counted in usage cost but not as a lesson.
+- **Asked before:** a question ≥70% similar (shorter one inside the longer) within 60 days →
+  `ASKED BEFORE: "…" N days ago` (prompt: another everyday comparison, one extra line on the key
+  step) + chip "🔁 You asked this before". Not for Go deeper.
+- **Pace:** stopped early (<60%) in 2 of the last 4 lessons → lessons get shorter: the user
+  message says `DEPTH: short` and its last line "Keep it SHORT: at most 24 lines, 2 or 3 scenes"
+  (a separate PACE line was ignored by Haiku: 32–35 lines; with this 18–25). 3 watched in a row → back.
+- **Prefers deep:** Go deeper twice in a field in the last 10 lessons → `PREFERS: deep` there.
+- **Chips:** 📘 learned a move, 🐢 shorter, 🐇 back to full, 🔍 deeper in a field, 🔁 asked before
+  (no Undo). Same chips as memory; ids `g-…` go to `growth.undo()` (an undone pace/deep sticks).
+- **Prompt v20:** DEPTH short, HISTORY WITH THIS USER rules, YOUR RECIPES; no in-lesson move rule.
+- **Measured** (Haiku, simple, four live runs of A bank queue → B kitchen orders → C bank queue
+  again → [2 simulated early stops] → D rainbow): lessons $0.0006–0.0018, first line ~2 s (B with
+  YOUR RECIPES offered: 2.1 / 7.3 / 8.4 s in three runs, I-15); moves learned: serve_in_turn,
+  pass_along_chain, split_and_send_parts; C reused serve_in_turn once; asked-before and short pace
+  fired as designed. App capture (`SHOT_GROWTH=<file> SHOT_ASK=…`): chip, 24-line 3-scene lesson.
+- **Not done:** page mode and the reader don't use growth (overlay lessons only); no panel listing
+  the learned moves yet (the memory panel could show them); recipes learned on one machine stay there.
+- Tests: `node brain/growth.test.mjs` (12).
+
 ### 3.8 Codex (not used now, kept for later)
 Measured with codex-cli 0.169.0: default `codex exec --json` → 16,449 input tokens and ~7 s,
 with **no partial streaming** (the whole message arrives at the end). With
@@ -1215,6 +1301,7 @@ brain/
                     claude binary; startClaude() = pre-warmed process (§3.8n)
   prompt.js         SYSTEM_PROMPT (static), PROMPT_VERSION (bump on change), user message
 renderer/
+  idle.js           idle life: small acts, naps, wake on mouse (§3.8s)
   index.html        canvas + CSP + local font
   settings.js/.css  Settings panel (HTML over the canvas, like the ask box; §3.8n)
   app.js            creates Stage, main stickman "me", Runner; mouse: click = ask box /
@@ -1246,6 +1333,7 @@ renderer/
                     bubble spot
     recipes.js      recipes: parse data/recipes.txt, expand one recipe line (§3.8l)
 data/recipes.txt    the recipe library (data; also read by brain/prompt.js)
+brain/growth.js     journal, learned moves, pace/asked-before/deeper (§3.8t)
 brain/page.js       PageBrain: page-mode requests from the browser extension (§3.8o)
 brain/pageprompt.js page-mode prompt part + user message (numbered page blocks)
 brain/pagebridge.js localhost WebSocket server for the extension (pairing code)
@@ -1552,6 +1640,12 @@ node tools/test-mac-selection.js all   # macOS e2e: selected/copied text in Text
                                        # Chrome, VS Code (real hover + click; quit your instance first)
 STICKY_DEBUG=1 npm start               # prints a [sel] trace of how the ask box picked its text
 SHOT_SETTINGS=1 npm run shot           # opens the settings panel (frame captures)
+SHOT_IDLE=1 [SHOT_HOUR=8] npm run shot # every idle act, nap, fake cursor wakes it (§3.8s)
+SHOT_GROWTH=<growth.json> SHOT_ASK=… npm run shot   # a lesson with that growth file (§3.8t)
+node brain/growth.test.mjs             # growth unit tests
+# If Electron/Chromium won't start ("No usable sandbox", Ubuntu AppArmor userns rule; seen when
+# run from an agent's shell), add --no-sandbox for TEST runs only:
+#   ELECTRON_OZONE_PLATFORM_HINT=x11 node_modules/.bin/electron . --ozone-platform=x11 --shot --no-sandbox
 node tools/build-extension.js          # page mode: copy the engine etc. into extension/shared (§3.8o)
 node tools/test-page-mode.js           # page mode harness: headless Chromium + the real extension on
                                        # tools/fixtures/sample-blog.html, built-in script, frames in
@@ -1603,6 +1697,10 @@ node tools/test-page-mode.js           # page mode harness: headless Chromium + 
 ---
 
 ## 8. History (newest first)
+- **2026-11-29 (session 9):** Page mode setup steps for snap Brave given. Esc stops a lesson.
+  Idle life (§3.8s) and growth (§3.8t). Growth went through four designs in live tests (in-lesson
+  move "may" → never used; "every lesson" → Haiku planned 11–18 s and copied the example; after
+  the last line → same; separate small call after a watched lesson → kept). Branch `idle-and-growth`.
 - **2026-11-29:** Merged `main` (sessions 6–8: pictures, settings, pre-warm, page mode) into
   `pdf-reader-prototype` (reader, reader chat, user memory), then the branch into `main` (PR #6).
   Both sides had a "v18" prompt and §3.8m–o; the branch's sections are now §3.8p–r and the

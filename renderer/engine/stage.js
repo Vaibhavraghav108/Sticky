@@ -228,10 +228,12 @@ export class Stage {
   // Something is animating (lesson, tween, walking, bubble, poof, dragging)?
   busy() {
     if (this.camMoving()) return true;
-    if (this.clock.tweens.size || this.effects.length || this.bubbles.size || this.backdrop.alpha > 0) return true;
+    // lowFps effects (a sleeping "Zzz") are slow enough for the idle frame rate.
+    if (this.clock.tweens.size || this.effects.some((e) => !e.lowFps) || this.bubbles.size || this.backdrop.alpha > 0) return true;
     for (const p of this.props.values()) if (p.alive) return true;
     // Standing or hovering at home is "idle" (a hovering bob at ~20 fps looks fine).
-    for (const a of this.actors.values()) if (a.moving || a.squash || a.talking || (a.pose !== 'stand' && a.pose !== 'float') || Math.abs(a.facingVis - a.facing) > 0.01) return true;
+    // calm: a slow idle pose (sitting, reading, dozing) also looks fine at ~20 fps.
+    for (const a of this.actors.values()) if (a.moving || a.squash || a.talking || (a.pose !== 'stand' && a.pose !== 'float' && !a.calm) || Math.abs(a.facingVis - a.facing) > 0.01) return true;
     return false;
   }
 
