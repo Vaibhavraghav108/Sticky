@@ -510,15 +510,20 @@ ipcMain.on('lesson-outcome', (e, o) => {
   if (o.stopped && played < 0.6) pendingDone.overlay = null;
   console.log('[growth]', JSON.stringify({ stopped: !!o.stopped, played: Math.round(played * 100) / 100, changes: changes.map((c) => c.text) }));
   pushMemoryChanges(changes, 'overlay');
-  // Watched to the end: learn one reusable move from it (one small Haiku call, ~$0.0002).
+  // Watched to the end: its script waits in a batch; every 3 watched lessons, ONE small Haiku
+  // call learns one reusable move from them (was one call per lesson: about doubled the cost).
   const lesson = growth.lastFinished;
-  if (lesson?.watched && !brain.current) {
-    brain.learnMove(growth.takenNames()).then((block) => {
-      const learned = block ? growth.learn(block, lesson) : [];
-      console.log('[growth] move:', block ? block.split('\n')[0] : 'none', learned.length ? '(kept)' : '');
+  const script = brain.lessonLines;
+  brain.lessonLines = null;
+  if (lesson?.watched && script && !script.cached) growth.queueForMove({ lines: script.lines, q: lesson.q, domain: lesson.domain });
+  if (growth.batchReady() && !brain.current) {
+    const batch = growth.takeBatch();
+    brain.learnMove(batch, growth.takenNames()).then((reply) => {
+      const learned = growth.learnFromBatch(reply, batch);
+      console.log('[growth] move from', batch.length, 'lessons:', reply ? reply.split('\n').find((l) => /^recipe/.test(l)) : 'none', learned.length ? '(kept)' : '');
       pushMemoryChanges(learned, 'overlay');
     }).catch((err) => console.warn('[growth] learnMove failed:', err?.message || err));
-  } else brain.lessonLines = null;
+  }
 });
 // Esc stops a lesson (owner: "there is no stop button while it explains"). The overlay is
 // click-through and rarely has keyboard focus, so Esc is a global shortcut, but ONLY while a

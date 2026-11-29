@@ -23,7 +23,9 @@ const path = require('path');
 
 const MAX_LESSONS = 200;
 const MAX_RECIPES = 40;
-const MAX_OFFER = 3;      // recipes offered per lesson
+const MAX_OFFER = 2;      // recipes offered per lesson (fewer = less for Haiku to weigh, I-15)
+const BATCH = 3;          // watched lessons per move call: one small call learns from 3 lessons
+const BATCH_LINES = 60;   // script lines per lesson sent to that call
 const MAX_LOG = 50;
 const DAY = 86400000;
 const WATCHED = 0.85;     // played this much of a lesson = watched to the end
@@ -68,6 +70,8 @@ function parseBlock(text) {
   // Every line must be key=value after its action (`walk {person} to {desk}` would not play).
   const TOK = /("(?:[^"\\]|\\.)*"|\S)+/g;
   if (body.some((l) => (l.replace(/^\+?\s*(\[[^\]]*\]\s*)?/, '').match(TOK) || []).slice(1).some((t) => !t.includes('=')))) return null;
+  // A move must be general: at least one {param} in its lines (else it's one lesson replayed).
+  if (!body.some((l) => /\{[a-z_]+[^}]*\}/i.test(l))) return null;
   const params = (m[2] || '').trim();
   const desc = clip(descLine ? descLine.slice(1) : '', 90);
   return { name, params, desc, lines: body, text: [`recipe ${name}${params ? ` ${params}` : ''}`, `| ${desc}`, ...body].join('\n') };
@@ -84,6 +88,8 @@ class Growth {
     } catch {}
     this.open = new Map(); // lessonId → { pending: [recipe], used: Set } while a lesson plays
     this.seq = 0;
+    // Watched lessons waiting for the move call (memory only: lesson text is never saved).
+    this.batch = []; // [{ lines, q, domain }]
   }
 
   // --- before a lesson -----------------------------------------------------------------------
@@ -109,11 +115,17 @@ class Growth {
     const pace = this.s.prefs.pace === 'short' && !this.s.overrides.pace && !deeper ? 'short' : null;
     if (this.s.prefs.deep[domain] && !this.s.overrides.deep[domain] && !deeper) lines.push(`PREFERS: deep (this user often asks to go deeper in ${domain}: show the inner parts)`);
 
-    // Learned recipes that match this lesson's words (or its field).
+    // Learned recipes that CLEARLY match this lesson: 2+ shared words, or a word of the move's own
+    // name ("queue" for queue_served). The field alone never counts. A weak offer made Haiku stop
+    // and weigh it: first line ~2 s → 7-8 s (I-15).
     const qw = new Set(words(`${q} ${String(text).slice(0, 2000)}`));
     const offer = Object.entries(this.s.recipes)
-      .map(([name, r]) => ({ name, r, hit: r.words.filter((w) => qw.has(w)).length + (r.domain === domain && domain !== 'general' ? 1 : 0) }))
-      .filter((o) => o.hit > 0)
+      .map(([name, r]) => {
+        const shared = r.words.filter((w) => qw.has(w));
+        const named = words(name.replace(/_/g, ' ')).some((w) => qw.has(w));
+        return { name, r, strong: shared.length >= 2 || named, hit: shared.length + (named ? 1 : 0) + (r.domain === domain && domain !== 'general' ? 0.5 : 0) };
+      })
+      .filter((o) => o.strong)
       .sort((a, b) => b.hit - a.hit || b.r.uses - a.r.uses)
       .slice(0, MAX_OFFER);
     if (offer.length) {
@@ -217,6 +229,32 @@ class Growth {
     if (!lesson?.watched) return [];
     const r = parseBlock(block);
     return r ? this.keep(r, lesson) : [];
+  }
+
+  // Batching: instead of one move call after every watched lesson (~$0.0005 each, as much as a
+  // whole lesson with the prompt cache warm), scripts wait here and one call reads 3 of them.
+  queueForMove({ lines, q = '', domain = 'general' } = {}) {
+    if (!Array.isArray(lines) || lines.length < 8) return false;
+    const clean = lines.filter((l) => !/^\+?\s*(meta|learn)\b/.test(l)).slice(0, BATCH_LINES);
+    this.batch.push({ lines: clean, q, domain });
+    this.batch = this.batch.slice(-BATCH);
+    return true;
+  }
+  batchReady() { return this.batch.length >= BATCH; }
+  takeBatch() { const b = this.batch; this.batch = []; return b; }
+
+  // The reply of the batched move call: optional `from N` (which script, 1-based), then the move.
+  learnFromBatch(reply, batch) {
+    if (!reply || !Array.isArray(batch) || !batch.length) return [];
+    const m = String(reply).match(/^\s*from\s+(\d+)/im);
+    const r = parseBlock(String(reply).replace(/^\s*from\s+\d+\s*$/im, ''));
+    if (!r) return [];
+    let lesson = batch[(m ? Number(m[1]) : 0) - 1];
+    if (!lesson) { // no or a bad `from`: the lesson sharing most words with the move
+      const rw = new Set(words(`${r.name.replace(/_/g, ' ')} ${r.desc}`));
+      lesson = batch.map((b) => ({ b, n: words(b.q).filter((w) => rw.has(w)).length })).sort((a, b) => b.n - a.n)[0].b;
+    }
+    return this.keep(r, lesson);
   }
 
   takenNames() { return Object.keys(this.s.recipes); }
