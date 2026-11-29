@@ -32,7 +32,13 @@ let pageMode = null; // browser extension link (§3.8o): { token, brain, ready }
 // --- Settings (stored in the per-user app data folder) ------------------------
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
 // pictures: colour cartoon pictures (beta, off by default: the owner preferred line icons).
-let settings = { tier: 'fast', depth: 'simple', speed: 1, pictures: false, idle: 'lively' };
+// Fun extras (session 10, all local, 0 tokens; renderer/friends.js, tricks.js, scenery.js…):
+// color = ours, friends 0-5, duos, mouse = plays with the cursor, tricks, scenery, sounds (off),
+// music = dances to music (off), climb = climbs windows (macOS only).
+let settings = { tier: 'fast', depth: 'simple', speed: 1, pictures: false, idle: 'lively',
+  color: '#1f2328', friends: 0, duos: true, mouse: true, tricks: true, scenery: true, sounds: false, music: false, climb: true };
+let updateWindowWatch = null; // macOS window climbing (set up by startWindowWatch)
+const FUN_KEYS = ['color', 'friends', 'duos', 'mouse', 'tricks', 'scenery', 'sounds', 'music', 'climb'];
 const SPEEDS = [0.6, 1, 1.3];
 // Allowed values for each setting (the settings panel sends key + value).
 const SETTING_OK = {
@@ -41,6 +47,11 @@ const SETTING_OK = {
   speed: (v) => SPEEDS.includes(v),
   pictures: (v) => typeof v === 'boolean',
   idle: (v) => ['lively', 'calm', 'still'].includes(v), // idle life (renderer/idle.js)
+  color: (v) => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v),
+  friends: (v) => Number.isInteger(v) && v >= 0 && v <= 5,
+  duos: (v) => typeof v === 'boolean', mouse: (v) => typeof v === 'boolean', tricks: (v) => typeof v === 'boolean',
+  scenery: (v) => typeof v === 'boolean', sounds: (v) => typeof v === 'boolean', music: (v) => typeof v === 'boolean',
+  climb: (v) => typeof v === 'boolean',
 };
 function setSetting(key, value) {
   if (!SETTING_OK[key]?.(value)) return false;
@@ -50,6 +61,7 @@ function setSetting(key, value) {
   if (key === 'speed') win?.webContents.send('command', `speed:${value}`);
   if (key === 'pictures') win?.webContents.send('command', `pictures:${value ? 'on' : 'off'}`);
   if (key === 'idle') win?.webContents.send('command', `idle:${value}`);
+  if (key === 'climb') updateWindowWatch?.();
   if (key === 'tier') brain?.dropWarm(); // a pre-started process is for one model
   win?.webContents.send('settings-changed', settings);
   return true;
@@ -134,7 +146,7 @@ function createWindow() {
   setHitRects([]);
   if (!IS_LINUX) win.setIgnoreMouseEvents(true, { forward: true });
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'), {
-    query: { shot: SHOT_MODE ? '1' : '0', ...(process.env.STICKY_DEBUG ? { debug: '1' } : {}), speed: String(settings.speed), pictures: settings.pictures || process.env.SHOT_PICTURES ? '1' : '0', idle: SHOT_MODE ? (process.env.SHOT_IDLE_MODE || 'still') : (settings.idle || 'lively'), ...(process.env.SHOT_IDLE ? { idleshow: '1' } : {}), ...(process.env.SHOT_MOVES ? { moves: process.env.SHOT_MOVES } : {}), ...(process.env.SHOT_HOUR ? { hour: process.env.SHOT_HOUR } : {}), ...(process.env.SHOT_SETTINGS ? { settings: '1' } : {}), ...(process.env.SHOT_LESSONS ? { lessons: '1' } : {}), recipes: readRecipes(), ...(process.env.SHOT_EXPLAIN ? { explain: '1' } : {}), ...(process.env.SHOT_DEMO ? { demo: process.env.SHOT_DEMO } : {}), ...(process.env.SHOT_DRAG ? { drag: process.env.SHOT_DRAG } : {}), ...(process.env.SHOT_EYES ? { eyes: '1' } : {}), ...(process.env.SHOT_ASK ? { ask: process.env.SHOT_ASK } : {}), ...(process.env.SHOT_SCRIPT ? { script: fs.readFileSync(process.env.SHOT_SCRIPT, 'utf8') } : {}) },
+    query: { shot: SHOT_MODE ? '1' : '0', ...(process.env.STICKY_DEBUG ? { debug: '1' } : {}), speed: String(settings.speed), pictures: settings.pictures || process.env.SHOT_PICTURES ? '1' : '0', idle: SHOT_MODE ? (process.env.SHOT_IDLE_MODE || 'still') : (settings.idle || 'lively'), ...(process.env.SHOT_IDLE ? { idleshow: '1' } : {}), fun: JSON.stringify(Object.fromEntries(FUN_KEYS.map((k) => [k, process.env.SHOT_FUN && k in JSON.parse(process.env.SHOT_FUN) ? JSON.parse(process.env.SHOT_FUN)[k] : settings[k]]))), ...(process.env.SHOT_MOVES ? { moves: process.env.SHOT_MOVES } : {}), ...(process.env.SHOT_HOUR ? { hour: process.env.SHOT_HOUR } : {}), ...(process.env.SHOT_SETTINGS ? { settings: '1' } : {}), ...(process.env.SHOT_LESSONS ? { lessons: '1' } : {}), recipes: readRecipes(), ...(process.env.SHOT_EXPLAIN ? { explain: '1' } : {}), ...(process.env.SHOT_DEMO ? { demo: process.env.SHOT_DEMO } : {}), ...(process.env.SHOT_DRAG ? { drag: process.env.SHOT_DRAG } : {}), ...(process.env.SHOT_EYES ? { eyes: '1' } : {}), ...(process.env.SHOT_ASK ? { ask: process.env.SHOT_ASK } : {}), ...(process.env.SHOT_SCRIPT ? { script: fs.readFileSync(process.env.SHOT_SCRIPT, 'utf8') } : {}) },
   });
   win.once('ready-to-show', () => win.showInactive());
   startCursorWatch();

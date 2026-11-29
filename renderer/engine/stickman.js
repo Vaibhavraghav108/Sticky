@@ -8,6 +8,7 @@
 import { INK, HALO, drawText, wrap } from './sketch.js';
 import { clamp } from './clock.js';
 import { drawMoveProp as drawPropOf, FAR_PROPS, PROP_REACH } from './moveprops.js';
+import { Ragdoll } from './ragdoll.js';
 
 export const SIZE = 1.3; // overall stickman size
 const BONE = Object.fromEntries(Object.entries({ spine: 30, neck: 5, head: 10.5, upper: 16, fore: 15, thigh: 19, shin: 19 }).map(([k, v]) => [k, v * SIZE]));
@@ -136,6 +137,38 @@ export class Stickman {
     this.actRotEase = false; // after a flip: ease the left-over body rotation back to 0
     this.actDx = 0; this.actAir = 0;
     this.tumble = false; // thrown and spinning in the air (renderer/throw.js): rotate around the hip
+    this.ragdoll = null; // dragged or thrown: real physics (renderer/engine/ragdoll.js)
+  }
+
+  // Dragged or thrown: from now on the joints are physics points (every limb flops).
+  startRagdoll() {
+    if (this.ragdoll) return this.ragdoll;
+    this.stopMove();
+    this.tumble = false;
+    this.ragdoll = new Ragdoll(this.skeleton(), BONE.head);
+    return this.ragdoll;
+  }
+
+  // Back to joint angles, exactly as the ragdoll lies or hangs now (so a get-up move, or the
+  // springs, carry on from that pose). Grounded on its lowest point for a moment.
+  fromRagdoll() {
+    const rd = this.ragdoll;
+    if (!rd) return;
+    const P = rd.p, f = this.facing;
+    const ang = (a, b) => Math.atan2((b.x - a.x) * f, b.y - a.y); // our "from straight down" angle
+    const norm = (x) => Math.atan2(Math.sin(x), Math.cos(x));
+    const spine = ang(P.hip, P.neck);
+    const set = { lean: norm(Math.PI - spine), tilt: norm(spine - ang(P.neck, P.head)),
+      aS: ang(P.neck, P.eA), bS: ang(P.neck, P.eB), aH: ang(P.hip, P.kA), bH: ang(P.hip, P.kB) };
+    set.aE = norm(ang(P.eA, P.hA) - set.aS); set.bE = norm(ang(P.eB, P.hB) - set.bS);
+    set.aK = norm(ang(P.kA, P.fA) - set.aH); set.bK = norm(ang(P.kB, P.fB) - set.bH);
+    for (const k of KEYS) { this.cur[k] = set[k]; this.vel[k] = 0; }
+    this.x = P.hip.x;
+    this.y = Math.max(...Object.values(P).map((p) => p.y));
+    this.bodyRot = 0;
+    this.actDx = 0; this.actAir = 0;
+    this.actGround = 1;
+    this.ragdoll = null;
   }
 
   /**
@@ -225,6 +258,7 @@ export class Stickman {
 
   update(dt) {
     this.time += dt;
+    if (this.ragdoll) { this.ragdoll.step(dt); this.x = this.ragdoll.p.hip.x; }
     const t = this.time;
     const tgt = { ...POSES[this.pose] };
 
@@ -352,6 +386,7 @@ export class Stickman {
 
   // World positions of every joint.
   skeleton() {
+    if (this.ragdoll) return this.ragdoll.skeleton();
     const c = this.cur;
     const f = this.facingVis;
     const legA = BONE.thigh * Math.cos(c.aH) + BONE.shin * Math.cos(c.aH + c.aK);
@@ -497,7 +532,7 @@ export class Stickman {
 
     if (this.act?.obj) drawPropOf(ctx, this, sk, this.act.obj, (this.act.t / this.act.cyc) % 1);
     // The face turns with the head (upside down in a flip, sideways when lying down).
-    const headRot = this.act || this.actGround > 0 || this.tumble ? Math.atan2(sk.head[0] - sk.neckTop[0], sk.neckTop[1] - sk.head[1]) : 0;
+    const headRot = this.act || this.actGround > 0 || this.tumble || this.ragdoll ? Math.atan2(sk.head[0] - sk.neckTop[0], sk.neckTop[1] - sk.head[1]) : 0;
     if (headRot) { ctx.save(); ctx.translate(sk.head[0], sk.head[1]); ctx.rotate(headRot); ctx.translate(-sk.head[0], -sk.head[1]); }
     this.drawFace(ctx, sk.head);
     if (headRot) ctx.restore();

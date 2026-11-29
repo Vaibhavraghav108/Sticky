@@ -271,6 +271,25 @@ export class Idle {
     await this.step(this.runner.fadeRemove(p, 220), tok);
   }
 
+  // A friend (renderer/friends.js) wants ours for a two-player move. Runs fn(alive) like an act:
+  // only when ours is free, and anything that interrupts an act interrupts this too (alive()
+  // turns false, its move stops). Returns false if ours wasn't free.
+  async borrow(fn) {
+    if (this.acting || this.asleep || !this.canAct()) return false;
+    const tok = ++this.tok;
+    this.acting = 'friend';
+    try { await fn(() => tok === this.tok); } catch (e) { if (e !== ABORT) console.warn('friend duo failed:', e?.message || e); }
+    finally {
+      if (tok === this.tok) {
+        this.acting = null;
+        const cfg = MODES[this.mode];
+        if (cfg) this.nextAt = performance.now() + rand(...cfg.rest) * 1000;
+        this.goHome(tok).catch(() => {});
+      }
+    }
+    return true;
+  }
+
   // --- ready-made moves -----------------------------------------------------------------------
   // A small one (a gesture or a feeling) after ~20 s; later anything: dances, acrobatics, sport,
   // daily life, a bit of shadow boxing. Calm mode and late nights: no big acrobatics or dances.

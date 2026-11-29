@@ -125,7 +125,7 @@ if (animSrc) {
     S: consts.S, Cr: consts.Cr, G: consts.G, Boule: consts.Boule, Dos: consts.Dos, Ventre: consts.Ventre, Planche: consts.Planche,
     Deux(nom, distance, ditA, ditB, finA, finB, a, b, bruits) {
       const A = cles(a), B = cles(b);
-      const d = { n: tr(nom), d: Math.max(A.d, B.d), dist: distance, a: { s: A.s, c: A.c }, b: { s: B.s, c: B.c },
+      const d = { n: tr(nom), d: Math.max(A.d, B.d), dist: distance, a: { s: A.s, c: A.c, d: A.d }, b: { s: B.s, c: B.c, d: B.d },
         say: [tr(ditA), tr(ditB)], end: [tr(finA), tr(finB)],
         sounds: bruits ? bruits.split(' ').map((x) => { const [k, at] = x.split('@'); return [k, parseFloat(at)]; }) : [] };
       duos.push(d);
