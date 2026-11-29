@@ -53,9 +53,9 @@ Sessions 6, 7 and 8 (incl. page mode) were committed on `session-6-cartoon-pictu
 commits, owner's rule). Then `pdf-reader-prototype` (PDF reader, reader chat, user memory)
 was merged into `main` through PR #6 (fb3cbc7), and `session-8-page-mode-setup` (clearer
 pairing dialog: `showPairing` in main.js lists the steps to load the extension in
-Chrome/Brave with the folder path; this section) after it. Still to tidy: the page-mode
-worktree `.claude/worktrees/agent-ab8067297a845d1d5` (merged; remove with `git worktree
-remove` when the owner agrees) and the stale `RESUME.md` (owner to delete).
+Chrome/Brave with the folder path; this section) after it. The page-mode worktree was
+removed on 2026-11-29 (everything in it was already merged). Still to tidy: the stale
+`RESUME.md` (owner to delete).
 New work goes on a new branch; merge only when the owner says (dev rule 4). `myenv/`, `node_modules/`, `shots/` are
 git-ignored; `npm install` after cloning (no new npm deps in sessions 3–4).
 
