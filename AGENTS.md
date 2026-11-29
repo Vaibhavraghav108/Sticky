@@ -41,7 +41,8 @@ deps in session 3).
    **Reader chat** (branch `reader-chat`, stacked on #6, §3.8i): ask doubts in a chat panel while
    the page is explained; each doubt is a detour and the main lesson resumes. Frame captures only.
    **User memory** (branch `user-memory`, stacked on #6, §3.8j): per-domain level (new → expert),
-   onboarding, memory panel, visible "Memory updated" chips. Design done; build in progress.
+   onboarding, memory panel, visible "Memory updated" chips. Built; checked with live calls and frame
+   captures. Owner to try: first launch onboarding, the panel, Too simple/hard, Undo.
 1. **Owner to try session 2 on the real desktop** (`npm start`), and the Mac collaborator
    on macOS: Simple vs Deep, Best (Opus), drag-to-fly, landing, flying home. Nothing
    from session 2 has been used by a human yet; all checks were frame captures.
@@ -541,7 +542,7 @@ keeps on track with the main topic and doesn't wander away."
   "me" may talk from the PDF margin (where the main lesson left it) until a title brings it back; a
   main-lesson pointer arrow is cleared after a detour; `noteBottom` isn't rewound.
 
-### 3.8j User memory: explain at the user's level, per domain (DESIGN, 2026-11-29)
+### 3.8j User memory: explain at the user's level, per domain (BUILT, frame captures only, 2026-11-29)
 Owner: "not every audience is the same": a law student wants legal terms used and explained
 precisely, an engineer must not be talked down to, a 5th grader must not get PhD words. And one
 person is an expert in one field and new in another ("pro lawyer, new painter"). Design agreed in
@@ -652,6 +653,27 @@ right-click: "Last lesson was too simple / too hard". They apply to the last les
   as `brain.lastAudience` for the buttons.
 - `profile/*`: the onboarding/panel window (talks to main through `window.profile` in its preload).
 - `main.js`, `preload.js`, `reader/*`, `renderer/app.js`: wiring, menu, chips, buttons.
+
+**Status (2026-11-29).** Built as above. Prompts v13 / r2 / c2 (each system prompt +~400 tokens,
+cached). `lessonDone` is counted only when the next lesson starts or the reader closes, because
+the stream ends long before playback does and a later doubt must cancel it.
+- Measured live, same tort-law page: Haiku at `law: new` → "claimant (the one hurt)", "Duty: a
+  responsibility to be careful"; at `law: expert` → field terms, case names, no glosses. `meta
+  domain=law` written as line 1 every time. Chat doubt "I'm comfortable with duty of care … what is
+  remoteness?": Haiku `learn topic="tort law" level=comfortable`; Sonnet `topic="duty of care"`
+  comfortable + `term="remoteness" status=struggled`. The first prompt said learn lines are
+  "usually none" and Haiku wrote none; concrete triggers fixed it. Cost unchanged (Haiku ~$0.001).
+- Frame captures: reader chat chip ("DNS → comfortable" · Undo) on a real doubt; overlay chip
+  ("cooking → new" · Undo) by the running stickman on a real ask; feedback row after a lesson;
+  profile window both modes (`npx electron tools/shot-profile.js`).
+- Tests: `node brain/memory.test.mjs` (22), `node tools/test-memory-prompt.js`,
+  `node tools/test-memory-wiring.js`.
+- Dev: captures never touch the real memory (temp file, or `SHOT_MEMORY=<path>`); onboarding
+  opens in captures only with `SHOT_ONBOARD=1`.
+- Not yet: a human using it; the onboarding window over the overlay on Linux/Windows; menu
+  items and Undo clicks by hand. Known: closing onboarding with the window's close button doesn't
+  count as Skip (it opens again next launch); the model sometimes names a topic after its domain
+  ("cooking" under cooking); Haiku misses `struggled` terms more often than Sonnet.
 
 ### 3.8 Codex (not used now, kept for later)
 Measured with codex-cli 0.169.0: default `codex exec --json` → 16,449 input tokens and ~7 s,
