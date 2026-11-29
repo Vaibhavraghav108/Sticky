@@ -30,6 +30,11 @@ const MODES = {
 export const IDLE_MODES = Object.keys(MODES);
 
 const ABORT = Symbol('idle-abort');
+// Speed that fits a move's cycle (seconds) to a whole number of beats (1, 2, 4 or 8).
+export const beatSpeed = (cycle, beat) => {
+  const n = [1, 2, 4, 8].reduce((b, k) => (Math.abs(cycle / (k * beat) - 1) < Math.abs(cycle / (b * beat) - 1) ? k : b), 1);
+  return Math.max(0.6, Math.min(1.6, cycle / (n * beat)));
+};
 const rand = (a, b) => a + Math.random() * (b - a);
 const pick = (weighted) => {
   const total = weighted.reduce((s, [, w]) => s + w, 0);
@@ -181,6 +186,8 @@ export class Idle {
       return;
     }
     if (this.acting) return;
+    // Music is playing (setting `music`): it dances, in time (act_music).
+    if (this.music?.playing && !this.asleep) { this.run('music'); return; }
     const now = performance.now();
     const idleS = (now - this.lastPoke) / 1000;
     if (idleS < cfg.first || now < this.nextAt) return;
@@ -403,6 +410,22 @@ export class Idle {
     for (const [c] of clones) stage.actors.delete(c.id);
     sound('poof');
     me.squish(0.3);
+  }
+
+  // --- dancing to music (brain/music.js finds the beat) ---------------------------------------
+  // A dance's cycle is stretched to 1, 2, 4 or 8 beats, so the moves land on the beat.
+  async act_music(tok) {
+    const me = this.me;
+    await this.step(loadMoves(), tok);
+    me.face(me.x - 10);
+    me.setMood('happy', 60);
+    while (this.music?.playing) {
+      const m = pickMove({ dance: 1 }, { maxSeconds: 6 });
+      if (!m) break;
+      const speed = beatSpeed(m.d, this.music.beat);
+      await this.step(playMove(me, m, { speed, loops: Math.max(1, Math.round(8 / (m.d / speed))) }), tok);
+    }
+    me.setMood('happy', 2);
   }
 
   // --- scenery for when you're bored (renderer/scenery.js) ---------------------------------

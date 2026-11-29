@@ -80,6 +80,14 @@ function applyFun(s) {
 }
 applyFun({});
 overlay.onSettings?.((s) => applyFun(s));
+// Dances to music: the main process tells when music plays and its beat (brain/music.js).
+function onMusic(m) {
+  if (fun.music === false && !SHOT_MODE) m = { playing: false, beat: m?.beat || 0.5 };
+  idle.music = m;
+  friends.setMusic(m);
+  if (!m.playing && idle.acting === 'music') idle.interrupt();
+}
+overlay.onMusic?.(onMusic);
 // 30 fps outside lessons and drags (friends and idle moves look fine; half the CPU).
 // Playing with the mouse: a fast sweep knocks a stickman over, a hovering cursor gets sparred with.
 const cursorPlay = createCursorPlay({ stage, me, friends, idle, enabled: () => fun.mouse !== false,
@@ -730,7 +738,7 @@ overlay.onCommand(async (cmd) => {
 });
 
 // Dev: SHOT_SETTINGS=1 npm run shot → opens the settings panel (for frame captures).
-if (SHOT_MODE && params.get('settings')) setTimeout(() => settingsPanel.open(), 700);
+if (SHOT_MODE && params.get('settings')) setTimeout(async () => { await settingsPanel.open(); if (params.get('settings') === 'fun') document.querySelector('#settings details.fun')?.setAttribute('open', ''); }, 700); // SHOT_SETTINGS=1|fun
 // SHOT_LESSONS=1 opens "My lessons"; SHOT_LESSONS=play also presses the first ▶.
 if (SHOT_MODE && params.get('lessons')) setTimeout(async () => {
   await lessonsPanel.open();
@@ -771,6 +779,8 @@ if (SHOT_MODE && params.get('eyes')) {
 
 // Dev: SHOT_IDLE=1 npm run shot → plays every idle act, falls asleep, a fake cursor wakes it.
 if (SHOT_MODE && params.get('idleshow')) setTimeout(() => idle.showcase(), 800);
+// SHOT_MUSIC=1: pretend music plays at 120 bpm for 14 s.
+if (SHOT_MODE && params.get('music')) { setTimeout(() => onMusic({ playing: true, beat: 0.5 }), 1000); setTimeout(() => onMusic({ playing: false, beat: 0.5 }), 15000); }
 if (SHOT_MODE && params.get('tricks')) setTimeout(() => idle.showcase(params.get('tricks') === 'scenery' ? ['campfire', 'house', 'garden'] : ['giant', 'rainbow', 'split', 'shrink']), 800); // SHOT_TRICKS=1|scenery
 // SHOT_MOUSE=1: a fast fake mouse sweep through the stickman (knocked over), then the cursor
 // hovers close by (it spars with it).
@@ -834,7 +844,7 @@ if (SHOT_MODE && params.get('drag')) {
   }, 800);
 }
 
-if (SHOT_MODE && !params.has('explain') && !params.has('ask') && !params.has('script') && !params.has('drag') && !params.has('eyes') && !params.has('settings') && !params.has('lessons') && !params.has('idleshow') && !params.has('moves') && !params.has('mouse') && !params.has('tricks')) {
+if (SHOT_MODE && !params.has('explain') && !params.has('ask') && !params.has('script') && !params.has('drag') && !params.has('eyes') && !params.has('settings') && !params.has('lessons') && !params.has('idleshow') && !params.has('moves') && !params.has('mouse') && !params.has('tricks') && !params.has('music')) {
   setTimeout(async () => {
     if (runner.playing) return;
     if (params.get('demo')) return playDemo(params.get('demo'));
