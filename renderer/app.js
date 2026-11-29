@@ -50,6 +50,8 @@ function playDemo(name) {
 let queue = null;
 let activeId = null;
 overlay.onBrain((ev) => {
+  if (ev.type === 'memory') { showMemoryChip(ev.change); return; }
+  if (ev.type === 'memoryUndone') { markChipUndone(ev.id); return; }
   if (ev.type === 'start') {
     closeAsk();
     activeId = ev.id;
@@ -400,11 +402,107 @@ window.addEventListener('focus', () => { if (askOpen && !askReading) setTimeout(
 // The box is HTML on top of the canvas, so it must be part of the click region too.
 askEl.addEventListener('pointermove', () => { if (askOpen) resetAskIdle(); });
 stage.extraScreenRects = () => {
-  if (askClosing) return [askClosing.rect];
-  if (!askOpen) return [];
+  const rects = memChipRects(); // memory chips are clickable too
+  if (askClosing) return [askClosing.rect, ...rects];
+  if (!askOpen) return rects;
   const r = askEl.getBoundingClientRect();
-  return [{ x: r.left - 8, y: r.top - 8, width: r.width + 16, height: r.height + 24 }];
+  return [{ x: r.left - 8, y: r.top - 8, width: r.width + 16, height: r.height + 24 }, ...rects];
 };
+
+// --- Memory chips: "🧠 Memory updated: … · Undo" next to the stickman -------------------
+// Several stack (newest on top, max 3). Hidden after a few seconds (paused while hovered).
+// Each chip's rect goes into the hit rects (see extraScreenRects), or clicks would fall through.
+const MEM_MAX = 3;
+const MEM_SHOW_MS = 6000;
+const memEl = document.createElement('div');
+memEl.id = 'mem';
+document.body.append(memEl);
+const memChips = new Map(); // change id -> { el, label, undo, timer }
+let memFollow = 0;
+
+function memChipRects() {
+  const rects = [];
+  for (const c of memChips.values()) {
+    const r = c.el.getBoundingClientRect();
+    rects.push({ x: r.left - 6, y: r.top - 6, width: r.width + 12, height: r.height + 12 });
+  }
+  return rects;
+}
+
+// The stack sits left of the stickman's body (the ask box is above its head), bottom-aligned.
+function placeMem() {
+  const [hx] = me.headPoint();
+  const sx = hx * stage.s + stage.ox, feetY = me.y * stage.s + stage.oy;
+  memEl.style.right = `${Math.max(12, window.innerWidth - sx + 44)}px`;
+  memEl.style.bottom = `${Math.max(12, window.innerHeight - feetY + 14)}px`;
+}
+function followMem() {
+  cancelAnimationFrame(memFollow);
+  const tick = () => {
+    if (!memChips.size) return;
+    placeMem();
+    memFollow = requestAnimationFrame(tick);
+  };
+  memFollow = requestAnimationFrame(tick);
+}
+
+function hideMemChip(id) {
+  const c = memChips.get(id);
+  if (!c) return;
+  memChips.delete(id);
+  clearTimeout(c.timer);
+  c.el.classList.add('out');
+  setTimeout(() => c.el.remove(), 220);
+}
+function armMemChip(id, ms = MEM_SHOW_MS) {
+  const c = memChips.get(id);
+  if (!c) return;
+  clearTimeout(c.timer);
+  c.timer = setTimeout(() => hideMemChip(id), ms);
+}
+
+// A little hop (like the ask box closing); never while a lesson plays.
+function hop() {
+  if (runner.playing || dragging) return;
+  stage.clock.tween(260, (k) => { me.yOff = -9 * Math.sin(k * Math.PI); }).then(() => { me.yOff = 0; });
+}
+
+function showMemoryChip(change) {
+  const id = change && change.id;
+  if (id == null || memChips.has(id)) return;
+  const el = document.createElement('div');
+  el.className = 'memchip';
+  const label = document.createElement('span');
+  label.textContent = String(change.text || '🧠 Memory updated').slice(0, 120); // textContent only
+  const undo = document.createElement('a');
+  undo.href = '#';
+  undo.textContent = 'Undo';
+  undo.addEventListener('click', (e) => {
+    e.preventDefault();
+    overlay.undoMemory?.(id);
+    undo.style.display = 'none'; // one click; the result arrives as 'memoryUndone'
+  });
+  el.append(label, undo);
+  // Hover pauses the timer.
+  el.addEventListener('pointerenter', () => clearTimeout(memChips.get(id)?.timer));
+  el.addEventListener('pointerleave', () => armMemChip(id, 2500));
+  memEl.prepend(el); // newest on top
+  memChips.set(id, { el, label, undo, timer: 0 });
+  while (memChips.size > MEM_MAX) hideMemChip(memChips.keys().next().value); // oldest goes
+  armMemChip(id);
+  placeMem();
+  followMem();
+  if (!runner.playing && !dragging) { me.setMood('aha', 1.6); hop(); }
+}
+
+function markChipUndone(id) {
+  const c = memChips.get(id);
+  if (!c) return;
+  c.label.textContent = '↩ Undone';
+  c.undo.style.display = 'none';
+  c.el.classList.add('undone');
+  armMemChip(id, 1500);
+}
 
 canvas.addEventListener('contextmenu', (e) => {
   e.preventDefault();
@@ -438,6 +536,10 @@ function isInteractive(x, y) {
     const r = askEl.getBoundingClientRect();
     if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return true;
   }
+  for (const c of memChips.values()) {
+    const r = c.el.getBoundingClientRect();
+    if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return true;
+  }
   return stage.hitActor(me, x, y) || stage.backdrop.alpha > 0.01;
 }
 
@@ -446,7 +548,16 @@ overlay.onCommand(async (cmd) => {
   if (cmd === 'ask') { if (askOpen) closeAsk(); else openAsk(); }
   else if (cmd.startsWith('demo:')) { overlay.cancel(); closeAsk(); playDemo(cmd.slice(5)); }
   else if (cmd === 'stop') stopEverything();
-  else if (cmd.startsWith('speed:')) stage.clock.speed = Number(cmd.slice(6)) || 1;
+  else if (cmd === 'wave') { // say hello (the About me window opened); never over a lesson
+    if (runner.playing || dragging || askOpen) return;
+    me.setPose('wave');
+    me.setMood('happy', 1.5);
+    hop();
+    setTimeout(() => { if (me.pose === 'wave') me.setPose('stand'); }, 1500);
+  } else if (cmd === 'aha') { // a good moment: face lights up (mood only while a lesson plays)
+    me.setMood('aha', 1.8);
+    hop();
+  } else if (cmd.startsWith('speed:')) stage.clock.speed = Number(cmd.slice(6)) || 1;
 });
 
 // Dev: `npm run shot` plays both demos automatically while frames are captured
