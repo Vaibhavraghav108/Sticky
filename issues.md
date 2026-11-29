@@ -24,6 +24,7 @@ notice), **low** (cosmetic or rare).
 | I-14 | esc key | medium | Esc to stop a lesson is an X11 global key (XWayland). With a native Wayland app focused (snap Brave runs on Wayland) GNOME may not deliver it. Verified only with a synthetic X11 key press. | 2026-11-29, session 9 | Clicking the stickman or menu → Stop always works. Fallback idea: GNOME custom shortcut running a command, or the GlobalShortcuts portal. |
 | I-16 | growth / quality | low | The move call sometimes yields nothing usable (prose before the block, bare-word lines, speech inside); those are rejected, so some watched lessons teach nothing. Once it deliberated (~900 output tokens, ~$0.001). | 2026-11-29, session 9 | Gates in `parseBlock`; acceptable for now. Since `growth-cost`: also rejected without a {param}; seen live: Haiku kept `say` lines and literal ids (rejected). |
 | I-17 | dev / test harness | low | From the agent's shell, Electron and Playwright's Chromium abort with "No usable sandbox" (Ubuntu AppArmor restricts unprivileged user namespaces). `tools/test-page-mode.js` has no --no-sandbox fallback. | 2026-11-29, session 9 | Test runs work with `--no-sandbox` (see §7). Add the flag to the page harness behind an env var. |
+| I-18 | moves / lessons | low | Haiku doesn't write `anim` lines on its own (0 in two live lessons); only the engine's automatic joy move on `pose cheer` / `mood happy` plays one in lessons. | 2026-11-30, session 10 | Fine for now (idle life is where moves matter); a stronger prompt example would cost tokens on every lesson. |
 
 ## Fixed
 
@@ -33,3 +34,5 @@ notice), **low** (cosmetic or rare).
 | I-15 | growth / latency | When a learned move was offered, Haiku sometimes planned first (first line 7–8 s). | Branch `growth-cost`: moves offered only on a clear match (2+ shared words or a word of the move name), max 2; live: 1.7–2.0 s with and without an offer. |
 | I-12 | settings | Depth incorrectly said “for a 10-year-old” despite per-domain learning levels. | Commit `feat(ui): simplify desktop learning controls`: Brief / Detailed plus Learning profile link. |
 | I-13 | ask box | Resizing with the ask box open could place it below the visible area. | Commit `feat(ui): simplify desktop learning controls`: clamp both placement paths to the viewport; renderer regression check. |
+| I-19 | lesson bar | The finished-lesson bar stayed alone in mid-screen after the board faded. | Branch `mascotte-animations`: fades after 25 s unless hovered. |
+| I-20 | dev / settings | A test capture saved speed=Quick to the owner's settings (stray wheel on the bar's speed dropdown). | Branch `mascotte-animations`: `--shot` never saves settings; the dropdown ignores the wheel. |

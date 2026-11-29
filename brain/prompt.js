@@ -43,7 +43,7 @@ function recipeLines(text) {
 }
 const RECIPES = recipeLines(RECIPE_TEXT);
 
-const PROMPT_VERSION = `v20-${crypto.createHash('sha1').update(RECIPE_TEXT).digest('hex').slice(0, 6)}`;
+const PROMPT_VERSION = `v21-${crypto.createHash('sha1').update(RECIPE_TEXT).digest('hex').slice(0, 6)}`;
 
 // SYSTEM_PROMPT is assembled from parts so the reader prompt can reuse the board rules
 // (BOARD_RULES). The assembled text is identical to the old single string.
@@ -68,6 +68,7 @@ walk|run|jump who to
 pose who pose=stand|explain|point|think|cheer|shrug|crouch|wave|surprised|sit|big|stop|scratch|type|thumbsup|nod|raise [at]   (big = "this big", stop = palm out, raise = hand up to ask)
 say|think who text [mood]   speech bubble, short (length per LEVEL rules)
 mood who mood=happy|sad|angry|surprised|confused|curious|think|aha|ouch   the face; use aha when something clicks
+anim who what=<any move>   a body move: backflip, cartwheel, bow, clap, celebrate, dance, kick, punch, yoga, push-ups, shrug, cries, laughs…; for a feeling or a win, not to explain
 write id text at [who]   handwritten text
 text id text at
 token id text at|holder|in   small card (data, a value, a letter) that can move
