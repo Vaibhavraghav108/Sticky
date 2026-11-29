@@ -605,7 +605,12 @@ async function showPairing() {
     type: 'info',
     title: 'Page mode',
     message: 'Pair the browser extension',
-    detail: `Pairing code:\n\n${pageMode.token}\n\nOpen the extension's options page (it opens by itself the first time), paste this code and press Save. Then press Ctrl+Shift+Y on any web page.`,
+    // The code is pasted into the EXTENSION's options page, which only exists once the
+    // extension is loaded in the browser (owner: "nothing has opened where to paste the code").
+    detail: `Pairing code:\n\n${pageMode.token}\n\n`
+      + `1. Load the extension (once): in Chrome or Brave open chrome://extensions (Brave: brave://extensions), turn on Developer mode, click "Load unpacked" and pick this folder:\n${path.join(__dirname, 'extension')}\n\n`
+      + `2. Its options page opens by itself: paste this code and press Save. (Later: the extension's Details → Extension options.)\n\n`
+      + `3. On any web page press ${IS_MAC ? 'Cmd' : 'Ctrl'}+Shift+Y.`,
     buttons: ['Copy code', 'Close'],
     defaultId: 0,
   });
