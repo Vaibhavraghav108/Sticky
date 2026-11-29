@@ -7,6 +7,7 @@
 
 import { INK, HALO, drawText, wrap } from './sketch.js';
 import { clamp } from './clock.js';
+import { drawMoveProp as drawPropOf, FAR_PROPS, PROP_REACH } from './moveprops.js';
 
 export const SIZE = 1.3; // overall stickman size
 const BONE = Object.fromEntries(Object.entries({ spine: 30, neck: 5, head: 10.5, upper: 16, fore: 15, thigh: 19, shin: 19 }).map(([k, v]) => [k, v * SIZE]));
@@ -146,7 +147,7 @@ export class Stickman {
   playMove(move, frames, { loops = move.t || 1, speed = 1, mood = null, prop = null } = {}) {
     this.stopMove();
     return new Promise((resolve) => {
-      this.act = { rot0: Math.atan2(Math.sin(this.bodyRot), Math.cos(this.bodyRot)), move, frames, n: move.c, t: 0, dur: (move.d * loops) / Math.max(0.2, speed), cyc: move.d / Math.max(0.2, speed), upper: !!move.h, resolve, prop, sym: MOVE_SYMBOLS.has(move.o) ? move.o : null, symT: 0 };
+      this.act = { rot0: Math.atan2(Math.sin(this.bodyRot), Math.cos(this.bodyRot)), move, frames, n: move.c, t: 0, dur: (move.d * loops) / Math.max(0.2, speed), cyc: move.d / Math.max(0.2, speed), upper: !!move.h, resolve, prop, sym: MOVE_SYMBOLS.has(move.o) ? move.o : null, obj: move.o && !MOVE_SYMBOLS.has(move.o) ? move.o : null, symT: 0 };
       this.actRotEase = false;
       if (mood) this.setMood(mood, this.act.dur + 0.3);
     });
@@ -427,7 +428,11 @@ export class Stickman {
     x0 -= BONE.head; x1 += BONE.head;
     // A move's floating symbols (♪, Zzz) and held thing count too (Linux clips drawing to these).
     if (this.act?.sym) { y0 -= 70; x0 -= 40; x1 += 40; }
-    if (this.act?.prop) { x0 -= 30; x1 += 30; y0 -= 30; }
+    if (this.act?.obj) {
+      x0 -= 50; x1 += 50; y0 -= 60; // held things reach past the hands
+      // A kicked ball, an arrow, a beam: far out in front (Linux clips drawing to the bounds).
+      if (FAR_PROPS.has(this.act.obj)) { if (this.facing > 0) x1 += PROP_REACH; else x0 -= PROP_REACH; y0 -= 160; }
+    }
     if (this.label) y1 += 18 * this.labelLines().length;
     return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
   }
@@ -490,7 +495,7 @@ export class Stickman {
     ctx.fill();
     stroke(this.color, 2.4);
 
-    if (this.act?.prop) this.drawMoveProp(ctx, sk);
+    if (this.act?.obj) drawPropOf(ctx, this, sk, this.act.obj, (this.act.t / this.act.cyc) % 1);
     // The face turns with the head (upside down in a flip, sideways when lying down).
     const headRot = this.act || this.actGround > 0 || this.tumble ? Math.atan2(sk.head[0] - sk.neckTop[0], sk.neckTop[1] - sk.head[1]) : 0;
     if (headRot) { ctx.save(); ctx.translate(sk.head[0], sk.head[1]); ctx.rotate(headRot); ctx.translate(-sk.head[0], -sk.head[1]); }
@@ -501,16 +506,6 @@ export class Stickman {
     // Long labels wrap onto two lines so neighbours' names don't run into each other.
     this.labelLines().forEach((l, i) => drawText(ctx, l, this.x, this.y + 12 + i * 15, { size: 15, color: this.color }));
     ctx.restore();
-  }
-
-  // A held thing during a move (book, guitar, phone…): an Icon from renderer/engine/moves.js,
-  // drawn at the front hand, along the forearm.
-  drawMoveProp(ctx, sk) {
-    const p = this.act.prop;
-    const [hx, hy] = sk.armA.hand;
-    p.x = hx + this.facing * 4; p.y = hy - 6;
-    p.flipX = this.facing < 0;
-    p.draw(ctx);
   }
 
   // Little symbols some moves come with: notes for a dance, "!", "?", a heart, "Zzz".

@@ -6,8 +6,6 @@
 //
 // The data (~1.7 MB) is loaded the first time a move is needed, not at start-up.
 
-import { Icon } from './props.js';
-import { findIcon, iconPolylines } from './iconlib.js';
 
 let lib = null; // { moves, frames }
 let loading = null;
@@ -122,18 +120,8 @@ export function moodFor(m) {
   return null;
 }
 
-// A thing held during the move (book, guitar…): one of our line icons, small.
-export function moveProp(m) {
-  if (!m.o || SYMBOLS.has(m.o)) return null;
-  const found = findIcon(m.o, { lineOnly: true });
-  if (!found) return null;
-  return new Icon({ id: `move-${m.o}`, kind: m.o, polys: iconPolylines(found.name, found.ds), name: found.name, size: 0.4, x: 0, y: 0 });
-}
-
 /** Play a move on an actor (loads the library if needed). Returns when it ends. */
 export async function playMove(actor, m, opts = {}) {
   const { frames } = await loadMoves();
-  const prop = opts.prop === undefined ? moveProp(m) : opts.prop;
-  if (prop) prop.progress = 1; // drawn at once (no self-drawing in a hand)
-  return actor.playMove(m, frames, { mood: moodFor(m), ...opts, prop });
+  return actor.playMove(m, frames, { mood: moodFor(m), ...opts });
 }
