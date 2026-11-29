@@ -1,23 +1,44 @@
 // The "brain": input → context → (cache or Claude) → script lines streamed to
 // the overlay. One request at a time; a new request cancels the old one.
+//
+// Memory (brain/memory.js, optional): before the call, memory.select() adds AUDIENCE/TOPICS/...
+// lines to the user message (so the cache key changes with the audience). `meta` / `learn`
+// lines the model writes are applied to memory, emitted as { type:'memory' } and never as
+// `line`; they stay in the cached lines so a replay re-applies `meta` (learn is ignored when cached).
 
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { buildContext, approxTokens, trimToBudget } = require('./context');
 const { runClaude } = require('./claude');
+let parseMemoryLine;
+try { ({ parseMemoryLine } = require('./memory')); } catch { parseMemoryLine = (raw) => (/^\+?\s*(meta|learn)\b/.test(raw) ? { do: 'ignored' } : null); }
 const { SYSTEM_PROMPT, PROMPT_VERSION, buildUserMessage, READER_PROMPT, READER_PROMPT_VERSION, buildReaderUserMessage, CHAT_PROMPT, CHAT_PROMPT_VERSION, buildChatUserMessage } = require('./prompt');
 
 const CACHE_MAX_FILES = 400;
+
+const sha = (s, n = 16) => crypto.createHash('sha256').update(s).digest('hex').slice(0, n);
+
+// Key for "which document is this" so memory can remember its domain. null = unknown.
+function docKeyFor(ctx, input) {
+  if (ctx.chat) return input?.chat?.docKey ? String(input.chat.docKey) : null;
+  if (ctx.reader) return ctx.file ? sha(ctx.file) : null;
+  const t = String(ctx.text || '').slice(0, 200);
+  return t ? sha(`${ctx.title || ''}${t}`) : null;
+}
 
 class Brain {
   /**
    * @param {string} dataDir  per-user app data folder (cache, logs, settings)
    * @param {(event: object) => void} emit  sends events to the overlay
+   * @param {{ memory?: object }} [opts]  memory: brain/memory.js Memory instance (optional)
    */
-  constructor(dataDir, emit) {
+  constructor(dataDir, emit, { memory } = {}) {
     this.dataDir = dataDir;
     this.emit = emit;
+    this.memory = memory || null;
+    this.lastAudience = null; // { domain, topics, docKey } of the last request, for Too simple/hard
+
     this.cacheDir = path.join(dataDir, 'cache');
     this.workDir = path.join(dataDir, 'claude-workdir'); // empty dir, so no project files load
     this.usageLog = path.join(dataDir, 'usage.jsonl');
@@ -34,7 +55,7 @@ class Brain {
     }
   }
 
-  // depth: 'simple' (short, for a 10-year-old) or 'deep' (every part, inside out).
+  // depth: 'simple' (short) or 'deep' (every part, inside out).
   // input.reader = { file, page, pageText, question? } (+ input.depth) is the PDF reader:
   // the reader window already extracted the page text, so nothing is parsed here.
   // input.chat = { page, pageText, question, depth, topic, history } is a doubt asked while
@@ -62,6 +83,27 @@ class Brain {
     ctx.depth = depth === 'deep' ? 'deep' : 'simple';
     const isReader = !!ctx.reader;
     const isChat = !!ctx.chat;
+    const memory = this.memory;
+    const docKey = docKeyFor(ctx, input);
+    const userAsked = isChat || !!ctx.question;
+    if (memory) {
+      const sel = memory.select({ text: ctx.text, question: ctx.question, docKey });
+      ctx.audience = sel.lines;
+      this.lastAudience = { domain: sel.domain, topics: sel.topics, docKey };
+      memory.beginReply();
+    }
+    // Memory lines (meta/learn) are applied here and never reach the stage. True = swallowed.
+    const takeMemoryLine = (line, cached) => {
+      const step = parseMemoryLine(line);
+      if (!step) return false;
+      if (step.do === 'meta' && step.domain && this.lastAudience && step.domain !== this.lastAudience.domain) this.lastAudience.domain = step.domain;
+      if (memory && step.do !== 'ignored') {
+        let changes = [];
+        try { changes = memory.applyLine(step, { docKey, userAsked, cached }) || []; } catch (e) { console.log('[brain] memory.applyLine failed', e.message); }
+        if (!req.cancelled) for (const change of changes) this.emit({ type: 'memory', id: req.id, change });
+      }
+      return true;
+    };
     const system = isChat ? CHAT_PROMPT : isReader ? READER_PROMPT : SYSTEM_PROMPT;
     const version = isChat ? CHAT_PROMPT_VERSION : isReader ? READER_PROMPT_VERSION : PROMPT_VERSION;
     const user = isChat ? buildChatUserMessage(ctx) : isReader ? buildReaderUserMessage(ctx) : buildUserMessage(ctx);
@@ -78,7 +120,7 @@ class Brain {
       try {
         const { lines } = JSON.parse(fs.readFileSync(cacheFile, 'utf8'));
         fs.utimesSync(cacheFile, new Date(), new Date());
-        for (const line of lines) this.emit({ type: 'line', id: req.id, line });
+        for (const line of lines) if (!takeMemoryLine(line, true)) this.emit({ type: 'line', id: req.id, line });
         this.emit({ type: 'end', id: req.id, cached: true });
         this.logUsage({ ...log, cached: true, ms: Date.now() - t0 });
         this.current = null;
@@ -90,14 +132,17 @@ class Brain {
     let pending = '';
     const lines = [];
     let firstLineMs = null;
+    let scriptLines = 0;
     const flush = (final) => {
       let nl;
       while ((nl = pending.indexOf('\n')) >= 0 || (final && pending.trim())) {
         const line = (nl >= 0 ? pending.slice(0, nl) : pending).trim();
         pending = nl >= 0 ? pending.slice(nl + 1) : '';
         if (!line || line.startsWith('```')) continue;
-        if (firstLineMs === null) firstLineMs = Date.now() - t0;
         lines.push(line);
+        if (!req.cancelled && takeMemoryLine(line, false)) continue;
+        scriptLines++;
+        if (firstLineMs === null) firstLineMs = Date.now() - t0;
         if (!req.cancelled) this.emit({ type: 'line', id: req.id, line });
       }
     };
@@ -116,7 +161,7 @@ class Brain {
       this.emit({ type: 'error', id: req.id, message: friendlyError(res.error) });
     } else {
       this.emit({ type: 'end', id: req.id, cached: false });
-      if (lines.length >= 3) this.saveCache(cacheFile, lines, version);
+      if (scriptLines >= 3) this.saveCache(cacheFile, lines, version);
     }
     this.logUsage({
       ...log,
@@ -124,7 +169,7 @@ class Brain {
       ok: res.ok,
       error: res.ok ? undefined : res.error,
       model: res.model,
-      lines: lines.length,
+      lines: scriptLines,
       firstLineMs,
       ms: Date.now() - t0,
       usage: res.usage && {

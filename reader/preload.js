@@ -16,5 +16,8 @@ contextBridge.exposeInMainWorld('reader', {
   onChat: (fn) => ipcRenderer.on('reader:chat', (_e, ev) => fn(ev)),
   onBrain: (fn) => ipcRenderer.on('reader:brain', (_e, ev) => fn(ev)),
   close: () => ipcRenderer.send('reader:close'),
+  // Undo a "Memory updated" chip; feedback: 'tooSimple' | 'tooHard' about the last lesson
+  undoMemory: (id) => ipcRenderer.send('memory:undo', String(id)),
+  feedback: (kind) => ipcRenderer.send('reader:feedback', String(kind)),
   reportMissing: (type, name) => ipcRenderer.send('missing', { type, name }),
 });

@@ -71,6 +71,7 @@ async function stopEverything() {
   chatQueue?.end();
   chatQueue = null;
   chatId = null;
+  feedbackDue = false;
   chat.setThinking(false);
   await runner.stop(); // also drops the doubts still waiting
 }
@@ -180,7 +181,7 @@ function sendDoubt(text, turn, canned = null) {
       const page = doc.currentPage();
       const pageText = await doc.pageText(page);
       api.ask({
-        page, pageCount: doc.pageCount, pageText, question: text.slice(0, 500), depth: $('depth').value,
+        file: init.name, page, pageCount: doc.pageCount, pageText, question: text.slice(0, 500), depth: $('depth').value,
         topic: topicForAsk(), history: chat.history(turn),
       });
       return q;
@@ -188,7 +189,28 @@ function sendDoubt(text, turn, canned = null) {
   });
 }
 
+// Memory chips (Undo → main reverts one change) and the quick `aha` on the board stickman.
+function onMemoryEvent(ev) {
+  if (ev.type === 'memory') {
+    chat.addMemory(ev.change, (id) => api.undoMemory?.(id));
+    if (!runner.playing) me.setMood?.('aha', 1.6); // only when no lesson is running
+    return true;
+  }
+  if (ev.type === 'memoryUndone') { chat.markUndone(ev.id); return true; }
+  return false;
+}
+// "How was that?" row after a lesson / an answer finished playing; not after a Stop.
+// A lesson/answer stream that ended fine marks feedback as due; the row appears once the runner
+// is idle (the stream ends before the stickman finishes playing it). Stop clears it.
+let feedbackDue = false;
+setInterval(() => {
+  if (!feedbackDue || runner.playing || runner.doubts.length || runner.draining) return;
+  feedbackDue = false;
+  chat.addFeedback((kind) => api.feedback?.(kind));
+}, 400);
+
 api.onChat?.((ev) => {
+  if (onMemoryEvent(ev)) return;
   if (ev.type === 'start') { chatId = ev.id; return; }
   if (ev.id !== chatId || !chatQueue) return;
   const q = chatQueue;
@@ -200,6 +222,7 @@ api.onChat?.((ev) => {
   } else if (ev.type === 'end' || ev.type === 'empty') {
     chat.setThinking(false);
     q.end();
+    if (ev.type === 'end') feedbackDue = true;
   } else if (ev.type === 'error') {
     chat.setThinking(false);
     chat.addError(ev.message || 'Something went wrong.');
@@ -209,6 +232,7 @@ api.onChat?.((ev) => {
 
 // --- brain events (same protocol as the overlay) --------------------------------------
 api.onBrain((ev) => {
+  if (onMemoryEvent(ev)) return;
   if (ev.type === 'start') {
     activeId = ev.id;
     queue?.end();
@@ -221,7 +245,7 @@ api.onBrain((ev) => {
     const item = parseLine(ev.line);
     if (item) queue.push(item);
     else console.warn('skipped line:', ev.line);
-  } else if (ev.type === 'end') queue.end();
+  } else if (ev.type === 'end') { queue.end(); feedbackDue = true; }
   else if (ev.type === 'error') queue.end(ev.message || 'Something went wrong.');
   else if (ev.type === 'empty') queue.end();
 });
@@ -242,6 +266,7 @@ window.playText = (text) => {
   }
   q.end();
   runner.lessonPage = doc.currentPage();
+  feedbackDue = true; // dev: show the feedback row after the canned lesson too
   return runner.playStream(q);
 };
 if (init.script) setTimeout(() => window.playText(init.script), 1200);
