@@ -19,6 +19,8 @@ contextBridge.exposeInMainWorld('overlay', {
   requestAccessibility: () => ipcRenderer.send('request-accessibility'),
   focusWindow: () => ipcRenderer.send('focus-window'),
   blurWindow: () => ipcRenderer.send('blur-window'),
+  // Undo a "Memory updated" chip (change id from the brain's { type:'memory' } event)
+  undoMemory: (id) => ipcRenderer.send('memory:undo', String(id)),
   prewarm: () => ipcRenderer.send('prewarm'),
   // Settings panel
   getSettings: () => ipcRenderer.invoke('get-settings'),

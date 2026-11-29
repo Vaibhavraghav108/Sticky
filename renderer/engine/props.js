@@ -778,7 +778,9 @@ export class Bubble {
     const [hx, hy] = this.actor.headPoint();
     // Keep the bubble on the stage; the tail still points at the head.
     const [ox, oy] = this.offset;
-    const L = Bubble.limits || BOARD_LIMITS; // page mode: the visible part of the page
+    // Per-bubble limits (the reader: a bubble may sit over the PDF pane), else page mode's
+    // class-wide limits (the visible part of the page), else the board.
+    const L = this.limits || Bubble.limits || BOARD_LIMITS;
     const x = Math.max(L.x0, Math.min(L.x1 - this.bw, hx - this.bw / 2 + 30 + ox));
     const y = Math.max(L.y0, hy - this.bh - 34 + oy);
     return { x, y, w: this.bw, h: this.bh, tail: [hx + 4, hy - 13] };

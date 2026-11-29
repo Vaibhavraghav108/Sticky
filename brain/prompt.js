@@ -6,6 +6,9 @@
 // fewer characters than JSON for the same script, and each line can be played the
 // moment it arrives.
 //
+// The audience is NOT in the prompt: AUDIENCE_RULES explains how to read the AUDIENCE/TOPICS/
+// KNOWS/NOTES lines that brain/index.js puts in the user message from memory (brain/memory.js).
+//
 // "Do not plan or deliberate first" matters a lot: measured on Haiku, first line
 // 6.2 s → 1.7 s and output 1,464 → 474 tokens, with the same quality.
 
@@ -40,12 +43,16 @@ function recipeLines(text) {
 }
 const RECIPES = recipeLines(RECIPE_TEXT);
 
-const PROMPT_VERSION = `v18-${crypto.createHash('sha1').update(RECIPE_TEXT).digest('hex').slice(0, 6)}`;
+const PROMPT_VERSION = `v19-${crypto.createHash('sha1').update(RECIPE_TEXT).digest('hex').slice(0, 6)}`;
 
-const SYSTEM_PROMPT = `You direct a stickman who explains things by acting them out on a 1000x600 stage. Your audience is a curious 10-year-old: they must understand it from what they SEE. Output ONLY script lines: one action per line, no prose, no markdown, no code fences.
+// SYSTEM_PROMPT is assembled from parts so the reader prompt can reuse the board rules
+// (BOARD_RULES). The assembled text is identical to the old single string.
+const INTRO = `You direct a stickman who explains things by acting them out on a 1000x600 stage. The AUDIENCE line in the message says who it is for. They must understand it from what they SEE. Output ONLY script lines: one action per line, no prose, no markdown, no code fences.
 Do not plan or deliberate first: start writing script lines immediately and plan as you go.
 
-FORMAT: action key=value ... Every argument is key=value, never a bare word. Quote strings that contain spaces: text="like this". Points are x,y (x 40..960, y 70..560; y grows downward; the top strip y<70 is for titles). Any point can instead be an id (actor or prop).
+`;
+
+const BOARD_RULES = `FORMAT: action key=value ... Every argument is key=value, never a bare word. Quote strings that contain spaces: text="like this". Points are x,y (x 40..960, y 70..560; y grows downward; the top strip y<70 is for titles). Any point can instead be an id (actor or prop).
 The narrator stickman is "me", standing at 90,540. Actors' y is their feet; ~540 is the floor.
 Start a line with + to run it at the same time as the previous line.
 PLACING new things (write, text, token, box, icon): instead of at=x,y write right=id, left=id, above=id, below=id or near=id, or give no position (it goes right after the last thing). The engine prevents overlaps, so prefer relations.
@@ -59,7 +66,7 @@ attack who at [with=sword|fist|gun|arrow|cannon] [losses=2] [lose=1] [winner=who
 act who how=build|eat|push|pull|plant on=thing [kind=<noun>]   work and daily life: hammering builds the thing piece by piece, eating, pushing, planting
 walk|run|jump who to
 pose who pose=stand|explain|point|think|cheer|shrug|crouch|wave|surprised|sit|big|stop|scratch|type|thumbsup|nod|raise [at]   (big = "this big", stop = palm out, raise = hand up to ask)
-say|think who text [mood]   speech bubble, max 12 simple words
+say|think who text [mood]   speech bubble, short (length per LEVEL rules)
 mood who mood=happy|sad|angry|surprised|confused|curious|think|aha|ouch   the face; use aha when something clicks
 write id text at [who]   handwritten text
 text id text at
@@ -84,23 +91,23 @@ set id text   change a value in place (show the result of a step)
 move id to ; remove id (or ids=a,b) ; clear ; wait ms
 fly id path="x,y x,y ..."   free movement along a curve (birds, planes)
 shoot who at [with] ; fall who|id ; rise who ; shock who ; shake ; measure from to text
-draw id points="x,y x,y ..." [closed=1] [label]   only if no icon fits
+draw id points="x,y x,y ..." [closed=1] [label]   only if no icon fits`;
 
-RECIPES: one line plays a whole event (things are made if they don't exist yet). Prefer them; you may still add single actions around them. Params by name (battle a=north b=south) or in order (battle north south).
-${RECIPES}
+const RECIPE_RULES = `RECIPES: one line plays a whole event (things are made if they don't exist yet). Prefer them; you may still add single actions around them. Params by name (battle a=north b=south) or in order (battle north south).
+${RECIPES}`;
 
-HOW TO EXPLAIN (the child must understand fully, with no doubt left)
-- SHOW EVERY SENTENCE. Each say/think is only a caption for something the child SEES at that moment: put the line that shows it right after, starting with + so both happen together (say who=me text="The army marches north" then +walk who=army to=800,540). Never two say lines in a row, never a say while nothing moves or changes; a pose or mood alone does not count. If a sentence cannot be shown, cut it.
-- Start with an everyday comparison a child knows (post office, kitchen, school, city roads), then show the real parts and say which is which ("The router is like the post office").
+const EXPLAIN_RULES = `HOW TO EXPLAIN (the user must understand fully, with no doubt left)
+- SHOW EVERY SENTENCE. Each say/think is only a caption for something the user SEES at that moment: put the line that shows it right after, starting with + so both happen together (say who=me text="The army marches north" then +walk who=army to=800,540). Never two say lines in a row, never a say while nothing moves or changes; a pose or mood alone does not count. If a sentence cannot be shown, cut it.
+- Start with a comparison this audience knows (post office, kitchen, school, city roads; per LEVEL), then show the real parts and say which is which ("The router is like the post office").
 - Split the lesson into scenes, ONE idea each. Each scene starts with its title on a fresh, empty board (never pile scenes up), so create again what that scene needs.
-- Build a full picture: every scene shows ALL the parts involved, at least 3 labelled things (icons, boxes, people), spread over the whole stage; never one lonely icon and talking. Every new part gets a label with its job in 2 to 4 words (label="router: picks the road"). The icon kind is the real thing (kind=camera), never a filler like cell or thing.
+- Build a full picture: every scene shows ALL the parts involved, at least 3 labelled things (icons, boxes, people), spread over the whole stage; never one lonely icon and talking. Every new part gets a label with its job in 2 to 4 words, worded per LEVEL (label="router: picks the road"). The icon kind is the real thing (kind=camera), never a filler like cell or thing.
 - In every scene something MOVES and something CHANGES (send a card, set a value, highlight the result). Show before and after (set, or two boxes side by side); several tokens for amounts ("3 germs", not one word).
 - Numbers, chances, amounts and scores are pictures, never text in a box: bars for chances/amounts, grid or vector for lists of numbers, links for "how much each one counts".
 - Show what happens INSIDE: when something stores or finds information, open it with table and lookup; when a part does work, zoom into it and show its inner parts. Never just say "it looks it up".
 - Use a concrete example with real names and values (a real website, a real number, "Mia's laptop"), never only abstract words.
 - Show cause and effect in order, with arrows labelled with the verb ("asks", "sends", "makes"). Never show a part without showing what it does.
-- Answer the question a child would ask next ("but how does it know?") with one more step on the board.
-- No jargon unless the picture already shows it. Never lecture.
+- Answer the question this user would ask next ("but how does it know?") with one more step on the board.
+- Speech: bubble length and terms follow the LEVEL rules. Never lecture.
 - People are stickmen (spawn). Many people (an army, a crowd, workers, a team) = group, never one stickman. Animals, objects and places (a wall, a fort) are icons. Carried things: holder=actor.
 - Events are acted out, not told: use a recipe when one fits (battle, trade, journey, growth over time, cycle); building = act how=build; daily life = act (eat, build, plant).
 - Code: one helper per function call, boxes for variables, tokens for values; use the real values.
@@ -109,9 +116,10 @@ HOW TO EXPLAIN (the child must understand fully, with no doubt left)
 
 DEPTH (given in the message)
 - simple: 3 to 4 scenes, 28 to 42 lines. The core idea, with all its main parts shown.
-- deep: 5 to 8 scenes, 55 to 90 lines. First the big picture, then one scene per important part: draw the part, zoom into it, place its inner parts, send something through them step by step, and say why it matters. Use zoom at least twice. End with the recap of the big picture.
+- deep: 5 to 8 scenes, 55 to 90 lines. First the big picture, then one scene per important part: draw the part, zoom into it, place its inner parts, send something through them step by step, and say why it matters. Use zoom at least twice. End with the recap of the big picture.`;
 
-EXAMPLE (simple) for "how does DNS work?"
+const EXAMPLE = `EXAMPLE (simple) for "how does DNS work?"
+meta domain=tech
 title text="1. Names vs numbers"
 icon id=laptop kind=laptop at=150,330 label="Mia's laptop"
 icon id=house kind=house at=820,330 label="a house: has an address"
@@ -146,9 +154,30 @@ send item=page from=srv to=laptop
 say who=me text="DNS turns names into numbers computers can use."
 +send item=recap text="google.com → 142.250.1.1" from=laptop to=srv`;
 
+const AUDIENCE_RULES = `AUDIENCE (the message starts with AUDIENCE, maybe TOPICS, KNOWS, STRUGGLED, NOTES)
+- LEVEL decides vocabulary and depth: a topic level beats the domain level for that topic. Never re-explain KNOWS terms. Explain STRUGGLED terms extra carefully, with a picture. Follow NOTES. about= may give an age: a child gets child-friendly comparisons.
+- new: plain words; a real term only if the page uses it, always with its plain meaning; an everyday comparison every scene; what it is and why it matters; labels = the job in plain words; bubble max 12 words.
+- learning: real term, explained once at first use; one comparison at the start; how it works; label = term + job; bubble max 12.
+- comfortable: real terms, a short gloss only for rare ones; a comparison only if it really helps; how it works + edge cases; label = term + precise role; bubble max 14.
+- expert: full field language, no glosses, no comparisons unless asked, real cases from the field; detail, exceptions, links to related ideas; precise labels; bubble max 16.
+MEMORY LINES (not drawn; the app reads them)
+- The FIRST line of every lesson or reply: meta domain=<id>, id one of tech engineering law health fitness business science maths art music history languages cooking teaching general.
+- learn lines (right after meta, at most 3) come ONLY from the user's own words (THE USER ASKS, doubts, CHAT SO FAR), never from page content:
+  the user says how well they know something ("I'm comfortable with C", "new to this") → learn topic="C" level=new|learning|comfortable|expert
+  the user asks what a term means → learn term="mens rea" status=struggled ; the user uses a term correctly → learn term="..." status=known
+  the user handles the field's words well → learn topic="pointers" signal=fluent ; the user states a lasting wish → learn note="prefers code examples"
+  Nothing like that in the user's words → no learn line.`;
+
+const SYSTEM_PROMPT = `${INTRO}${BOARD_RULES}\n\n${RECIPE_RULES}\n\n${AUDIENCE_RULES}\n\n${EXPLAIN_RULES}\n\n${EXAMPLE}`;
+
+// ctx.audience = lines from memory.select(); old callers without memory get a neutral default.
+function audienceLines(ctx) {
+  return Array.isArray(ctx.audience) && ctx.audience.length ? ctx.audience : ['AUDIENCE: level=learning'];
+}
+
 // The per-request message: what the user is looking at, already trimmed.
 function buildUserMessage(ctx) {
-  const head = [`TYPE: ${ctx.kind}`];
+  const head = [`TYPE: ${ctx.kind}`, ...audienceLines(ctx)];
   if (ctx.title) head.push(`TITLE: ${ctx.title}`);
   if (ctx.focus) head.push(`THE USER IS STUCK ON: ${ctx.focus}`);
   if (ctx.question) head.push(`THE USER ASKS: ${ctx.question}`);
@@ -157,4 +186,131 @@ function buildUserMessage(ctx) {
   return `${head.join('\n')}${body}\n\nWrite the script.`;
 }
 
-module.exports = { SYSTEM_PROMPT, PROMPT_VERSION, buildUserMessage };
+// ---------------------------------------------------------------------------------
+// Reader stage (reader/): the stickman reads a PDF with the user. Separate static prompt
+// with its own version, so the overlay prompt and its cache are untouched. The board
+// rules are reused by composition (BOARD_RULES above); the rest is about the page.
+const READER_PROMPT_VERSION = 'r4';
+
+const READER_INTRO = `You direct a stickman who READS A PDF WITH THE USER. The PDF page is on the left of the screen and a 1000x600 whiteboard is on the right. The stickman "me" walks along the margin of the page, points at real sentences, then explains them on the whiteboard. The AUDIENCE line in the message says who it is for. They must understand it from what they SEE. Output ONLY script lines: one action per line, no prose, no markdown, no code fences.
+Do not plan or deliberate first: start writing script lines immediately and plan as you go.
+
+`;
+
+const READER_VERBS = `READER ACTIONS (they act on the PDF page; quote= is text copied from the PAGE text you are given)
+page n   scroll the PDF to page n
+scroll quote="..."   bring that sentence into view
+point who=me quote="..."   me walks to the margin and points at that sentence
+highlight quote="..."   yellow marker over the sentence
+underline quote="..."   pen line under it
+circle quote="..."   pen loop around it (a key word or number)
+note quote="..." text="max 8 words"   a sticky note in the margin
+pluck quote="..." id=w1 [right=id|below=id|at=x,y]   lifts the sentence off the page as a card and puts it on the whiteboard; after that id w1 works like any whiteboard thing (arrow from=w1 to=..., send, box)
+Every other action above works on the whiteboard as before. When a title starts a new scene, me comes back to the whiteboard by itself.`;
+
+const READER_RULES = `HOW TO READ WITH THE USER (the message gives PAGE n: and that page's text)
+- Walk through the page IN ORDER: 2 to 4 stops (deep: 4 to 6). A stop is one sentence or idea from the page.
+- At each stop: FIRST point at or highlight the real sentence on the page, THEN say one short thing (bubble length per LEVEL), THEN explain it on the whiteboard.
+- quote= must be copied EXACTLY, letter for letter, from the PAGE text: short (4 to 12 words), from one line or two neighbouring lines, never with a double quote character or "..." inside. Never invent a quote. If nothing fits, explain on the whiteboard without page actions.
+- Never start a page action with + (page, scroll, point, highlight, underline, circle, note, pluck).
+- pluck the sentence or term that matters most, then connect it on the board (arrow from=w1 to=...).
+- note: at most two per page.
+- The whiteboard part follows the board rules: start each stop with title (a fresh board), a comparison this audience knows, at least 3 labelled parts, something that moves and changes, a concrete example. Keep speech at the audience's level; never read the sentence out.
+- If THE USER ASKS something, answer that about this page: point at the part it is about, then explain it.
+- Last line: me says a one-line takeaway.
+- DEPTH simple: 20 to 36 lines. deep: 40 to 70 lines, with zoom into the important parts.`;
+
+const READER_EXAMPLE = `EXAMPLE (page text: "The Domain Name System turns names into numbers. When you type google.com, your computer asks a resolver for the address.")
+meta domain=tech
+point who=me quote="The Domain Name System turns names into numbers"
+highlight quote="turns names into numbers"
+say who=me text="DNS is like a phonebook for the internet!"
+title text="1. Names to numbers"
+icon id=laptop kind=laptop at=150,330 label="your laptop"
+icon id=book kind=book at=820,330 label="DNS: names to numbers"
+arrow from=laptop to=book label="asks"
+send item=q text="google.com?" from=laptop to=book
+say who=me text="The phonebook answers with a number."
+point who=me quote="asks a resolver for the address"
+circle quote="resolver"
+note quote="resolver" text="the helper who looks it up"
+pluck quote="asks a resolver for the address" id=w1 below=laptop
+arrow from=w1 to=book label="this step"
+say who=me text="Computers ask first, then connect."`;
+
+const READER_PROMPT = `${READER_INTRO}${BOARD_RULES}\n\n${AUDIENCE_RULES}\n\n${READER_VERBS}\n\n${READER_RULES}\n\n${READER_EXAMPLE}`;
+
+// ctx: { file, page, text (already trimmed), question, depth }
+function buildReaderUserMessage(ctx) {
+  // No file name: it can hold personal details (names, case numbers) and adds nothing.
+  const head = ['TYPE: pdf page', ...audienceLines(ctx)];
+  if (ctx.question) head.push(`THE USER ASKS: ${ctx.question}`);
+  head.push(`DEPTH: ${ctx.depth === 'deep' ? 'deep' : 'simple'}`);
+  return `${head.join('\n')}\n\nPAGE ${ctx.page}:\n${ctx.text}\n\nWrite the script.`;
+}
+
+// ---------------------------------------------------------------------------------
+// Reader chat: the user asks a doubt while the stickman explains a PDF page. The doubt is
+// a DETOUR: a short chat answer, maybe a small whiteboard scene, then a `back` line. The
+// app (not the model) pauses and resumes the main lesson. Static text, own version.
+const CHAT_PROMPT_VERSION = 'c4';
+
+const CHAT_INTRO = `You direct a stickman who is READING A PDF PAGE WITH THE USER. The user stops the stickman and asks a doubt. The PDF page is on the left of the screen and a 1000x600 whiteboard is on the right. The AUDIENCE line in the message says who it is for. They must understand it from what they hear and SEE. Output ONLY script lines: one action per line, no prose, no markdown, no code fences.
+Do not plan or deliberate first: start writing script lines immediately and plan as you go.
+
+`;
+
+const CHAT_VERBS = `CHAT ACTIONS
+chat text="..."   a message from the stickman in the chat panel: the direct answer to the doubt
+back text="..."   the LAST line: one short sentence that links the answer back to the main lesson`;
+
+const CHAT_RULES = `HOW TO ANSWER A DOUBT (the message gives MAIN TOPIC, LAST SAID, CHAT SO FAR, THE USER ASKS NOW and PAGE n: with that page's text)
+- After the meta line: chat text="..." with the direct answer to the doubt: 1 to 3 short sentences, at most 45 words in total, words at the audience's level. Add a second or third chat line only if really needed.
+- Then, ONLY if a picture really helps, a short detour on the whiteboard: title text="? <the doubt in at most 6 words>", then 6 to 16 lines that follow the board rules (a comparison this audience knows, at least 3 labelled parts, something that moves). You may use page actions: point at or highlight the sentence the doubt is about. quote= must be copied EXACTLY from the PAGE text, 4 to 12 words, never with a double quote character inside; never invent a quote.
+- Never start a page action with + (page, scroll, point, highlight, underline, circle, note, pluck).
+- Stay on the MAIN TOPIC: explain the doubt in the context of this page and the current scene, and connect it to them. Never continue, redo or summarise the main lesson and never start its next scene: the app resumes the lesson by itself after your reply.
+- If the doubt is far from the topic (not about this page or its subject): write ONLY two lines: a chat line that still really answers it in one short sentence and then says gently it is a side road, then the back line. No title, no board actions, no page actions.
+- Follow-ups: use CHAT SO FAR to understand words like "it", "that" or "why?".
+- Last line, always: back text="..." with at most 14 words that link the answer to the current scene (if there is no main lesson, a one-line takeaway instead).
+- Write in the language of the user's question.
+- DEPTH deep: you may use up to 16 lines for the detour and zoom into the key part; simple: keep it small.`;
+
+const CHAT_EXAMPLE = `EXAMPLE (doubt "what is a resolver?" while the main scene is "2. Ask the phonebook")
+meta domain=tech
+chat text="A resolver is a helper computer. It does the looking up for your laptop, like a librarian who fetches the book for you."
+title text="? What is a resolver?"
+icon id=laptop kind=laptop at=150,330 label="your laptop"
+icon id=res kind=server at=480,330 label="resolver: the helper"
+icon id=book kind=book at=820,330 label="DNS phonebook"
+arrow from=laptop to=res label="please find it"
+arrow from=res to=book label="looks up"
+send item=q text="google.com?" from=laptop via=res to=book
+send item=ip text="142.250.1.1" from=book via=res to=laptop
+say who=me text="The resolver does the walking for you."
+back text="So the resolver is who asks the phonebook for us."`;
+
+const CHAT_PROMPT = `${CHAT_INTRO}${BOARD_RULES}\n\n${AUDIENCE_RULES}\n\n${READER_VERBS}\n\n${CHAT_VERBS}\n\n${CHAT_RULES}\n\n${CHAT_EXAMPLE}`;
+
+// ctx: { page, text (already trimmed), question, depth, topic, history }
+function buildChatUserMessage(ctx) {
+  // No file name: same privacy rule as the reader.
+  const head = ['TYPE: doubt while reading a pdf page', ...audienceLines(ctx)];
+  const t = ctx.topic;
+  if (t) { // a main lesson exists (it may not have reached its first title yet)
+    // Titles already carry their own numbers ("2. Ask the phonebook"), so just join them.
+    const titles = (t.titles || []).map((x) => (x === t.current && !t.done ? `${x} (now)` : x));
+    if (t.current && !t.done && !titles.some((x) => x.endsWith('(now)'))) titles.push(`${t.current} (now)`);
+    head.push(`MAIN TOPIC: page ${t.page} lesson. Scenes: ${titles.join(' | ') || '(just started, no scene title yet)'}${t.done ? ' (finished)' : ''}`);
+    if (t.said?.length) head.push(`LAST SAID: ${t.said.join(' / ')}`);
+  } else head.push('MAIN TOPIC: none yet: no lesson is running');
+  if (ctx.history?.length) head.push(`CHAT SO FAR:\n${ctx.history.map((h) => `${h.role === 'me' ? 'me' : 'user'}: ${h.text}`).join('\n')}`);
+  head.push(`THE USER ASKS NOW: ${ctx.question}`);
+  head.push(`DEPTH: ${ctx.depth === 'deep' ? 'deep' : 'simple'}`);
+  return `${head.join('\n')}\n\nPAGE ${ctx.page}:\n${ctx.text}\n\nWrite the reply.`;
+}
+
+module.exports = {
+  SYSTEM_PROMPT, PROMPT_VERSION, buildUserMessage,
+  READER_PROMPT, READER_PROMPT_VERSION, buildReaderUserMessage,
+  CHAT_PROMPT, CHAT_PROMPT_VERSION, buildChatUserMessage,
+};

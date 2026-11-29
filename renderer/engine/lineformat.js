@@ -20,6 +20,8 @@ const POSITIONAL = {
   table: ['id', 'rows'], lookup: ['who', 'in', 'key'], closeup: ['target'], mood: ['who', 'mood'],
   row: ['id', 'items'], links: ['from', 'to'], bars: ['id', 'items'], grid: ['id', 'values'], vector: ['id', 'values'],
   group: ['id', 'n'], attack: ['who', 'at'], act: ['who', 'how', 'on'],
+  // reader verbs (reader/readerrunner.js)
+  page: ['n'], scroll: ['quote'], underline: ['quote'], note: ['quote', 'text'], pluck: ['quote', 'id'],
 };
 const TAKES_MS = new Set(['fly', 'move', 'wait', 'shake', 'pose', 'say', 'think']);
 
