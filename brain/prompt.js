@@ -43,7 +43,7 @@ function recipeLines(text) {
 }
 const RECIPES = recipeLines(RECIPE_TEXT);
 
-const PROMPT_VERSION = `v19-${crypto.createHash('sha1').update(RECIPE_TEXT).digest('hex').slice(0, 6)}`;
+const PROMPT_VERSION = `v20-${crypto.createHash('sha1').update(RECIPE_TEXT).digest('hex').slice(0, 6)}`;
 
 // SYSTEM_PROMPT is assembled from parts so the reader prompt can reuse the board rules
 // (BOARD_RULES). The assembled text is identical to the old single string.
@@ -94,7 +94,8 @@ shoot who at [with] ; fall who|id ; rise who ; shock who ; shake ; measure from 
 draw id points="x,y x,y ..." [closed=1] [label]   only if no icon fits`;
 
 const RECIPE_RULES = `RECIPES: one line plays a whole event (things are made if they don't exist yet). Prefer them; you may still add single actions around them. Params by name (battle a=north b=south) or in order (battle north south).
-${RECIPES}`;
+${RECIPES}
+YOUR RECIPES (in the message, sometimes): moves this user has already seen. Call one in one line like any recipe when it fits.`;
 
 const EXPLAIN_RULES = `HOW TO EXPLAIN (the user must understand fully, with no doubt left)
 - SHOW EVERY SENTENCE. Each say/think is only a caption for something the user SEES at that moment: put the line that shows it right after, starting with + so both happen together (say who=me text="The army marches north" then +walk who=army to=800,540). Never two say lines in a row, never a say while nothing moves or changes; a pose or mood alone does not count. If a sentence cannot be shown, cut it.
@@ -115,6 +116,7 @@ const EXPLAIN_RULES = `HOW TO EXPLAIN (the user must understand fully, with no d
 - Write speech in the language of the user's content. Violence or accidents: positions and sequence plainly, never gore.
 
 DEPTH (given in the message)
+- short: 2 to 3 scenes, 16 to 24 lines (this user stops long lessons). The key idea first, nothing extra.
 - simple: 3 to 4 scenes, 28 to 42 lines. The core idea, with all its main parts shown.
 - deep: 5 to 8 scenes, 55 to 90 lines. First the big picture, then one scene per important part: draw the part, zoom into it, place its inner parts, send something through them step by step, and say why it matters. Use zoom at least twice. End with the recap of the big picture.`;
 
@@ -166,7 +168,28 @@ MEMORY LINES (not drawn; the app reads them)
   the user says how well they know something ("I'm comfortable with C", "new to this") → learn topic="C" level=new|learning|comfortable|expert
   the user asks what a term means → learn term="mens rea" status=struggled ; the user uses a term correctly → learn term="..." status=known
   the user handles the field's words well → learn topic="pointers" signal=fluent ; the user states a lasting wish → learn note="prefers code examples"
-  Nothing like that in the user's words → no learn line.`;
+  Nothing like that in the user's words → no learn line.
+HISTORY WITH THIS USER (lines in the message, often none)
+- ASKED BEFORE: they asked this already: pick another everyday comparison than the obvious one, and give the key step one extra line.
+- PREFERS: deep → show the inner parts even in simple.
+- YOUR RECIPES: moves this user already knows; use one when it fits (call it like any recipe).`;
+
+// After a lesson the user watched to the end, ONE small separate call turns it into a reusable
+// "move" (brain/growth.js). Separate, because asking for the move inside the lesson made Haiku
+// plan first (first line ~2 s → 11-16 s). Runs while the stickman walks home; ~$0.0002 on Haiku.
+const MOVE_PROMPT_VERSION = 'm1';
+const MOVE_PROMPT = `You read a finished stickman lesson script and save ONE reusable move from it: a pattern of 3 to 8 lines that would also help explain OTHER topics (people served one by one, a filter letting some things through, a thing passed along a chain, two sides swapping, something growing step by step).
+Output ONLY the move, or the single word none if the script has no such pattern. No prose, no code fences. Do not plan or deliberate first: start writing the move immediately.
+Shape:
+recipe NAME param param=default
+| what it shows, a few plain words
+<3 to 8 lines taken from the script, with the topic-specific ids, names and texts replaced by {param}>
+end
+Rules: NAME is snake_case and says what happens (serve_in_turn, filter_through). Every line is "action key=value ...", exactly like the script's lines. Only {param} placeholders; no topic words left inside. No title, clear, zoom, say, think, meta or learn lines. Never a name listed under TAKEN.`;
+function buildMoveMessage({ lines = [], taken = [] } = {}) {
+  const script = lines.filter((l) => !/^\+?\s*(meta|learn)\b/.test(l)).slice(0, 120).join('\n');
+  return `TAKEN: ${taken.join(', ') || '(none)'}\n\nSCRIPT:\n${script}\n\nWrite the move (or none).`;
+}
 
 const SYSTEM_PROMPT = `${INTRO}${BOARD_RULES}\n\n${RECIPE_RULES}\n\n${AUDIENCE_RULES}\n\n${EXPLAIN_RULES}\n\n${EXAMPLE}`;
 
@@ -177,13 +200,15 @@ function audienceLines(ctx) {
 
 // The per-request message: what the user is looking at, already trimmed.
 function buildUserMessage(ctx) {
-  const head = [`TYPE: ${ctx.kind}`, ...audienceLines(ctx)];
+  const head = [`TYPE: ${ctx.kind}`, ...audienceLines(ctx), ...(Array.isArray(ctx.growth) ? ctx.growth : [])];
   if (ctx.title) head.push(`TITLE: ${ctx.title}`);
   if (ctx.focus) head.push(`THE USER IS STUCK ON: ${ctx.focus}`);
   if (ctx.question) head.push(`THE USER ASKS: ${ctx.question}`);
-  head.push(`DEPTH: ${ctx.depth === 'deep' ? 'deep' : 'simple'}`);
+  head.push(ctx.pace === 'short' && ctx.depth !== 'deep' ? 'DEPTH: short' : `DEPTH: ${ctx.depth === 'deep' ? 'deep' : 'simple'}`);
   const body = ctx.text ? `\n\nCONTENT:\n${ctx.text}` : '';
-  return `${head.join('\n')}${body}\n\nWrite the script.`;
+  // The last line is what Haiku follows best: the short-lesson limit and the one new move go here.
+  const ask = ctx.pace === 'short' && ctx.depth !== 'deep' ? 'Write the script. Keep it SHORT: at most 24 lines, 2 or 3 scenes.' : 'Write the script.';
+  return `${head.join('\n')}${body}\n\n${ask}`;
 }
 
 // ---------------------------------------------------------------------------------
@@ -310,6 +335,7 @@ function buildChatUserMessage(ctx) {
 }
 
 module.exports = {
+  MOVE_PROMPT, MOVE_PROMPT_VERSION, buildMoveMessage,
   SYSTEM_PROMPT, PROMPT_VERSION, buildUserMessage,
   READER_PROMPT, READER_PROMPT_VERSION, buildReaderUserMessage,
   CHAT_PROMPT, CHAT_PROMPT_VERSION, buildChatUserMessage,

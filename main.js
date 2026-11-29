@@ -10,6 +10,7 @@ const os = require('os');
 const crypto = require('crypto');
 const { Brain } = require('./brain');
 const { Memory } = require('./brain/memory');
+const { Growth } = require('./brain/growth');
 const { PageBrain } = require('./brain/page');
 const { attachPageMode } = require('./brain/pagebridge');
 
@@ -25,12 +26,13 @@ const IS_MAC = process.platform === 'darwin';
 let win;
 let brain;
 let memory = null; // brain/memory.js: what the user knows, per domain (see AGENTS.md 3.8r)
+let growth = null; // brain/growth.js: lesson journal, learned moves, pace (grows with the user)
 let pageMode = null; // browser extension link (§3.8o): { token, brain, ready }
 
 // --- Settings (stored in the per-user app data folder) ------------------------
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
 // pictures: colour cartoon pictures (beta, off by default: the owner preferred line icons).
-let settings = { tier: 'fast', depth: 'simple', speed: 1, pictures: false };
+let settings = { tier: 'fast', depth: 'simple', speed: 1, pictures: false, idle: 'lively' };
 const SPEEDS = [0.6, 1, 1.3];
 // Allowed values for each setting (the settings panel sends key + value).
 const SETTING_OK = {
@@ -38,6 +40,7 @@ const SETTING_OK = {
   depth: (v) => ['simple', 'deep'].includes(v),
   speed: (v) => SPEEDS.includes(v),
   pictures: (v) => typeof v === 'boolean',
+  idle: (v) => ['lively', 'calm', 'still'].includes(v), // idle life (renderer/idle.js)
 };
 function setSetting(key, value) {
   if (!SETTING_OK[key]?.(value)) return false;
@@ -46,6 +49,7 @@ function setSetting(key, value) {
   // The overlay applies the ones it draws with at once.
   if (key === 'speed') win?.webContents.send('command', `speed:${value}`);
   if (key === 'pictures') win?.webContents.send('command', `pictures:${value ? 'on' : 'off'}`);
+  if (key === 'idle') win?.webContents.send('command', `idle:${value}`);
   if (key === 'tier') brain?.dropWarm(); // a pre-started process is for one model
   win?.webContents.send('settings-changed', settings);
   return true;
@@ -71,7 +75,7 @@ function usageSummary() {
     out.total.cost += cost;
     const today = new Date(r.at).toDateString() === day;
     if (today) out.today.cost += cost;
-    if (r.ok || r.cached) { out.total.lessons++; if (today) out.today.lessons++; } // failed runs aren't lessons
+    if ((r.ok || r.cached) && r.kind !== 'move') { out.total.lessons++; if (today) out.today.lessons++; } // failed runs aren't lessons
     if (!r.cached && r.ok && cost > 0 && r.tier) (byTier[r.tier] ||= []).push(cost);
   }
   for (const [tier, costs] of Object.entries(byTier)) {
@@ -127,7 +131,7 @@ function createWindow() {
   setHitRects([]);
   if (!IS_LINUX) win.setIgnoreMouseEvents(true, { forward: true });
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'), {
-    query: { shot: SHOT_MODE ? '1' : '0', ...(process.env.STICKY_DEBUG ? { debug: '1' } : {}), speed: String(settings.speed), pictures: settings.pictures || process.env.SHOT_PICTURES ? '1' : '0', ...(process.env.SHOT_SETTINGS ? { settings: '1' } : {}), recipes: readRecipes(), ...(process.env.SHOT_EXPLAIN ? { explain: '1' } : {}), ...(process.env.SHOT_DEMO ? { demo: process.env.SHOT_DEMO } : {}), ...(process.env.SHOT_DRAG ? { drag: process.env.SHOT_DRAG } : {}), ...(process.env.SHOT_EYES ? { eyes: '1' } : {}), ...(process.env.SHOT_ASK ? { ask: process.env.SHOT_ASK } : {}), ...(process.env.SHOT_SCRIPT ? { script: fs.readFileSync(process.env.SHOT_SCRIPT, 'utf8') } : {}) },
+    query: { shot: SHOT_MODE ? '1' : '0', ...(process.env.STICKY_DEBUG ? { debug: '1' } : {}), speed: String(settings.speed), pictures: settings.pictures || process.env.SHOT_PICTURES ? '1' : '0', idle: SHOT_MODE ? (process.env.SHOT_IDLE_MODE || 'still') : (settings.idle || 'lively'), ...(process.env.SHOT_IDLE ? { idleshow: '1' } : {}), ...(process.env.SHOT_HOUR ? { hour: process.env.SHOT_HOUR } : {}), ...(process.env.SHOT_SETTINGS ? { settings: '1' } : {}), recipes: readRecipes(), ...(process.env.SHOT_EXPLAIN ? { explain: '1' } : {}), ...(process.env.SHOT_DEMO ? { demo: process.env.SHOT_DEMO } : {}), ...(process.env.SHOT_DRAG ? { drag: process.env.SHOT_DRAG } : {}), ...(process.env.SHOT_EYES ? { eyes: '1' } : {}), ...(process.env.SHOT_ASK ? { ask: process.env.SHOT_ASK } : {}), ...(process.env.SHOT_SCRIPT ? { script: fs.readFileSync(process.env.SHOT_SCRIPT, 'utf8') } : {}) },
   });
   win.once('ready-to-show', () => win.showInactive());
   startCursorWatch();
@@ -145,7 +149,7 @@ function createWindow() {
     // too hard" correction in between cancels it (pendingDone, below).
     if (ev.type === 'start') commitLessonDone('overlay');
     if (ev.type === 'end' && !ev.cached && brain?.lastAudience) pendingDone.overlay = { ...brain.lastAudience };
-  }, { memory });
+  }, { memory, growth });
 
   // First launch: wave, then ask who the user is (never in frame captures unless SHOT_ONBOARD=1).
   win.webContents.once('did-finish-load', () => {
@@ -475,10 +479,10 @@ function markUsed() {
 
 // The last thing explained, so "Go deeper" can explain it again in depth.
 let lastInput = null;
-function explain(input, { depth } = {}) {
+function explain(input, { depth, deeper = false } = {}) {
   showStickman(); // never spend tokens on a lesson nobody can see
   lastInput = input;
-  brain.explain(input, { tier: settings.tier, depth: depth || settings.depth });
+  brain.explain(deeper ? { ...input, deeper: true } : input, { tier: settings.tier, depth: depth || settings.depth });
 }
 
 async function explainPicked() {
@@ -492,6 +496,43 @@ ipcMain.on('explain', async (_e, input) => {
   else explain(input || {});
 });
 ipcMain.on('cancel', () => brain?.cancel());
+// How a Claude lesson ended on stage (renderer: runner.lastOutcome). Growth learns from it:
+// watched to the end → the moves Claude made in it are kept; stopped early → noted (and the
+// lesson doesn't count as "understood" for memory).
+ipcMain.on('lesson-outcome', (e, o) => {
+  if (!win || win.isDestroyed() || e.sender !== win.webContents || !o || typeof o !== 'object') return;
+  if (!growth || !brain?.lessonId || o.id !== brain.lessonReq) return;
+  const steps = Math.max(0, Number(o.steps) || 0), got = Math.max(0, Number(o.got) || 0);
+  // Stopped while Claude was still writing: the full length isn't known, assume a usual lesson.
+  const played = !o.stopped ? 1 : steps / Math.max(1, o.ended ? got : Math.max(got, 30));
+  const changes = growth.finish(brain.lessonId, { stopped: !!o.stopped, played });
+  brain.lessonId = null;
+  if (o.stopped && played < 0.6) pendingDone.overlay = null;
+  console.log('[growth]', JSON.stringify({ stopped: !!o.stopped, played: Math.round(played * 100) / 100, changes: changes.map((c) => c.text) }));
+  pushMemoryChanges(changes, 'overlay');
+  // Watched to the end: learn one reusable move from it (one small Haiku call, ~$0.0002).
+  const lesson = growth.lastFinished;
+  if (lesson?.watched && !brain.current) {
+    brain.learnMove(growth.takenNames()).then((block) => {
+      const learned = block ? growth.learn(block, lesson) : [];
+      console.log('[growth] move:', block ? block.split('\n')[0] : 'none', learned.length ? '(kept)' : '');
+      pushMemoryChanges(learned, 'overlay');
+    }).catch((err) => console.warn('[growth] learnMove failed:', err?.message || err));
+  } else brain.lessonLines = null;
+});
+// Esc stops a lesson (owner: "there is no stop button while it explains"). The overlay is
+// click-through and rarely has keyboard focus, so Esc is a global shortcut, but ONLY while a
+// lesson plays: the rest of the time Esc belongs to the user's other apps.
+let escRegistered = false;
+ipcMain.on('lesson-playing', (_e, on) => {
+  if (on && !escRegistered) {
+    escRegistered = globalShortcut.register('Escape', () => { console.log('[esc] stop the lesson'); win?.webContents.send('command', 'stop'); });
+    if (!escRegistered) console.warn('[esc] could not register Escape (another app owns it)');
+  } else if (!on && escRegistered) {
+    globalShortcut.unregister('Escape');
+    escRegistered = false;
+  }
+});
 // The ask box opened: start Claude now so its ~1 s start-up overlaps the typing.
 ipcMain.on('prewarm', () => { if (!SHOT_MODE || process.env.SHOT_ASK) brain?.prewarm(settings.tier); });
 // Settings panel.
@@ -565,7 +606,7 @@ function buildMenuTemplate() {
     { label: explainLabel(), click: explainPicked },
     { label: 'Explain a file (PDF, code, text)…', click: pickFile },
     { label: 'Read a PDF with me…', click: pickPdfForReader },
-    { label: 'Go deeper on the last lesson', enabled: !!lastInput, click: () => explain(lastInput, { depth: 'deep' }) },
+    { label: 'Go deeper on the last lesson', enabled: !!lastInput, click: () => explain(lastInput, { depth: 'deep', deeper: true }) },
     { type: 'separator' },
     { label: 'About me…', click: () => openProfile('onboarding') },
     { label: 'What I know about you…', click: () => openProfile('panel') },
@@ -588,6 +629,9 @@ function buildMenuTemplate() {
     { label: 'Speed: slow', type: 'radio', checked: settings.speed < 1, click: setSpeed(0.6) },
     { label: 'Speed: normal', type: 'radio', checked: settings.speed === 1, click: setSpeed(1) },
     { label: 'Speed: quick', type: 'radio', checked: settings.speed > 1, click: setSpeed(1.3) },
+    { label: 'When idle: lively', type: 'radio', checked: (settings.idle || 'lively') === 'lively', click: () => setSetting('idle', 'lively') },
+    { label: 'When idle: calm', type: 'radio', checked: settings.idle === 'calm', click: () => setSetting('idle', 'calm') },
+    { label: 'When idle: still', type: 'radio', checked: settings.idle === 'still', click: () => setSetting('idle', 'still') },
     { label: 'Colour pictures (beta)', type: 'checkbox', checked: !!settings.pictures, click: () => setSetting('pictures', !settings.pictures) },
     { label: 'Forget saved explanations', click: () => brain.clearCache() },
     { label: 'Page mode: pair a browser…', enabled: !!pageMode, click: showPairing },
@@ -837,6 +881,13 @@ function initMemory() {
     if (!process.env.SHOT_MEMORY) { try { fs.rmSync(file, { force: true }); } catch {} }
   }
   try { memory = new Memory(file); } catch (err) { console.warn('[memory] disabled:', err?.message || err); memory = null; }
+  // Growth: same rule, captures never touch the real file (SHOT_GROWTH=<path> to keep one).
+  let gfile = path.join(app.getPath('userData'), 'growth.json');
+  if (SHOT_MODE || READER_SHOT) {
+    gfile = process.env.SHOT_GROWTH || path.join(os.tmpdir(), `sticky-shot-growth-${process.pid}.json`);
+    if (!process.env.SHOT_GROWTH) { try { fs.rmSync(gfile, { force: true }); } catch {} }
+  }
+  try { growth = new Growth(gfile); growth.tidy(); } catch (err) { console.warn('[growth] disabled:', err?.message || err); growth = null; }
 }
 
 // First-launch onboarding: not in frame captures unless SHOT_ONBOARD=1.
@@ -870,8 +921,9 @@ function lessonFeedback(kind, aud, target) {
 // Undo a "Memory updated" chip. Sender is the overlay or the reader; answer on its own channel.
 ipcMain.on('memory:undo', (e, id) => {
   const fromOverlay = !!win && !win.isDestroyed() && e.sender === win.webContents;
-  if (!memory || !(fromOverlay || fromReader(e)) || typeof id !== 'string' || !id || id.length > 64) return;
-  if (!memory.undo(id)) return;
+  if (!(fromOverlay || fromReader(e)) || typeof id !== 'string' || !id || id.length > 64) return;
+  // g-… = a growth chip (learned move, pace, deeper), else a memory chip.
+  if (id.startsWith('g-') ? !growth?.undo(id) : !memory?.undo(id)) return;
   (fromOverlay ? win : readerWin).webContents.send(fromOverlay ? 'brain' : 'reader:chat', { type: 'memoryUndone', id });
   pushProfile();
 });
