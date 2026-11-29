@@ -10,8 +10,10 @@
   },
   "devDependencies": {
     "@fontsource/patrick-hand": "^5.3.0",
+    "@iconify-json/fluent-emoji-flat": "^1.2.6",
     "@tabler/icons": "^3.53.0",
-    "electron": "^45.5.0"
+    "electron": "^45.5.0",
+    "emojilib": "^4.0.3"
   },
   "dependencies": {
     "@mozilla/readability": "^0.6.0",

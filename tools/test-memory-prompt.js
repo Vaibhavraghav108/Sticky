@@ -24,6 +24,7 @@ assert(P.buildUserMessage({ kind: 'text', depth: 'simple', text: 'b' }).split('\
 const claudePath = require.resolve(path.join(root, 'brain/claude.js'));
 let script = [];
 require.cache[claudePath] = { id: claudePath, filename: claudePath, loaded: true, exports: {
+  startClaude: () => null, // no pre-warm in tests
   runClaude: ({ onText }) => ({ cancel() {}, done: Promise.resolve().then(() => { for (const l of script) onText(l + '\n'); return { ok: true, model: 'fake' }; }) }),
 } };
 // Use the real parser if brain/memory.js exists, else a tiny stand-in.

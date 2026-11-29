@@ -7,7 +7,7 @@
 import { ease, lerp } from './clock.js';
 import { Stickman, POSES, MOODS } from './stickman.js';
 import { Dust, Sparkle, SpeedTrail, Scuffle, Bars, Links, Grid, Label, Title, Table, Box, Icon, Arrow, Mark, Bubble, Poof, Measure, Doodle, Flash, Projectile, Burst, Exclaim, ICON_KINDS } from './props.js';
-import { findIcon, iconPolylines, FLAPPERS } from './iconlib.js';
+import { findIcon, specificKind, iconPolylines, loadPicture, FLAPPERS, FACES_LEFT } from './iconlib.js';
 import { ACCENTS, measure } from './sketch.js';
 import { obstacles, findSpot, besidePoint, readPlacement, bubbleOffset, polyRects, cost } from './layout.js';
 import { parseRecipes, expandRecipe } from './recipes.js';
@@ -36,6 +36,12 @@ const HUMAN = new Set(('person people man woman boy girl kid child baby student 
 const PLACES = new Set(('fort castle city town village house home building factory school church temple palace tower wall ' +
   'bridge farm field camp tent base station hospital shop store market mine mountain hill river lake sea island country ' +
   'state capital harbor harbour port prison jail bank office').split(' '));
+// Words that mean many people: `spawn` of one of these makes a group (prompt: "many people = group").
+const CROWDS = new Set(('army armies troops soldiers militia navy rebels knights warriors crowd crowds mob team teams ' +
+  'workers villagers citizens protesters voters students fans').split(' '));
+// ...unless the label names ONE person of that crowd ("team lead", "army general").
+const ONE_OF = new Set(('lead leader general captain commander chief king queen president boss head coach manager ' +
+  'member spokesperson sergeant officer colonel major founder').split(' '));
 // Actions that a group id can be used with: each member does it (keeping formation).
 const GROUPABLE = new Set(['walk', 'run', 'jump', 'pose', 'mood', 'fall', 'rise', 'shock', 'despawn', 'remove', 'shoot', 'move', 'fly', 'say', 'think', 'face', 'point']);
 const NON_HUMAN = new Set(('bird eagle crow sparrow pigeon duck parrot hawk dove owl chicken hen rooster ' +
@@ -105,6 +111,7 @@ export class Runner {
   constructor(stage) {
     this.stage = stage;
     this.clock = stage.clock;
+    stage.onFrame = () => this.followBubbles();
     this.playing = false;
     this.colorIdx = 0;
     this.autoId = 0;
@@ -343,9 +350,12 @@ export class Runner {
     for (const p of props) { p.holder = null; p.alpha = 1; }
   }
 
+  // A literal point kept on the stage (page mode overrides it: the stage is the page).
+  clampPt(p) { return clampPt(p); }
+
   // Centre of a thing, or a literal [x, y].
   point(ref) {
-    if (Array.isArray(ref)) return clampPt(ref);
+    if (Array.isArray(ref)) return this.clampPt(ref);
     const t = this.thing(ref);
     if (!t) return null;
     if (t.kind === 'actor') return [t.x, t.y - 58];
@@ -362,13 +372,21 @@ export class Runner {
     const dx = toward[0] - c[0], dy = toward[1] - c[1];
     const sx = dx ? (b.w / 2 + gap) / Math.abs(dx) : Infinity;
     const sy = dy ? (b.h / 2 + gap) / Math.abs(dy) : Infinity;
-    const k = Math.min(sx, sy, 1);
+    let k = Math.min(sx, sy, 1);
+    // Leaving through the bottom of an icon = through its label: start/stop below the label
+    // instead, so the line doesn't cross the text (seen: "battery 80%", "right camera").
+    if (t.bodyBounds && dy > 0 && sy <= sx && t.label && !t.holder) {
+      const f = t.bounds();
+      const ex = dx > 0 ? (f.x + f.w + gap - c[0]) / dx : dx < 0 ? (f.x - gap - c[0]) / dx : Infinity;
+      const ey = (f.y + f.h + gap - c[1]) / dy;
+      k = Math.min(ex, ey, 1);
+    }
     return [c[0] + dx * k, c[1] + dy * k];
   }
 
   // Where an actor should stand to be next to a thing (feet position).
   standPoint(actor, ref) {
-    if (Array.isArray(ref)) return clampPt(ref);
+    if (Array.isArray(ref)) return this.clampPt(ref);
     const t = this.thing(ref);
     if (!t) return null;
     if (t.kind === 'actor') {
@@ -426,8 +444,26 @@ export class Runner {
     b.layout(this.stage.wrap);
     const obs = obstacles(this.stage, { exclude: [a, b, a.bubble], bubbles: true });
     b.offset = bubbleOffset(b.bw, b.bh, (off) => { b.offset = off; return b.bounds(); }, obs);
+    b.placedAt = [a.x, a.y];
     a.bubble = b;
     this.stage.bubbles.add(b);
+  }
+
+  // A bubble's spot is chosen when the sentence starts, but the speaker often moves while
+  // talking (`point` / `+say`: it walks over to the thing). The bubble rides along and
+  // can end up on top of other things (page mode: on the article text). When the speaker
+  // stops somewhere new, choose the spot again (not while walking: it would jitter).
+  followBubbles() {
+    for (const b of this.stage.bubbles) {
+      const a = b.actor, p = b.placedAt;
+      if (!a || !p || a.bubble !== b) continue;
+      const d = Math.hypot(a.x - p[0], a.y - p[1]);
+      if (d > 24 && !a.moving) {
+        const obs = obstacles(this.stage, { exclude: [a, b], bubbles: true });
+        b.offset = bubbleOffset(b.bw, b.bh, (off) => { b.offset = off; return b.bounds(); }, obs);
+        b.placedAt = [a.x, a.y];
+      }
+    }
   }
 
   // A floor spot for a new stickman that isn't on top of another one.
@@ -548,7 +584,7 @@ export class Runner {
     a.held = it;
     if (it.kind === 'icon') {
       it.aims = AIMED.has(it.icon);
-      it.scale = HOLD_SCALE[it.icon] ?? 0.55;
+      it.scale = HOLD_SCALE[it.icon] ?? (it.pic ? 0.45 : 0.55); // pictures are solid, so they look bigger
     }
   }
 
@@ -629,6 +665,20 @@ export class Runner {
       await this.do_icon({ ...step, id, kind: place, label: label || id });
       return;
     }
+    // Many people as one stickman (`spawn id=north_army label="Union army"`, seen in a v18
+    // Civil War lesson): make a group instead, so battles look like battles.
+    const words = `${id} ${label || ''}`.toLowerCase().replace(/[^a-z ]/g, ' ').split(/\s+/);
+    const crowd = !words.some((w) => ONE_OF.has(w)) && words.find((w) => CROWDS.has(w));
+    if (crowd && !this.groups?.has(id)) {
+      const soldiers = /^(army|armies|troops|soldiers|militia|navy|rebels|knights|warriors)$/.test(crowd);
+      let p = Array.isArray(at) ? clampPt(at) : this.point(at);
+      // The spot was meant for one person; five need ~170 wide. Don't stand on the narrator.
+      const me = this.stage.actors.get('me');
+      if (p && me && Math.abs(p[0] - me.x) < 84 + 50) p = [Math.min(900, me.x + 84 + 60), p[1]];
+      await this.do_group({ id, n: 5, at: p || undefined, label: label || id, color, kind: soldiers ? 'soldier' : 'person' });
+      if (to) await this.exec({ do: 'walk', who: id, to });
+      return;
+    }
     if (NON_HUMAN.has(noun) || NON_HUMAN.has(nounS)) {
       await this.do_icon({ ...step, id, kind: noun, label: label && label.toLowerCase() !== noun ? label : '', color });
       if (to) await this.do_fly({ id, path: [this.point(to)] });
@@ -637,7 +687,7 @@ export class Runner {
     let start = this.point(at) || [500, 500];
     const src = this.thing(at);
     if (src?.kind === 'actor') start = [src.x + src.facing * 30, src.y];
-    else if (Array.isArray(at)) start = this.freeActorSpot(clampPt(at));
+    else if (Array.isArray(at)) start = this.freeActorSpot(this.clampPt(at));
     const a = new Stickman({ id, x: start[0], y: start[1], color: this.color(color), label: label || '' });
     a.scale = 0;
     this.stage.addActor(a);
@@ -660,6 +710,26 @@ export class Runner {
   }
 
   async do_walk({ who, to, run }) {
+    // "walk who=robot" where the robot is an icon (a thing, not a stickman): it glides there.
+    if (who && !this.stage.actors.get(who)) {
+      const t = this.thing(who);
+      if (t && t.kind !== 'actor') {
+        let dest = Array.isArray(to) ? clampPt(to) : null;
+        // A spot on top of another thing (robot walks "to" the box): stop beside that thing.
+        const under = dest && [...this.stage.props.values()].find((p) => {
+          if (p === t || p.holder || p.noBlock || !p.bounds || ['arrow', 'mark', 'measure', 'title'].includes(p.kind)) return false;
+          const b = p.bounds();
+          return dest[0] > b.x - 20 && dest[0] < b.x + b.w + 20 && dest[1] > b.y - 20 && dest[1] < b.y + b.h + 20;
+        });
+        const r = under || (!dest && this.thing(to));
+        if (r) { // stop beside it, not on top of it
+          const b = r.bounds(), tb = t.bounds();
+          const side = t.x <= b.x + b.w / 2 ? -1 : 1;
+          dest = [side < 0 ? b.x - tb.w / 2 - 16 : b.x + b.w + tb.w / 2 + 16, b.y + b.h / 2];
+        }
+        return dest ? this.do_move({ id: who, to: clampPt(dest) }) : undefined;
+      }
+    }
     const a = this.actor(who);
     if (!a) return;
     this.clearReach(a);
@@ -912,8 +982,18 @@ export class Runner {
     const owner = holder && this.actor(holder);
     let p = owner ? [owner.x, owner.y - 60] : [500, 300];
     const spec = { id, kind, x: p[0], y: p[1], label, size, color: color && this.color(color) };
-    if (!ICON_KINDS.includes(kind)) {
-      const found = findIcon(kind);
+    kind = specificKind(kind, label, id); // "kind=cell label=camera" → camera
+    spec.kind = kind;
+    // Colour picture first (if one fits), else a line icon (ours, then Tabler).
+    let found = findIcon(kind);
+    if (found?.picture) {
+      // Loads in a few ms; if it fails, fall back to the line icon.
+      const ok = await Promise.race([loadPicture(found.name), new Promise((r) => setTimeout(r, 600))]);
+      if (ok) Object.assign(spec, { picture: true, name: found.name, facesLeft: FACES_LEFT.has(found.name) });
+      else found = findIcon(kind, { lineOnly: true });
+    }
+    // Our hand-made line icons (server, database…) beat Tabler's when there's no picture.
+    if (!spec.picture && !ICON_KINDS.includes(kind)) {
       if (found) Object.assign(spec, { polys: iconPolylines(found.name, found.ds), name: found.name });
       else {
         this.onMissing?.('icon', kind);
@@ -1518,7 +1598,7 @@ export class Runner {
         this.clock.tween(320, (k) => { a.scale = k; }, ease.backOut).then(() => a.squish(0.2));
         this.stage.effects.push(new Dust(x, y, 0, 2, 0.5));
       } else {
-        this.do_icon({ id: mid, kind, at: [x, y], size: Number(step.scale) || 0.7, noPlace: true });
+        this.do_icon({ id: mid, kind, at: [x, y], size: Number(step.scale) || 0.7, noPlace: true, color: step.color });
       }
       members.push(mid);
       await this.clock.wait(70);

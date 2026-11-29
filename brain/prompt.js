@@ -43,7 +43,7 @@ function recipeLines(text) {
 }
 const RECIPES = recipeLines(RECIPE_TEXT);
 
-const PROMPT_VERSION = `v18-${crypto.createHash('sha1').update(RECIPE_TEXT).digest('hex').slice(0, 6)}`;
+const PROMPT_VERSION = `v19-${crypto.createHash('sha1').update(RECIPE_TEXT).digest('hex').slice(0, 6)}`;
 
 // SYSTEM_PROMPT is assembled from parts so the reader prompt can reuse the board rules
 // (BOARD_RULES). The assembled text is identical to the old single string.
@@ -72,7 +72,7 @@ write id text at [who]   handwritten text
 text id text at
 token id text at|holder|in   small card (data, a value, a letter) that can move
 box id at [label] [value] [w] [h]   a container / variable / storage
-icon id kind=<any noun: house, laptop, router, server, cloud, book, brain, heart, cell...> at|holder [label] [size=0.5..2]
+icon id kind=<any noun: house, laptop, router, server, camera, book, brain, heart...> at|holder [label] [size=0.5..2]
 arrow from to [label] [dashed=1]   a connection or a road
 send item from [via=a,b,c] to [text]   a card travels stop to stop along a chain (creates the card if new); each stop bumps as it passes. Use this for ANYTHING that flows: data, messages, blood, money, signals
 table id rows="name=value; name=value; ..." [head="name, number"] [from=thing] [label]   a list to look things up in (phonebook, dictionary, menu, cache, database, memory). from=book: it opens out of that thing. 3 to 6 rows with real-looking entries
@@ -99,19 +99,16 @@ ${RECIPES}`;
 const EXPLAIN_RULES = `HOW TO EXPLAIN (the user must understand fully, with no doubt left)
 - SHOW EVERY SENTENCE. Each say/think is only a caption for something the user SEES at that moment: put the line that shows it right after, starting with + so both happen together (say who=me text="The army marches north" then +walk who=army to=800,540). Never two say lines in a row, never a say while nothing moves or changes; a pose or mood alone does not count. If a sentence cannot be shown, cut it.
 - Start with a comparison this audience knows (post office, kitchen, school, city roads; per LEVEL), then show the real parts and say which is which ("The router is like the post office").
-- Split the lesson into scenes. Every scene after the first starts with clear, then its title: a fresh board each time, never pile scenes up. After clear everything is gone, so create again what that scene needs.
-- Build a full picture: every scene shows ALL the parts involved, at least 3 labelled things (icons, boxes, people), spread over the whole stage; never a scene with one lonely icon and talking.
+- Split the lesson into scenes, ONE idea each. Each scene starts with its title on a fresh, empty board (never pile scenes up), so create again what that scene needs.
+- Build a full picture: every scene shows ALL the parts involved, at least 3 labelled things (icons, boxes, people), spread over the whole stage; never one lonely icon and talking. Every new part gets a label with its job in 2 to 4 words, worded per LEVEL (label="router: picks the road"). The icon kind is the real thing (kind=camera), never a filler like cell or thing.
+- In every scene something MOVES and something CHANGES (send a card, set a value, highlight the result). Show before and after (set, or two boxes side by side); several tokens for amounts ("3 germs", not one word).
 - Numbers, chances, amounts and scores are pictures, never text in a box: bars for chances/amounts, grid or vector for lists of numbers, links for "how much each one counts".
 - Show what happens INSIDE: when something stores or finds information, open it with table and lookup; when a part does work, zoom into it and show its inner parts. Never just say "it looks it up".
-- Each scene: ONE idea, then something MOVES and something CHANGES (send a card, set a value, highlight the result).
-- Every new part gets a label saying its job in 2 to 4 words (label="router: picks the road").
 - Use a concrete example with real names and values (a real website, a real number, "Mia's laptop"), never only abstract words.
-- Show before and after: the thing as it was, then as it is now (set, or two boxes side by side). Use several tokens for amounts ("3 germs", not one word).
-- Connect cause to effect with arrows labelled with the verb ("asks", "sends", "makes").
+- Show cause and effect in order, with arrows labelled with the verb ("asks", "sends", "makes"). Never show a part without showing what it does.
 - Answer the question this user would ask next ("but how does it know?") with one more step on the board.
-- Show cause and effect in order: first this happens, then that. Never show a part without showing what it does.
 - Speech: bubble length and terms follow the LEVEL rules. Never lecture.
-- People are stickmen (spawn). Many people (an army, a crowd, workers, a team) = group, never one stickman. Animals and objects are icons. Carried things: holder=actor.
+- People are stickmen (spawn). Many people (an army, a crowd, workers, a team) = group, never one stickman. Animals, objects and places (a wall, a fort) are icons. Carried things: holder=actor.
 - Events are acted out, not told: use a recipe when one fits (battle, trade, journey, growth over time, cycle); building = act how=build; daily life = act (eat, build, plant).
 - Code: one helper per function call, boxes for variables, tokens for values; use the real values.
 - Last scene: a recap that shows the whole chain once more with one send through it, then me says a one-line takeaway.
@@ -193,7 +190,7 @@ function buildUserMessage(ctx) {
 // Reader stage (reader/): the stickman reads a PDF with the user. Separate static prompt
 // with its own version, so the overlay prompt and its cache are untouched. The board
 // rules are reused by composition (BOARD_RULES above); the rest is about the page.
-const READER_PROMPT_VERSION = 'r3';
+const READER_PROMPT_VERSION = 'r4';
 
 const READER_INTRO = `You direct a stickman who READS A PDF WITH THE USER. The PDF page is on the left of the screen and a 1000x600 whiteboard is on the right. The stickman "me" walks along the margin of the page, points at real sentences, then explains them on the whiteboard. The AUDIENCE line in the message says who it is for. They must understand it from what they SEE. Output ONLY script lines: one action per line, no prose, no markdown, no code fences.
 Do not plan or deliberate first: start writing script lines immediately and plan as you go.
@@ -256,7 +253,7 @@ function buildReaderUserMessage(ctx) {
 // Reader chat: the user asks a doubt while the stickman explains a PDF page. The doubt is
 // a DETOUR: a short chat answer, maybe a small whiteboard scene, then a `back` line. The
 // app (not the model) pauses and resumes the main lesson. Static text, own version.
-const CHAT_PROMPT_VERSION = 'c3';
+const CHAT_PROMPT_VERSION = 'c4';
 
 const CHAT_INTRO = `You direct a stickman who is READING A PDF PAGE WITH THE USER. The user stops the stickman and asks a doubt. The PDF page is on the left of the screen and a 1000x600 whiteboard is on the right. The AUDIENCE line in the message says who it is for. They must understand it from what they hear and SEE. Output ONLY script lines: one action per line, no prose, no markdown, no code fences.
 Do not plan or deliberate first: start writing script lines immediately and plan as you go.

@@ -8,7 +8,13 @@
 //                       don't load the user's MCP servers, CLAUDE.md files, or skills
 //   --no-session-persistence  nothing is written to the user's session history
 //   --include-partial-messages  text arrives token by token (first step after ~1.5 s)
-// It runs in an empty working directory so no project files leak into context.
+//   --input-format stream-json  the question is written as one JSON line. This lets a
+//                       process be started EARLY (pre-warm, see startClaude) and wait for
+//                       the question: with plain text input the CLI gives up after 3 s of
+//                       empty stdin. Measured (session 7): the CLI needs ~1.0 s to start;
+//                       a warm process answers ~0.9 s sooner.
+// It runs in an empty, private temp directory (no username in the path, no project
+// files) so nothing about the user's machine leaks into context.
 
 const { spawn } = require('child_process');
 const fs = require('fs');
@@ -46,17 +52,11 @@ function findClaude() {
   return null;
 }
 
-/**
- * @returns {{ cancel: () => void, done: Promise<{ ok: boolean, error?: string, usage?: object, costUsd?: number, model?: string }> }}
- */
-function runClaude({ system, user, tier = 'fast', cwd, onText }) {
-  const bin = findClaude();
-  if (!bin) {
-    return { cancel() {}, done: Promise.resolve({ ok: false, error: 'Claude Code is not installed (claude command not found).' }) };
-  }
+function buildArgs(system, tier) {
   const { model, effort } = TIERS[tier] || TIERS.fast;
-  const args = [
+  return [
     '-p',
+    '--input-format', 'stream-json',
     '--output-format', 'stream-json',
     '--verbose',
     '--include-partial-messages',
@@ -69,9 +69,42 @@ function runClaude({ system, user, tier = 'fast', cwd, onText }) {
     '--model', model,
     '--effort', effort,
   ];
+}
+
+/**
+ * Starts a Claude process that waits for its question (nothing is sent to the API
+ * until ask() writes it, so an unused warm process costs no tokens).
+ * @returns {{ tier, system, at, alive: () => boolean, kill: () => void, child } | null}
+ */
+function startClaude({ system, tier = 'fast', cwd }) {
+  const bin = findClaude();
+  if (!bin) return null;
   fs.mkdirSync(cwd, { recursive: true });
-  const child = spawn(bin, args, { cwd, stdio: ['pipe', 'pipe', 'pipe'], env: process.env });
-  child.stdin.end(user);
+  const child = spawn(bin, buildArgs(system, tier), { cwd, stdio: ['pipe', 'pipe', 'pipe'], env: process.env });
+  const proc = { child, tier, system, at: Date.now(), exited: false, early: [] };
+  // Keep anything printed before the question is attached (normally nothing).
+  child.stdout.on('data', (c) => { if (proc.early) proc.early.push(c); });
+  child.stdin.on('error', () => {}); // killed before the question was written
+  child.on('exit', () => { proc.exited = true; });
+  child.on('error', () => { proc.exited = true; });
+  proc.alive = () => !proc.exited && child.exitCode === null && !child.killed;
+  proc.kill = () => { if (proc.alive()) child.kill('SIGTERM'); };
+  return proc;
+}
+
+/**
+ * @param warm  a process from startClaude() (same system + tier), or nothing to start one now
+ * @returns {{ cancel: () => void, done: Promise<{ ok: boolean, error?: string, usage?: object, costUsd?: number, model?: string, warm?: boolean }> }}
+ */
+function runClaude({ system, user, tier = 'fast', cwd, onText, warm }) {
+  const useWarm = warm && warm.alive() && warm.tier === tier && warm.system === system;
+  if (warm && !useWarm) warm.kill();
+  const proc = useWarm ? warm : startClaude({ system, tier, cwd });
+  if (!proc) {
+    return { cancel() {}, done: Promise.resolve({ ok: false, error: 'Claude Code is not installed (claude command not found).' }) };
+  }
+  const { child } = proc;
+  child.stdin.end(JSON.stringify({ type: 'user', message: { role: 'user', content: user } }) + '\n');
 
   let buf = '';
   let stderr = '';
@@ -79,7 +112,7 @@ function runClaude({ system, user, tier = 'fast', cwd, onText }) {
   let modelUsed = null;
   let gotText = false;
 
-  child.stdout.on('data', (chunk) => {
+  const onData = (chunk) => {
     buf += chunk.toString('utf8');
     let nl;
     while ((nl = buf.indexOf('\n')) >= 0) {
@@ -103,12 +136,15 @@ function runClaude({ system, user, tier = 'fast', cwd, onText }) {
         result = msg;
       }
     }
-  });
+  };
+  const early = proc.early || [];
+  proc.early = null;
+  for (const c of early) onData(c);
+  child.stdout.on('data', onData);
   child.stderr.on('data', (d) => { stderr += d.toString('utf8'); });
 
   const done = new Promise((resolve) => {
-    child.on('error', (err) => resolve({ ok: false, error: err.message }));
-    child.on('close', (code, signal) => {
+    const finish = (code, signal) => {
       if (signal) return resolve({ ok: false, error: 'cancelled', cancelled: true });
       const isErr = code !== 0 || result?.is_error;
       resolve({
@@ -117,11 +153,16 @@ function runClaude({ system, user, tier = 'fast', cwd, onText }) {
         usage: result?.usage,
         costUsd: result?.total_cost_usd,
         model: modelUsed,
+        warm: !!useWarm,
       });
-    });
+    };
+    child.on('error', (err) => resolve({ ok: false, error: err.message }));
+    // A warm process that died while waiting (rare): report it like any failed run.
+    if (child.exitCode !== null || child.signalCode) finish(child.exitCode, child.signalCode);
+    else child.on('close', finish);
   });
 
   return { cancel: () => child.kill('SIGTERM'), done };
 }
 
-module.exports = { runClaude, findClaude, TIERS };
+module.exports = { runClaude, startClaude, findClaude, TIERS };
