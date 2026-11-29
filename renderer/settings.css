@@ -1,0 +1,84 @@
+/* Settings panel: a sheet of paper the stickman holds up (same look as the ask box). */
+#settings {
+  position: absolute; display: none; width: 404px; box-sizing: border-box;
+  padding: 14px 18px 12px; background: #fffdf6; color: #1f2328;
+  border: 2px solid #1f2328; border-radius: 18px 15px 19px 16px;
+  box-shadow: 0 0 0 4px rgba(255,255,255,0.85), 0 8px 24px rgba(0,0,0,0.2);
+  font-family: 'Patrick Hand', 'Comic Sans MS', sans-serif; font-size: 17px;
+  user-select: none;
+}
+#settings.open { display: block; animation: pop 0.18s ease-out; }
+#settings.closing { display: block; animation: settings-out 0.22s ease-in forwards; pointer-events: none; }
+@keyframes settings-out { to { transform: translate(var(--dx, 0), var(--dy, 0)) scale(0.05); opacity: 0; } }
+#settings::after { /* tail pointing down at the stickman */
+  content: ''; position: absolute; bottom: -12px; left: var(--tail, 300px);
+  width: 18px; height: 18px; background: #fffdf6;
+  border-right: 2px solid #1f2328; border-bottom: 2px solid #1f2328;
+  transform: rotate(45deg) skew(8deg, 8deg); border-bottom-right-radius: 4px;
+}
+#settings.below::after { bottom: auto; top: -12px; transform: rotate(225deg) skew(8deg, 8deg); }
+
+#settings h2 {
+  margin: 0 0 8px; font-size: 27px; font-weight: normal; line-height: 1.1;
+  display: inline-block; padding-bottom: 2px;
+  background: linear-gradient(transparent 62%, #fff3bf 62%, #fff3bf 92%, transparent 92%);
+}
+#settings .x {
+  position: absolute; top: 8px; right: 12px; border: none; background: none; cursor: pointer;
+  font: inherit; font-size: 26px; line-height: 1; color: #57606a; padding: 2px 6px;
+}
+#settings .x:hover { color: #1f2328; }
+#settings .sec { margin-top: 10px; }
+#settings .sec > .name { font-size: 18px; color: #57606a; margin-bottom: 4px; }
+
+/* Choice buttons: paper cards; the chosen one is highlighted like a marker stroke. */
+#settings .opts { display: flex; gap: 8px; }
+#settings .opt {
+  flex: 1; min-width: 0; text-align: left; cursor: pointer; font: inherit; color: #1f2328;
+  background: #fffdf6; border: 1.6px solid #c9ced6; padding: 5px 8px 4px;
+  border-radius: 10px 12px 9px 11px; transition: transform 0.08s, border-color 0.12s, background 0.12s;
+}
+#settings .opt:nth-child(2) { border-radius: 12px 9px 11px 10px; }
+#settings .opt:nth-child(3) { border-radius: 9px 11px 12px 10px; }
+#settings .opt:hover { border-color: #1f2328; transform: translateY(-1px) rotate(-0.4deg); }
+#settings .opt.on { background: #fff3bf; border: 2px solid #1f2328; padding: 4.6px 7.6px 3.6px; }
+#settings .opt b { display: block; font-weight: normal; font-size: 20px; line-height: 1.1; }
+#settings .opt small { display: block; font-size: 14.5px; color: #57606a; line-height: 1.15; }
+#settings .opt .cost { color: #1a7f37; }
+#settings .opt.on b::after { content: ' ✓'; font-size: 17px; }
+
+/* Speed: three small cards in one row. */
+#settings .opts.small .opt { text-align: center; padding: 3px 6px 2px; }
+#settings .opts.small .opt.on { padding: 2.6px 5.6px 1.6px; }
+#settings .opts.small .opt b { font-size: 18px; }
+
+/* On/off switch drawn in ink. */
+#settings .row { display: flex; align-items: center; gap: 10px; cursor: pointer; }
+#settings .row .txt { flex: 1; }
+#settings .row .txt small { display: block; font-size: 14.5px; color: #57606a; }
+#settings .switch {
+  position: relative; width: 46px; height: 24px; flex: none; box-sizing: border-box;
+  border: 2px solid #1f2328; border-radius: 13px 12px 13px 12px; background: #f6f8fa; transition: background 0.15s;
+}
+#settings .switch::after {
+  content: ''; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; box-sizing: border-box;
+  border: 2px solid #1f2328; border-radius: 50%; background: #fff; transition: left 0.15s;
+}
+#settings .row.on .switch { background: #fff3bf; }
+#settings .row.on .switch::after { left: 23px; background: #1f2328; }
+
+#settings hr { border: none; border-top: 1.5px dashed #c9ced6; margin: 12px 0 8px; }
+#settings .usage { font-size: 16px; line-height: 1.35; }
+#settings .usage b { font-weight: normal; background: #fff3bf; padding: 0 3px; border-radius: 4px; }
+#settings .note { font-size: 13.5px; color: #8c959f; line-height: 1.2; margin-top: 2px; }
+#settings .keys { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; align-items: center; font-size: 15.5px; margin-top: 8px; color: #3d444d; }
+#settings kbd {
+  font: inherit; font-size: 14px; padding: 0 5px; border: 1.5px solid #1f2328; border-bottom-width: 2.5px;
+  border-radius: 5px 6px 5px 6px; background: #fff; white-space: nowrap;
+}
+#settings .foot { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; }
+#settings .link {
+  border: none; background: none; font: inherit; font-size: 15px; color: #0969da; cursor: pointer;
+  text-decoration: underline; text-decoration-style: wavy; text-underline-offset: 3px; padding: 0;
+}
+#settings .done { font-size: 15px; color: #1a7f37; }

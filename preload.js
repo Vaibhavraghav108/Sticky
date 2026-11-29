@@ -19,4 +19,10 @@ contextBridge.exposeInMainWorld('overlay', {
   requestAccessibility: () => ipcRenderer.send('request-accessibility'),
   focusWindow: () => ipcRenderer.send('focus-window'),
   blurWindow: () => ipcRenderer.send('blur-window'),
+  prewarm: () => ipcRenderer.send('prewarm'),
+  // Settings panel
+  getSettings: () => ipcRenderer.invoke('get-settings'),
+  setSetting: (key, value) => ipcRenderer.invoke('set-setting', key, value),
+  clearCache: () => ipcRenderer.send('clear-cache'),
+  onSettings: (fn) => ipcRenderer.on('settings-changed', (_e, s) => fn(s)),
 });
