@@ -10,6 +10,7 @@ const root = path.join(__dirname, '..');
 
 const claudePath = require.resolve(path.join(root, 'brain/claude.js'));
 require.cache[claudePath] = { id: claudePath, filename: claudePath, loaded: true, exports: {
+  startClaude: () => null, // no pre-warm in tests
   runClaude: ({ onText }) => ({ cancel() {}, done: Promise.resolve().then(() => { onText('say hi\n'); return { ok: true, model: 'fake' }; }) }),
 } };
 const { Memory } = require(path.join(root, 'brain/memory.js'));

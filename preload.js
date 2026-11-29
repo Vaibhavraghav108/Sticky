@@ -21,4 +21,10 @@ contextBridge.exposeInMainWorld('overlay', {
   blurWindow: () => ipcRenderer.send('blur-window'),
   // Undo a "Memory updated" chip (change id from the brain's { type:'memory' } event)
   undoMemory: (id) => ipcRenderer.send('memory:undo', String(id)),
+  prewarm: () => ipcRenderer.send('prewarm'),
+  // Settings panel
+  getSettings: () => ipcRenderer.invoke('get-settings'),
+  setSetting: (key, value) => ipcRenderer.invoke('set-setting', key, value),
+  clearCache: () => ipcRenderer.send('clear-cache'),
+  onSettings: (fn) => ipcRenderer.on('settings-changed', (_e, s) => fn(s)),
 });

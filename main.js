@@ -10,6 +10,8 @@ const os = require('os');
 const crypto = require('crypto');
 const { Brain } = require('./brain');
 const { Memory } = require('./brain/memory');
+const { PageBrain } = require('./brain/page');
+const { attachPageMode } = require('./brain/pagebridge');
 
 // Linux: transparent windows need this; we run through XWayland (see package.json)
 // because Wayland does not let apps keep a window above others.
@@ -22,11 +24,64 @@ const IS_MAC = process.platform === 'darwin';
 
 let win;
 let brain;
-let memory = null; // brain/memory.js: what the user knows, per domain (see AGENTS.md 3.8o)
+let memory = null; // brain/memory.js: what the user knows, per domain (see AGENTS.md 3.8r)
+let pageMode = null; // browser extension link (§3.8o): { token, brain, ready }
 
 // --- Settings (stored in the per-user app data folder) ------------------------
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
-let settings = { tier: 'fast', depth: 'simple', speed: 1 };
+// pictures: colour cartoon pictures (beta, off by default: the owner preferred line icons).
+let settings = { tier: 'fast', depth: 'simple', speed: 1, pictures: false };
+const SPEEDS = [0.6, 1, 1.3];
+// Allowed values for each setting (the settings panel sends key + value).
+const SETTING_OK = {
+  tier: (v) => ['fast', 'smart', 'best'].includes(v),
+  depth: (v) => ['simple', 'deep'].includes(v),
+  speed: (v) => SPEEDS.includes(v),
+  pictures: (v) => typeof v === 'boolean',
+};
+function setSetting(key, value) {
+  if (!SETTING_OK[key]?.(value)) return false;
+  settings[key] = value;
+  saveSettings();
+  // The overlay applies the ones it draws with at once.
+  if (key === 'speed') win?.webContents.send('command', `speed:${value}`);
+  if (key === 'pictures') win?.webContents.send('command', `pictures:${value ? 'on' : 'off'}`);
+  if (key === 'tier') brain?.dropWarm(); // a pre-started process is for one model
+  win?.webContents.send('settings-changed', settings);
+  return true;
+}
+
+// Lessons and money from <userData>/usage.jsonl (written by the brain for every request).
+// Rough cost per lesson for each quality tier: measured on this machine when there are
+// enough real runs, else the numbers measured during development (AGENTS.md §3.8d, §3.8l).
+// Prices per 1M tokens (in/out): Haiku 5.5 $0.10/$0.50, Sonnet 5.5 $2/$10, Opus 5.5 $4/$20, so
+// Sonnet is an estimate at about half of Opus (never measured here).
+const TIER_COST = { fast: 0.001, smart: 0.02, best: 0.04 };
+function usageSummary() {
+  const out = { today: { lessons: 0, cost: 0 }, total: { lessons: 0, cost: 0 }, perLesson: { ...TIER_COST }, measured: {} };
+  let rows = [];
+  try {
+    rows = fs.readFileSync(path.join(app.getPath('userData'), 'usage.jsonl'), 'utf8').split('\n')
+      .filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
+  } catch {}
+  const day = new Date().toDateString();
+  const byTier = {};
+  for (const r of rows) {
+    const cost = Number(r.costUsd) || 0;
+    out.total.cost += cost;
+    const today = new Date(r.at).toDateString() === day;
+    if (today) out.today.cost += cost;
+    if (r.ok || r.cached) { out.total.lessons++; if (today) out.today.lessons++; } // failed runs aren't lessons
+    if (!r.cached && r.ok && cost > 0 && r.tier) (byTier[r.tier] ||= []).push(cost);
+  }
+  for (const [tier, costs] of Object.entries(byTier)) {
+    if (costs.length < 3 || !(tier in TIER_COST)) continue;
+    const last = costs.slice(-20);
+    out.perLesson[tier] = last.reduce((a, b) => a + b, 0) / last.length;
+    out.measured[tier] = true;
+  }
+  return out;
+}
 function loadSettings() {
   try { settings = { ...settings, ...JSON.parse(fs.readFileSync(settingsFile(), 'utf8')) }; } catch {}
 }
@@ -72,7 +127,7 @@ function createWindow() {
   setHitRects([]);
   if (!IS_LINUX) win.setIgnoreMouseEvents(true, { forward: true });
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'), {
-    query: { shot: SHOT_MODE ? '1' : '0', ...(process.env.STICKY_DEBUG ? { debug: '1' } : {}), speed: String(settings.speed), recipes: readRecipes(), ...(process.env.SHOT_EXPLAIN ? { explain: '1' } : {}), ...(process.env.SHOT_DEMO ? { demo: process.env.SHOT_DEMO } : {}), ...(process.env.SHOT_DRAG ? { drag: process.env.SHOT_DRAG } : {}), ...(process.env.SHOT_EYES ? { eyes: '1' } : {}), ...(process.env.SHOT_ASK ? { ask: process.env.SHOT_ASK } : {}), ...(process.env.SHOT_SCRIPT ? { script: fs.readFileSync(process.env.SHOT_SCRIPT, 'utf8') } : {}) },
+    query: { shot: SHOT_MODE ? '1' : '0', ...(process.env.STICKY_DEBUG ? { debug: '1' } : {}), speed: String(settings.speed), pictures: settings.pictures || process.env.SHOT_PICTURES ? '1' : '0', ...(process.env.SHOT_SETTINGS ? { settings: '1' } : {}), recipes: readRecipes(), ...(process.env.SHOT_EXPLAIN ? { explain: '1' } : {}), ...(process.env.SHOT_DEMO ? { demo: process.env.SHOT_DEMO } : {}), ...(process.env.SHOT_DRAG ? { drag: process.env.SHOT_DRAG } : {}), ...(process.env.SHOT_EYES ? { eyes: '1' } : {}), ...(process.env.SHOT_ASK ? { ask: process.env.SHOT_ASK } : {}), ...(process.env.SHOT_SCRIPT ? { script: fs.readFileSync(process.env.SHOT_SCRIPT, 'utf8') } : {}) },
   });
   win.once('ready-to-show', () => win.showInactive());
   startCursorWatch();
@@ -437,6 +492,17 @@ ipcMain.on('explain', async (_e, input) => {
   else explain(input || {});
 });
 ipcMain.on('cancel', () => brain?.cancel());
+// The ask box opened: start Claude now so its ~1 s start-up overlaps the typing.
+ipcMain.on('prewarm', () => { if (!SHOT_MODE || process.env.SHOT_ASK) brain?.prewarm(settings.tier); });
+// Settings panel.
+ipcMain.handle('get-settings', () => ({
+  settings,
+  usage: usageSummary(),
+  mod: IS_MAC ? 'mac' : 'ctrl',
+  canClearCache: true,
+}));
+ipcMain.handle('set-setting', (_e, key, value) => setSetting(String(key), value));
+ipcMain.on('clear-cache', () => brain?.clearCache());
 // The ask box needs keyboard focus, and shows what text can be attached.
 ipcMain.handle('peek-selection', async () => {
   return pickText();
@@ -491,9 +557,9 @@ function explainLabel() {
 // One menu template shared by the right-click popup and the macOS menu bar icon.
 function buildMenuTemplate() {
   const send = (cmd) => () => { if (cmd !== 'stop') showStickman(); win.webContents.send('command', cmd); };
-  const setTier = (tier) => () => { settings.tier = tier; saveSettings(); };
-  const setDepth = (depth) => () => { settings.depth = depth; saveSettings(); };
-  const setSpeed = (s) => () => { settings.speed = s; saveSettings(); win.webContents.send('command', `speed:${s}`); };
+  const setTier = (tier) => () => setSetting('tier', tier);
+  const setDepth = (depth) => () => setSetting('depth', depth);
+  const setSpeed = (s) => () => setSetting('speed', s);
   return [
     { label: 'Ask a question…', accelerator: 'CommandOrControl+Alt+Space', click: send('ask') },
     { label: explainLabel(), click: explainPicked },
@@ -519,12 +585,31 @@ function buildMenuTemplate() {
     { label: 'Demo: Witness positions (legal)', click: send('demo:case') },
     { type: 'separator' },
     { label: 'Stop', click: send('stop') },
+    { label: 'Speed: slow', type: 'radio', checked: settings.speed < 1, click: setSpeed(0.6) },
     { label: 'Speed: normal', type: 'radio', checked: settings.speed === 1, click: setSpeed(1) },
-    { label: 'Speed: slow', type: 'radio', checked: settings.speed !== 1, click: setSpeed(0.6) },
+    { label: 'Speed: quick', type: 'radio', checked: settings.speed > 1, click: setSpeed(1.3) },
+    { label: 'Colour pictures (beta)', type: 'checkbox', checked: !!settings.pictures, click: () => setSetting('pictures', !settings.pictures) },
     { label: 'Forget saved explanations', click: () => brain.clearCache() },
+    { label: 'Page mode: pair a browser…', enabled: !!pageMode, click: showPairing },
+    { type: 'separator' },
+    { label: 'Settings…', click: send('settings') },
     { type: 'separator' },
     { label: 'Quit stickman', click: () => app.quit() },
   ];
+}
+
+// Page mode (§3.8o): show the pairing code the browser extension needs.
+async function showPairing() {
+  if (!pageMode) return;
+  const { response } = await dialog.showMessageBox({
+    type: 'info',
+    title: 'Page mode',
+    message: 'Pair the browser extension',
+    detail: `Pairing code:\n\n${pageMode.token}\n\nOpen the extension's options page (it opens by itself the first time), paste this code and press Save. Then press Ctrl+Shift+Y on any web page.`,
+    buttons: ['Copy code', 'Close'],
+    defaultId: 0,
+  });
+  if (response === 0) clipboard.writeText(pageMode.token);
 }
 
 ipcMain.on('show-menu', () => {
@@ -691,7 +776,7 @@ ipcMain.on('reader:explain', (e, req) => {
   readerBrain.explain({ reader, depth: req.depth === 'deep' ? 'deep' : 'simple' }, { tier: settings.tier });
 });
 // A doubt while reading: sanitise every field (the renderer is not trusted), then answer
-// on the chat brain. Shape: see the reader chat contract in AGENTS.md section 3.8n.
+// on the chat brain. Shape: see the reader chat contract in AGENTS.md section 3.8q.
 const clipStr = (v, n) => String(v ?? '').slice(0, n);
 ipcMain.on('reader:ask', (e, req) => {
   if (!fromReader(e) || !readerChatBrain || !req) return;
@@ -736,9 +821,9 @@ ipcMain.on('reader:feedback', (e, kind) => {
 ipcMain.on('reader:askCancel', (e) => { if (fromReader(e)) readerChatBrain?.cancel(); });
 ipcMain.on('reader:cancel', (e) => { if (fromReader(e)) readerBrain?.cancel(); });
 ipcMain.on('reader:close', (e) => { if (fromReader(e)) readerWin.close(); });
-app.on('will-quit', () => { readerBrain?.cancel(); readerChatBrain?.cancel(); });
+app.on('will-quit', () => { readerBrain?.dispose(); readerChatBrain?.dispose(); }); // stop Claude, remove their temp dirs
 
-// --- User memory plumbing (brain/memory.js, AGENTS.md 3.8o) --------------------------------
+// --- User memory plumbing (brain/memory.js, AGENTS.md 3.8r) --------------------------------
 // Frame captures never touch the real memory: SHOT_MEMORY=<path> or a fresh temp file.
 function initMemory() {
   let file = path.join(app.getPath('userData'), 'memory.json');
@@ -893,10 +978,14 @@ app.whenReady().then(() => {
   globalShortcut.register('CommandOrControl+Alt+E', explainPicked);
   // Open the ask box from anywhere.
   globalShortcut.register('CommandOrControl+Alt+Space', () => { showStickman(); win?.webContents.send('command', 'ask'); });
+  // Page mode: the browser extension connects here (localhost only, pairing code).
+  // It shares the brain's private temp dir (no username in the path, §3.8n).
+  if (!SHOT_MODE) pageMode = attachPageMode({ dataDir: app.getPath('userData'), workDir: () => brain?.workDir, port: Number(settings.pagePort) || undefined, getSettings: () => settings, PageBrain });
 });
 
 app.on('will-quit', () => {
   globalShortcut.unregisterAll();
-  brain?.cancel();
+  pageMode?.brain.cancel();
+  brain?.dispose();
 });
 app.on('window-all-closed', () => app.quit());
