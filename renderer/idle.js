@@ -20,6 +20,7 @@ import { Stickman } from './engine/stickman.js';
 import { Dust } from './engine/props.js';
 import { sound } from './sounds.js';
 import { Campfire, House, Garden } from './scenery.js';
+import { throwMe } from './throw.js';
 
 const MODES = {
   // seconds: first small act, rest between acts, when bigger acts start, when it falls asleep
@@ -210,7 +211,9 @@ export class Idle {
     return pick([...small.map(([n, w]) => [n, w * 0.5]), ['sit', 3], ['read', 3], ['doodle', 2], ['juggle', 2], ['butterfly', 2], ['coffee', this.morning ? 2 : 0], ['move', 10],
       ['giant', tricks], ['rainbow', tricks], ['split', tricks], ['shrink', tricks],
       // Scenery (setting `scenery`): more likely the longer it's been left alone ("bored").
-      ...(this.scenery ? [['campfire', bored], ['house', bored], ['garden', bored]] : [])]);
+      ...(this.scenery ? [['campfire', bored], ['house', bored], ['garden', bored]] : []),
+      // macOS: climbs onto a window (setting `climb`; the main process sends where windows are).
+      ['climb', this.climb && this.windows?.length ? 4 : 0]]);
   }
 
   // Play one act. Returns when it finishes or is interrupted.
@@ -249,6 +252,7 @@ export class Idle {
     me.scale = 1;
     if (this.baseColor) { me.color = this.baseColor; this.baseColor = null; }
     me.kick = me.doze = me.calm = false;
+    if (me.pose === 'perch') me.y = this.stage.homePoint()[1]; // was sitting on a window: back on the floor
     if (me.mood === 'sleep' || me.mood === 'sleepy' || me.mood === 'yawn') me.mood = null;
     if (!this.runner.playing) {
       this.runner.clearReach(me);
@@ -410,6 +414,75 @@ export class Idle {
     for (const [c] of clones) stage.actors.delete(c.id);
     sound('poof');
     me.squish(0.3);
+  }
+
+  // --- climbing windows (macOS) -------------------------------------------------------------
+  // The visible stretches of a window's top edge (windows are listed front to back; a window in
+  // front that crosses the edge hides that part). Screen px of the overlay window.
+  edgeSpans(i) {
+    const W = this.windows || [], w = W[i];
+    if (!w || w.y < 110 || w.y > window.innerHeight - 60) return [];
+    let spans = [[Math.max(w.x + 20, 20), Math.min(w.x + w.w - 20, window.innerWidth - 20)]];
+    for (let j = 0; j < i; j++) {
+      const o = W[j];
+      if (o.y > w.y - 2 || o.y + o.h < w.y) continue;
+      spans = spans.flatMap(([a, b]) => [[a, Math.min(b, o.x)], [Math.max(a, o.x + o.w), b]]).filter(([a, b]) => b - a > 1);
+    }
+    return spans.filter(([a, b]) => b - a >= 70);
+  }
+  async act_climb(tok) {
+    const me = this.me, { stage } = this;
+    const options = (this.windows || []).flatMap((w, i) => this.edgeSpans(i).map((sp) => ({ w, sp })));
+    if (!options.length) return;
+    const { w, sp } = options[Math.floor(Math.random() * options.length)];
+    const sx = sp[0] + (sp[1] - sp[0]) * (0.3 + Math.random() * 0.4);
+    const [x, top] = stage.toStage(sx, w.y);
+    const floor = stage.homePoint()[1];
+    const LEG = 28; // sitting: the feet hang this far below the hips (the edge)
+    await this.step(this.runner.walkTo(me, [x, floor], { run: Math.abs(me.x - x) > 260 }), tok);
+    me.setPose('jump');
+    me.squish(0.3);
+    sound('saut');
+    const y0 = me.y, y1 = top + LEG;
+    await this.tween(650, (k) => { me.y = y0 + (y1 - y0) * k - Math.sin(k * Math.PI) * 60; }, ease.smooth, tok);
+    me.setPose('perch');
+    me.face(x < stage.toStage(window.innerWidth / 2, 0)[0] ? x + 10 : x - 10);
+    me.setMood('happy', 2);
+    me.calm = true;
+    // Sits there a while: legs kick now and then; rides along when the window moves; falls
+    // off (ragdoll) when the window closes, gets covered or leaves the screen.
+    const id = w.id;
+    let last = { ...w };
+    for (let t = 0; t < 30000; t += 300) {
+      await this.wait(300, tok);
+      const i = (this.windows || []).findIndex((o) => o.id === id);
+      const cur = this.windows?.[i];
+      const [mx] = [me.x * stage.s + stage.ox];
+      const onEdge = cur && this.edgeSpans(i).some(([a, b]) => mx >= a - 10 && mx <= b + 10);
+      if (!onEdge) {
+        me.calm = false;
+        me.setPose('surprised');
+        await this.step(throwMe({ stage, me, vx: 0, vy: -150, gentle: true }), tok);
+        return;
+      }
+      if (cur.x !== last.x || cur.y !== last.y) {
+        me.x += (cur.x - last.x) / stage.s;
+        me.y = stage.toStage(0, cur.y)[1] + LEG;
+        last = { ...cur };
+      }
+      me.kick = (t % 6000) < 2400;
+    }
+    me.kick = false;
+    me.calm = false;
+    // Hop down and go home.
+    me.setPose('jump');
+    sound('saut');
+    const ya = me.y;
+    await this.tween(500, (k) => { me.y = ya + (floor - ya) * k * k; }, ease.linear, tok);
+    me.y = floor;
+    me.squish(0.3);
+    me.setPose('stand');
+    await this.goHome(tok);
   }
 
   // --- dancing to music (brain/music.js finds the beat) ---------------------------------------

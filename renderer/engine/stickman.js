@@ -60,6 +60,8 @@ export const POSES = {
   yawn:    { lean: -0.08, tilt: -0.35, aS: 2.35, aE: 1.75, bS: -0.5, bE: 0.4, aH: 0.06, aK: -0.04, bH: -0.06, bK: -0.04 },
   read:    { lean: 0.06, tilt: 0.42, aS: 0.75, aE: 0.95, bS: 0.55, bE: 1.15, aH: 1.5, aK: -0.12, bH: 1.35, bK: -0.3 },
   sip:     { lean: -0.04, tilt: -0.12, aS: 2.05, aE: 1.75, bS: -0.12, bE: 0.2, aH: 0.06, aK: -0.04, bH: -0.06, bK: -0.04 },
+  // Sitting on an edge (the top of a window, macOS climbing): legs hang down over it.
+  perch:   { lean: 0.02, tilt: 0.06, aS: 0.45, aE: 0.55, bS: 0.3, bE: 0.6, aH: 1.45, aK: -1.45, bH: 1.3, bK: -1.32 },
   juggle:  { lean: 0, tilt: -0.22, aS: 1.0, aE: 0.6, bS: 1.0, bE: 0.6, aH: 0.08, aK: -0.04, bH: -0.08, bK: -0.04 },
 };
 
@@ -284,7 +286,7 @@ export class Stickman {
     // Impatient foot tap while waiting for Claude.
     if (this.tapFoot && !this.moving) { const tap = Math.max(0, Math.sin(t * 8)); tgt.aH += 0.22 * tap; tgt.aK -= 0.45 * tap; }
     // Idle life: kicking legs while sitting, juggling hands, dozing off.
-    if (this.kick && this.pose === 'sit') { tgt.aK += 0.3 * Math.sin(t * 5); tgt.bK += 0.3 * Math.sin(t * 5 + 2.2); }
+    if (this.kick && (this.pose === 'sit' || this.pose === 'perch')) { tgt.aK += 0.3 * Math.sin(t * 5); tgt.bK += 0.3 * Math.sin(t * 5 + 2.2); }
     if (this.pose === 'juggle') { tgt.aS += 0.35 * Math.sin(t * 7); tgt.bS -= 0.35 * Math.sin(t * 7); }
     if (this.pose === 'read') tgt.tilt += 0.06 * Math.sin(t * 0.7);
     if (this.doze) { tgt.tilt = 0.75 + Math.sin(t * 1.3) * 0.08; tgt.lean = 0.12 + Math.sin(t * 1.3) * 0.03; }

@@ -77,6 +77,7 @@ function applyFun(s) {
   setSounds(!!fun.sounds);
   idle.tricks = fun.tricks !== false;
   idle.scenery = fun.scenery !== false;
+  idle.climb = fun.climb !== false && (overlay.platform === 'darwin' || !!params.get('windows'));
 }
 applyFun({});
 overlay.onSettings?.((s) => applyFun(s));
@@ -88,6 +89,8 @@ function onMusic(m) {
   if (!m.playing && idle.acting === 'music') idle.interrupt();
 }
 overlay.onMusic?.(onMusic);
+// macOS: where the other windows are (front to back), for climbing onto them.
+overlay.onWindows?.((list) => { idle.windows = Array.isArray(list) ? list : []; });
 // 30 fps outside lessons and drags (friends and idle moves look fine; half the CPU).
 // Playing with the mouse: a fast sweep knocks a stickman over, a hovering cursor gets sparred with.
 const cursorPlay = createCursorPlay({ stage, me, friends, idle, enabled: () => fun.mouse !== false,
@@ -779,6 +782,28 @@ if (SHOT_MODE && params.get('eyes')) {
 
 // Dev: SHOT_IDLE=1 npm run shot → plays every idle act, falls asleep, a fake cursor wakes it.
 if (SHOT_MODE && params.get('idleshow')) setTimeout(() => idle.showcase(), 800);
+// SHOT_WINDOWS='[{"id":1,"x":300,"y":420,"w":620,"h":380}]': pretend windows (drawn as outlines);
+// it climbs one; 6 s later that window moves right, at 12 s it closes (it falls off).
+if (SHOT_MODE && params.get('windows')) {
+  let wins = JSON.parse(params.get('windows'));
+  const outline = { done: false, update() {}, draw(ctx) {
+    const d = window.devicePixelRatio || 1;
+    ctx.save(); ctx.setTransform(d, 0, 0, d, 0, 0); ctx.strokeStyle = '#8250df'; ctx.lineWidth = 2; ctx.setLineDash([6, 4]);
+    for (const w of wins) ctx.strokeRect(w.x, w.y, w.w, w.h);
+    ctx.restore(); },
+    bounds() { // in stage units, so Linux draws them (it clips drawing to the click region)
+      const xs = wins.flatMap((w) => [w.x, w.x + w.w]), ys = wins.flatMap((w) => [w.y, w.y + w.h]);
+      if (!xs.length) return { x: 0, y: 0, w: 0, h: 0 };
+      const [x0, y0] = stage.toStage(Math.min(...xs) - 4, Math.min(...ys) - 4), [x1, y1] = stage.toStage(Math.max(...xs) + 4, Math.max(...ys) + 4);
+      return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+    } };
+  stage.effects.push(outline);
+  const send = () => { idle.windows = wins.map((w) => ({ ...w })); };
+  send();
+  setTimeout(() => idle.showcase(['climb']), 800);
+  setTimeout(() => { wins = wins.map((w, i) => (i === 0 ? { ...w, x: w.x + 160 } : w)); send(); }, 7000);
+  setTimeout(() => { wins = wins.slice(1); send(); }, 12000);
+}
 // SHOT_MUSIC=1: pretend music plays at 120 bpm for 14 s.
 if (SHOT_MODE && params.get('music')) { setTimeout(() => onMusic({ playing: true, beat: 0.5 }), 1000); setTimeout(() => onMusic({ playing: false, beat: 0.5 }), 15000); }
 if (SHOT_MODE && params.get('tricks')) setTimeout(() => idle.showcase(params.get('tricks') === 'scenery' ? ['campfire', 'house', 'garden'] : ['giant', 'rainbow', 'split', 'shrink']), 800); // SHOT_TRICKS=1|scenery
@@ -844,7 +869,7 @@ if (SHOT_MODE && params.get('drag')) {
   }, 800);
 }
 
-if (SHOT_MODE && !params.has('explain') && !params.has('ask') && !params.has('script') && !params.has('drag') && !params.has('eyes') && !params.has('settings') && !params.has('lessons') && !params.has('idleshow') && !params.has('moves') && !params.has('mouse') && !params.has('tricks') && !params.has('music')) {
+if (SHOT_MODE && !params.has('explain') && !params.has('ask') && !params.has('script') && !params.has('drag') && !params.has('eyes') && !params.has('settings') && !params.has('lessons') && !params.has('idleshow') && !params.has('moves') && !params.has('mouse') && !params.has('tricks') && !params.has('music') && !params.has('windows')) {
   setTimeout(async () => {
     if (runner.playing) return;
     if (params.get('demo')) return playDemo(params.get('demo'));
