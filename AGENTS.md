@@ -68,9 +68,14 @@ the merge the prompts are **v19** / r4 / c4 (main's v18 rules + level-based audi
 (#1–#7). Sessions 4 and 5 were merged into `main` on 2026-11-28 through
 `session-5-recipes` (session 4 = §3.8h–§3.8k: motion polish, eyes follow mouse, data
 pictures, show-every-sentence, groups/attack/act; session 5 = recipes §3.8l, prompt v17).
-Sessions 6, 7 and 8 (incl. page mode) are on `session-6-cartoon-pictures` (uncommitted, not
-merged yet). The page-mode worktree `.claude/worktrees/agent-ab8067297a845d1d5` is merged into
-this folder and can be removed (`git worktree remove`) once the owner is happy.
+Sessions 6, 7 and 8 (incl. page mode) were committed on `session-6-cartoon-pictures` and
+**merged into `main` and pushed** on 2026-11-29 (merge commit 7130cbe; no AI credit lines in
+commits, owner's rule). Then `pdf-reader-prototype` (PDF reader, reader chat, user memory)
+was merged into `main` through PR #6 (fb3cbc7), and `session-8-page-mode-setup` (clearer
+pairing dialog: `showPairing` in main.js lists the steps to load the extension in
+Chrome/Brave with the folder path; this section) after it. The page-mode worktree was
+removed on 2026-11-29 (everything in it was already merged). Still to tidy: the stale
+`RESUME.md` (owner to delete).
 New work goes on a new branch; merge only when the owner says (dev rule 4). `myenv/`, `node_modules/`, `shots/` are
 git-ignored; `npm install` after cloning (no new npm deps in sessions 3–4).
 
@@ -123,7 +128,13 @@ code in the engine). Growth from now on should be **data**, plus a small escape 
 8. Session 7 follow-ups: the owner tries the Settings panel by hand (Linux + Mac: clicks
    through the panel, Esc, click-away closes it); Sonnet's cost per lesson is an estimate
    until real Smart runs are logged (the panel then shows the measured average).
-9. **Owner tries page mode** (§3.8o, `extension/README.md`): `node tools/build-extension.js`,
+9. **Owner is setting up page mode now** (2026-11-29): they opened "Page mode: pair a
+   browser…" and got the code, but nothing opened to paste it into, because the extension
+   wasn't loaded yet. They have **Brave** (snap) and Firefox, no Chrome: use Brave →
+   `brave://extensions` → Developer mode → Load unpacked → the repo's `extension/` folder →
+   its options page → paste the code → Save → Ctrl+Shift+Y on a blog. If the snap Brave
+   can't open the folder, find a workaround (e.g. copy `extension/` somewhere Brave can read).
+   Original plan (§3.8o, `extension/README.md`): `node tools/build-extension.js`,
    load `extension/` unpacked in Chrome, pair from the app's menu ("Page mode: pair a
    browser…"), Ctrl+Shift+Y on a blog. Open questions for them: stickman size on the page,
    whether arrows across the text are OK (they fade back after 2.6 s), Opus vs Haiku for
