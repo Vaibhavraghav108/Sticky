@@ -134,6 +134,7 @@ export class Stickman {
     this.actGround = 0;  // 0..1: keep the lowest body point on the ground (fades out after a move)
     this.actRotEase = false; // after a flip: ease the left-over body rotation back to 0
     this.actDx = 0; this.actAir = 0;
+    this.tumble = false; // thrown and spinning in the air (renderer/throw.js): rotate around the hip
   }
 
   /**
@@ -145,7 +146,7 @@ export class Stickman {
   playMove(move, frames, { loops = move.t || 1, speed = 1, mood = null, prop = null } = {}) {
     this.stopMove();
     return new Promise((resolve) => {
-      this.act = { move, frames, n: move.c, t: 0, dur: (move.d * loops) / Math.max(0.2, speed), cyc: move.d / Math.max(0.2, speed), upper: !!move.h, resolve, prop, sym: MOVE_SYMBOLS.has(move.o) ? move.o : null, symT: 0 };
+      this.act = { rot0: Math.atan2(Math.sin(this.bodyRot), Math.cos(this.bodyRot)), move, frames, n: move.c, t: 0, dur: (move.d * loops) / Math.max(0.2, speed), cyc: move.d / Math.max(0.2, speed), upper: !!move.h, resolve, prop, sym: MOVE_SYMBOLS.has(move.o) ? move.o : null, symT: 0 };
       this.actRotEase = false;
       if (mood) this.setMood(mood, this.act.dur + 0.3);
     });
@@ -178,7 +179,14 @@ export class Stickman {
     set('aS', v(5) * rad); set('aE', v(6) * rad); set('bS', v(7) * rad); set('bE', v(8) * rad);
     if (!a.upper) {
       set('aH', v(9) * rad); set('aK', v(10) * rad); set('bH', v(11) * rad); set('bK', v(12) * rad);
-      this.bodyRot = v(2) * rad * this.facing * w;
+      // Rotation blends in from wherever the body is (a get-up starts from lying down) and
+      // out toward the move's own last frame.
+      const win = Math.min(1, a.t / 0.2);
+      // Always the short way round: a flip's 360° is upright, not a spin back through 180°.
+      const target = v(2) * rad * this.facing;
+      const rot = a.rot0 + Math.atan2(Math.sin(target - a.rot0), Math.cos(target - a.rot0)) * win;
+      const r = Math.atan2(Math.sin(rot), Math.cos(rot));
+      this.bodyRot = r * (a.dur - a.t < 0.2 && a.dur >= 0.5 ? (a.dur - a.t) / 0.2 : 1);
       this.actDx = v(0) * MOVE_K * this.facing * w;
       this.actAir = v(1) * MOVE_K * w;
       this.actGround = 1;
@@ -376,18 +384,18 @@ export class Stickman {
       legB: leg(c.bH, c.bK),
     };
     const moving = this.act || this.actGround > 0;
-    if (!this.bodyRot && !moving) return sk;
+    if (!this.bodyRot && !moving && !this.tumble) return sk;
     // Falling over: rotate every joint around the feet. A ready-made move (a flip, a cartwheel)
     // rotates around the hip, like the program the moves come from.
     const cs = Math.cos(this.bodyRot), sn = Math.sin(this.bodyRot);
-    const [px, py] = moving ? hip : [this.x, this.y];
+    const [px, py] = moving || this.tumble ? hip : [this.x, this.y];
     const map = (fn) => {
       for (const k of ['hip', 'chest', 'neckTop', 'head', 'shoulder']) sk[k] = fn(sk[k]);
       for (const k of ['armA', 'armB']) { sk[k].elbow = fn(sk[k].elbow); sk[k].hand = fn(sk[k].hand); }
       for (const k of ['legA', 'legB']) { sk[k].knee = fn(sk[k].knee); sk[k].foot = fn(sk[k].foot); }
     };
     if (this.bodyRot) map(([x, y]) => [px + (x - px) * cs - (y - py) * sn, py + (x - px) * sn + (y - py) * cs]);
-    if (moving) {
+    if (moving && !this.tumble) {
       // The lowest point of the body touches the ground (hands in a handstand, the back when
       // lying down), lifted by the move's air; plus its sideways step.
       let low = sk.head[1] + BONE.head;
@@ -484,7 +492,7 @@ export class Stickman {
 
     if (this.act?.prop) this.drawMoveProp(ctx, sk);
     // The face turns with the head (upside down in a flip, sideways when lying down).
-    const headRot = this.act || this.actGround > 0 ? Math.atan2(sk.head[0] - sk.neckTop[0], sk.neckTop[1] - sk.head[1]) : 0;
+    const headRot = this.act || this.actGround > 0 || this.tumble ? Math.atan2(sk.head[0] - sk.neckTop[0], sk.neckTop[1] - sk.head[1]) : 0;
     if (headRot) { ctx.save(); ctx.translate(sk.head[0], sk.head[1]); ctx.rotate(headRot); ctx.translate(-sk.head[0], -sk.head[1]); }
     this.drawFace(ctx, sk.head);
     if (headRot) ctx.restore();

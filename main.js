@@ -134,7 +134,7 @@ function createWindow() {
   setHitRects([]);
   if (!IS_LINUX) win.setIgnoreMouseEvents(true, { forward: true });
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'), {
-    query: { shot: SHOT_MODE ? '1' : '0', ...(process.env.STICKY_DEBUG ? { debug: '1' } : {}), speed: String(settings.speed), pictures: settings.pictures || process.env.SHOT_PICTURES ? '1' : '0', idle: SHOT_MODE ? (process.env.SHOT_IDLE_MODE || 'still') : (settings.idle || 'lively'), ...(process.env.SHOT_IDLE ? { idleshow: '1' } : {}), ...(process.env.SHOT_MOVES ? { moves: process.env.SHOT_MOVES } : {}), ...(process.env.SHOT_HOUR ? { hour: process.env.SHOT_HOUR } : {}), ...(process.env.SHOT_SETTINGS ? { settings: '1' } : {}), recipes: readRecipes(), ...(process.env.SHOT_EXPLAIN ? { explain: '1' } : {}), ...(process.env.SHOT_DEMO ? { demo: process.env.SHOT_DEMO } : {}), ...(process.env.SHOT_DRAG ? { drag: process.env.SHOT_DRAG } : {}), ...(process.env.SHOT_EYES ? { eyes: '1' } : {}), ...(process.env.SHOT_ASK ? { ask: process.env.SHOT_ASK } : {}), ...(process.env.SHOT_SCRIPT ? { script: fs.readFileSync(process.env.SHOT_SCRIPT, 'utf8') } : {}) },
+    query: { shot: SHOT_MODE ? '1' : '0', ...(process.env.STICKY_DEBUG ? { debug: '1' } : {}), speed: String(settings.speed), pictures: settings.pictures || process.env.SHOT_PICTURES ? '1' : '0', idle: SHOT_MODE ? (process.env.SHOT_IDLE_MODE || 'still') : (settings.idle || 'lively'), ...(process.env.SHOT_IDLE ? { idleshow: '1' } : {}), ...(process.env.SHOT_MOVES ? { moves: process.env.SHOT_MOVES } : {}), ...(process.env.SHOT_HOUR ? { hour: process.env.SHOT_HOUR } : {}), ...(process.env.SHOT_SETTINGS ? { settings: '1' } : {}), ...(process.env.SHOT_LESSONS ? { lessons: '1' } : {}), recipes: readRecipes(), ...(process.env.SHOT_EXPLAIN ? { explain: '1' } : {}), ...(process.env.SHOT_DEMO ? { demo: process.env.SHOT_DEMO } : {}), ...(process.env.SHOT_DRAG ? { drag: process.env.SHOT_DRAG } : {}), ...(process.env.SHOT_EYES ? { eyes: '1' } : {}), ...(process.env.SHOT_ASK ? { ask: process.env.SHOT_ASK } : {}), ...(process.env.SHOT_SCRIPT ? { script: fs.readFileSync(process.env.SHOT_SCRIPT, 'utf8') } : {}) },
   });
   win.once('ready-to-show', () => win.showInactive());
   startCursorWatch();
@@ -552,6 +552,9 @@ ipcMain.handle('get-settings', () => ({
 }));
 ipcMain.handle('set-setting', (_e, key, value) => setSetting(String(key), value));
 ipcMain.on('clear-cache', () => brain?.clearCache());
+// "My lessons" panel: saved lessons, replayed for free.
+ipcMain.handle('lessons:list', (e) => (fromOverlay(e) ? brain?.listLessons() || [] : []));
+ipcMain.handle('lessons:get', (e, id) => (fromOverlay(e) ? brain?.getLesson(id) || null : null));
 // The ask box needs keyboard focus, and shows what text can be attached.
 ipcMain.handle('peek-selection', async () => {
   return pickText();
@@ -634,6 +637,7 @@ function buildMenuTemplate() {
     { label: 'Connect browser…', enabled: !!pageMode, click: showPairing },
     ...(lessonState.playing ? [{ label: 'Stop lesson', click: send('stop') }] :
       lessonState.replay ? [{ label: 'Replay last lesson', click: send('replay') }] : []),
+    { label: 'My lessons…', click: send('lessons') },
     { label: 'Try a demo', submenu: [
       { label: 'How DNS works', click: send('demo:dns') },
       { label: 'Recursion (factorial)', click: send('demo:recursion') },

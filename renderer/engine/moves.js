@@ -98,6 +98,9 @@ export function pickMove(weights, { exclude = null, maxSeconds = 9, noProps = fa
   return pool.length ? pool[Math.floor(Math.random() * pool.length)] : null;
 }
 
+/** The library's own landing ('land'), getting up from lying down ('getup') and stands. */
+export function baseMove(kind) { return lib?.moves.find((m) => m.f === kind) || null; }
+
 const SYMBOLS = new Set(['note', 'exclam', 'question', 'heart', 'zzz']);
 
 // The face that goes with a move, from its name (and family).
