@@ -150,9 +150,8 @@ code in the engine). Growth from now on should be **data**, plus a small escape 
 10. **Session 9, owner to try:** Esc during a lesson (with Brave focused: XWayland may not
    see the key, see the test log), leave the stickman alone for 20 s / 1 min / 5 min, the
    "When I'm not busy" setting (Settings panel), a few real lessons to see "📘 Learned a new move" chips and a later lesson
-   reusing one. Open questions: is the extra ~$0.0005 move call per watched lesson OK (it could
-   run only every few lessons), and Haiku sometimes plans for ~8 s when YOUR RECIPES is offered
-   (issues.md I-15).
+   reusing one (since the `growth-cost` branch a move is learned once per 3 watched lessons,
+   so the first chip comes after the 3rd watched lesson).
 
 **Testing tips (learned this session):** frame captures need the **screen awake**; with
 GNOME's idle blank screen the window gets ~1 fps and lessons run ~10x slow motion
@@ -1225,13 +1224,16 @@ ended is the outcome. `brain/growth.js` (`Growth`, `<userData>/growth.json`, loc
   (`runner.lastOutcome`: stopped, steps played, lines received; IPC `lesson-outcome`, matched by
   request id). played ≥ 0.85 or not stopped = watched. Stopped before 60%: memory's
   "lessonDone" (understood) is no longer counted for it (it used to be, even after Esc).
-- **Moves (skills):** after a lesson watched to the end, ONE small separate Haiku call
-  (`Brain.learnMove`, `MOVE_PROMPT` m1) reads the finished script and writes one reusable move
+- **Moves (skills):** watched lessons' scripts wait in a batch (`growth.queueForMove`, memory
+  only, ≤60 lines each); every **3** watched lessons ONE small Haiku call
+  (`Brain.learnMove(batch)`, `MOVE_PROMPT` m2: SCRIPT 1..3, reply `from N` + the move) writes the
+  most reusable move
   (`recipe NAME params` / `| desc` / 3–8 key=value lines with {params} / `end`) or `none`.
   `parseBlock` gates it: name not an action/built-in/`example_move`, 2–12 lines, every line
-  key=value, no title/clear/zoom/say/think/meta/learn; same lines under another name = not new.
-  Kept moves are offered in later lessons whose words (or field) match: `YOUR RECIPES` lines in
-  the user message (max 3) + their text sent to the renderer (`{type:'recipes'}` →
+  key=value, at least one {param}, no title/clear/zoom/say/think/meta/learn; same lines under
+  another name = not new. Kept moves are offered only on a **clear match** (2+ shared words, or a
+  word of the move's own name; the field alone never counts): `YOUR RECIPES` lines in
+  the user message (max 2) + their text sent to the renderer (`{type:'recipes'}` →
   `runner.addRecipes`; built-in names are never replaced). `tidy()` at start-up drops moves used
   once and untouched for 60 days, merges duplicates, max 40.
   - **Why a separate call:** asking for the move inside the lesson (first, or "after the last
@@ -1239,6 +1241,12 @@ ended is the outcome. `brain/growth.js` (`Growth`, `<userData>/growth.json`, loc
     copied the prompt's example move, so the prompt describes the shape in words only. The move
     call: ~3 s after the lesson (while it walks home), $0.0004–0.0006 usually (once ~$0.001 when it
     deliberated), counted in usage cost but not as a lesson.
+  - **Cost/latency fix (branch `growth-cost`, 2026-11-29):** one call per lesson cost about as
+    much as the lesson itself with the prompt cache warm ($0.0005 vs $0.00045). Batched: one call
+    for 3 real scripts measured $0.00073 / 186 output tokens / 3.5 s (3 single calls ≈ $0.0015).
+    Weak offers made Haiku plan (I-15); with clear matches only, live Haiku first lines: offered
+    and used 1.9 / 1.7 s, no offer 1.7 / 1.7 s, the kitchen question (no longer offered) 2.0 s.
+    Batch scripts are lost if the app quits before 3 (by design: lesson text is never saved).
 - **Asked before:** a question ≥70% similar (shorter one inside the longer) within 60 days →
   `ASKED BEFORE: "…" N days ago` (prompt: another everyday comparison, one extra line on the key
   step) + chip "🔁 You asked this before". Not for Go deeper.

@@ -168,6 +168,45 @@ test('learn(): a move from the separate call, only for a watched lesson', () => 
   assert.ok(g.takenNames().includes('queue_served'));
 });
 
+test('moves: one call per 3 watched lessons, `from N` picks the lesson', () => {
+  const g = mk();
+  const lines = Array.from({ length: 10 }, (_, i) => `walk who=a${i} to=b`);
+  assert.equal(g.queueForMove({ lines: lines.slice(0, 5), q: 'too short' }), false);
+  g.queueForMove({ lines: ['meta domain=tech', ...lines], q: 'how does a printer work', domain: 'tech' });
+  g.queueForMove({ lines, q: 'how does a bank queue work', domain: 'business' });
+  assert.equal(g.batchReady(), false);
+  g.queueForMove({ lines, q: 'what is rain' });
+  assert.equal(g.batchReady(), true);
+  const batch = g.takeBatch();
+  assert.equal(batch.length, 3);
+  assert.ok(!batch[0].lines.some((l) => l.startsWith('meta')));
+  assert.equal(g.batchReady(), false);
+  const [c] = g.learnFromBatch(`from 2\n${QUEUE}`, batch);
+  assert.match(c.text, /queue served/);
+  assert.equal(g.s.recipes.queue_served.domain, 'business');
+  assert.ok(g.s.recipes.queue_served.words.includes('bank'));
+  assert.deepEqual(g.learnFromBatch('none', batch), []);
+  // no `from`: the lesson sharing words with the move
+  const g2 = mk();
+  g2.learnFromBatch(QUEUE.replace('people wait', 'bank customers wait'), batch);
+  assert.equal(g2.s.recipes.queue_served.domain, 'business');
+});
+
+test('offers only clear matches: 2 shared words or a word of the move name, never the field alone', () => {
+  const g = mk();
+  g.learnFromBatch(QUEUE, [{ q: 'how does a bank queue work', domain: 'business' }]);
+  const has = (q, domain) => g.prepare({ question: q, domain }).lines.some((l) => l.startsWith('YOUR RECIPES'));
+  assert.ok(has('supermarket queue'), 'word of the name');
+  assert.ok(has('how is a bank line served'), 'two shared words');
+  assert.ok(!has('what is a bank'), 'one plain shared word');
+  assert.ok(!has('how do stocks work', 'business'), 'same field only');
+});
+
+test('a move with no {param} is rejected (it would replay one lesson)', () => {
+  assert.equal(parseBlock('recipe serve_people q=c1\n| x\nspawn id=c4 at=200,540\nwalk who=c1 to=760,540\nend'), null);
+  assert.ok(parseBlock(QUEUE));
+});
+
 test('journal keeps facts only and stays small', () => {
   const g = mk();
   for (let i = 0; i < 230; i++) g.finish(g.prepare({ question: `q ${i} `.repeat(30) }).id, {});
