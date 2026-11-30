@@ -38,6 +38,5 @@ contextBridge.exposeInMainWorld('overlay', {
   setSetting: (key, value) => ipcRenderer.invoke('set-setting', key, value),
   clearCache: () => ipcRenderer.send('clear-cache'),
   onSettings: (fn) => ipcRenderer.on('settings-changed', (_e, s) => fn(s)),
-  onMusic: (fn) => ipcRenderer.on('music', (_e, m) => fn(m)),
   onWindows: (fn) => ipcRenderer.on('windows', (_e, w) => fn(w)),
 });

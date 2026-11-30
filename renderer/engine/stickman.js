@@ -8,7 +8,6 @@
 import { INK, HALO, drawText, wrap } from './sketch.js';
 import { clamp } from './clock.js';
 import { drawMoveProp as drawPropOf, FAR_PROPS, PROP_REACH } from './moveprops.js';
-import { Ragdoll } from './ragdoll.js';
 
 export const SIZE = 1.3; // overall stickman size
 const BONE = Object.fromEntries(Object.entries({ spine: 30, neck: 5, head: 10.5, upper: 16, fore: 15, thigh: 19, shin: 19 }).map(([k, v]) => [k, v * SIZE]));
@@ -45,6 +44,8 @@ export const POSES = {
   surprised: { lean: -0.12, tilt: -0.2, aS: 2.2, aE: 1.2, bS: -2.2, bE: -1.2, aH: 0.1,  aK: -0.05, bH: -0.1, bK: -0.05 },
   down:    { lean: 0,    tilt: 0.15, aS: 0.9,  aE: 0.35, bS: -0.8,  bE: 0.45, aH: 0.15, aK: -0.25, bH: -0.2, bK: -0.35 },
   // Gestures (session 4). Arm angles: 0 = down, π/2 = forward, π = up; elbows relative.
+  // Lying on its back, legs out along the floor (after a throw: then sit → crouch → stand).
+  lieback: { lean: -1.5, tilt: 0.12, aS: 1.35, aE: 0.1, bS: 1.25, bE: 0.15, aH: 1.5,  aK: -0.05, bH: 1.45, bK: -0.1 },
   sit:     { lean: -0.06, tilt: 0.05, aS: 0.55, aE: 0.55, bS: 0.35, bE: 0.6,  aH: 1.5,  aK: -0.12, bH: 1.35, bK: -0.3 },
   big:     { lean: 0,    tilt: -0.08, aS: 1.65, aE: -0.12, bS: -1.65, bE: 0.12, aH: 0.12, aK: -0.04, bH: -0.12, bK: -0.04 },
   stop:    { lean: -0.05, tilt: -0.04, aS: 1.5, aE: 0.95, bS: -0.1,  bE: 0.2,  aH: 0.06, aK: -0.04, bH: -0.1, bK: -0.06 },
@@ -139,38 +140,15 @@ export class Stickman {
     this.actRotEase = false; // after a flip: ease the left-over body rotation back to 0
     this.actDx = 0; this.actAir = 0;
     this.tumble = false; // thrown and spinning in the air (renderer/throw.js): rotate around the hip
-    this.ragdoll = null; // dragged or thrown: real physics (renderer/engine/ragdoll.js)
+    this.size = 1;       // the user's size setting (Settings → Size): drawn and measured scaled
   }
 
-  // Dragged or thrown: from now on the joints are physics points (every limb flops).
-  startRagdoll() {
-    if (this.ragdoll) return this.ragdoll;
-    this.stopMove();
-    this.tumble = false;
-    this.ragdoll = new Ragdoll(this.skeleton(), BONE.head);
-    return this.ragdoll;
-  }
-
-  // Back to joint angles, exactly as the ragdoll lies or hangs now (so a get-up move, or the
-  // springs, carry on from that pose). Grounded on its lowest point for a moment.
-  fromRagdoll() {
-    const rd = this.ragdoll;
-    if (!rd) return;
-    const P = rd.p, f = this.facing;
-    const ang = (a, b) => Math.atan2((b.x - a.x) * f, b.y - a.y); // our "from straight down" angle
-    const norm = (x) => Math.atan2(Math.sin(x), Math.cos(x));
-    const spine = ang(P.hip, P.neck);
-    const set = { lean: norm(Math.PI - spine), tilt: norm(spine - ang(P.neck, P.head)),
-      aS: ang(P.neck, P.eA), bS: ang(P.neck, P.eB), aH: ang(P.hip, P.kA), bH: ang(P.hip, P.kB) };
-    set.aE = norm(ang(P.eA, P.hA) - set.aS); set.bE = norm(ang(P.eB, P.hB) - set.bS);
-    set.aK = norm(ang(P.kA, P.fA) - set.aH); set.bK = norm(ang(P.kB, P.fB) - set.bH);
-    for (const k of KEYS) { this.cur[k] = set[k]; this.vel[k] = 0; }
-    this.x = P.hip.x;
-    this.y = Math.max(...Object.values(P).map((p) => p.y));
-    this.bodyRot = 0;
-    this.actDx = 0; this.actAir = 0;
-    this.actGround = 1;
-    this.ragdoll = null;
+  // Jump straight to a pose (no springing), e.g. lying on the floor after a throw.
+  snapPose(name) {
+    const P = POSES[name];
+    if (!P) return;
+    this.setPose(name);
+    for (const k of KEYS) { this.cur[k] = P[k]; this.vel[k] = 0; }
   }
 
   /**
@@ -260,7 +238,6 @@ export class Stickman {
 
   update(dt) {
     this.time += dt;
-    if (this.ragdoll) { this.ragdoll.step(dt); this.x = this.ragdoll.p.hip.x; }
     const t = this.time;
     const tgt = { ...POSES[this.pose] };
 
@@ -386,9 +363,22 @@ export class Stickman {
     if (this.bubble) this.bubble.update?.(dt);
   }
 
-  // World positions of every joint.
+  // World positions of every joint, at the user's size (scaled around the feet). Everything
+  // outside the stickman (bubbles, held things, hit tests, the ask box) uses this.
   skeleton() {
-    if (this.ragdoll) return this.ragdoll.skeleton();
+    const sk = this.rawSkeleton();
+    const Z = this.size;
+    if (Z === 1) return sk;
+    const fx = this.x, fy = this.y;
+    const m = ([x, y]) => [fx + (x - fx) * Z, fy + (y - fy) * Z];
+    for (const k of ['hip', 'chest', 'neckTop', 'head', 'shoulder']) sk[k] = m(sk[k]);
+    for (const k of ['armA', 'armB']) { sk[k].elbow = m(sk[k].elbow); sk[k].hand = m(sk[k].hand); }
+    for (const k of ['legA', 'legB']) { sk[k].knee = m(sk[k].knee); sk[k].foot = m(sk[k].foot); }
+    return sk;
+  }
+
+  // The same at size 1: draw() scales the canvas instead (line widths and the head grow too).
+  rawSkeleton() {
     const c = this.cur;
     const f = this.facingVis;
     const legA = BONE.thigh * Math.cos(c.aH) + BONE.shin * Math.cos(c.aH + c.aK);
@@ -404,7 +394,9 @@ export class Stickman {
       if (r && r.w > 0) {
         const fkElbow = add(shoulder, BONE.upper, dir(S, f));
         const fkHand = add(fkElbow, BONE.fore, dir(S + E, f));
-        const goal = [fkHand[0] + (r.pt[0] - fkHand[0]) * r.w, fkHand[1] + (r.pt[1] - fkHand[1]) * r.w];
+        // The target is in world (sized) units; the bones here are at size 1.
+        const pt = this.size === 1 ? r.pt : [this.x + (r.pt[0] - this.x) / this.size, this.y + (r.pt[1] - this.y) / this.size];
+        const goal = [fkHand[0] + (pt[0] - fkHand[0]) * r.w, fkHand[1] + (pt[1] - fkHand[1]) * r.w];
         return ik(shoulder, goal, BONE.upper, BONE.fore);
       }
       const elbow = add(shoulder, BONE.upper, dir(S, f));
@@ -457,7 +449,7 @@ export class Stickman {
   }
 
   bounds() {
-    const sk = this.skeleton();
+    const sk = this.rawSkeleton();
     const pts = [sk.head, sk.hip, sk.armA.hand, sk.armB.hand, sk.legA.foot, sk.legB.foot, sk.armA.elbow, sk.armB.elbow];
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (const [x, y] of pts) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
@@ -472,8 +464,8 @@ export class Stickman {
     }
     if (this.label) y1 += 18 * this.labelLines().length;
     // Drawn scaled around the feet (pop-in, a giant, a tiny one): the box scales the same way.
-    if (this.scale !== 1 && this.scale > 0) {
-      const S = this.scale, fx = this.x, fy = this.y;
+    if (this.scale * this.size !== 1 && this.scale > 0) {
+      const S = this.scale * this.size, fx = this.x, fy = this.y;
       x0 = fx + (x0 - fx) * S; x1 = fx + (x1 - fx) * S; y0 = fy + (y0 - fy) * S; y1 = fy + (y1 - fy) * S;
     }
     return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
@@ -481,12 +473,12 @@ export class Stickman {
 
   draw(ctx) {
     if (this.alpha <= 0 || this.scale <= 0.01) return;
-    const sk = this.skeleton();
+    const sk = this.rawSkeleton();
     ctx.save();
     ctx.globalAlpha *= this.alpha;
     // Scale around the feet (pop-in / pop-out).
     ctx.translate(this.x, this.y);
-    ctx.scale(this.scale, this.scale);
+    ctx.scale(this.scale * this.size, this.scale * this.size);
     // Squash & stretch around the feet (volume roughly kept: wider when shorter).
     const sq = clamp(this.squash, -0.35, 0.35);
     if (sq) ctx.scale(1 + sq * 0.6, 1 - sq);
@@ -539,7 +531,7 @@ export class Stickman {
 
     if (this.act?.obj) drawPropOf(ctx, this, sk, this.act.obj, (this.act.t / this.act.cyc) % 1);
     // The face turns with the head (upside down in a flip, sideways when lying down).
-    const headRot = this.act || this.actGround > 0 || this.tumble || this.ragdoll ? Math.atan2(sk.head[0] - sk.neckTop[0], sk.neckTop[1] - sk.head[1]) : 0;
+    const headRot = this.act || this.actGround > 0 || this.tumble ? Math.atan2(sk.head[0] - sk.neckTop[0], sk.neckTop[1] - sk.head[1]) : 0;
     if (headRot) { ctx.save(); ctx.translate(sk.head[0], sk.head[1]); ctx.rotate(headRot); ctx.translate(-sk.head[0], -sk.head[1]); }
     this.drawFace(ctx, sk.head);
     if (headRot) ctx.restore();

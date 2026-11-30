@@ -28,13 +28,15 @@ notice), **low** (cosmetic or rare).
 | I-21 | dev / test harness | low | Frame captures open a real, clickable overlay: a person's mouse over it changes what's captured (seen 2026-11-30: rows highlighted, list scrolled, Stop pressed mid-replay). | 2026-11-30, session 10 | Run captures when nobody uses the mouse, or make `--shot` windows ignore real input (setIgnoreMouseEvents) except synthetic events. |
 | I-22 | throw | low | A slow drop still leaves the stickman standing in mid-air where it was dropped (old behaviour); only a fast throw falls to the floor. | 2026-11-30, session 10 | Owner to decide: fall to the floor on every drop, or keep placing it anywhere. |
 | I-23 | climb / macOS | medium | Window climbing (macOS) is written but never run on a Mac: the JXA window list (CGWindowListCopyWindowInfo via ObjC bridge), coordinates and the osascript CPU cost are unverified. | 2026-11-30, session 10 | Tested on Linux with pretend windows only (SHOT_WINDOWS). Mac friend to try; if the JXA bridge fails, nothing happens (no windows → no climbing). |
-| I-24 | music | low | Dancing to music works on Linux only (parec monitor). macOS needs system-audio capture (Screen Recording permission): not done; the switch is hidden on macOS. | 2026-11-30, session 10 | |
-| I-25 | friends / CPU | low | Friends keep the stage animating: CPU 7.2% → 8.8% (2 friends), one core (5 friends was 12.3%: the maximum is now 2). Linux: their boxes join the click region, so clicks right on them don't reach the app underneath. | 2026-11-30, session 10 | Default is 0 friends. |
+| I-25 | friends / CPU | low | The friend keeps the stage animating (CPU 7.2% → ~8.8% of one core measured with 2; the maximum is now 1). Linux: its box joins the click region, so clicks right on it don't reach the app underneath. | 2026-11-30, session 10 | Default is off. |
 
 ## Fixed
 
 | ID | Area | Issue | Fixed in |
 |---|---|---|---|
+| I-27 | friend games | Games with the friend stopped right after the opening lines in the real app (Lively idle mode): ours's speech bubble made the idle timer cancel the act. | `canAct` allows ours's bubble during a friend act and only checks whether ours is flying (session 10). |
+| I-24 | music | Dancing to music worked on Linux only (macOS needs Screen Recording). | Removed with the feature at the owner's request (session 10, branch `throw-and-lessons`). |
+| I-26 | mouse play | Hovering slowly near/on the stickman never started a fight on Linux/Wayland (position only known over the stickman, but the fight needed the cursor 70-230 px away; 15-40 s waits; skipped during idle acts). | Branch `throw-and-lessons`: fixed (lingering on or near it counted), then the whole mouse fight was removed at the owner's request (§3.8w). |
 | I-11 | memory / onboarding | Re-opening onboarding ("About me…") started empty and Done wiped the saved about-me. | Branch `idle-and-growth`: the form starts from the saved profile and sends only new or changed picks (learned scores kept); `Memory.onboard()` keeps the about-me when none is sent; test in `brain/memory.test.mjs`. |
 | I-15 | growth / latency | When a learned move was offered, Haiku sometimes planned first (first line 7–8 s). | Branch `growth-cost`: moves offered only on a clear match (2+ shared words or a word of the move name), max 2; live: 1.7–2.0 s with and without an offer. |
 | I-12 | settings | Depth incorrectly said “for a 10-year-old” despite per-domain learning levels. | Commit `feat(ui): simplify desktop learning controls`: Brief / Detailed plus Learning profile link. |

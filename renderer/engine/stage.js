@@ -207,6 +207,10 @@ export class Stage {
   }
   // Bottom-right corner of the screen, where the stickman hangs out when idle.
   homePoint() { return this.toStage(this.W - 70, this.H - 16); }
+  // Where it goes back to after a lesson or an idle act: the spot the user dropped or threw it
+  // to (owner: "it should remain at the position where I send it"), else the corner. The
+  // floor (throws, the friend) is still the bottom of the screen: homePoint().
+  restPoint() { return this.restSpot || this.homePoint(); }
 
   // --- registry -----------------------------------------------------------
   addActor(a) { this.actors.set(a.id, a); return a; }
@@ -233,7 +237,7 @@ export class Stage {
     for (const p of this.props.values()) if (p.alive) return true;
     // Standing or hovering at home is "idle" (a hovering bob at ~20 fps looks fine).
     // calm: a slow idle pose (sitting, reading, dozing) also looks fine at ~20 fps.
-    for (const a of this.actors.values()) if (a.ragdoll || a.act || a.actGround > 0 || a.moving || a.squash || a.talking || (a.pose !== 'stand' && a.pose !== 'float' && !a.calm) || Math.abs(a.facingVis - a.facing) > 0.01) return true;
+    for (const a of this.actors.values()) if (a.act || a.actGround > 0 || a.moving || a.squash || a.talking || (a.pose !== 'stand' && a.pose !== 'float' && !a.calm) || Math.abs(a.facingVis - a.facing) > 0.01) return true;
     return false;
   }
 
