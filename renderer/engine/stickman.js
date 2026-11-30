@@ -7,6 +7,7 @@
 
 import { INK, HALO, drawText, wrap } from './sketch.js';
 import { clamp } from './clock.js';
+import { drawMoveProp as drawPropOf, FAR_PROPS, PROP_REACH } from './moveprops.js';
 
 export const SIZE = 1.3; // overall stickman size
 const BONE = Object.fromEntries(Object.entries({ spine: 30, neck: 5, head: 10.5, upper: 16, fore: 15, thigh: 19, shin: 19 }).map(([k, v]) => [k, v * SIZE]));
@@ -43,6 +44,8 @@ export const POSES = {
   surprised: { lean: -0.12, tilt: -0.2, aS: 2.2, aE: 1.2, bS: -2.2, bE: -1.2, aH: 0.1,  aK: -0.05, bH: -0.1, bK: -0.05 },
   down:    { lean: 0,    tilt: 0.15, aS: 0.9,  aE: 0.35, bS: -0.8,  bE: 0.45, aH: 0.15, aK: -0.25, bH: -0.2, bK: -0.35 },
   // Gestures (session 4). Arm angles: 0 = down, π/2 = forward, π = up; elbows relative.
+  // Lying on its back, legs out along the floor (after a throw: then sit → crouch → stand).
+  lieback: { lean: -1.5, tilt: 0.12, aS: 1.35, aE: 0.1, bS: 1.25, bE: 0.15, aH: 1.5,  aK: -0.05, bH: 1.45, bK: -0.1 },
   sit:     { lean: -0.06, tilt: 0.05, aS: 0.55, aE: 0.55, bS: 0.35, bE: 0.6,  aH: 1.5,  aK: -0.12, bH: 1.35, bK: -0.3 },
   big:     { lean: 0,    tilt: -0.08, aS: 1.65, aE: -0.12, bS: -1.65, bE: 0.12, aH: 0.12, aK: -0.04, bH: -0.12, bK: -0.04 },
   stop:    { lean: -0.05, tilt: -0.04, aS: 1.5, aE: 0.95, bS: -0.1,  bE: 0.2,  aH: 0.06, aK: -0.04, bH: -0.1, bK: -0.06 },
@@ -58,6 +61,8 @@ export const POSES = {
   yawn:    { lean: -0.08, tilt: -0.35, aS: 2.35, aE: 1.75, bS: -0.5, bE: 0.4, aH: 0.06, aK: -0.04, bH: -0.06, bK: -0.04 },
   read:    { lean: 0.06, tilt: 0.42, aS: 0.75, aE: 0.95, bS: 0.55, bE: 1.15, aH: 1.5, aK: -0.12, bH: 1.35, bK: -0.3 },
   sip:     { lean: -0.04, tilt: -0.12, aS: 2.05, aE: 1.75, bS: -0.12, bE: 0.2, aH: 0.06, aK: -0.04, bH: -0.06, bK: -0.04 },
+  // Sitting on an edge (the top of a window, macOS climbing): legs hang down over it.
+  perch:   { lean: 0.02, tilt: 0.06, aS: 0.45, aE: 0.55, bS: 0.3, bE: 0.6, aH: 1.45, aK: -1.45, bH: 1.3, bK: -1.32 },
   juggle:  { lean: 0, tilt: -0.22, aS: 1.0, aE: 0.6, bS: 1.0, bE: 0.6, aH: 0.08, aK: -0.04, bH: -0.08, bK: -0.04 },
 };
 
@@ -134,6 +139,16 @@ export class Stickman {
     this.actGround = 0;  // 0..1: keep the lowest body point on the ground (fades out after a move)
     this.actRotEase = false; // after a flip: ease the left-over body rotation back to 0
     this.actDx = 0; this.actAir = 0;
+    this.tumble = false; // thrown and spinning in the air (renderer/throw.js): rotate around the hip
+    this.size = 1;       // the user's size setting (Settings → Size): drawn and measured scaled
+  }
+
+  // Jump straight to a pose (no springing), e.g. lying on the floor after a throw.
+  snapPose(name) {
+    const P = POSES[name];
+    if (!P) return;
+    this.setPose(name);
+    for (const k of KEYS) { this.cur[k] = P[k]; this.vel[k] = 0; }
   }
 
   /**
@@ -145,7 +160,7 @@ export class Stickman {
   playMove(move, frames, { loops = move.t || 1, speed = 1, mood = null, prop = null } = {}) {
     this.stopMove();
     return new Promise((resolve) => {
-      this.act = { move, frames, n: move.c, t: 0, dur: (move.d * loops) / Math.max(0.2, speed), cyc: move.d / Math.max(0.2, speed), upper: !!move.h, resolve, prop, sym: MOVE_SYMBOLS.has(move.o) ? move.o : null, symT: 0 };
+      this.act = { rot0: Math.atan2(Math.sin(this.bodyRot), Math.cos(this.bodyRot)), move, frames, n: move.c, t: 0, dur: (move.d * loops) / Math.max(0.2, speed), cyc: move.d / Math.max(0.2, speed), upper: !!move.h, resolve, prop, sym: MOVE_SYMBOLS.has(move.o) ? move.o : null, obj: move.o && !MOVE_SYMBOLS.has(move.o) ? move.o : null, symT: 0 };
       this.actRotEase = false;
       if (mood) this.setMood(mood, this.act.dur + 0.3);
     });
@@ -178,7 +193,14 @@ export class Stickman {
     set('aS', v(5) * rad); set('aE', v(6) * rad); set('bS', v(7) * rad); set('bE', v(8) * rad);
     if (!a.upper) {
       set('aH', v(9) * rad); set('aK', v(10) * rad); set('bH', v(11) * rad); set('bK', v(12) * rad);
-      this.bodyRot = v(2) * rad * this.facing * w;
+      // Rotation blends in from wherever the body is (a get-up starts from lying down) and
+      // out toward the move's own last frame.
+      const win = Math.min(1, a.t / 0.2);
+      // Always the short way round: a flip's 360° is upright, not a spin back through 180°.
+      const target = v(2) * rad * this.facing;
+      const rot = a.rot0 + Math.atan2(Math.sin(target - a.rot0), Math.cos(target - a.rot0)) * win;
+      const r = Math.atan2(Math.sin(rot), Math.cos(rot));
+      this.bodyRot = r * (a.dur - a.t < 0.2 && a.dur >= 0.5 ? (a.dur - a.t) / 0.2 : 1);
       this.actDx = v(0) * MOVE_K * this.facing * w;
       this.actAir = v(1) * MOVE_K * w;
       this.actGround = 1;
@@ -241,7 +263,7 @@ export class Stickman {
     // Impatient foot tap while waiting for Claude.
     if (this.tapFoot && !this.moving) { const tap = Math.max(0, Math.sin(t * 8)); tgt.aH += 0.22 * tap; tgt.aK -= 0.45 * tap; }
     // Idle life: kicking legs while sitting, juggling hands, dozing off.
-    if (this.kick && this.pose === 'sit') { tgt.aK += 0.3 * Math.sin(t * 5); tgt.bK += 0.3 * Math.sin(t * 5 + 2.2); }
+    if (this.kick && (this.pose === 'sit' || this.pose === 'perch')) { tgt.aK += 0.3 * Math.sin(t * 5); tgt.bK += 0.3 * Math.sin(t * 5 + 2.2); }
     if (this.pose === 'juggle') { tgt.aS += 0.35 * Math.sin(t * 7); tgt.bS -= 0.35 * Math.sin(t * 7); }
     if (this.pose === 'read') tgt.tilt += 0.06 * Math.sin(t * 0.7);
     if (this.doze) { tgt.tilt = 0.75 + Math.sin(t * 1.3) * 0.08; tgt.lean = 0.12 + Math.sin(t * 1.3) * 0.03; }
@@ -341,8 +363,22 @@ export class Stickman {
     if (this.bubble) this.bubble.update?.(dt);
   }
 
-  // World positions of every joint.
+  // World positions of every joint, at the user's size (scaled around the feet). Everything
+  // outside the stickman (bubbles, held things, hit tests, the ask box) uses this.
   skeleton() {
+    const sk = this.rawSkeleton();
+    const Z = this.size;
+    if (Z === 1) return sk;
+    const fx = this.x, fy = this.y;
+    const m = ([x, y]) => [fx + (x - fx) * Z, fy + (y - fy) * Z];
+    for (const k of ['hip', 'chest', 'neckTop', 'head', 'shoulder']) sk[k] = m(sk[k]);
+    for (const k of ['armA', 'armB']) { sk[k].elbow = m(sk[k].elbow); sk[k].hand = m(sk[k].hand); }
+    for (const k of ['legA', 'legB']) { sk[k].knee = m(sk[k].knee); sk[k].foot = m(sk[k].foot); }
+    return sk;
+  }
+
+  // The same at size 1: draw() scales the canvas instead (line widths and the head grow too).
+  rawSkeleton() {
     const c = this.cur;
     const f = this.facingVis;
     const legA = BONE.thigh * Math.cos(c.aH) + BONE.shin * Math.cos(c.aH + c.aK);
@@ -358,7 +394,9 @@ export class Stickman {
       if (r && r.w > 0) {
         const fkElbow = add(shoulder, BONE.upper, dir(S, f));
         const fkHand = add(fkElbow, BONE.fore, dir(S + E, f));
-        const goal = [fkHand[0] + (r.pt[0] - fkHand[0]) * r.w, fkHand[1] + (r.pt[1] - fkHand[1]) * r.w];
+        // The target is in world (sized) units; the bones here are at size 1.
+        const pt = this.size === 1 ? r.pt : [this.x + (r.pt[0] - this.x) / this.size, this.y + (r.pt[1] - this.y) / this.size];
+        const goal = [fkHand[0] + (pt[0] - fkHand[0]) * r.w, fkHand[1] + (pt[1] - fkHand[1]) * r.w];
         return ik(shoulder, goal, BONE.upper, BONE.fore);
       }
       const elbow = add(shoulder, BONE.upper, dir(S, f));
@@ -376,18 +414,18 @@ export class Stickman {
       legB: leg(c.bH, c.bK),
     };
     const moving = this.act || this.actGround > 0;
-    if (!this.bodyRot && !moving) return sk;
+    if (!this.bodyRot && !moving && !this.tumble) return sk;
     // Falling over: rotate every joint around the feet. A ready-made move (a flip, a cartwheel)
     // rotates around the hip, like the program the moves come from.
     const cs = Math.cos(this.bodyRot), sn = Math.sin(this.bodyRot);
-    const [px, py] = moving ? hip : [this.x, this.y];
+    const [px, py] = moving || this.tumble ? hip : [this.x, this.y];
     const map = (fn) => {
       for (const k of ['hip', 'chest', 'neckTop', 'head', 'shoulder']) sk[k] = fn(sk[k]);
       for (const k of ['armA', 'armB']) { sk[k].elbow = fn(sk[k].elbow); sk[k].hand = fn(sk[k].hand); }
       for (const k of ['legA', 'legB']) { sk[k].knee = fn(sk[k].knee); sk[k].foot = fn(sk[k].foot); }
     };
     if (this.bodyRot) map(([x, y]) => [px + (x - px) * cs - (y - py) * sn, py + (x - px) * sn + (y - py) * cs]);
-    if (moving) {
+    if (moving && !this.tumble) {
       // The lowest point of the body touches the ground (hands in a handstand, the back when
       // lying down), lifted by the move's air; plus its sideways step.
       let low = sk.head[1] + BONE.head;
@@ -411,7 +449,7 @@ export class Stickman {
   }
 
   bounds() {
-    const sk = this.skeleton();
+    const sk = this.rawSkeleton();
     const pts = [sk.head, sk.hip, sk.armA.hand, sk.armB.hand, sk.legA.foot, sk.legB.foot, sk.armA.elbow, sk.armB.elbow];
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (const [x, y] of pts) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
@@ -419,19 +457,28 @@ export class Stickman {
     x0 -= BONE.head; x1 += BONE.head;
     // A move's floating symbols (♪, Zzz) and held thing count too (Linux clips drawing to these).
     if (this.act?.sym) { y0 -= 70; x0 -= 40; x1 += 40; }
-    if (this.act?.prop) { x0 -= 30; x1 += 30; y0 -= 30; }
+    if (this.act?.obj) {
+      x0 -= 50; x1 += 50; y0 -= 60; // held things reach past the hands
+      // A kicked ball, an arrow, a beam: far out in front (Linux clips drawing to the bounds).
+      if (FAR_PROPS.has(this.act.obj)) { if (this.facing > 0) x1 += PROP_REACH; else x0 -= PROP_REACH; y0 -= 160; }
+    }
     if (this.label) y1 += 18 * this.labelLines().length;
+    // Drawn scaled around the feet (pop-in, a giant, a tiny one): the box scales the same way.
+    if (this.scale * this.size !== 1 && this.scale > 0) {
+      const S = this.scale * this.size, fx = this.x, fy = this.y;
+      x0 = fx + (x0 - fx) * S; x1 = fx + (x1 - fx) * S; y0 = fy + (y0 - fy) * S; y1 = fy + (y1 - fy) * S;
+    }
     return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
   }
 
   draw(ctx) {
     if (this.alpha <= 0 || this.scale <= 0.01) return;
-    const sk = this.skeleton();
+    const sk = this.rawSkeleton();
     ctx.save();
     ctx.globalAlpha *= this.alpha;
     // Scale around the feet (pop-in / pop-out).
     ctx.translate(this.x, this.y);
-    ctx.scale(this.scale, this.scale);
+    ctx.scale(this.scale * this.size, this.scale * this.size);
     // Squash & stretch around the feet (volume roughly kept: wider when shorter).
     const sq = clamp(this.squash, -0.35, 0.35);
     if (sq) ctx.scale(1 + sq * 0.6, 1 - sq);
@@ -482,9 +529,9 @@ export class Stickman {
     ctx.fill();
     stroke(this.color, 2.4);
 
-    if (this.act?.prop) this.drawMoveProp(ctx, sk);
+    if (this.act?.obj) drawPropOf(ctx, this, sk, this.act.obj, (this.act.t / this.act.cyc) % 1);
     // The face turns with the head (upside down in a flip, sideways when lying down).
-    const headRot = this.act || this.actGround > 0 ? Math.atan2(sk.head[0] - sk.neckTop[0], sk.neckTop[1] - sk.head[1]) : 0;
+    const headRot = this.act || this.actGround > 0 || this.tumble ? Math.atan2(sk.head[0] - sk.neckTop[0], sk.neckTop[1] - sk.head[1]) : 0;
     if (headRot) { ctx.save(); ctx.translate(sk.head[0], sk.head[1]); ctx.rotate(headRot); ctx.translate(-sk.head[0], -sk.head[1]); }
     this.drawFace(ctx, sk.head);
     if (headRot) ctx.restore();
@@ -493,16 +540,6 @@ export class Stickman {
     // Long labels wrap onto two lines so neighbours' names don't run into each other.
     this.labelLines().forEach((l, i) => drawText(ctx, l, this.x, this.y + 12 + i * 15, { size: 15, color: this.color }));
     ctx.restore();
-  }
-
-  // A held thing during a move (book, guitar, phone…): an Icon from renderer/engine/moves.js,
-  // drawn at the front hand, along the forearm.
-  drawMoveProp(ctx, sk) {
-    const p = this.act.prop;
-    const [hx, hy] = sk.armA.hand;
-    p.x = hx + this.facing * 4; p.y = hy - 6;
-    p.flipX = this.facing < 0;
-    p.draw(ctx);
   }
 
   // Little symbols some moves come with: notes for a dance, "!", "?", a heart, "Zzz".

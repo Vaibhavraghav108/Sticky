@@ -16,8 +16,11 @@ import { DEMOS, TEXT_DEMOS } from './demos.js';
 import { setPictures } from './engine/iconlib.js';
 import { createLessonControls } from './lesson-controls.js';
 import { createSettings } from './settings.js';
+import { createLessons } from './lessons.js';
 import { Idle } from './idle.js';
 import { loadMoves, findMove, playMove } from './engine/moves.js';
+import { throwMe, releaseVelocity, isFlying, THROW_SPEED } from './throw.js';
+import { createFriends } from './friends.js';
 
 const overlay = window.overlay || {
   setHitRects() {}, setInteractive() {}, showMenu() {}, onCommand() {}, explain() {}, cancel() {}, onBrain() {},
@@ -40,6 +43,7 @@ const runner = new Runner(stage);
 // Screen size changed: back to the corner.
 window.addEventListener('resize', () => {
   if (runner.playing || dragging) return;
+  stage.restSpot = null;
   [me.x, me.y] = stage.homePoint();
 });
 runner.onMissing = (type, name) => overlay.reportMissing?.(type, name);
@@ -53,12 +57,53 @@ const idle = new Idle({
   stage, me, runner,
   mode: params.get('idle') || (SHOT_MODE ? 'still' : 'lively'), // captures: no surprise acts
   hour: params.get('hour') != null ? Number(params.get('hour')) : null,
-  canAct: () => !runner.playing && !askOpen && !askPending && !dragging && !press && !settingsPanel.isOpen()
-    && !memChips.size && !me.bubble && (!me.moving || !!idle.acting),
+  canAct: () => !runner.playing && !askOpen && !askPending && !dragging && !press && !isFlying(me) && !settingsPanel.isOpen()
+    && !lessonsPanel.isOpen() && !memChips.size
+    // Ours talks in games with the friend ("Kick off!"): its bubble must not cancel the game (it
+    // did in Lively mode: the idle timer saw "not free" and stopped it right after the talking).
+    && (!me.bubble || idle.acting === 'friend') && (!me.moving || !!idle.acting),
 });
 window.idle = idle; // DevTools
 
+// Size (Settings → Size): ours and the friend, outside lessons. Grows/shrinks smoothly.
+let userSize = Number(params.get('size')) || 1;
+function resize(z) {
+  const all = () => [me, ...friends.list()];
+  const from = me.size;
+  if (Math.abs(from - z) < 0.001) return;
+  stage.clock.tween(350, (k) => { for (const a of all()) a.size = from + (z - from) * k; }).then(() => { for (const a of all()) a.size = z; });
+}
+function setSize(z) { if (z > 0) { userSize = z; if (!runner.playing) resize(z); } }
+
+// Fun extras (settings panel → "Just for fun"): our colour, a friend, mouse play. All local, 0 tokens.
+let fun = {};
+try { fun = JSON.parse(params.get('fun') || '{}'); } catch {}
+// When the user last used the stickman (tap, drag, ask box, lesson): a friend only visits ours
+// when it has been alone a while, and runs off when the user is back (renderer/friends.js).
+let lastUser = performance.now();
+function userBack() { lastUser = performance.now(); friends.userBack(); }
+const friends = createFriends({ stage, runner, me, borrowMe: (fn) => idle.borrow(fn),
+  aloneFor: () => (runner.playing || idle.asleep || askOpen || askPending ? 0 : (performance.now() - lastUser) / 1000),
+  // Ours lost a game (sword fight, boxing…): it's knocked over, flies a little and gets up.
+  knockMe: (vx, vy) => { idle.interrupt(); return throwMe({ stage, me, vx, vy, gentle: true }).then(() => idle.poke()); } });
+window.friends = friends; // DevTools: friends.play('football')
+function applyFun(s) {
+  fun = { ...fun, ...s };
+  if (fun.color) { me.color = fun.color; friends.setMainColor(fun.color); }
+  friends.setCount(fun.friends || 0);
+  idle.climb = fun.climb !== false && (overlay.platform === 'darwin' || !!params.get('windows'));
+}
+me.size = userSize; // before applyFun: a friend takes ours's size when it appears
+applyFun({});
+overlay.onSettings?.((s) => applyFun(s));
+// macOS: where the other windows are (front to back), for climbing onto them.
+overlay.onWindows?.((list) => { idle.windows = Array.isArray(list) ? list : []; });
+// 30 fps outside lessons and drags (friends and idle moves look fine; half the CPU).
+stage.capFps = () => (runner.playing || dragging || press || isFlying() || askOpen ? 0 : 30);
+
 const lessonControls = createLessonControls({ runner, stage, overlay, stop: stopEverything });
+// "My lessons": watch a past lesson again, free (renderer/lessons.js).
+const lessonsPanel = createLessons({ overlay, stage, me, isBusy: () => runner.playing || askOpen, play: (text) => { overlay.cancel(); closeAsk(); activeId = null; return window.playText(text); } });
 
 // Eyes follow the mouse anywhere on screen (the main process sends the cursor).
 // Not while dragging (it's hanging from the cursor) or mid-lesson thinking.
@@ -128,6 +173,9 @@ function explainSelection() {
 let playingLesson = null; // { id, ended } of the Claude lesson on stage
 runner.onPlaying = (on) => {
   overlay.lessonPlaying(on);
+  resize(on ? 1 : userSize); // lessons: normal size on the board (its layout is made for it)
+  if (on) lastUser = performance.now();
+  if (on) friends.hide(); else setTimeout(() => { if (!runner.playing) friends.show(); }, 1500);
   if (on) { idle.interrupt(); playingLesson = activeId != null ? { id: activeId, ended: false } : null; }
   else if (playingLesson && runner.lastOutcome) {
     overlay.lessonOutcome?.({ id: playingLesson.id, ended: playingLesson.ended, ...runner.lastOutcome });
@@ -150,14 +198,18 @@ async function stopEverything() {
 // --- mouse --------------------------------------------------------------------
 let press = null;
 let dragging = false;
+let dragTrail = []; // last positions while dragging: a fast release throws it (renderer/throw.js)
 let lastWave = 0;
 let lastInteractive = null;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 canvas.addEventListener('pointerdown', (e) => {
-  if (e.button !== 0) return;
+  if (e.button !== 0 || isFlying()) return;
+  const pal = friends.list().find((a) => stage.hitActor(a, e.clientX, e.clientY));
+  if (pal && !stage.hitActor(me, e.clientX, e.clientY)) { friends.tap(pal); return; }
   if (!stage.hitActor(me, e.clientX, e.clientY)) return;
   press = { x: e.clientX, y: e.clientY };
+  userBack();
   idle.interrupt();
   idle.poke();
   try { canvas.setPointerCapture(e.pointerId); } catch {} // synthetic test events have no real pointer
@@ -192,16 +244,19 @@ canvas.addEventListener('pointermove', (e) => {
   }
   if (!dragging && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 6 && !runner.playing) {
     dragging = true;
-    me.setPose('dangle');
+    dragTrail = [];
+    me.stopMove();
+    me.setPose('dangle'); // held by the head
   }
   if (dragging) {
     // Hold it by the head: the head follows the cursor. Kept fully on screen: dropped
     // past the edge it was gone and looked frozen (found by tools/test-ui-scenarios.js).
     const cx = Math.max(30, Math.min(window.innerWidth - 30, e.clientX));
-    const cy = Math.max(30, Math.min(window.innerHeight - 105 * stage.s - 6, e.clientY));
+    const cy = Math.max(30, Math.min(window.innerHeight - 105 * me.size * stage.s - 6, e.clientY));
     const [sx, sy] = stage.toStage(cx, cy);
-    me.x = sx;
-    me.y = sy + 105;
+    me.x = sx; me.y = sy + 105 * me.size;
+    dragTrail.push({ t: performance.now(), x: sx, y: sy });
+    if (dragTrail.length > 8) dragTrail.shift();
   }
 });
 
@@ -213,6 +268,15 @@ function endPress() {
   press = null;
   dragging = false;
   if (wasDrag) {
+    const [vx, vy] = releaseVelocity(dragTrail);
+    dragTrail = [];
+    if (Math.hypot(vx, vy) > THROW_SPEED) {
+      // It stays where it lands (lessons and idle acts come back to that spot).
+      throwMe({ stage, me, vx, vy }).then(() => { stage.restSpot = [me.x, me.y]; idle.poke(); });
+      return wasDrag;
+    }
+    // A slow drop: it stands where it was let go, and that's its spot from now on.
+    stage.restSpot = [me.x, me.y];
     me.setPose('crouch');
     setTimeout(() => { if (me.pose === 'crouch') me.setPose('stand'); }, 180);
   }
@@ -316,6 +380,7 @@ function showAskChip() {
 }
 
 async function openAsk() {
+  userBack();
   if (runner.playing) await stopEverything();
   if (askOpen || askPending) return;
   lessonControls.hide();
@@ -513,7 +578,7 @@ window.addEventListener('focus', () => { if (askOpen && !askReading) setTimeout(
 // The box is HTML on top of the canvas, so it must be part of the click region too.
 askEl.addEventListener('pointermove', () => { if (askOpen) resetAskIdle(); });
 stage.extraScreenRects = () => {
-  const out = [...lessonControls.rects(), ...settingsPanel.rects(), ...memChipRects()]; // settings panel + memory chips are clickable too
+  const out = [...lessonControls.rects(), ...settingsPanel.rects(), ...lessonsPanel.rects(), ...memChipRects()]; // settings panel + memory chips are clickable too
   if (askClosing) return [...out, askClosing.rect];
   if (!askOpen) return out;
   const r = askEl.getBoundingClientRect();
@@ -645,6 +710,7 @@ canvas.addEventListener('drop', (e) => {
 function isInteractive(x, y) {
   if (press) return true; // mid-press/drag: keep getting mouse events, or the release is lost
   if (lessonControls.contains(x, y)) return true;
+  if (lessonsPanel.contains(x, y)) return true;
   if (settingsPanel.contains(x, y)) return true;
   if (askOpen) {
     const r = askEl.getBoundingClientRect();
@@ -662,6 +728,8 @@ overlay.onCommand(async (cmd) => {
   if (cmd === 'ask') { if (askOpen) closeAsk(); else openAsk(); }
   else if (cmd.startsWith('demo:')) { overlay.cancel(); closeAsk(); activeId = null; playDemo(cmd.slice(5)); }
   else if (cmd === 'replay') lessonControls.replay();
+  else if (cmd === 'lessons') lessonsPanel.toggle();
+  else if (cmd.startsWith('game:')) { if (!runner.playing) { closeAsk(); idle.interrupt(); friends.play(cmd.slice(5)); } }
   else if (cmd === 'stop') stopEverything();
   else if (cmd === 'wave') { // say hello (the About me window opened); never over a lesson
     if (runner.playing || dragging || askOpen) return;
@@ -676,10 +744,16 @@ overlay.onCommand(async (cmd) => {
   else if (cmd === 'settings') { closeAsk(); settingsPanel.toggle(); }
   else if (cmd.startsWith('pictures:')) setPictures(cmd === 'pictures:on');
   else if (cmd.startsWith('idle:')) idle.setMode(cmd.slice(5));
+  else if (cmd.startsWith('size:')) setSize(Number(cmd.slice(5)));
 });
 
 // Dev: SHOT_SETTINGS=1 npm run shot → opens the settings panel (for frame captures).
-if (SHOT_MODE && params.get('settings')) setTimeout(() => settingsPanel.open(), 700);
+if (SHOT_MODE && params.get('settings')) setTimeout(async () => { await settingsPanel.open(); if (params.get('settings') === 'fun') document.querySelector('#settings details.fun')?.setAttribute('open', ''); }, 700); // SHOT_SETTINGS=1|fun
+// SHOT_LESSONS=1 opens "My lessons"; SHOT_LESSONS=play also presses the first ▶.
+if (SHOT_MODE && params.get('lessons')) setTimeout(async () => {
+  await lessonsPanel.open();
+  if (params.get('lessons') === 'play') { await sleep(1500); document.querySelector('#lessons .row')?.click(); }
+}, 700);
 
 // Dev: `npm run shot` plays both demos automatically while frames are captured
 // (unless SHOT_EXPLAIN is set, in which case the main process starts an explanation).
@@ -715,6 +789,38 @@ if (SHOT_MODE && params.get('eyes')) {
 
 // Dev: SHOT_IDLE=1 npm run shot → plays every idle act, falls asleep, a fake cursor wakes it.
 if (SHOT_MODE && params.get('idleshow')) setTimeout(() => idle.showcase(), 800);
+// SHOT_WINDOWS='[{"id":1,"x":300,"y":420,"w":620,"h":380}]': pretend windows (drawn as outlines);
+// it climbs one; 6 s later that window moves right, at 12 s it closes (it falls off).
+if (SHOT_MODE && params.get('windows')) {
+  let wins = JSON.parse(params.get('windows'));
+  const outline = { done: false, update() {}, draw(ctx) {
+    const d = window.devicePixelRatio || 1;
+    ctx.save(); ctx.setTransform(d, 0, 0, d, 0, 0); ctx.strokeStyle = '#8250df'; ctx.lineWidth = 2; ctx.setLineDash([6, 4]);
+    for (const w of wins) ctx.strokeRect(w.x, w.y, w.w, w.h);
+    ctx.restore(); },
+    bounds() { // in stage units, so Linux draws them (it clips drawing to the click region)
+      const xs = wins.flatMap((w) => [w.x, w.x + w.w]), ys = wins.flatMap((w) => [w.y, w.y + w.h]);
+      if (!xs.length) return { x: 0, y: 0, w: 0, h: 0 };
+      const [x0, y0] = stage.toStage(Math.min(...xs) - 4, Math.min(...ys) - 4), [x1, y1] = stage.toStage(Math.max(...xs) + 4, Math.max(...ys) + 4);
+      return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+    } };
+  stage.effects.push(outline);
+  const send = () => { idle.windows = wins.map((w) => ({ ...w })); };
+  send();
+  setTimeout(() => idle.showcase(['climb']), 800);
+  setTimeout(() => { wins = wins.map((w, i) => (i === 0 ? { ...w, x: w.x + 160 } : w)); send(); }, 7000);
+  setTimeout(() => { wins = wins.slice(1); send(); }, 12000);
+}
+// SHOT_GAMES="football;badminton;swords;energy;boxing;catch": games with the friend, in turn
+// (pair with SHOT_FUN='{"friends":1}').
+if (SHOT_MODE && params.get('games')) setTimeout(async () => {
+  console.log('[game] friend at start-up:', friends.list().length ? 'YES (wrong)' : 'none');
+  for (const g of params.get('games').split(';')) {
+    await sleep(2500);
+    console.log('[game]', g, await friends.play(g.trim()) ? 'played' : 'NOT played');
+    await sleep(1500);
+  }
+}, 1500);
 // SHOT_MOVES="backflip;wave;happy dance": play ready-made moves by name (renderer/engine/moves.js).
 if (SHOT_MODE && params.get('moves')) setTimeout(async () => {
   await loadMoves();
@@ -735,7 +841,42 @@ if (SHOT_MODE && params.get('drag')) {
   // SHOT_DRAG=ask: open the ask box first, drag (the box must follow), then leave it
   // empty so it vanishes into the stickman after ASK_IDLE_MS. No demo.
   const withAsk = params.get('drag') === 'ask';
-  setTimeout(async () => {
+  // SHOT_DRAG=throw: two throws (up-left, then hard to the right into the wall).
+  // SHOT_DRAG=place: drag it slowly along the floor to the left (SHOT_DRAG=high: up and to the
+  // left, high up the screen), drop it, leave the cursor resting on it (no mouse fight), then the
+  // friend comes over (jumping up to it) for a sword fight; ours must stay there.
+  if (params.get('drag') === 'place' || params.get('drag') === 'high') setTimeout(async () => {
+    const dy = params.get('drag') === 'high' ? -9 : 0;
+    const [hx, hy] = me.headPoint();
+    let x = hx * stage.s + stage.ox, y = hy * stage.s + stage.oy + 6;
+    const ev = (type) => canvas.dispatchEvent(new PointerEvent(type, { clientX: x, clientY: y, button: 0, buttons: type === 'pointerup' ? 0 : 1, pointerId: 1, bubbles: true }));
+    ev('pointerdown');
+    for (let i = 0; i < 50; i++) { x -= 10; y += dy; ev('pointermove'); await sleep(40); }
+    ev('pointerup');
+    for (let i = 0; i < 20; i++) { window.lookAtScreen(x + Math.sin(i) * 3, y + 30); await sleep(100); } // cursor rests on it
+    console.log('[place] dropped at', Math.round(me.x), Math.round(me.y), '- busy with:', idle.acting || 'nothing'); // 'friend' = a game or a mouse fight
+    await sleep(1500);
+    idle.interrupt();
+    console.log('[place] game:', await friends.play('swords') ? 'played' : 'NOT played');
+    await sleep(2500);
+    console.log('[place] after the game ours is at', Math.round(me.x), Math.round(me.y), 'rest spot', stage.restPoint().map(Math.round).join(','));
+  }, 800);
+  else if (params.get('drag') === 'throw') setTimeout(async () => {
+    const fling = async (dx, dy) => {
+      const [hx, hy] = me.headPoint();
+      let x = hx * stage.s + stage.ox, y = hy * stage.s + stage.oy + 6;
+      const ev = (type) => canvas.dispatchEvent(new PointerEvent(type, { clientX: x, clientY: y, button: 0, buttons: type === 'pointerup' ? 0 : 1, pointerId: 1, bubbles: true }));
+      ev('pointerdown');
+      for (let i = 0; i < 12; i++) { x += dx * 0.15; y += dy * 0.15; ev('pointermove'); await sleep(30); } // pick up
+      for (let i = 0; i < 6; i++) { x += dx; y += dy; ev('pointermove'); await sleep(16); } // flick
+      ev('pointerup');
+      while (isFlying()) await sleep(100);
+      await sleep(1800);
+    };
+    await fling(-38, -30);
+    await fling(70, -14);
+  }, 800);
+  else setTimeout(async () => {
     if (withAsk) { await openAsk(); await sleep(900); }
     const [hx, hy] = me.headPoint();
     let x = hx * stage.s + stage.ox, y = hy * stage.s + stage.oy + 30;
@@ -750,7 +891,7 @@ if (SHOT_MODE && params.get('drag')) {
   }, 800);
 }
 
-if (SHOT_MODE && !params.has('explain') && !params.has('ask') && !params.has('script') && !params.has('drag') && !params.has('eyes') && !params.has('settings') && !params.has('idleshow') && !params.has('moves')) {
+if (SHOT_MODE && !params.has('explain') && !params.has('ask') && !params.has('script') && !params.has('drag') && !params.has('eyes') && !params.has('settings') && !params.has('lessons') && !params.has('idleshow') && !params.has('moves') && !params.has('games') && !params.has('windows')) {
   setTimeout(async () => {
     if (runner.playing) return;
     if (params.get('demo')) return playDemo(params.get('demo'));

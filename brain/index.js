@@ -268,7 +268,9 @@ class Brain {
       this.emit({ type: 'error', id: req.id, message: friendlyError(res.error) });
     } else {
       this.emit({ type: 'end', id: req.id, cached: false });
-      if (scriptLines >= 3) this.saveCache(cacheFile, lines, version);
+      // Desktop lessons keep what was asked, for "My lessons" (listLessons): local only.
+      const meta = isReader || isChat ? {} : { q: String(ctx.question || ctx.title || ctx.text || '').replace(/\s+/g, ' ').trim().slice(0, 90), kind: ctx.kind, depth: ctx.depth, tier, at: Date.now() };
+      if (scriptLines >= 3) this.saveCache(cacheFile, lines, version, meta);
       if (lessonId) this.lessonLines = { lines, cached: false };
     }
     this.logUsage({
@@ -311,9 +313,9 @@ class Brain {
     return blocks.length ? blocks[blocks.length - 1].trim() : null;
   }
 
-  saveCache(file, lines, version = PROMPT_VERSION) {
+  saveCache(file, lines, version = PROMPT_VERSION, meta = {}) {
     try {
-      fs.writeFileSync(file, JSON.stringify({ v: version, lines }));
+      fs.writeFileSync(file, JSON.stringify({ v: version, lines, ...meta }));
       const files = fs.readdirSync(this.cacheDir).map((f) => path.join(this.cacheDir, f));
       if (files.length > CACHE_MAX_FILES) {
         files
@@ -323,6 +325,41 @@ class Brain {
           .forEach(({ f }) => fs.rmSync(f, { force: true }));
       }
     } catch {}
+  }
+
+  // "My lessons": the saved desktop lessons, newest watched first. Replaying one is free (no
+  // Claude call). Reader, chat and page-mode lessons are left out: they need their page.
+  listLessons(limit = 40) {
+    let files = [];
+    try { files = fs.readdirSync(this.cacheDir).filter((f) => /^[0-9a-f]{32}\.json$/.test(f)); } catch { return []; }
+    const rows = files.map((f) => { try { return { f, t: fs.statSync(path.join(this.cacheDir, f)).mtimeMs }; } catch { return null; } })
+      .filter(Boolean).sort((a, b) => b.t - a.t);
+    const out = [];
+    for (const { f, t } of rows) {
+      if (out.length >= limit) break;
+      let d;
+      try { d = JSON.parse(fs.readFileSync(path.join(this.cacheDir, f), 'utf8')); } catch { continue; }
+      if (!/^v\d/.test(String(d?.v || '')) || !Array.isArray(d.lines)) continue;
+      const titles = d.lines.map((l) => /^\+?\s*title\b/.test(l) && (l.match(/text="([^"]*)"/) || [])[1]).filter(Boolean);
+      // Lessons saved before the question was kept: named after their first scene, else their
+      // first sentence.
+      const said = d.lines.map((l) => /^\+?\s*(say|think)\b/.test(l) && (l.match(/text="([^"]*)"/) || [])[1]).find(Boolean);
+      const name = d.q || (titles[0] || '').replace(/^\d+[.)]\s*/, '') || said || 'A lesson';
+      out.push({ id: f.slice(0, 32), q: name.slice(0, 90), guessed: !d.q, scenes: titles.length, lines: d.lines.length, depth: d.depth || null, made: d.at || t, seen: t });
+    }
+    return out;
+  }
+
+  // The lines of one saved lesson (and mark it as just watched), or null.
+  getLesson(id) {
+    if (!/^[0-9a-f]{32}$/.test(String(id))) return null;
+    const file = path.join(this.cacheDir, `${id}.json`);
+    try {
+      const d = JSON.parse(fs.readFileSync(file, 'utf8'));
+      if (!/^v\d/.test(String(d?.v || '')) || !Array.isArray(d.lines)) return null;
+      fs.utimesSync(file, new Date(), new Date());
+      return d.lines;
+    } catch { return null; }
   }
 
   clearCache() {
