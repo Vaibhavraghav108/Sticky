@@ -52,13 +52,12 @@ most newer features (reader, memory, page mode, idle, growth, moves, throw, fun 
 been tried by a human yet**, and nothing from session 9–10 has run on a Mac.
 
 ### Git
-https://github.com/Vaibhavraghav108/Sticky. `origin/main` = `main` = 4404efe (everything up to
-`mascotte-animations`: sessions 2–9, page mode, reader/chat/memory via PR #6, desktop-controls
-redesign, idle-and-growth, growth-cost, ready-made moves). Branch **`throw-and-lessons`** (pushed
-2026-11-30, **not merged**) has 8 commits on top: throw + My lessons (§3.8v), all moves
-with props + 32 duos, a visiting friend with eight games, size setting, window climbing (§3.8w);
-sounds, music, scenery, tricks, ragdoll, mouse play and "Show me something fun" were built and
-then removed at the owner's request. Merge only when the owner says (dev rule 4). Old
+https://github.com/Vaibhavraghav108/Sticky. `main` has everything: sessions 2–10 (page mode,
+reader/chat/memory via PR #6, desktop-controls redesign, idle-and-growth, growth-cost, ready-made
+moves, and `throw-and-lessons`, merged 2026-11-30: throw + My lessons (§3.8v), all moves with props +
+32 duos, a visiting friend with eight games, size setting, window climbing (§3.8w); sounds, music,
+scenery, tricks, ragdoll, mouse play and "Show me something fun" were built and then removed at the
+owner's request). New work goes on a new branch; Merge only when the owner says (dev rule 4). Old
 feature branches (`session-*`, `esc-stops-lesson`, `idle-and-growth`, `growth-cost`,
 `mascotte-animations`, `page-mode-brave-setup`, `agents-tidy-worktree`) are all merged and can
 be deleted when the owner wants. `RESUME.md` is gone. `myenv/`, `node_modules/`, `shots/`,
@@ -74,7 +73,7 @@ building blocks, never per-topic code (owner asked twice; verified no topic-spec
 code in the engine). Growth from now on should be **data**, plus a small escape hatch.
 
 ### Waiting on the owner (try by hand, then decide)
-1. **Session 10, `throw-and-lessons`:** fling the stickman (fast drag, let go) and drop it
+1. **Session 10 (merged into `main`):** fling the stickman (fast drag, let go) and drop it
    slowly; right-click → My lessons… → ▶; Settings → Just for fun → "A friend" on, then leave
    it alone ~40 s (a friend visits: football, badminton, swords, archery…, then leaves) or
    right-click → Play with my friend;
@@ -1884,6 +1883,7 @@ node tools/test-page-mode.js           # page mode harness: headless Chromium + 
 ---
 
 ## 8. History (newest first)
+- **2026-11-30 (session 10, end):** `throw-and-lessons` merged into `main` and pushed.
 - **2026-11-30 (session 10, end):** AGENTS.md §0 rewritten as a current snapshot (what exists,
   git state, what waits on the owner, next steps); code map, status, roadmap and dev commands
   brought up to date with sessions 9–10.
