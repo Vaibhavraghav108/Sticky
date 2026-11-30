@@ -20,22 +20,23 @@ const SPEEDS = [
   { id: 1.3, name: 'Quick' },
 ];
 
+const SIZES = [
+  { id: 0.7, name: 'Small' },
+  { id: 1, name: 'Normal' },
+  { id: 1.35, name: 'Big' },
+  { id: 1.7, name: 'Huge' },
+];
+
 const IDLES = [
   { id: 'lively', name: 'Lively' },
   { id: 'calm', name: 'Calm' },
   { id: 'still', name: 'Still' },
 ];
 
-// "Just for fun" (all local, 0 tokens): ours colour, friends, and the extras' switches.
+// "Just for fun" (all local, 0 tokens): ours colour and the extras' switches.
 const COLOURS = ['#1f2328', '#2f6fdb', '#e0662a', '#1f9d55', '#b23ad6', '#c62f4a', '#0e8a8a', '#d6336c'];
-const FRIENDS = [0, 1, 2].map((n) => ({ id: n, name: n ? String(n) : 'None' }));
 const FUN_SWITCHES = [
-  ['duos', 'Two-player moves', 'friends high-five, hug, duel…'],
-  ['mouse', 'Plays with the mouse', 'a fast mouse knocks it over; it spars with a slow one'],
-  ['tricks', 'Special tricks', 'now and then: giant, tiny, rainbow, three of it'],
-  ['scenery', 'Scenery when you\'re bored', 'a campfire, a little house, a garden'],
-  ['sounds', 'Sounds', 'little pops and whooshes'],
-  ['music', 'Dances to music', 'when your computer plays music (Linux)', 'linux'],
+  ['friends', 'A friend visits', 'when mine is left alone a while, a friend drops by to play (football, swords, archery…), then goes home'],
   ['climb', 'Climbs your windows', 'sits on top of your windows, rides along (macOS)', 'darwin'],
 ];
 
@@ -85,6 +86,9 @@ export function createSettings({ overlay, stage, me, isBusy = () => false }) {
       <div class="sec"><div class="name">Speed</div><div class="opts small">
         ${SPEEDS.map((v) => opt('speed', v, `<b>${v.name}</b>`)).join('')}
       </div></div>
+      <div class="sec"><div class="name">Size</div><div class="opts small">
+        ${SIZES.map((v) => opt('size', v, `<b>${v.name}</b>`)).join('')}
+      </div><div class="note">On the board during a lesson it is always the normal size.</div></div>
       <div class="sec"><div class="name">When I'm not busy</div><div class="opts small">
         ${IDLES.map((v) => opt('idle', v, `<b>${v.name}</b>`)).join('')}
       </div><div class="note">Lively: little acts now and then, naps when left alone. Still: just breathes.</div></div>
@@ -96,12 +100,9 @@ export function createSettings({ overlay, stage, me, isBusy = () => false }) {
         <div class="sec"><div class="name">My colour</div><div class="swatches">
           ${COLOURS.map((c) => `<button class="sw${(s.color || '#1f2328').toLowerCase() === c ? ' on' : ''}" data-key="color" data-val="${c}" style="--c:${c}" aria-label="colour ${c}"></button>`).join('')}
         </div></div>
-        <div class="sec"><div class="name">Friends</div><div class="opts small">
-          ${FRIENDS.map((v) => opt('friends', v, `<b>${v.name}</b>`)).join('')}
-        </div><div class="note">More stickmen in their own colours, living along the bottom of the screen.</div></div>
         ${FUN_SWITCHES.filter(([, , , only]) => !only || only === platform).map(([k, name, sub]) => `<div class="sec"><div class="row${s[k] ? ' on' : ''}" data-toggle="${k}" role="switch" tabindex="0" aria-checked="${!!s[k]}">
           <div class="txt">${name}<small>${sub}</small></div><div class="switch" aria-hidden="true"></div></div></div>`).join('')}
-        <div class="note">All of this runs on your computer: no extra cost, a little more CPU with friends.</div>
+        <div class="note">All of this runs on your computer: no extra cost, a little more CPU with a friend.</div>
       </details>
       <hr>
       <div class="usage">Today: <b>${u.today.lessons} ${u.today.lessons === 1 ? 'lesson' : 'lessons'} · ${money(u.today.cost)}</b>
@@ -132,8 +133,8 @@ export function createSettings({ overlay, stage, me, isBusy = () => false }) {
       return;
     }
     let key = b.dataset.key, val = b.dataset.val;
-    if (b.dataset.toggle) { key = b.dataset.toggle; val = !state.settings[key]; }
-    else if (key === 'speed' || key === 'friends') val = Number(val);
+    if (b.dataset.toggle) { key = b.dataset.toggle; val = !state.settings[key]; if (key === 'friends') val = val ? 1 : 0; }
+    else if (key === 'speed' || key === 'size') val = Number(val);
     if (!key) return;
     state.settings[key] = val; // show it at once; the main process confirms
     render();

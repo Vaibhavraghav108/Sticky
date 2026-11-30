@@ -21,8 +21,6 @@ import { Idle } from './idle.js';
 import { loadMoves, findMove, playMove } from './engine/moves.js';
 import { throwMe, releaseVelocity, isFlying, THROW_SPEED } from './throw.js';
 import { createFriends } from './friends.js';
-import { createCursorPlay } from './cursorplay.js';
-import { setSounds } from './sounds.js';
 
 const overlay = window.overlay || {
   setHitRects() {}, setInteractive() {}, showMenu() {}, onCommand() {}, explain() {}, cancel() {}, onBrain() {},
@@ -45,6 +43,7 @@ const runner = new Runner(stage);
 // Screen size changed: back to the corner.
 window.addEventListener('resize', () => {
   if (runner.playing || dragging) return;
+  stage.restSpot = null;
   [me.x, me.y] = stage.homePoint();
 });
 runner.onMissing = (type, name) => overlay.reportMissing?.(type, name);
@@ -58,43 +57,48 @@ const idle = new Idle({
   stage, me, runner,
   mode: params.get('idle') || (SHOT_MODE ? 'still' : 'lively'), // captures: no surprise acts
   hour: params.get('hour') != null ? Number(params.get('hour')) : null,
-  canAct: () => !runner.playing && !askOpen && !askPending && !dragging && !press && !isFlying() && !settingsPanel.isOpen()
-    && !lessonsPanel.isOpen() && !memChips.size && !me.bubble && (!me.moving || !!idle.acting),
+  canAct: () => !runner.playing && !askOpen && !askPending && !dragging && !press && !isFlying(me) && !settingsPanel.isOpen()
+    && !lessonsPanel.isOpen() && !memChips.size
+    // Ours talks in games with the friend ("Kick off!"): its bubble must not cancel the game (it
+    // did in Lively mode: the idle timer saw "not free" and stopped it right after the talking).
+    && (!me.bubble || idle.acting === 'friend') && (!me.moving || !!idle.acting),
 });
 window.idle = idle; // DevTools
 
-// Fun extras (settings panel → "Just for fun"): our colour, friends, sounds… All local, 0 tokens.
+// Size (Settings → Size): ours and the friend, outside lessons. Grows/shrinks smoothly.
+let userSize = Number(params.get('size')) || 1;
+function resize(z) {
+  const all = () => [me, ...friends.list()];
+  const from = me.size;
+  if (Math.abs(from - z) < 0.001) return;
+  stage.clock.tween(350, (k) => { for (const a of all()) a.size = from + (z - from) * k; }).then(() => { for (const a of all()) a.size = z; });
+}
+function setSize(z) { if (z > 0) { userSize = z; if (!runner.playing) resize(z); } }
+
+// Fun extras (settings panel → "Just for fun"): our colour, a friend, mouse play. All local, 0 tokens.
 let fun = {};
 try { fun = JSON.parse(params.get('fun') || '{}'); } catch {}
-const friends = createFriends({ stage, runner, me, borrowMe: (fn) => idle.borrow(fn) });
-window.friends = friends; // DevTools
-idle.onGiant = (x) => friends.flee(x);
+// When the user last used the stickman (tap, drag, ask box, lesson): a friend only visits ours
+// when it has been alone a while, and runs off when the user is back (renderer/friends.js).
+let lastUser = performance.now();
+function userBack() { lastUser = performance.now(); friends.userBack(); }
+const friends = createFriends({ stage, runner, me, borrowMe: (fn) => idle.borrow(fn),
+  aloneFor: () => (runner.playing || idle.asleep || askOpen || askPending ? 0 : (performance.now() - lastUser) / 1000),
+  // Ours lost a game (sword fight, boxing…): it's knocked over, flies a little and gets up.
+  knockMe: (vx, vy) => { idle.interrupt(); return throwMe({ stage, me, vx, vy, gentle: true }).then(() => idle.poke()); } });
+window.friends = friends; // DevTools: friends.play('football')
 function applyFun(s) {
   fun = { ...fun, ...s };
   if (fun.color) { me.color = fun.color; friends.setMainColor(fun.color); }
-  friends.setDuos(fun.duos !== false);
   friends.setCount(fun.friends || 0);
-  setSounds(!!fun.sounds);
-  idle.tricks = fun.tricks !== false;
-  idle.scenery = fun.scenery !== false;
   idle.climb = fun.climb !== false && (overlay.platform === 'darwin' || !!params.get('windows'));
 }
+me.size = userSize; // before applyFun: a friend takes ours's size when it appears
 applyFun({});
 overlay.onSettings?.((s) => applyFun(s));
-// Dances to music: the main process tells when music plays and its beat (brain/music.js).
-function onMusic(m) {
-  if (fun.music === false && !SHOT_MODE) m = { playing: false, beat: m?.beat || 0.5 };
-  idle.music = m;
-  friends.setMusic(m);
-  if (!m.playing && idle.acting === 'music') idle.interrupt();
-}
-overlay.onMusic?.(onMusic);
 // macOS: where the other windows are (front to back), for climbing onto them.
 overlay.onWindows?.((list) => { idle.windows = Array.isArray(list) ? list : []; });
 // 30 fps outside lessons and drags (friends and idle moves look fine; half the CPU).
-// Playing with the mouse: a fast sweep knocks a stickman over, a hovering cursor gets sparred with.
-const cursorPlay = createCursorPlay({ stage, me, friends, idle, enabled: () => fun.mouse !== false,
-  isBusy: () => runner.playing || dragging || !!press || askOpen || askPending || settingsPanel.isOpen() || lessonsPanel.isOpen() });
 stage.capFps = () => (runner.playing || dragging || press || isFlying() || askOpen ? 0 : 30);
 
 const lessonControls = createLessonControls({ runner, stage, overlay, stop: stopEverything });
@@ -105,7 +109,6 @@ const lessonsPanel = createLessons({ overlay, stage, me, isBusy: () => runner.pl
 // Not while dragging (it's hanging from the cursor) or mid-lesson thinking.
 function lookAtScreen(x, y) {
   if (dragging) return;
-  cursorPlay.feed(x, y);
   const pt = stage.toStage(x, y);
   // The mouse comes close (about 150 px on screen): a sleeping stickman wakes up.
   const [hx0, hy0] = me.headPoint();
@@ -170,6 +173,8 @@ function explainSelection() {
 let playingLesson = null; // { id, ended } of the Claude lesson on stage
 runner.onPlaying = (on) => {
   overlay.lessonPlaying(on);
+  resize(on ? 1 : userSize); // lessons: normal size on the board (its layout is made for it)
+  if (on) lastUser = performance.now();
   if (on) friends.hide(); else setTimeout(() => { if (!runner.playing) friends.show(); }, 1500);
   if (on) { idle.interrupt(); playingLesson = activeId != null ? { id: activeId, ended: false } : null; }
   else if (playingLesson && runner.lastOutcome) {
@@ -204,6 +209,7 @@ canvas.addEventListener('pointerdown', (e) => {
   if (pal && !stage.hitActor(me, e.clientX, e.clientY)) { friends.tap(pal); return; }
   if (!stage.hitActor(me, e.clientX, e.clientY)) return;
   press = { x: e.clientX, y: e.clientY };
+  userBack();
   idle.interrupt();
   idle.poke();
   try { canvas.setPointerCapture(e.pointerId); } catch {} // synthetic test events have no real pointer
@@ -227,7 +233,6 @@ window.addEventListener('pointermove', (e) => {
 
 canvas.addEventListener('pointermove', (e) => {
   if (!press) {
-    cursorPlay.feed(e.clientX, e.clientY);
     // Say hi when the cursor comes close (not more than every few seconds).
     if (stage.hitActor(me, e.clientX, e.clientY)) idle.near();
     if (!runner.playing && !idle.acting && stage.hitActor(me, e.clientX, e.clientY) && performance.now() - lastWave > 6000) {
@@ -241,17 +246,15 @@ canvas.addEventListener('pointermove', (e) => {
     dragging = true;
     dragTrail = [];
     me.stopMove();
-    me.setPose('dangle');
-    me.startRagdoll(); // held by the head: every limb flops on its own (engine/ragdoll.js)
+    me.setPose('dangle'); // held by the head
   }
   if (dragging) {
     // Hold it by the head: the head follows the cursor. Kept fully on screen: dropped
     // past the edge it was gone and looked frozen (found by tools/test-ui-scenarios.js).
     const cx = Math.max(30, Math.min(window.innerWidth - 30, e.clientX));
-    const cy = Math.max(30, Math.min(window.innerHeight - 105 * stage.s - 6, e.clientY));
+    const cy = Math.max(30, Math.min(window.innerHeight - 105 * me.size * stage.s - 6, e.clientY));
     const [sx, sy] = stage.toStage(cx, cy);
-    if (me.ragdoll) me.ragdoll.pin = [sx, sy + 8];
-    else { me.x = sx; me.y = sy + 105; }
+    me.x = sx; me.y = sy + 105 * me.size;
     dragTrail.push({ t: performance.now(), x: sx, y: sy });
     if (dragTrail.length > 8) dragTrail.shift();
   }
@@ -268,11 +271,12 @@ function endPress() {
     const [vx, vy] = releaseVelocity(dragTrail);
     dragTrail = [];
     if (Math.hypot(vx, vy) > THROW_SPEED) {
-      throwMe({ stage, me, vx, vy }).then(() => idle.poke());
+      // It stays where it lands (lessons and idle acts come back to that spot).
+      throwMe({ stage, me, vx, vy }).then(() => { stage.restSpot = [me.x, me.y]; idle.poke(); });
       return wasDrag;
     }
-    // A slow drop: it stands where it was let go (the ragdoll pose springs back to standing).
-    if (me.ragdoll) me.fromRagdoll();
+    // A slow drop: it stands where it was let go, and that's its spot from now on.
+    stage.restSpot = [me.x, me.y];
     me.setPose('crouch');
     setTimeout(() => { if (me.pose === 'crouch') me.setPose('stand'); }, 180);
   }
@@ -376,6 +380,7 @@ function showAskChip() {
 }
 
 async function openAsk() {
+  userBack();
   if (runner.playing) await stopEverything();
   if (askOpen || askPending) return;
   lessonControls.hide();
@@ -724,7 +729,7 @@ overlay.onCommand(async (cmd) => {
   else if (cmd.startsWith('demo:')) { overlay.cancel(); closeAsk(); activeId = null; playDemo(cmd.slice(5)); }
   else if (cmd === 'replay') lessonControls.replay();
   else if (cmd === 'lessons') lessonsPanel.toggle();
-  else if (cmd.startsWith('fun:')) { if (!runner.playing) { closeAsk(); idle.showKind(cmd.slice(4)); } }
+  else if (cmd.startsWith('game:')) { if (!runner.playing) { closeAsk(); idle.interrupt(); friends.play(cmd.slice(5)); } }
   else if (cmd === 'stop') stopEverything();
   else if (cmd === 'wave') { // say hello (the About me window opened); never over a lesson
     if (runner.playing || dragging || askOpen) return;
@@ -739,6 +744,7 @@ overlay.onCommand(async (cmd) => {
   else if (cmd === 'settings') { closeAsk(); settingsPanel.toggle(); }
   else if (cmd.startsWith('pictures:')) setPictures(cmd === 'pictures:on');
   else if (cmd.startsWith('idle:')) idle.setMode(cmd.slice(5));
+  else if (cmd.startsWith('size:')) setSize(Number(cmd.slice(5)));
 });
 
 // Dev: SHOT_SETTINGS=1 npm run shot → opens the settings panel (for frame captures).
@@ -805,22 +811,16 @@ if (SHOT_MODE && params.get('windows')) {
   setTimeout(() => { wins = wins.map((w, i) => (i === 0 ? { ...w, x: w.x + 160 } : w)); send(); }, 7000);
   setTimeout(() => { wins = wins.slice(1); send(); }, 12000);
 }
-// SHOT_KINDS="sword;ball;laser": the "Show me something fun" menu items, one after another.
-if (SHOT_MODE && params.get('kinds')) setTimeout(async () => { for (const k of params.get('kinds').split(';')) { console.log('[fun]', k); await idle.showKind(k); await sleep(400); } }, 900);
-// SHOT_MUSIC=1: pretend music plays at 120 bpm for 14 s.
-if (SHOT_MODE && params.get('music')) { setTimeout(() => onMusic({ playing: true, beat: 0.5 }), 1000); setTimeout(() => onMusic({ playing: false, beat: 0.5 }), 15000); }
-if (SHOT_MODE && params.get('tricks')) setTimeout(() => idle.showcase(params.get('tricks') === 'scenery' ? ['campfire', 'house', 'garden'] : ['giant', 'rainbow', 'split', 'shrink']), 800); // SHOT_TRICKS=1|scenery
-// SHOT_MOUSE=1: a fast fake mouse sweep through the stickman (knocked over), then the cursor
-// hovers close by (it spars with it).
-if (SHOT_MODE && params.get('mouse')) setTimeout(async () => {
-  const head = () => { const [hx, hy] = me.headPoint(); return [hx * stage.s + stage.ox, hy * stage.s + stage.oy]; };
-  let [x, y] = head();
-  for (let i = 0; i <= 8; i++) { window.lookAtScreen(x - 320 + i * 80, y + 40); await sleep(24); }
-  await sleep(6000);
-  cursorPlay.soon();
-  [x, y] = head();
-  for (let i = 0; i < 40; i++) { window.lookAtScreen(x - 150 + Math.sin(i / 6) * 8, y + 10); await sleep(60); }
-}, 1000);
+// SHOT_GAMES="football;badminton;swords;energy;boxing;catch": games with the friend, in turn
+// (pair with SHOT_FUN='{"friends":1}').
+if (SHOT_MODE && params.get('games')) setTimeout(async () => {
+  console.log('[game] friend at start-up:', friends.list().length ? 'YES (wrong)' : 'none');
+  for (const g of params.get('games').split(';')) {
+    await sleep(2500);
+    console.log('[game]', g, await friends.play(g.trim()) ? 'played' : 'NOT played');
+    await sleep(1500);
+  }
+}, 1500);
 // SHOT_MOVES="backflip;wave;happy dance": play ready-made moves by name (renderer/engine/moves.js).
 if (SHOT_MODE && params.get('moves')) setTimeout(async () => {
   await loadMoves();
@@ -842,7 +842,26 @@ if (SHOT_MODE && params.get('drag')) {
   // empty so it vanishes into the stickman after ASK_IDLE_MS. No demo.
   const withAsk = params.get('drag') === 'ask';
   // SHOT_DRAG=throw: two throws (up-left, then hard to the right into the wall).
-  if (params.get('drag') === 'throw') setTimeout(async () => {
+  // SHOT_DRAG=place: drag it slowly along the floor to the left (SHOT_DRAG=high: up and to the
+  // left, high up the screen), drop it, leave the cursor resting on it (no mouse fight), then the
+  // friend comes over (jumping up to it) for a sword fight; ours must stay there.
+  if (params.get('drag') === 'place' || params.get('drag') === 'high') setTimeout(async () => {
+    const dy = params.get('drag') === 'high' ? -9 : 0;
+    const [hx, hy] = me.headPoint();
+    let x = hx * stage.s + stage.ox, y = hy * stage.s + stage.oy + 6;
+    const ev = (type) => canvas.dispatchEvent(new PointerEvent(type, { clientX: x, clientY: y, button: 0, buttons: type === 'pointerup' ? 0 : 1, pointerId: 1, bubbles: true }));
+    ev('pointerdown');
+    for (let i = 0; i < 50; i++) { x -= 10; y += dy; ev('pointermove'); await sleep(40); }
+    ev('pointerup');
+    for (let i = 0; i < 20; i++) { window.lookAtScreen(x + Math.sin(i) * 3, y + 30); await sleep(100); } // cursor rests on it
+    console.log('[place] dropped at', Math.round(me.x), Math.round(me.y), '- busy with:', idle.acting || 'nothing'); // 'friend' = a game or a mouse fight
+    await sleep(1500);
+    idle.interrupt();
+    console.log('[place] game:', await friends.play('swords') ? 'played' : 'NOT played');
+    await sleep(2500);
+    console.log('[place] after the game ours is at', Math.round(me.x), Math.round(me.y), 'rest spot', stage.restPoint().map(Math.round).join(','));
+  }, 800);
+  else if (params.get('drag') === 'throw') setTimeout(async () => {
     const fling = async (dx, dy) => {
       const [hx, hy] = me.headPoint();
       let x = hx * stage.s + stage.ox, y = hy * stage.s + stage.oy + 6;
@@ -872,7 +891,7 @@ if (SHOT_MODE && params.get('drag')) {
   }, 800);
 }
 
-if (SHOT_MODE && !params.has('explain') && !params.has('ask') && !params.has('script') && !params.has('drag') && !params.has('eyes') && !params.has('settings') && !params.has('lessons') && !params.has('idleshow') && !params.has('moves') && !params.has('mouse') && !params.has('tricks') && !params.has('music') && !params.has('windows') && !params.has('kinds')) {
+if (SHOT_MODE && !params.has('explain') && !params.has('ask') && !params.has('script') && !params.has('drag') && !params.has('eyes') && !params.has('settings') && !params.has('lessons') && !params.has('idleshow') && !params.has('moves') && !params.has('games') && !params.has('windows')) {
   setTimeout(async () => {
     if (runner.playing) return;
     if (params.get('demo')) return playDemo(params.get('demo'));
