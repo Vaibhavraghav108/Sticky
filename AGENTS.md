@@ -54,8 +54,8 @@ been tried by a human yet**, and nothing from session 9–10 has run on a Mac.
 ### Git
 https://github.com/Vaibhavraghav108/Sticky. `origin/main` = `main` = 4404efe (everything up to
 `mascotte-animations`: sessions 2–9, page mode, reader/chat/memory via PR #6, desktop-controls
-redesign, idle-and-growth, growth-cost, ready-made moves). Branch **`throw-and-lessons`** (local
-only, **not pushed, not merged**) has 7 commits on top: throw + My lessons (§3.8v), all moves
+redesign, idle-and-growth, growth-cost, ready-made moves). Branch **`throw-and-lessons`** (pushed
+2026-11-30, **not merged**) has 8 commits on top: throw + My lessons (§3.8v), all moves
 with props + 32 duos, a visiting friend with eight games, size setting, window climbing (§3.8w);
 sounds, music, scenery, tricks, ragdoll, mouse play and "Show me something fun" were built and
 then removed at the owner's request. Merge only when the owner says (dev rule 4). Old
