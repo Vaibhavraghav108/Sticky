@@ -207,6 +207,10 @@ export class Stage {
   }
   // Bottom-right corner of the screen, where the stickman hangs out when idle.
   homePoint() { return this.toStage(this.W - 70, this.H - 16); }
+  // Where it goes back to after a lesson or an idle act: the spot the user dropped or threw it
+  // to (owner: "it should remain at the position where I send it"), else the corner. The
+  // floor (throws, the friend) is still the bottom of the screen: homePoint().
+  restPoint() { return this.restSpot || this.homePoint(); }
 
   // --- registry -----------------------------------------------------------
   addActor(a) { this.actors.set(a.id, a); return a; }
@@ -249,6 +253,9 @@ export class Stage {
   }
 
   frame(now) {
+    // Outside lessons the extras (friends, idle moves) are fine at 30 fps: half the CPU of 60.
+    const cap = this.capFps?.();
+    if (cap && now - this.last < 1000 / cap - 1) { this.schedule(); return; }
     // Idle (just breathing): ~20 fps is plenty and saves CPU/battery.
     if (!this.busy() && !this.forceBusy && now - this.last < 50) {
       this.schedule();

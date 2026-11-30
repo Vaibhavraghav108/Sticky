@@ -20,10 +20,24 @@ const SPEEDS = [
   { id: 1.3, name: 'Quick' },
 ];
 
+const SIZES = [
+  { id: 0.7, name: 'Small' },
+  { id: 1, name: 'Normal' },
+  { id: 1.35, name: 'Big' },
+  { id: 1.7, name: 'Huge' },
+];
+
 const IDLES = [
   { id: 'lively', name: 'Lively' },
   { id: 'calm', name: 'Calm' },
   { id: 'still', name: 'Still' },
+];
+
+// "Just for fun" (all local, 0 tokens): ours colour and the extras' switches.
+const COLOURS = ['#1f2328', '#2f6fdb', '#e0662a', '#1f9d55', '#b23ad6', '#c62f4a', '#0e8a8a', '#d6336c'];
+const FUN_SWITCHES = [
+  ['friends', 'A friend visits', 'when mine is left alone a while, a friend drops by to play (football, swords, archery…), then goes home'],
+  ['climb', 'Climbs your windows', 'sits on top of your windows, rides along (macOS)', 'darwin'],
 ];
 
 const perLesson = (v) => (v < 0.001 ? 'under $0.001' : v < 0.01 ? `~$${v.toFixed(3)}` : `~$${v.toFixed(2)}`);
@@ -41,6 +55,9 @@ export function createSettings({ overlay, stage, me, isBusy = () => false }) {
   let closing = null; // { rect } while the close animation plays
   let follow = 0;
   let cleared = false;
+  let funOpen = false;
+  const platform = overlay.platform || 'linux';
+  el.addEventListener('toggle', (e) => { if (e.target.matches?.('details.fun')) funOpen = e.target.open; }, true);
 
   function keys(mod) {
     const m = mod === 'mac' ? ['⌘', '⌥'] : ['Ctrl', 'Alt'];
@@ -69,6 +86,9 @@ export function createSettings({ overlay, stage, me, isBusy = () => false }) {
       <div class="sec"><div class="name">Speed</div><div class="opts small">
         ${SPEEDS.map((v) => opt('speed', v, `<b>${v.name}</b>`)).join('')}
       </div></div>
+      <div class="sec"><div class="name">Size</div><div class="opts small">
+        ${SIZES.map((v) => opt('size', v, `<b>${v.name}</b>`)).join('')}
+      </div><div class="note">On the board during a lesson it is always the normal size.</div></div>
       <div class="sec"><div class="name">When I'm not busy</div><div class="opts small">
         ${IDLES.map((v) => opt('idle', v, `<b>${v.name}</b>`)).join('')}
       </div><div class="note">Lively: little acts now and then, naps when left alone. Still: just breathes.</div></div>
@@ -76,6 +96,14 @@ export function createSettings({ overlay, stage, me, isBusy = () => false }) {
         <div class="txt">Colour pictures <span style="color:#8c959f">(beta)</span><small>cartoon pictures instead of line drawings</small></div>
         <div class="switch" aria-hidden="true"></div>
       </div></div>
+      <details class="fun"${funOpen ? ' open' : ''}><summary>Just for fun</summary>
+        <div class="sec"><div class="name">My colour</div><div class="swatches">
+          ${COLOURS.map((c) => `<button class="sw${(s.color || '#1f2328').toLowerCase() === c ? ' on' : ''}" data-key="color" data-val="${c}" style="--c:${c}" aria-label="colour ${c}"></button>`).join('')}
+        </div></div>
+        ${FUN_SWITCHES.filter(([, , , only]) => !only || only === platform).map(([k, name, sub]) => `<div class="sec"><div class="row${s[k] ? ' on' : ''}" data-toggle="${k}" role="switch" tabindex="0" aria-checked="${!!s[k]}">
+          <div class="txt">${name}<small>${sub}</small></div><div class="switch" aria-hidden="true"></div></div></div>`).join('')}
+        <div class="note">All of this runs on your computer: no extra cost, a little more CPU with a friend.</div>
+      </details>
       <hr>
       <div class="usage">Today: <b>${u.today.lessons} ${u.today.lessons === 1 ? 'lesson' : 'lessons'} · ${money(u.today.cost)}</b>
         &nbsp; All time: <b>${u.total.lessons} ${u.total.lessons === 1 ? 'lesson' : 'lessons'} · ${money(u.total.cost)}</b></div>
@@ -105,8 +133,8 @@ export function createSettings({ overlay, stage, me, isBusy = () => false }) {
       return;
     }
     let key = b.dataset.key, val = b.dataset.val;
-    if (b.dataset.toggle) { key = b.dataset.toggle; val = !state.settings[key]; }
-    else if (key === 'speed') val = Number(val);
+    if (b.dataset.toggle) { key = b.dataset.toggle; val = !state.settings[key]; if (key === 'friends') val = val ? 1 : 0; }
+    else if (key === 'speed' || key === 'size') val = Number(val);
     if (!key) return;
     state.settings[key] = val; // show it at once; the main process confirms
     render();
@@ -121,6 +149,8 @@ export function createSettings({ overlay, stage, me, isBusy = () => false }) {
     const [hx, hy] = me.headPoint();
     const sx = hx * stage.s + stage.ox, sy = hy * stage.s + stage.oy;
     const feetY = me.y * stage.s + stage.oy;
+    // Taller than the screen ("Just for fun" open): it scrolls (only then: scrolling hides the tail).
+    el.classList.toggle('tall', el.scrollHeight > window.innerHeight - 40);
     const w = el.offsetWidth || 404, h = el.offsetHeight || 440;
     const left = Math.max(12, Math.min(window.innerWidth - w - 12, sx - w + 80));
     const below = sy - h - 34 < 12;

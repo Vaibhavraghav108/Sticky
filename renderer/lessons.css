@@ -1,0 +1,40 @@
+/* "My lessons" (renderer/lessons.js): the same paper sheet as Settings. */
+#lessons {
+  position: absolute; display: none; width: 380px; box-sizing: border-box;
+  padding: 14px 18px 12px; background: #fffdf6; color: #1f2328;
+  border: 2px solid #1f2328; border-radius: 18px 15px 19px 16px;
+  box-shadow: 0 0 0 4px rgba(255,255,255,0.85), 0 8px 24px rgba(0,0,0,0.2);
+  font-family: 'Patrick Hand', 'Comic Sans MS', sans-serif; font-size: 17px; user-select: none;
+}
+#lessons.open { display: block; animation: pop 0.18s ease-out; }
+#lessons.closing { display: block; animation: settings-out 0.22s ease-in forwards; pointer-events: none; }
+#lessons::after {
+  content: ''; position: absolute; bottom: -12px; left: var(--tail, 300px);
+  width: 18px; height: 18px; background: #fffdf6;
+  border-right: 2px solid #1f2328; border-bottom: 2px solid #1f2328;
+  transform: rotate(45deg) skew(8deg, 8deg); border-bottom-right-radius: 4px;
+}
+#lessons.below::after { bottom: auto; top: -12px; transform: rotate(225deg) skew(8deg, 8deg); }
+#lessons h2 {
+  margin: 0 0 8px; font-size: 27px; font-weight: normal; line-height: 1.1; display: inline-block; padding-bottom: 2px;
+  background: linear-gradient(transparent 62%, #fff3bf 62%, #fff3bf 92%, transparent 92%);
+}
+#lessons .x { position: absolute; top: 8px; right: 12px; border: none; background: none; cursor: pointer; font: inherit; font-size: 26px; line-height: 1; color: #57606a; padding: 2px 6px; }
+#lessons .x:hover { color: #1f2328; }
+#lessons .list { max-height: 340px; overflow-y: auto; margin: 0 -6px; padding: 0 6px; }
+#lessons .row {
+  display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; cursor: pointer;
+  font: inherit; color: #1f2328; background: none; border: none; border-bottom: 1.4px dashed #d8dce2;
+  padding: 7px 4px 6px;
+}
+#lessons .row:hover { background: #fff3bf; border-radius: 8px; }
+#lessons .row:focus-visible { outline: 2px solid #0969da; border-radius: 8px; }
+#lessons .play {
+  flex: none; width: 28px; height: 28px; border: 1.6px solid #1f2328; border-radius: 50%;
+  display: grid; place-items: center; font-size: 12px; padding-left: 2px; box-sizing: border-box;
+}
+#lessons .txt { min-width: 0; display: flex; flex-direction: column; }
+#lessons .q { line-height: 1.15; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+#lessons small { color: #6e7781; font-size: 14px; }
+#lessons .note { color: #6e7781; font-size: 14px; margin-top: 8px; }
+#lessons .empty { color: #57606a; padding: 18px 0 10px; }

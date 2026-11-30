@@ -6,8 +6,6 @@
 //
 // The data (~1.7 MB) is loaded the first time a move is needed, not at start-up.
 
-import { Icon } from './props.js';
-import { findIcon, iconPolylines } from './iconlib.js';
 
 let lib = null; // { moves, frames }
 let loading = null;
@@ -15,11 +13,11 @@ let loading = null;
 export function loadMoves() {
   if (lib) return Promise.resolve(lib);
   if (!loading) {
-    loading = import('../assets/moves.js').then(({ MOVES, DATA }) => {
+    loading = import('../assets/moves.js').then(({ MOVES, DUOS, DATA }) => {
       const bin = atob(DATA);
       const bytes = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-      lib = { moves: MOVES, frames: new Int16Array(bytes.buffer) };
+      lib = { moves: MOVES, duos: DUOS || [], frames: new Int16Array(bytes.buffer) };
       for (const m of MOVES) m.words = words(m.n);
       return lib;
     }).catch((e) => { loading = null; throw e; });
@@ -98,6 +96,35 @@ export function pickMove(weights, { exclude = null, maxSeconds = 9, noProps = fa
   return pool.length ? pool[Math.floor(Math.random() * pool.length)] : null;
 }
 
+/** The two-player moves (32): { n, dist, a, b, say, end, sounds, random?, dance? }. */
+export const duoList = () => lib?.duos || [];
+/** One side of a duo as a move the player can play. */
+export const duoSide = (d, side) => ({ n: d.n, f: 'duo', d: d[side].d, t: 1, s: d[side].s, c: d[side].c });
+
+// Categories people can ask for (right-click → "Show me something fun"), chosen by the prop a
+// move uses or by its family. Also used by idle life so these show up often enough.
+const KINDS = {
+  sword: (m) => m.o === 'epee',
+  ball: (m) => ['ballonpied', 'ballonmain', 'ballontir', 'ballonroule', 'ballonjongle'].includes(m.o),
+  laser: (m) => ['rayon', 'boule', 'onde', 'aura'].includes(m.o),
+  archery: (m) => ['arc', 'shuriken', 'javelot'].includes(m.o),
+  sports: (m) => ['corde', 'raquette', 'club', 'haltere', 'cerceau', 'barre', 'planche'].includes(m.o),
+  martial: (m) => m.f === 'fight' && !m.o,
+  acrobatics: (m) => m.f === 'acrobatic' && !m.o,
+  dance: (m) => m.f === 'dance',
+};
+export const FUN_KINDS = Object.keys(KINDS);
+/** A random move of one of those categories ('surprise' = any of them). */
+export function pickKind(kind, { exclude = [] } = {}) {
+  if (!lib) return null;
+  const k = KINDS[kind] ? kind : FUN_KINDS[Math.floor(Math.random() * FUN_KINDS.length)];
+  const pool = lib.moves.filter((m) => KINDS[k](m) && !m.m && m.d * (m.t || 1) <= 9 && !exclude.includes(m.n));
+  return pool.length ? pool[Math.floor(Math.random() * pool.length)] : null;
+}
+
+/** The library's own landing ('land'), getting up from lying down ('getup') and stands. */
+export function baseMove(kind) { return lib?.moves.find((m) => m.f === kind) || null; }
+
 const SYMBOLS = new Set(['note', 'exclam', 'question', 'heart', 'zzz']);
 
 // The face that goes with a move, from its name (and family).
@@ -119,18 +146,8 @@ export function moodFor(m) {
   return null;
 }
 
-// A thing held during the move (book, guitar…): one of our line icons, small.
-export function moveProp(m) {
-  if (!m.o || SYMBOLS.has(m.o)) return null;
-  const found = findIcon(m.o, { lineOnly: true });
-  if (!found) return null;
-  return new Icon({ id: `move-${m.o}`, kind: m.o, polys: iconPolylines(found.name, found.ds), name: found.name, size: 0.4, x: 0, y: 0 });
-}
-
 /** Play a move on an actor (loads the library if needed). Returns when it ends. */
 export async function playMove(actor, m, opts = {}) {
   const { frames } = await loadMoves();
-  const prop = opts.prop === undefined ? moveProp(m) : opts.prop;
-  if (prop) prop.progress = 1; // drawn at once (no self-drawing in a hand)
-  return actor.playMove(m, frames, { mood: moodFor(m), ...opts, prop });
+  return actor.playMove(m, frames, { mood: moodFor(m), ...opts });
 }

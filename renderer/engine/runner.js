@@ -669,7 +669,7 @@ export class Runner {
     me.tapFoot = false;
     await Promise.all([
       this.clock.tween(400, (t) => { stage.backdrop.alpha = 1 - t; }),
-      this.walkTo(me, stage.homePoint(), { run: true }),
+      this.walkTo(me, stage.restPoint(), { run: true }),
     ]);
     me.face(me.x - 10);
     me.setPose('stand');

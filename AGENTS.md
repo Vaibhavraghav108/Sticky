@@ -12,79 +12,57 @@ make a significant decision or finish a milestone, update the relevant section.
 
 ## 0. START HERE: where we left off (keep this section current)
 
-**Last updated: 2026-11-29 (session 8: reviewed session 7, merged page mode).**
+**Last updated: 2026-11-30 (session 10: ready-made moves, throw, My lessons, "just for fun").**
 
-**Desktop design update (2026-11-29, merged into local `main`):**
-Implemented on `design/desktop-controls`; branch removed after merging at the owner’s request.
-The right-click/tray menu now groups demos and puts quality/depth/speed/pictures in Settings.
-Learning profile opens the editable memory panel; first-launch onboarding remains separate.
-Ask has a lighter paper bubble, system-font input, Ask button, file attachment, and an
-expandable selected/copied-text chip. An attachment replaces selected text for that request;
-questions and attachments survive closing the box. Settings uses Brief / Detailed (stored
-values remain simple/deep), separate from learning level, and a collapsed Storage section.
-Desktop lessons have Pause/Resume, Speed and Stop above the board; completed lessons offer
-local Replay and (AI lessons only) Go deeper / Too simple / Too hard. Replay retains the last
-completed script in renderer memory, costs no tokens, and is available in the menu. Stopped or
-failed lessons are not replayable. The engine clock freezes tweens and actor updates during
-pause; late streamed actions wait too. Reader/page-mode UI is unchanged.
-Verification: `env -u ELECTRON_RUN_AS_NODE npx electron tools/test-desktop-design.js` uses a
-real renderer with fake IPC (no Claude, settings or memory writes); covers attachment + question,
-selection preview/removal, settings, pause/resume, replay, stop while paused, late stream,
-feedback and small-window positioning. Captures in `shots/design-*.png`. Memory (22 cases),
-prompt/wiring and reader quote checks pass. Native file dialog, real desktop click-through and
-Linux hand testing remain unverified. Existing user edit to issues.md (I-11) was preserved.
+### What the app is today
+A working Electron overlay. Tap the stickman → ask box (type a question, attach a file, and/or
+use freshly selected/copied text) → the Claude CLI streams a compact script → our engine acts it
+out on a whiteboard docked bottom-right, in numbered scenes pitched at the user's level in that
+field (per-user memory, §3.8r). Prompts: desktop **v21** (+ recipe hash), reader **r4**, chat
+**c4**, page **p1-…-v21**, move-learning **m2** (`brain/prompt.js`, `brain/pageprompt.js`).
 
-**State:** working Electron overlay. Tap the stickman → ask box (type a question and/or
-use freshly selected text) → Claude Code streams a compact script → our engine acts it
-out on a whiteboard docked bottom-right, in numbered scenes pitched at the user's level in
-that field (per-user memory, §3.8r; it used to be a fixed 10-year-old).
-Right-click menu: Explain **Simple / Deep**, **Go deeper on the last lesson**, Quality
-**Fast (Haiku) / Smart (Sonnet) / Best (Opus)**, 4 demos (DNS, recursion, bird hunter,
-witness positions), speed, stop. Drag the stickman by its head; it **runs** onto the
-board for a lesson and back to the bottom-right corner. It is "alive": face with 10
-moods, blinking, glances, **eyes follow the mouse**, squash & stretch, dust, sparkles
-(§3.8g), eased motion + 8 gestures (§3.8h). Prompt **v16**: every sentence is shown,
-not just said (§3.8i); `table`/`lookup`, `bars`/`links`/`grid`/`vector`/`row` for
-data (§3.8h); `group`/`attack`/`act` for crowds, battles, work and daily life (§3.8j);
-`closeup` only when Claude asks (§3.8f); slower pacing. Session 5, prompt **v17**:
-**recipes** (§3.8l), one line that plays a whole event (`battle`, `trade`, `journey`,
-`growth`, `cycle`), stored as data in `data/recipes.txt`. Session 6: **colour cartoon
-pictures** (§3.8m): 1,586 Microsoft Fluent Emoji (MIT); the owner didn't like them, so since
-session 7 they are **off by default** (setting "Colour pictures (beta)"). Session 7 (§3.8n):
-a **Settings panel** (menu → "Settings…": quality with cost per lesson, depth, speed,
-pictures, usage today/total, shortcuts), **pre-warmed Claude** (starts when the ask box
-opens: first line ~0.5–0.9 s sooner), CLI runs in a private temp dir (privacy), icon labels
-wrap and count in the layout, line icons for nature words, prompt **v18** (small merge +
-"no filler kinds" rule). Session 8: reviewed session 7's code and finished its checks
-(frame captures of all 4 demos, a cached-lesson replay, settings panel); **page mode**
-(§3.8o) merged in from its worktree: a Chrome extension puts the stickman on the web page
-you are reading (marks/points at real words, plucks a word out as a card, scrolls), the
-app is the brain over a localhost WebSocket with a pairing code. Not yet tried by a human.
-Branch `pdf-reader-prototype` (merged into `main`
-2026-11-29) adds the PDF reader (§3.8p), reader chat (§3.8q) and user memory (§3.8r); after
-the merge the prompts are **v19** / r4 / c4 (main's v18 rules + level-based audience wording).
-Session 9 (branch `idle-and-growth`, on top of the uncommitted Esc change from
-`esc-stops-lesson`): **Esc stops a lesson** (global key only while one plays), **idle life**
-(§3.8s: small acts, naps, wakes when the mouse comes near, morning coffee / night yawns,
-Lively/Calm/Still setting) and **growth** (§3.8t, Hermes-style: a lesson journal, "moves"
-learned from lessons watched to the end and offered again, shorter lessons for users who stop
-long ones, "asked before" → explained another way, Go deeper twice → deeper in that field).
-Prompt **v20**. Checked with unit tests, real Haiku calls and frame captures; not by hand yet.
+What exists, by area (details in the § named):
+- **Lessons:** verbs for people, objects, data and crowds (§3.8a–j), auto-layout (§3.8c),
+  every sentence shown (§3.8i), recipes as data in `data/recipes.txt` (§3.8l), Brief/Detailed
+  depth, Fast/Smart/Best = Haiku/Sonnet/Opus (§3.8d, §3.8n), pre-warmed Claude (§3.8n).
+- **Lesson controls** (desktop-controls redesign, commit 83fc2e8): Pause/Resume, Speed, Stop
+  above the board; **Esc stops** a lesson (global key only while one plays); after a lesson:
+  Replay (free), Go deeper / Too simple / Too hard; the bar fades after 25 s.
+  Verified by `env -u ELECTRON_RUN_AS_NODE npx electron tools/test-desktop-design.js`
+  (real renderer, fake IPC).
+- **Right-click / tray menu** (`buildMenuTemplate()` in main.js): Ask, Explain selected/copied
+  text, Open a file, Read a PDF together, Connect browser (page mode), Stop / Replay, My lessons,
+  Play with my friend (when the friend setting is on), Try a demo (DNS, recursion, bird hunter, witness positions), Learning
+  profile, Settings, Quit. All settings live in the **Settings panel** (§3.8n, §3.8s, §3.8w).
+- **Other surfaces:** page mode in the browser (§3.8o), PDF reader + reader chat (§3.8p, §3.8q),
+  user memory with onboarding and a Learning profile panel (§3.8r).
+- **Alive:** face and moods, squash & stretch, effects (§3.8g–h); idle life (§3.8s); 2,401
+  ready-made moves from Mascotte Stickman, MIT (§3.8u); grab and throw (tumbles and bounces in one piece, jelly wobble, sits up before standing:
+  §3.8v); a Size setting (Small/Normal/Big/Huge, §3.8v); a friend who plays games with ours (football, badminton, sword fight, energy battle,
+  boxing, catch, archery duel, staff fight; it only visits when ours is alone) and two-player moves, macOS window
+  climbing (§3.8w, all under Settings → Just for fun).
+- **Growth** (§3.8t): lesson journal, moves learned once per 3 watched lessons, shorter lessons
+  for users who stop early, "asked before", prefers-deep. **My lessons** (§3.8v) replays saved
+  lessons for free.
+- **Off by default:** colour pictures (beta, §3.8m), the friend.
 
-**Git:** https://github.com/Vaibhavraghav108/Sticky. `main` = sessions 2–5 + the Mac PRs
-(#1–#7). Sessions 4 and 5 were merged into `main` on 2026-11-28 through
-`session-5-recipes` (session 4 = §3.8h–§3.8k: motion polish, eyes follow mouse, data
-pictures, show-every-sentence, groups/attack/act; session 5 = recipes §3.8l, prompt v17).
-Sessions 6, 7 and 8 (incl. page mode) were committed on `session-6-cartoon-pictures` and
-**merged into `main` and pushed** on 2026-11-29 (merge commit 7130cbe; no AI credit lines in
-commits, owner's rule). Then `pdf-reader-prototype` (PDF reader, reader chat, user memory)
-was merged into `main` through PR #6 (fb3cbc7), and `session-8-page-mode-setup` (clearer
-pairing dialog: `showPairing` in main.js lists the steps to load the extension in
-Chrome/Brave with the folder path; this section) after it. The page-mode worktree was
-removed on 2026-11-29 (everything in it was already merged). Still to tidy: the stale
-`RESUME.md` (owner to delete).
-New work goes on a new branch; merge only when the owner says (dev rule 4). `myenv/`, `node_modules/`, `shots/` are
-git-ignored; `npm install` after cloning (no new npm deps in sessions 3–4).
+**Honest status:** most of sessions 3–10 is verified by unit tests, live Claude calls and frame
+captures only. The owner has used the ask box and lessons by hand on Ubuntu (test log below);
+most newer features (reader, memory, page mode, idle, growth, moves, throw, fun features) have **not
+been tried by a human yet**, and nothing from session 9–10 has run on a Mac.
+
+### Git
+https://github.com/Vaibhavraghav108/Sticky. `origin/main` = `main` = 4404efe (everything up to
+`mascotte-animations`: sessions 2–9, page mode, reader/chat/memory via PR #6, desktop-controls
+redesign, idle-and-growth, growth-cost, ready-made moves). Branch **`throw-and-lessons`** (pushed
+2026-11-30, **not merged**) has 8 commits on top: throw + My lessons (§3.8v), all moves
+with props + 32 duos, a visiting friend with eight games, size setting, window climbing (§3.8w);
+sounds, music, scenery, tricks, ragdoll, mouse play and "Show me something fun" were built and
+then removed at the owner's request. Merge only when the owner says (dev rule 4). Old
+feature branches (`session-*`, `esc-stops-lesson`, `idle-and-growth`, `growth-cost`,
+`mascotte-animations`, `page-mode-brave-setup`, `agents-tidy-worktree`) are all merged and can
+be deleted when the owner wants. `RESUME.md` is gone. `myenv/`, `node_modules/`, `shots/`,
+`extension/shared/` are git-ignored; run `npm install` after cloning.
 
 **Open issues:** see [`issues.md`](issues.md) (dev rule 5).
 
@@ -95,73 +73,62 @@ wrong, Opus works but plain. The engine is a **language**: a fixed set of genera
 building blocks, never per-topic code (owner asked twice; verified no topic-specific
 code in the engine). Growth from now on should be **data**, plus a small escape hatch.
 
-**Next steps (agreed order):**
-0. **PDF reader + reader chat + user memory** (branch `pdf-reader-prototype`, PR #6; chat was #8,
-   memory #9, both merged into it): read a PDF with the stickman (§3.8p), ask doubts in a chat
-   panel as detours (§3.8q), and a per-user, per-domain level with onboarding, a memory panel and
-   "Memory updated" chips (§3.8r). Checked with live calls and frame captures only. Owner to try:
-   right-click → "Read a PDF with me…", first-launch onboarding, About me…, Too simple/hard, Undo.
-1. **Owner tries session 4** with `npm start` (then merge into `main` when they say): "how did the American Civil War happen", "how does a transformer
-   work", the DNS demo, mouse-following eyes. Nothing from sessions 3–4 has been used by
-   a human yet (frame captures only); never run on a Mac.
-2. ~~**Recipes**~~: done in session 5 (§3.8l): battle, trade, journey, growth, cycle.
-   Still open: Claude defines a new recipe in a lesson and we save it (user recipes file
-   in `<userData>`, merged by `readRecipes()` in main.js; would make the prompt
-   per-user, so keep saved ones out of the static prompt or bump the cache key).
-3. ~~**Cartoon-style picture set**~~: built in session 6 (§3.8m); the owner didn't find
-   them good, so they are **off by default** since session 7 (beta toggle). Don't make them
-   the default again unasked. If the owner still wants "less plain" objects, try making the
-   line icons livelier instead (fill colour accents, thicker key lines) rather than emoji.
-4. **Escape hatch:** when nothing fits, Claude (Opus) writes a small drawing function
-   (20–40 lines) for just that object/motion; it runs sandboxed (no node, no files;
-   like the `exp/harness.js` setup in §3.8k), is cached and reused; popular ones get
-   promoted into the engine. Validate output, time-limit it.
-5. **Last general building blocks:** timeline (change over time), places/zones and maps
+### Waiting on the owner (try by hand, then decide)
+1. **Session 10, `throw-and-lessons`:** fling the stickman (fast drag, let go) and drop it
+   slowly; right-click → My lessons… → ▶; Settings → Just for fun → "A friend" on, then leave
+   it alone ~40 s (a friend visits: football, badminton, swords, archery…, then leaves) or
+   right-click → Play with my friend;
+   rest the mouse on the stickman (it fights it) and swipe fast through it; right-click → Show
+   me something fun. Decide whether a slow drop should fall to the floor (I-22), then whether
+   to merge.
+2. **Moves (merged):** leave it alone for a minute (dances, flips, gestures), a lesson with a
+   happy moment (small jump for joy), DevTools `playMove('backflip')`. Open: should moves also
+   play in page mode (the extension has the data, nothing uses it yet)?
+3. **Session 9 (merged):** Esc during a lesson, also with Brave focused (I-14); leave it alone
+   20 s / 1 min / 5 min; Settings → "When I'm not busy"; a few real lessons until the first
+   "📘 Learned a new move" chip (after the 3rd watched lesson) and a later lesson reusing it.
+4. **Reader, chat, memory:** right-click → Read a PDF together…, first-launch onboarding,
+   Learning profile…, Too simple / Too hard, Undo on a "Memory updated" chip.
+5. **Page mode setup** (they have snap **Brave** and Firefox, no Chrome):
+   `node tools/build-extension.js` → `brave://extensions` → Developer mode → Load unpacked →
+   the repo's `extension/` folder (if snap Brave can't open it, copy the folder somewhere it can
+   read) → right-click → Connect browser… → paste the code in the extension's options page →
+   Save → Ctrl+Shift+Y on a blog. Questions for them: stickman size on the page, arrows across
+   the text OK (they fade after 2.6 s), Opus vs Haiku for page lessons.
+6. **Settings panel by hand** (Linux + Mac): clicks, Esc, click-away. Sonnet's cost per lesson
+   is an estimate until real Smart runs are logged.
+7. **Mac friend:** window climbing (I-23), and all of sessions 9–10 on macOS.
+
+### Next engineering steps (agreed order)
+1. **Escape hatch:** when nothing fits, Claude (Opus) writes a small drawing function
+   (20–40 lines) for just that object/motion; it runs sandboxed (no node, no files; like
+   the `exp/harness.js` setup in §3.8k), is cached and reused; popular ones get promoted
+   into the engine. Validate output, time-limit it.
+2. **Last general building blocks:** timeline (change over time), places/zones and maps
    (territory acquired, "inside the body"), `turn into` (one thing becomes another).
    After these, new topics should need data only.
-6. Smaller: Haiku lessons got shorter with v17 (25–33 lines, below the 28–42 target),
-   partly because recipes pack several actions into one line; watch it. `spawn` with a
-   label containing a PLACES word ("South: leaves the country") becomes an icon, so a
-   later `walk` on it fails (seen in the v17 Civil War script). Nature words (sea,
-   river, rain) were poor icons: fixed in the line `SYNONYMS` table in session 7.
-   Haiku still sometimes pairs a `say` with only a pose/mood (robot lesson v18: ~4 of 10)
-   and spawns an army as one stickman (Civil War v18), despite the rules.
-   Haiku `zoom` in Deep mode: Haiku never uses `zoom` in Deep mode (enforce in the engine, or default to
-   Opus for Deep); long lessons need pause/replay/skip; chapters ("go deeper on this
-   part") to keep big topics cheap.
-7. Older open items: ~~privacy check~~ (session 7: the CLI now runs in a private
-   `mkdtemp` dir with no username in the path, §3.8n); screenshot input;
-   legal/professional mode (see §5).
-8. Session 7 follow-ups: the owner tries the Settings panel by hand (Linux + Mac: clicks
-   through the panel, Esc, click-away closes it); Sonnet's cost per lesson is an estimate
-   until real Smart runs are logged (the panel then shows the measured average).
-9. **Owner is setting up page mode now** (2026-11-29): they opened "Page mode: pair a
-   browser…" and got the code, but nothing opened to paste it into, because the extension
-   wasn't loaded yet. They have **Brave** (snap) and Firefox, no Chrome: use Brave →
-   `brave://extensions` → Developer mode → Load unpacked → the repo's `extension/` folder →
-   its options page → paste the code → Save → Ctrl+Shift+Y on a blog. If the snap Brave
-   can't open the folder, find a workaround (e.g. copy `extension/` somewhere Brave can read).
-   Original plan (§3.8o, `extension/README.md`): `node tools/build-extension.js`,
-   load `extension/` unpacked in Chrome, pair from the app's menu ("Page mode: pair a
-   browser…"), Ctrl+Shift+Y on a blog. Open questions for them: stickman size on the page,
-   whether arrows across the text are OK (they fade back after 2.6 s), Opus vs Haiku for
-   page lessons. Page lessons could also use the pre-warm (not wired yet).
+3. **Haiku quality gaps:** never uses `zoom` in Detailed mode (enforce in the engine, or
+   default to Opus for Detailed); sometimes pairs a `say` with only a pose/mood (~4 of 10 in
+   a v18 robot lesson); `spawn` with a PLACES word in the label becomes an icon, so a later
+   `walk` on it fails; lessons got shorter with recipes (25–33 lines vs the 28–42 target);
+   doesn't write `anim` lines (I-18).
+4. **Lessons:** skip to next scene; chapters / "go deeper on this part" (click a thing in the
+   finished picture) to keep big topics cheap; page lessons don't use the pre-warm yet; page
+   mode and the reader don't use growth.
+5. **User-defined recipes:** Claude defines a recipe in a lesson and we save it (growth's
+   learned moves already do this per user, §3.8t; keep saved ones out of the static prompt).
+6. **Older items:** screenshot input; legal/professional mode; I-1 re-check of what the CLI
+   sends before selling (§3.8n: the CLI now runs in a private `mkdtemp` dir); a Claude API
+   provider before charging money (§6 selling checklist).
+7. **Pictures:** colour pictures stay off by default (owner didn't like them). If the owner
+   still wants "less plain" objects, make the line icons livelier (colour accents, thicker key
+   lines) rather than emoji. Don't make emoji the default again unasked.
 
-10. **Session 9, owner to try:** Esc during a lesson (with Brave focused: XWayland may not
-   see the key, see the test log), leave the stickman alone for 20 s / 1 min / 5 min, the
-   "When I'm not busy" setting (Settings panel), a few real lessons to see "📘 Learned a new move" chips and a later lesson
-   reusing one (since the `growth-cost` branch a move is learned once per 3 watched lessons,
-   so the first chip comes after the 3rd watched lesson).
-
-11. **Session 10 (branch `mascotte-animations`), owner to try:** leave it alone for a minute
-   (dances, flips, gestures between the old acts), a lesson with a happy moment (a small jump for
-   joy), DevTools `playMove('backflip')`. Open: lesson bar auto-hide time (25 s), whether moves should
-   also play in page mode (the extension has the data, nothing uses it there yet).
-
-**Testing tips (learned this session):** frame captures need the **screen awake**; with
-GNOME's idle blank screen the window gets ~1 fps and lessons run ~10x slow motion
-(§3.8h). Test runs open a real overlay; the owner's mouse over it can drag the stickman.
-Real Claude calls for tests: `node <scratch>/one.js` pattern (see §7 "Comparing models").
+**Testing tips:** frame captures need the **screen awake** (GNOME's idle blank screen gives
+~1 fps and ~10x slow motion, §3.8h). Test runs open a real overlay: a person's mouse over it
+changes what is captured (I-21). `--shot` runs never save settings or the home spot. From an
+agent's shell Electron may need `--no-sandbox` (§7, I-17). Real Claude calls for tests: the
+`node <scratch>/one.js` pattern (§7 "Comparing models").
 
 **How the owner works / communicates:** writes informal English (typos are normal); wants
 plain-language explanations and honest status (what works, what doesn't). Prefers
@@ -169,10 +136,10 @@ seeing results (frame captures) over long text. Building this as a product to se
 so efficiency (tokens, speed, cost) and polish matter; asks what things cost. Tests on
 Ubuntu (GNOME/Wayland). A friend continues on a Mac (merges Mac fixes via PRs). Wants
 the stickman **cute and alive** (but running, not flying; no automatic camera zoom),
-lessons a **10-year-old** can follow where **every sentence is shown as animation**,
-with an option to go deeper, and cartoon-looking objects. Questions whether the design
-scales ("are we adding things forever?"): answer with measurements. Cares about safe
-commands (flagged an unchecked `rm -rf`). Asks for commits/pushes explicitly.
+lessons pitched at the user's level where **every sentence is shown as animation**,
+with an option to go deeper. Questions whether the design scales ("are we adding things
+forever?"): answer with measurements. Cares about safe commands (flagged an unchecked
+`rm -rf`). Asks for commits/pushes explicitly; no AI credit in commits or PRs (dev rule 6).
 
 ### Owner test log (real usage feedback, newest last)
 | What they tried | What went wrong | Fix |
@@ -206,6 +173,10 @@ commands (flagged an unchecked `rm -rf`). Asks for commits/pushes explicitly.
 | (request) "It should not stay idle; do some cute animation" + time of day | | Idle life (§3.8s): stretch, look around, idea, yawn; sit and kick, read, doodle a heart, juggle, butterfly, morning coffee; nap with Zzz (sooner at night); wakes when the mouse comes near. Setting Lively/Calm/Still. Frame captures of every act (`SHOT_IDLE=1`) |
 | (request) "It should keep growing with the user, like Hermes" | | Growth (§3.8t): journal, learned moves, pace, asked-before, prefers-deep, chips with Undo. Tests + live Haiku runs + an app capture |
 | (request) "Show a way to stop the lesson" | No stop key while it explains (only clicking the stickman or the menu's Stop) | **Esc stops the lesson.** `Runner.onPlaying` tells main.js when a lesson starts/ends; main holds `Escape` as a global shortcut ONLY while one plays (released right after, so Esc stays the other apps' key). Verified with a frame capture (XTEST Esc 10 s into the DNS demo: the lesson stops, the stickman goes home). Not verified: Esc pressed by hand while a native Wayland app (e.g. Brave) has focus, since XWayland key grabs may not see it |
+| Dragged ours somewhere, with the friend on | It started fighting right there (the cursor still rested on it), and after a game/lesson it walked back to the corner | Mouse fight waits until the cursor has left after a tap/drag; the drop or landing spot is its new resting place, the friend comes to it (§3.8v). Frame capture `SHOT_DRAG=place` |
+| Put ours high up the screen, friend on the floor; moved the mouse onto the stickman | The friend never came up to it; a mouse swipe knocked it off and it fell | The friend walks under it and jumps up, they play up there, the friend hops down after; the mouse knock-over is removed (§3.8v, §3.8w). Frame capture `SHOT_DRAG=high` |
+| (request) Remove "Show me something fun", use those moves in fights; no friend at start-up; fight properly | | Menu removed; the friend only visits when ours is alone (walks in, 2-3 games, leaves; leaves when the user is back); fights face off each exchange, answers timed to the blow, hits flinch; archery duel and staff fight added (§3.8w) |
+| Right-click → Play with my friend → Football / Badminton | They only talked and left; asked to remove the mouse fight | Idle timer cancelled the game when ours spoke (Lively mode; tests had used Still): `canAct` fixed (§3.8w). Mouse fight removed. Verified with `SHOT_IDLE_MODE=lively` captures |
 
 To debug a user's bad run: the script is in `<userData>/cache/<newest>.json`; replay it
 with `SHOT_SCRIPT=<file with the lines> npm run shot` (no Claude call) and look at the frames.
@@ -1311,6 +1282,127 @@ ad skipping, prank mode). Polytes (itch.io, no licence stated): ideas only, no c
   scene, not awaited (lessons don't get longer), stopped when that stickman walks or poses.
 - **Dev:** `SHOT_MOVES="backflip;wave;happy dance" npm run shot`; DevTools `playMove('cartwheel')`.
 
+### 3.8v Grab and throw, My lessons (session 10, 2026-11-30)
+- **Throw** (`renderer/throw.js`, ideas from Mascotte Stickman / Polytes, our own code): dragged, it
+  hangs by the head (`dangle`). A release faster than `THROW_SPEED` (1,100 stage units/s, from the last
+  90 ms of the drag) throws it: gravity, air drag, the body stays in one piece and tumbles
+  (`Stickman.tumble`: rotates around the hip), bounces off the screen's left/right/top edges and off the
+  floor (≤2; `gentle` knocks ≤1), lands at the home spot's height. **Wobble** (owner: "it should wobble
+  when I throw and it bounces, so it looks real"): spring impulses only, no ragdoll: arms/legs swing
+  with the spin, each bounce calls `wobble()` (jolts the joint spring velocities by impact speed +
+  squash, then the springs settle it), and the landing does too. **Getting up** (owner: not through a
+  push-up): on its feet → crouch, stand; on its back → `snapPose('lieback')` (lying, legs out), a
+  moment with dizzy stars, sits up (`sit`), crouch, stand, head scratch. (The library's `getup` move
+  went through a push-up and is no longer used here.) A slow drop still leaves it where it was put.
+- **It stays where you put it** (owner, 2026-11-30; this reverses the session-2 "always back to the
+  corner"): a slow drop or a throw's landing sets `stage.restSpot`; `stage.restPoint()` (that spot,
+  else the corner) is where lessons (`Runner.endLesson`) and idle acts (`Idle.home`) return to. The
+  floor for throws and the friend is still `homePoint()` (the screen bottom). Not saved across
+  restarts; a screen resize resets it. The friend walks over to ours wherever it stands on the floor;
+  left standing high up the screen, the friend walks under it and jumps up beside it (`approach` in
+  friends.js), they play at that height (`floor: () => level` for the game), ours can't be knocked
+  off its spot there (the friend takes the fall: `oursInAir`), and the friend hops back down after
+  (`comeDown`). `SHOT_DRAG=high` tests it.
+  `SHOT_DRAG=place` tests it (drag left, drop, cursor rests, a game, ours must not move).
+- **Size** (Settings → Size: Small 0.7, Normal 1, Big 1.35, Huge 1.7; `size` in settings.json,
+  `size:<v>` command, `SHOT_SIZE` for captures): `Stickman.size`. `rawSkeleton()` is the size-1
+  skeleton that `draw()` scales on the canvas (lines and head grow too); `skeleton()` (and so
+  `headPoint`, `holdPoint`, hit tests via `bounds()`) returns sized positions, and IK targets are
+  unscaled into the raw space, so held things and bubbles line up. Ours and the friend share it;
+  game and duo distances scale with it. **Lessons always use size 1** (the board layout is made for
+  it): it shrinks/grows back smoothly when a lesson starts/ends (`runner.onPlaying` in app.js).
+- **My lessons** (menu → "My lessons…", `renderer/lessons.js` + `lessons.css`): the saved desktop
+  lessons, newest watched first (`Brain.listLessons`, 40), each with ▶; replaying is free (cache,
+  `Brain.getLesson`, id must be 32 hex). New cache files keep `q` (question/title, ≤90 chars), kind,
+  depth, tier, time; older ones are named after their first scene title, else their first sentence.
+  Reader/chat/page lessons are left out (they need their page). IPC `lessons:list` / `lessons:get`
+  (overlay only). Dev: `SHOT_LESSONS=1` (open) / `SHOT_LESSONS=play` (press the first ▶).
+- **Testing note:** captures on 2026-11-30 were disturbed by a real mouse over the test window (rows
+  lit up, the list scrolled, Stop pressed mid-replay). Captures can't tell a person's mouse from the
+  code; when frames look odd, check for that first.
+
+### 3.8w Just for fun: a friend and its games, two-player moves, mouse play, window climbing (session 10)
+Owner (2026-11-30): add the rest of Mascotte Stickman's / Polytes' features that work (Mac too), keep
+efficiency and cost; "later we decide what to keep". All local, **0 tokens**, no prompt change.
+**Owner's decision (2026-11-30, later):** one friend only; the two should fight and play together
+(swords, balls, football, badminton, aura); mouse play must work when hovering slowly; **removed:**
+sounds, dancing to music, scenery, and (agent's call, "remove what's not worth keeping") the special
+tricks (giant with screen shake, shrink, rainbow, split into three) and the `duos` switch. Their code
+is gone (`sounds.js`, `scenery.js`, `brain/music.js` deleted; old keys are dropped from settings.json
+on load). Don't re-add them unasked.
+Settings → "Just for fun" (folded): `color` (ours), `friends` 0|1 (switch "A friend visits", default 0;
+was 0-2, a saved 2 becomes 1), `climb` (on, macOS only).
+- **All 2,401 moves + props:** the 57 prop moves are back; `renderer/engine/moveprops.js` ports their
+  `Dessin.Objet` (balls kicked/thrown/rolled, bow + arrow, rope, beams, staff, shield, hoop, yo-yo,
+  hammer, guitar, umbrella…) onto our joints in our ink style (no Minecraft items). Flying props
+  widen `Stickman.bounds()`.
+- **32 two-player moves** (high five, hug, rock paper scissors, duel, the mirror, boost up…): not in
+  their web file; `tools/build-moves.js` takes their `ADeux()` from StickmanAnimations.cs, turns the
+  string-building into JS with mechanical replacements and runs it in a `vm` sandbox with ports of
+  `L`/`Courbe`/`Cles` (installing .NET to run their C# was refused by the safety check). English names
+  and lines from StickmanLangue.cs. `DUOS` in moves.js (`duoList`, `duoSide`).
+- **The friend visits** (`renderer/friends.js`; owner: "it should not respawn with his friend when I
+  open the app, the friend is just for fun for the alone stickman"). Never there at start-up. When
+  ours has been alone `VISIT_AFTER` (40 s: no tap, drag, ask box or lesson, not asleep; app.js
+  `lastUser`/`aloneFor`), a friend in its own colour runs in from the screen edge away from ours,
+  says hi, plays 2-3 things with ours (80% a **game**, else a two-player move; through `Idle.borrow`,
+  retried if ours is busy for a moment), says bye and runs off the way it came (never through ours).
+  The user coming back (`friends.userBack()` on a tap/drag/ask) sends it running off at once; a
+  lesson removes it at once. Next visit 3-6 min later. Setting "A friend visits" (`friends` 0/1).
+  Right-click → Play with my friend → a game makes it come over for that one game.
+- **Games** (`renderer/games.js`, `playGame(name, friend, ours, ctx)`): built only from library moves
+  played facing each other, timed so a hit lands when the other is ready (a move's "contact" = a
+  fraction of its length), plus a `Flier` effect (ball or shuttlecock, idle effect so interrupts clean
+  it up) that really travels between them. `football` (passes with prop-less kicks, dribble with the
+  ball at the foot, a penalty: saved by a goalkeeper dive or a goal), `badminton` (rally, shuttle high
+  in the air, the receiver's swing starts so it meets it, a smash ends it), `swords` (guard, 4
+  slash/parry exchanges with sparks, riposte), `energy` (both gather an aura, energy ball vs shield,
+  beams clash with sparks), `boxing` (guard bounce, blows vs dodges, final uppercut/kick), `catch`
+  (ball thrown high hand to hand), `archery` (bows and shurikens from far apart vs shields and
+  dodges), `staff` (staffs, nunchaku, giant hammer vs shields and dodges). **Coordination** (owner:
+  "they should coordinate and fight each other correctly"): every exchange goes through
+  `g.exchange(A, B, move, contact, answer)`: both face each other first (`faceOff`), B's answer
+  (parry, shield, block, dodge) starts so it meets the blow at its contact moment; a block/parry =
+  a spark between them, no answer = the blow lands: B flinches (`hit` pose, ouch face, spark on its
+  chest, short recoil). Pools: swords = all sword attacks, boxing = 85 short punch/kick/elbow/knee
+  moves, energy = energy ball/shockwave then a beam clash. A fight's loser is knocked into a short tumble (`throwMe`, gentle,
+  vx 70-120) and gets up; if ours loses, its act ends there (it's flying). Right-click → "Play with my
+  friend" (shown when the friend is on) starts one now (`game:<name>` command, `friends.play()`).
+- **Ragdoll: REMOVED** (owner, 2026-11-30: "remove the ragdoll effect"; `engine/ragdoll.js` deleted).
+  Dragged it hangs in the `dangle` pose; thrown see §3.8v. Don't re-add a floppy ragdoll unasked.
+- **Mouse play: REMOVED** (owner, 2026-11-30: first "remove" the fast swipe that knocked it over, then
+  "remove this fight with cursor feature"; `renderer/cursorplay.js` and the `mouse` setting are gone,
+  old `mouse` keys are dropped from settings.json). The eyes still follow the mouse and it still
+  waves when the cursor comes onto it. Don't re-add a mouse fight unasked.
+- **Games must not be cancelled by ours talking** (bug the owner hit 2026-11-30: football and badminton
+  "talked and left"): in Lively mode `Idle.tick` interrupts any act when `canAct()` is false, and
+  `canAct` said "not free" while ours had a speech bubble ("Kick off!"), and while *any* stickman
+  was flying (the friend's knockdown). Now `canAct` allows ours's bubble during a friend act
+  (`idle.acting === 'friend'`) and only checks `isFlying(me)`. Frame captures ran with idle mode
+  "still" (no timer), which is why this was missed: test games with `SHOT_IDLE_MODE=lively`.
+- **Window climbing (macOS, NOT TESTED ON A MAC):** main.js `WIN_JXA` loop (CGWindowListCopyWindowInfo,
+  positions only, no titles/permission), every 0.4 s, restarted every 5 min; `windows` IPC (front to
+  back, overlay coordinates). Idle act `climb`: a visible stretch of a top edge (`edgeSpans`), walk, jump,
+  `perch` pose (legs dangle, kick), rides along when the window moves, falls off (a gentle throw) when it
+  closes/is covered, hops down after ~30 s. Tested on Linux with pretend windows (`SHOT_WINDOWS`).
+- **Efficiency:** tokens 0. Stage capped at 30 fps outside lessons/drags/ask (`stage.capFps`). CPU
+  measured (one core, 20 s, idle mode still): nothing 7.2%, 2 friends 8.8% (1 friend is now the max).
+  moves.js 1.78 MB (~0.46 MB gzipped), loaded on first use. Linux: the friend is part of the click
+  region (its box blocks clicks to apps under it). macOS climbing: one osascript process while on.
+- **"Show me something fun" menu: REMOVED** (owner: those moves are for fighting with the friend). Swords,
+  balls, bows, energy and martial-arts moves now play only in the friend's games; alone, idle life
+  picks prop-free moves (dances, flips, gestures, daily life).
+- **Verified** (frame captures, 2026-11-30): all 6 games (a friend-started game and a hug after a
+  boxing match came up on their own too),
+  the settings panel. Not yet by hand.
+- **Verified 2026-11-30 (later):** no friend at start-up; a visit plays an archery duel and leaves, the
+  next a staff fight (blocks, hits, knockout) and "Bye!" (frame captures).
+- **Dev hooks:** `SHOT_GAMES="football;badminton;swords;energy;boxing;catch;archery;staff"` with
+  `SHOT_FUN='{"friends":1}'` (a game can be skipped if the friend is busy at that moment: logged
+  "NOT played"; each is a visit; the log also checks there's no friend at start-up; add
+  `SHOT_IDLE_MODE=lively` to test like the real app), `SHOT_DRAG=place|high`, `SHOT_WINDOWS='[{"id":1,"x":300,"y":420,"w":620,"h":380}]'`, `SHOT_SETTINGS=fun`,
+  `SHOT_DRAG=throw`. DevTools: `friends.play('football')`.
+
 ### Polish from trying the product (session 10)
 - The finished lesson bar (Replay, Go deeper…) floated alone in mid-screen forever after the board
   faded: it now fades out after 25 s unless the mouse is on it (Replay stays in the menu).
@@ -1351,20 +1443,36 @@ validates (unknown actions are skipped, coordinates are clamped to the stage).
 package.json        npm start / npm run shot (Electron, forced X11 on Linux)
 main.js             Electron main: transparent frameless always-on-top window over the
                     work area, click-through (setShape on Linux / ignoreMouseEvents
-                    elsewhere), right-click menu, settings, selection reading,
-                    Ctrl+Alt+E explain / Ctrl+Alt+Q quit, --shot frame capture
+                    elsewhere), right-click/tray menu, settings, selection reading,
+                    Esc while a lesson plays, cursor poll, macOS window list (climbing),
+                    reader/profile windows, Ctrl+Alt+E explain / Ctrl+Alt+Q quit,
+                    --shot frame capture
 preload.js          contextBridge `window.overlay`: setHitRects, setInteractive,
                     showMenu, onCommand, explain, cancel, onBrain, pathForFile, platform
 brain/
-  index.js          Brain: context → cache → Claude → stream lines; cancel; usage log
+  index.js          Brain: context → cache → Claude → stream lines; cancel; usage log;
+                    meta/learn lines → memory; growth hooks; listLessons/getLesson
   context.js        text extraction (web/PDF/YouTube/file/selection) + trimToBudget
   claude.js         lean `claude -p` runner (flags above, stream-json input), finds the
                     claude binary; startClaude() = pre-warmed process (§3.8n)
-  prompt.js         SYSTEM_PROMPT (static), PROMPT_VERSION (bump on change), user message
+  prompt.js         SYSTEM_PROMPT (static), PROMPT_VERSION (bump on change), user message;
+                    READER/CHAT/MOVE prompts
+  memory.js         per-user, per-domain level (§3.8r); memory.test.mjs
+  growth.js         journal, learned moves, pace/asked-before/deeper (§3.8t); growth.test.mjs
+  page.js / pageprompt.js / pagebridge.js   page mode (§3.8o, see below)
+reader/             PDF reader window + chat (§3.8p, §3.8q): doc.js (pdf.js), quote.js,
+                    marks.js, readerstage.js, readerrunner.js (detours), chat.js
+profile/            onboarding + Learning profile window (§3.8r)
 renderer/
-  idle.js           idle life: small acts, naps, wake on mouse (§3.8s)
+  idle.js           idle life: small acts, naps, wake on mouse, moves, climbing (§3.8s, §3.8w)
   index.html        canvas + CSP + local font
+  desktop.css       ask box and lesson bar styles
+  lesson-controls.js Pause/Resume, Speed, Stop, Replay, feedback bar
   settings.js/.css  Settings panel (HTML over the canvas, like the ask box; §3.8n)
+  lessons.js/.css   My lessons panel (§3.8v)
+  throw.js          grab, fling, tumble, bounce, land (§3.8v)
+  friends.js        the friend: wanders, games and two-player moves with ours (§3.8w)
+  games.js          football, badminton, swords, energy, boxing, catch (§3.8w)
   app.js            creates Stage, main stickman "me", Runner; mouse: click = ask box /
                     stop, drag = hold it by the head and move it,
                     hover = wave, drop file/link/text = explain it; brain
@@ -1393,8 +1501,9 @@ renderer/
     layout.js       auto-layout geometry: obstacles, nearest free spot, relations,
                     bubble spot
     recipes.js      recipes: parse data/recipes.txt, expand one recipe line (§3.8l)
+    moves.js        ready-made moves: load, search (findMove/pickMove), duos (§3.8u)
+    moveprops.js    props for moves: balls, bow, rope, beams… (§3.8w)
 data/recipes.txt    the recipe library (data; also read by brain/prompt.js)
-brain/growth.js     journal, learned moves, pace/asked-before/deeper (§3.8t)
 brain/page.js       PageBrain: page-mode requests from the browser extension (§3.8o)
 brain/pageprompt.js page-mode prompt part + user message (numbered page blocks)
 brain/pagebridge.js localhost WebSocket server for the extension (pairing code)
@@ -1410,9 +1519,14 @@ extension/          Chrome MV3 extension, page mode (§3.8o, extension/README.md
 tools/build-extension.js   copies the engine etc. into extension/shared, draws its icons
 tools/test-page-mode.js    page-mode harness (headless Chromium + the real extension)
 tools/fixtures/sample-blog.html   test article for it
-  assets/icons.js   4,606 Tabler icons (built by tools/build-icons.js)
-  assets/pictures/  1,586 Fluent Emoji SVGs + LICENSE; assets/pictures.js = search index
+renderer/assets/
+  icons.js          4,606 Tabler icons (built by tools/build-icons.js)
+  pictures/         1,586 Fluent Emoji SVGs + LICENSE; pictures.js = search index
                     (built by tools/build-pictures.js, §3.8m)
+  moves.js, moves/LICENSE   2,401 moves + 32 duos (built by tools/build-moves.js, §3.8u)
+tools/              build-* (icons, pictures, moves, extension, tray icon) and test-*
+                    harnesses (desktop design, UI/selection on macOS, memory, moves,
+                    page mode); shot-profile.js, make-sample-pdf.js
 ```
 
 ### 4.1 Stickman rig (`stickman.js`)
@@ -1571,6 +1685,8 @@ See `renderer/demos.js` for two complete, tested examples.
   apps outside the stickman/stage. The owner needs to test it.
 - **macOS:** the setIgnoreMouseEvents+forward path and Retina scaling.
 - Multi-monitor (window currently covers the primary display's work area only).
+- **Sessions 9–10 by a human** (see §0 "Waiting on the owner"): Esc, idle life, growth chips,
+  moves, throw, My lessons, Just for fun; reader, memory and page mode as well. None on a Mac.
 
 ### Known rough edges / ideas
 - **Thinking delay varies by topic:** concept and code prompts start in ~1.7–2.7 s, but story
@@ -1581,17 +1697,17 @@ See `renderer/demos.js` for two complete, tested examples.
 - Auto-layout (§3.8c) stops overlaps when things are placed, but arrows can still cross
   things when no bend avoids them, and moving things aren't checked.
 - **Haiku vs Opus:** Haiku ignores `clear`/`zoom` and sometimes refers to things it never
-  created or invents actors (one script used `asta`, the username: see §0 next steps).
+  created or invents actors (one script used the username as an actor: I-1).
   The engine absorbs most of it, but Opus lessons are clearly better. Idea: default to
   Best when the user picks Deep.
-- Deep lessons take ~2 minutes to play; there's no pause/skip-scene control yet.
+- Deep lessons take ~2 minutes to play; pause/speed/stop exist now, skip-scene doesn't.
 - Dragging uses the stage scale; with multiple monitors the home spot is only on the
   primary display's work area.
 - Actors can walk on top of boxes (no avoidance); fine for now.
 - There's no "stage" for actors to stand on other than their own y. That's
   intentionally a free 2.5D floor.
-- Animation polish to do: anticipation before walks,
-  smear frames on fast throws, facial expressions (eyes/mouth), sitting pose, more icons.
+- Animation polish to do: smear frames on fast throws, more icons. (Anticipation, faces,
+  sitting and 2,401 ready-made moves are done: §3.8g, §3.8h, §3.8u.)
 
 ---
 
@@ -1601,12 +1717,13 @@ See `renderer/demos.js` for two complete, tested examples.
 - ~~Auto-layout + overlap avoidance~~: done (§3.8c). Possible later: real arrow routing.
 - ~~Kid-level scenes, Deep mode, Go deeper, Opus tier~~: done (§3.8d).
 - ~~Drag to fly, home spot~~: done (§3.8e).
-- Lesson controls: pause, replay, skip to next scene (useful for long Deep lessons).
+- ~~Lesson controls: pause, replay~~: done (desktop-controls redesign). Still open: skip to
+  next scene.
 - ~~Data verbs: bars, rows + weighted links, grid/vector~~: done (§3.8h). Still open:
   engine-enforced zoom in Deep mode, or default to Best (Opus) when Deep is picked.
 - "Go deeper on *this part*": click a thing in the finished picture to zoom into it.
 - More verbs/poses as `missing.jsonl` shows demand; a pose editor for nicer moves.
-- Remember the last few lessons, with a replay button.
+- ~~Remember the last few lessons, with a replay button~~: done (My lessons, §3.8v).
 - When the screen has no text selection, offer a screenshot: `desktopCapturer`
   (portal permission on Wayland, Screen Recording permission on macOS), cropped and
   downscaled. Images cost many more tokens than text, so text always comes first.
@@ -1703,7 +1820,16 @@ STICKY_DEBUG=1 npm start               # prints a [sel] trace of how the ask box
 SHOT_SETTINGS=1 npm run shot           # opens the settings panel (frame captures)
 SHOT_IDLE=1 [SHOT_HOUR=8] npm run shot # every idle act, nap, fake cursor wakes it (§3.8s)
 SHOT_GROWTH=<growth.json> SHOT_ASK=… npm run shot   # a lesson with that growth file (§3.8t)
-node brain/growth.test.mjs             # growth unit tests
+node brain/growth.test.mjs             # growth unit tests (also memory.test.mjs,
+                                       # reader/quote.test.mjs)
+node tools/test-moves.mjs              # every move's bones vs Mascotte's formula (§3.8u)
+env -u ELECTRON_RUN_AS_NODE npx electron tools/test-desktop-design.js   # ask box, settings,
+                                       # pause/replay/stop, feedback (fake IPC, no Claude)
+SHOT_MOVES="backflip;wave" npm run shot   # play moves; also SHOT_FUN, SHOT_IDLE_MODE,
+                                       # SHOT_GAMES, SHOT_WINDOWS (§3.8w)
+SHOT_DRAG=throw npm run shot           # two throws (§3.8v)
+SHOT_LESSONS=1|play npm run shot       # My lessons panel, optionally press the first ▶
+SHOT_READER=<pdf> SHOT_READER_SCRIPT=reader/demo-lines.txt npm run shot   # PDF reader (§3.8p)
 # If Electron/Chromium won't start ("No usable sandbox", Ubuntu AppArmor userns rule; seen when
 # run from an agent's shell), add --no-sandbox for TEST runs only:
 #   ELECTRON_OZONE_PLATFORM_HINT=x11 node_modules/.bin/electron . --ozone-platform=x11 --shot --no-sandbox
@@ -1758,6 +1884,16 @@ node tools/test-page-mode.js           # page mode harness: headless Chromium + 
 ---
 
 ## 8. History (newest first)
+- **2026-11-30 (session 10, end):** AGENTS.md §0 rewritten as a current snapshot (what exists,
+  git state, what waits on the owner, next steps); code map, status, roadmap and dev commands
+  brought up to date with sessions 9–10.
+- **2026-11-30 (session 10, later):** "Just for fun" (§3.8w): all 2,401 moves with props, 32 two-player
+  moves, friends, true ragdoll, mouse play, tricks, scenery, sounds, music (Linux), window climbing (macOS, untested).
+  Then, owner: no ragdoll (rigid throw with a spring wobble on bounces, sits up before standing),
+  a Size setting. Before that, owner: one friend only, games between the two (football, badminton, swords, energy, boxing,
+  catch: `renderer/games.js`), mouse fight fixed for slow hovering; sounds, music, scenery, tricks removed.
+- **2026-11-30 (session 10, later):** Grab and throw with tumbling, bounces and the library's
+  landing/get-up moves; "My lessons" panel to replay saved lessons for free (§3.8v).
 - **2026-11-30 (session 10):** Growth cost fix merged (moves once per 3 lessons, clear-match offers).
   Reviewed Mascotte Stickman and Polytes; added Mascotte's 2,349 moves (MIT) to idle life and lessons
   (§3.8u), checked bone by bone against their formula. Tried the product with two live Haiku lessons:
