@@ -57,10 +57,8 @@ reader/chat/memory via PR #6, desktop-controls redesign, idle-and-growth, growth
 moves, and `throw-and-lessons`, merged 2026-11-30: throw + My lessons (§3.8v), all moves with props +
 32 duos, a visiting friend with eight games, size setting, window climbing (§3.8w); sounds, music,
 scenery, tricks, ragdoll, mouse play and "Show me something fun" were built and then removed at the
-owner's request). New work goes on a new branch; Merge only when the owner says (dev rule 4). Old
-feature branches (`session-*`, `esc-stops-lesson`, `idle-and-growth`, `growth-cost`,
-`mascotte-animations`, `page-mode-brave-setup`, `agents-tidy-worktree`) are all merged and can
-be deleted when the owner wants. `RESUME.md` is gone. `myenv/`, `node_modules/`, `shots/`,
+owner's request). New work goes on a new branch; merge only when the owner says (dev rule 4). All old feature
+branches were deleted (local and GitHub) on 2026-11-30 after checking each was merged: only `main` is left. `RESUME.md` is gone. `myenv/`, `node_modules/`, `shots/`,
 `extension/shared/` are git-ignored; run `npm install` after cloning.
 
 **Open issues:** see [`issues.md`](issues.md) (dev rule 5).
