@@ -25,13 +25,12 @@ Needs [Claude Code](https://claude.com/claude-code) installed and logged in (`cl
 `npm run shot` plays both demos and saves frames to `./shots` (for checking animations
 without watching the screen).
 
-## Page mode (browser extension)
+## Circle it
 
-The stickman can also explain the web page you are reading **on the page itself**: it
-highlights the real words, points at them, lifts a word off the page and draws in the
-margins, and scrolls. Build with `node tools/build-extension.js`, load `extension/` unpacked
-in Chrome, pair it from the app's right-click menu, then press Ctrl+Shift+Y on any page.
-See [extension/README.md](extension/README.md).
+Circle any part of your screen (tap the stickman → **✎ Circle**, or Ctrl+Alt+C) and ask about
+it ("what does this mean?", "explain this diagram"). Only the circled part is sent to Claude.
+The screen dims and the stickman explains right next to your circle, marking the real words;
+the whiteboard comes in only when a drawing helps.
 
 ## How it works
 

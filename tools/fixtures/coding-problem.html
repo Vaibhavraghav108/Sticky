@@ -1,0 +1,50 @@
+<!doctype html>
+<!-- Test fixture (tools/test-scenarios.js): a coding-practice page, our own text and look. -->
+<html><head><meta charset="utf-8"><style>
+body { margin: 0; font: 15px/1.55 -apple-system, "Segoe UI", Ubuntu, sans-serif; background: #1e1f22; color: #dcdde0; display: flex; height: 100vh; }
+.top { position: fixed; top: 0; left: 0; right: 0; height: 44px; background: #26272b; border-bottom: 1px solid #333; display: flex; align-items: center; padding: 0 18px; gap: 18px; font-size: 14px; color: #aaa; }
+.top b { color: #f0b429; }
+.pane { margin-top: 44px; overflow: hidden; }
+.left { width: 46%; padding: 22px 30px; border-right: 1px solid #333; box-sizing: border-box; }
+.right { flex: 1; background: #1a1b1e; display: flex; flex-direction: column; }
+h1 { font-size: 22px; color: #fff; margin: 4px 0 8px; }
+.tag { display: inline-block; font-size: 12px; padding: 2px 9px; border-radius: 10px; background: #2f3a2f; color: #6fcf6f; margin-right: 6px; }
+table { border-collapse: collapse; margin: 10px 0 14px; font-family: ui-monospace, monospace; font-size: 14px; }
+td, th { border: 1px solid #3a3b40; padding: 3px 14px; }
+pre { background: #2a2b30; border-radius: 6px; padding: 10px 12px; font-size: 13.5px; margin: 6px 0 14px; color: #e6e6e6; }
+code { font-family: ui-monospace, monospace; background: #2a2b30; padding: 1px 5px; border-radius: 4px; }
+.tabs { height: 38px; display: flex; align-items: center; gap: 16px; padding: 0 16px; border-bottom: 1px solid #333; font-size: 13px; color: #aaa; }
+.tabs b { color: #ddd; }
+.editor { flex: 1; font: 14.5px/1.7 ui-monospace, "DejaVu Sans Mono", monospace; padding: 12px 0; }
+.ln { display: flex; } .ln i { width: 44px; text-align: right; padding-right: 14px; color: #5c5f66; font-style: normal; }
+.kw { color: #c678dd; } .fn { color: #61afef; } .ty { color: #e5c07b; } .cm { color: #7f848e; }
+.run { height: 52px; border-top: 1px solid #333; display: flex; align-items: center; justify-content: flex-end; gap: 10px; padding: 0 16px; }
+.run span { padding: 6px 16px; border-radius: 6px; background: #2d2e33; font-size: 13px; } .run .go { background: #2f8f46; color: #fff; }
+</style></head><body>
+<div class="top"><b>CodeDojo</b><span>Problems</span><span>Contests</span><span>Discuss</span></div>
+<div class="pane left">
+  <h1>27. Number to Roman Numerals</h1>
+  <span class="tag">Medium</span><span class="tag" style="background:#2f3340;color:#8ab4f8">Math</span><span class="tag" style="background:#2f3340;color:#8ab4f8">Strings</span>
+  <p>Roman numerals use seven letters. Each letter has a value:</p>
+  <table><tr><th>Letter</th><th>Value</th></tr><tr><td>I</td><td>1</td></tr><tr><td>V</td><td>5</td></tr><tr><td>X</td><td>10</td></tr><tr><td>L</td><td>50</td></tr><tr><td>C</td><td>100</td></tr><tr><td>D</td><td>500</td></tr><tr><td>M</td><td>1000</td></tr></table>
+  <p>Letters are written from largest to smallest and their values are added. When a smaller letter comes <i>before</i> a larger one, it is subtracted instead: <code>IV</code> is 4, <code>IX</code> is 9, <code>XL</code> is 40, <code>XC</code> is 90, <code>CD</code> is 400 and <code>CM</code> is 900. Only these six pairs subtract.</p>
+  <p>Given a whole number <code>n</code>, return its Roman numeral as a string.</p>
+  <p><b>Example 1</b></p><pre>Input:  n = 2024
+Output: "MMXXIV"
+Why:    2000 = MM, 20 = XX, 4 = IV</pre>
+  <p><b>Example 2</b></p><pre>Input:  n = 649
+Output: "DCXLIX"
+Why:    600 = DC, 40 = XL, 9 = IX</pre>
+  <p><b>Limits:</b> <code>1 &lt;= n &lt;= 3999</code></p>
+</div>
+<div class="pane right">
+  <div class="tabs"><b>Python 3</b><span>Auto</span></div>
+  <div class="editor">
+    <div class="ln"><i>1</i><span><span class="kw">class</span> <span class="ty">Solution</span>:</span></div>
+    <div class="ln"><i>2</i><span>&nbsp;&nbsp;&nbsp;&nbsp;<span class="kw">def</span> <span class="fn">to_roman</span>(self, n: <span class="ty">int</span>) -&gt; <span class="ty">str</span>:</span></div>
+    <div class="ln"><i>3</i><span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span class="cm"># write your code here</span></span></div>
+    <div class="ln"><i>4</i><span></span></div>
+  </div>
+  <div class="run"><span>Run</span><span class="go">Submit</span></div>
+</div>
+</body></html>

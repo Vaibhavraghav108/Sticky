@@ -1,0 +1,12 @@
+<!doctype html>
+<!-- Test fixture (tools/test-scenarios.js): page 3 of a blog post, our own text. -->
+<html><head><meta charset="utf-8"><style>body{margin:0;background:#f6f5f1;font:19px/1.7 Georgia,serif;color:#222}
+.top{height:52px;background:#fff;border-bottom:1px solid #ddd;display:flex;align-items:center;padding:0 40px;font:600 16px system-ui;color:#333;gap:30px}
+.top span{font-weight:400;color:#777}
+main{max-width:760px;margin:30px auto;background:#fff;padding:30px 50px 40px;border-radius:8px;box-shadow:0 1px 4px rgba(0,0,0,.08)}
+h1{font:700 30px system-ui;margin:0 0 6px} .by{font:14px system-ui;color:#888;margin-bottom:18px}
+h2{font:700 24px system-ui;margin:10px 0 12px;color:#1a4d8f}
+.d{display:flex;align-items:center;gap:10px;margin:22px 0;font:15px system-ui}
+.d span{border:2px solid #1a4d8f;border-radius:8px;padding:10px 14px;background:#eef4fc}
+.d em{font-style:normal;color:#666;font-size:13px}
+.pg{font:13px system-ui;color:#999;text-align:right}</style></head><body><div class="top">The Curious Engineer<span>Articles</span><span>About</span></div><main><h2>3. The handshake: agreeing on a secret</h2><p>Public-key cryptography is slow, so it is only used to agree on a fresh shared secret. In TLS 1.3 both sides each pick a random number and exchange a public value made from it (Diffie-Hellman key exchange).</p><p>From the two public values, each side can compute the same <b>session key</b>, but someone who only watched the exchange cannot. The whole handshake takes one round trip: about the time of one ping.</p><div class="d"><span>Browser: a</span><em>⇄ public values ⇄</em><span>Server: b</span><em>both compute</em><span>session key</span></div><p>A new session key is made for every connection, so a key stolen tomorrow cannot unlock today's traffic. This property is called <b>forward secrecy</b>.</p><div class="pg">page 3 of 4</div></main></body></html>

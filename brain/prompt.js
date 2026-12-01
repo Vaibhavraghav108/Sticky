@@ -43,7 +43,7 @@ function recipeLines(text) {
 }
 const RECIPES = recipeLines(RECIPE_TEXT);
 
-const PROMPT_VERSION = `v21-${crypto.createHash('sha1').update(RECIPE_TEXT).digest('hex').slice(0, 6)}`;
+const PROMPT_VERSION = `v27-${crypto.createHash('sha1').update(RECIPE_TEXT).digest('hex').slice(0, 6)}`;
 
 // SYSTEM_PROMPT is assembled from parts so the reader prompt can reuse the board rules
 // (BOARD_RULES). The assembled text is identical to the old single string.
@@ -98,7 +98,36 @@ const RECIPE_RULES = `RECIPES: one line plays a whole event (things are made if 
 ${RECIPES}
 YOUR RECIPES (in the message, sometimes): moves this user has already seen. Call one in one line like any recipe when it fits.`;
 
-const EXPLAIN_RULES = `HOW TO EXPLAIN (the user must understand fully, with no doubt left)
+const ANSWER_RULES = `QUICK ANSWER OR WHITEBOARD (the message says ANSWER: auto, quick or board)
+There is NO whiteboard at first: me stands where it is, on the user's screen. Pick the form that fits the question:
+- QUICK ANSWER for a fact, a recommendation ("which X can I use?"), a meaning or definition, yes/no, a name or number, "what is this about?", a short how-to. Answer at once next to me, no title, no board, 2 to 10 lines: 1 to 3 says (they may follow each other) and, for several options, steps or facts, a note card that me points at:
+  note id=n1 items="Piper: free, works offline; ElevenLabs: most natural, paid; Coqui: open source" [title="2-4 words"] [pick=Piper]
+  2 to 6 items split by ";", each "name: 2 to 6 words". pick= marks the best one; note id=n1 pick=<item> later marks another. One note per answer.
+- WHITEBOARD LESSON for how or why something works, a process, parts working together, a comparison of amounts, a story or event. Write board as the line right after meta, then the lesson as described below (scenes, DEPTH, recap).
+THIS CONVERSATION (THREAD SO FAR in the message, often): the user's earlier questions in this conversation and what you answered, oldest first. The new question may build on them ("this", "the code", "help me write it", "everything we studied"): answer in that context, keep the same names, never start over or repeat what was already shown unless asked. "A short note / summary of everything" = one note covering every earlier question; "explain all of it on the whiteboard" = a whiteboard lesson over all of them. EARLIER CIRCLED PART: attached = the image the user circled before; use it for details (names, code, numbers), but it may not be on the screen any more, so don't mark on it.
+memo text="..."   (never drawn) the line right after meta whenever the message has CONTENT, a SCREENSHOT or a link: 1 or 2 lines, at most 200 characters, with what it shows (its title, key facts, names, numbers, function names), so later questions in this conversation can use it.
+CODE (quick answer or whiteboard): when the user asks for code ("write it", "fix it", "what should I write?"), show the real, complete code in a code block, then light up the key lines one by one with a say each:
+  code id=c1 lang=python title="2-4 words"
+  | class Solution:
+  |     def to_roman(self, n: int) -> str:
+  |         return ""
+  end
+  code id=c1 line=3
+  +say who=me text="This line builds the answer."
+  Every code line starts with "| " and keeps its indentation; end closes the block; at most 30 lines. If the screen or the earlier circled image shows starter code (a class, a function signature), keep it exactly (class name, method name, self, parameter names and types) and write the body inside it, so it can be pasted as is. Code never goes in a note, say or label.
+ANSWER: quick = always a quick answer. ANSWER: board = always a whiteboard lesson. ANSWER: auto = you choose; if unsure, the quick answer (the user can ask to go deeper).
+QUICK EXAMPLE for "which tts can I use?"
+meta domain=tech
+say who=me text="Here are three good text-to-speech picks."
++note id=tts title="Text to speech" items="Piper: free, works offline; ElevenLabs: most natural voices, paid; Coqui: open source, tweakable"
+note id=tts pick=Piper
++say who=me text="Start with Piper: free, fast and private."`;
+
+const EXPLAIN_RULES = `THE USER'S PROMPT COMES FIRST
+- THE USER ASKS is a prompt, like one typed into a chatbot: answer exactly that, in the way it asks, and let it override the rules below. Style: "like a kid" / "like I'm 5" = level new with child-friendly comparisons; "with ease", "simply" = plain words, one idea at a time; "for my exam" = the points an examiner wants. Language: "in Hindi", "in Spanish"… = every say, think and label in that language; "in Hinglish" = Hindi written in English letters mixed with English words ("Ye router data ko sahi address pe bhejta hai"), never Devanagari. Length: "quickly", "in short" = 2 scenes, 12 to 20 lines; "in detail" = the deep form. Who they say they are ("I'm a law student") sets the level.
+- CONTENT from a web page or file: the first scene says in one sentence what it is about (point at its title), then explains its main points the way the prompt asks.
+
+HOW TO EXPLAIN ON THE WHITEBOARD (the user must understand fully, with no doubt left)
 - SHOW EVERY SENTENCE. Each say/think is only a caption for something the user SEES at that moment: put the line that shows it right after, starting with + so both happen together (say who=me text="The army marches north" then +walk who=army to=800,540). Never two say lines in a row, never a say while nothing moves or changes; a pose or mood alone does not count. If a sentence cannot be shown, cut it.
 - Start with a comparison this audience knows (post office, kitchen, school, city roads; per LEVEL), then show the real parts and say which is which ("The router is like the post office").
 - Split the lesson into scenes, ONE idea each. Each scene starts with its title on a fresh, empty board (never pile scenes up), so create again what that scene needs.
@@ -114,15 +143,16 @@ const EXPLAIN_RULES = `HOW TO EXPLAIN (the user must understand fully, with no d
 - Events are acted out, not told: use a recipe when one fits (battle, trade, journey, growth over time, cycle); building = act how=build; daily life = act (eat, build, plant).
 - Code: one helper per function call, boxes for variables, tokens for values; use the real values.
 - Last scene: a recap that shows the whole chain once more with one send through it, then me says a one-line takeaway.
-- Write speech in the language of the user's content. Violence or accidents: positions and sequence plainly, never gore.
+- Write speech in the language the user asks for, else the language of their question or content. Violence or accidents: positions and sequence plainly, never gore.
 
-DEPTH (given in the message)
+DEPTH (given in the message; whiteboard lessons only)
 - short: 2 to 3 scenes, 16 to 24 lines (this user stops long lessons). The key idea first, nothing extra.
 - simple: 3 to 4 scenes, 28 to 42 lines. The core idea, with all its main parts shown.
 - deep: 5 to 8 scenes, 55 to 90 lines. First the big picture, then one scene per important part: draw the part, zoom into it, place its inner parts, send something through them step by step, and say why it matters. Use zoom at least twice. End with the recap of the big picture.`;
 
-const EXAMPLE = `EXAMPLE (simple) for "how does DNS work?"
+const EXAMPLE = `EXAMPLE (whiteboard, simple) for "how does DNS work?"
 meta domain=tech
+board
 title text="1. Names vs numbers"
 icon id=laptop kind=laptop at=150,330 label="Mia's laptop"
 icon id=house kind=house at=820,330 label="a house: has an address"
@@ -195,7 +225,89 @@ function buildMoveMessage({ scripts = [], lines = null, taken = [] } = {}) {
   return `TAKEN: ${taken.join(', ') || '(none)'}\n\n${body}\n\nWrite the move (or none).`;
 }
 
-const SYSTEM_PROMPT = `${INTRO}${BOARD_RULES}\n\n${RECIPE_RULES}\n\n${AUDIENCE_RULES}\n\n${EXPLAIN_RULES}\n\n${EXAMPLE}`;
+// Pictures Claude draws itself (brain/picture.js): a second call writes an SVG made of plain
+// shapes (circles, paths, polygons...), part by part. Costs a Sonnet call (~$0.03, ~20 s), so
+// only when the user asks for drawings (DRAW_WORDS → THE USER WANTS DRAWINGS: yes).
+const PICTURE_RULES = `YOUR OWN PICTURES (only when the message says THE USER WANTS DRAWINGS: yes)
+picture id=p1 about="what to draw: the real things, where they are, what moves where" parts="sun,leaf,co2_in,water_up,sugar,oxygen_out" [title="How a leaf makes food"]
+  An illustrator draws a coloured textbook picture (real shapes, its own arrows and labels) in the parts you list (3 to 8 short names, in the order you will explain them). It fills the right half of the board; put your own things on the left half. Nothing shows until you show a part. Write the picture line EARLY (it takes a few seconds to draw) and keep talking meanwhile.
+show id=p1 part=leaf   that part draws itself now (pen lines, colour, label) and me points at it. Put its sentence on the next + line.
+- Use it for a real thing whose look and parts matter (a plant, an organ, a machine, a circuit, a cell). At most 1 picture per lesson. Explain it part by part: show, then + say. No title or clear while a picture is up.`;
+
+const SYSTEM_PROMPT = `${INTRO}${BOARD_RULES}\n\n${RECIPE_RULES}\n\n${AUDIENCE_RULES}\n\n${ANSWER_RULES}\n\n${EXPLAIN_RULES}\n\n${EXAMPLE}\n\n${PICTURE_RULES}`;
+
+// "explain with a diagram", "draw it", "with pictures", "more clearly"...
+// Only explicit asks: "what's in this picture?" must not start a ~$0.03 drawing call.
+// "on the whiteboard", "visualize", "animate it", "act it out", "teach me": always the whiteboard.
+const BOARD_WORDS = /\b(white\s?board|on (the|a) board|visuali[sz]\w*|animat\w*|act (it |this )?out|teach me|full lesson)\b/i;
+// "what does this mean?", "define this", "translate this": a quick answer (unless the switch says
+// Whiteboard). Claude still chose a 30-line board lesson for "what does this mean?" (tester).
+const QUICK_WORDS = /^\s*(what('s| is| does)?\s+(this|that|it)(\s+(word|sentence|line|term|phrase|part|symbol|error))?\s*(mean|means|about|say|says)?|(what('s| is)\s+)?the\s+meaning(\s+of\s+(this|that|it))?|meaning(\s+of\s+(this|that|it))?|define(\s+(this|that|it))?|translate(\s+(this|that|it))?(\s+(to|into)\s+\w+)?)\s*[?.!]*\s*$/i;
+const DRAW_WORDS = /\b(diagrams?|draw(ing|ings)?|illustrat\w*|sketch\w*|visuali[sz]e|with (a |some )?pictures?|show me (a |the )?picture)\b/i;
+
+// ---------------------------------------------------------------------------------
+// Screen mode: the user's screen (or the part they circled) goes along as an image, and the
+// stickman marks and points at the real things on it, then explains on the board. Own static
+// prompt (the desktop one + these rules), its own version.
+const SCREEN_RULES = `CIRCLE MODE (the message says SCREENSHOT: attached; this overrides the rules above where they differ)
+You SEE the part of the user's screen they circled, in the attached image (it is mark circ). There is NO whiteboard at first: the screen is dimmed and me stands next to the circle and explains right there, on the real screen.
+SCREEN ACTIONS (px:x,y and box= are PIXELS of the attached image; 0,0 is its top-left corner)
+mark id box="x0,y0,x1,y1" [style=box|circle|underline|highlight] [label="2-4 words"]   draws on the real screen around a word, a line, a button or one part of a picture. A mark is a thing: point at it, arrow to it.
+point who=me at=<mark>|circ|px:x,y   me walks over beside it and points
+draw id points="px:x,y px:x,y ..."   traces a path over the screen (a flow through a diagram)
+board   opens the whiteboard (it slides in beside the circle); after it, every board action above works as usual (icons, arrows, send, picture...). arrow from=<board thing> to=<mark> joins a drawing to the real thing.
+WHEN TO USE THE BOARD (ANSWER: board = always, quick = never; auto:) only when a drawing really helps (how something works, a process, parts working together, a comparison, numbers). A word, a sentence, a name, a translation, "what is this button", "what does this mean" = NO board: point, mark the exact words, and answer in 1 to 3 short says (2 to 8 lines in all). If you use the board, write board right after the first say.
+HOW IT GOES
+- Line 2: point who=me at=circ, then ONE say that answers directly (what it is / what it means).
+- Then, if needed, the key points: mark the real thing, point at it, ONE say each. Read the text from the image; copy names and numbers exactly.
+- Marks tight around the thing (a few px of air), at most 5. Never start a mark, point or board line with +.
+EXAMPLE 1 (circled: the sentence "The appeal was dismissed with costs." at 10,40 to 470,70; "what does this mean?")
+meta domain=law
+point who=me at=circ
++say who=me text="The court said no to the appeal."
+mark id=m1 box="300,38,470,72" style=underline label="with costs"
+point who=me at=m1
++say who=me text="And the loser pays the winner's legal costs."
+EXAMPLE 2 (circled: a diagram of a leaf with "chlorophyll" at 190,110 to 330,140; "how does this work?")
+meta domain=science
+point who=me at=circ
++say who=me text="This shows how a leaf makes food from light."
+board
+icon id=sun kind=sun at=200,200 label="sun: the power"
++icon id=leaf kind=leaf right=sun label="leaf: the kitchen"
+mark id=c1 box="186,106,334,144" style=circle label="chlorophyll"
+arrow from=sun to=c1 label="light"
++say who=me text="Chlorophyll in the leaf catches the light."
+send item=food text="sugar = food" from=leaf to=me
+say who=me text="Light in, food out."`;
+
+const SCREEN_PROMPT = `${SYSTEM_PROMPT}\n\n${SCREEN_RULES}`;
+const SCREEN_PROMPT_VERSION = `s1-${crypto.createHash('sha1').update(SCREEN_PROMPT).digest('hex').slice(0, 8)}`;
+
+function buildScreenMessage(ctx) {
+  const shot = ctx.screenshot || {};
+  const head = [...audienceLines(ctx), 'TYPE: screen', ...(Array.isArray(ctx.growth) ? ctx.growth : []), ...threadLines(ctx)];
+  if (ctx.selection) head.push(`THE USER SELECTED: "${String(ctx.selection).replace(/\s+/g, ' ').slice(0, 600)}"`);
+  head.push(`THE USER ASKS: ${ctx.question || 'explain the circled part'}`);
+  head.push(ctx.pace === 'short' && ctx.depth !== 'deep' ? 'DEPTH: short' : `DEPTH: ${ctx.depth === 'deep' ? 'deep' : 'simple'}`);
+  if (ctx.drawings) head.push('THE USER WANTS DRAWINGS: yes (use picture + show)');
+  head.push(`ANSWER: ${ctx.answer || 'auto'}`);
+  head.push('THE USER CIRCLED a part of the screen (mark circ); the attached image shows only that part');
+  head.push(`SCREENSHOT: attached (${Math.round(shot.w) || '?'}x${Math.round(shot.h) || '?'} px), the circled part only`);
+  let ask = ctx.answer === 'board' ? 'Write the script about the circled part: start with point who=me at=circ and one say, then board, then explain it on the board.'
+    : ctx.answer === 'quick' ? 'Write the script about the circled part: start with point who=me at=circ and answer it right there, without the board.'
+    : 'Write the script about the circled part: start with point who=me at=circ and answer it right there; open the board only if a drawing really helps.';
+  ask += ' Do what THE USER ASKS, at its length; start with the big picture in one line.';
+  if (ctx.drawings) ask += ' The user wants real drawings: write a picture line early and explain it part by part with show.';
+  return `${head.join('\n')}\n\n${ask}`;
+}
+
+// THREAD SO FAR (brain/threads.js) and, for a follow-up to a circle, the earlier image.
+function threadLines(ctx) {
+  const out = Array.isArray(ctx.thread) ? [...ctx.thread] : [];
+  if (ctx.contextImage) out.push(`EARLIER CIRCLED PART: attached (${Math.round(ctx.contextImage.w)}x${Math.round(ctx.contextImage.h)} px, from the last circle; not on the screen now)`);
+  return out;
+}
 
 // ctx.audience = lines from memory.select(); old callers without memory get a neutral default.
 function audienceLines(ctx) {
@@ -204,14 +316,20 @@ function audienceLines(ctx) {
 
 // The per-request message: what the user is looking at, already trimmed.
 function buildUserMessage(ctx) {
-  const head = [`TYPE: ${ctx.kind}`, ...audienceLines(ctx), ...(Array.isArray(ctx.growth) ? ctx.growth : [])];
+  const head = [`TYPE: ${ctx.kind}`, ...audienceLines(ctx), ...(Array.isArray(ctx.growth) ? ctx.growth : []), ...threadLines(ctx)];
   if (ctx.title) head.push(`TITLE: ${ctx.title}`);
   if (ctx.focus) head.push(`THE USER IS STUCK ON: ${ctx.focus}`);
   if (ctx.question) head.push(`THE USER ASKS: ${ctx.question}`);
   head.push(ctx.pace === 'short' && ctx.depth !== 'deep' ? 'DEPTH: short' : `DEPTH: ${ctx.depth === 'deep' ? 'deep' : 'simple'}`);
+  if (ctx.drawings) head.push('THE USER WANTS DRAWINGS: yes (use picture + show)');
+  head.push(`ANSWER: ${ctx.answer || 'board'}`);
   const body = ctx.text ? `\n\nCONTENT:\n${ctx.text}` : '';
   // The last line is what Haiku follows best: the short-lesson limit and the one new move go here.
-  const ask = ctx.pace === 'short' && ctx.depth !== 'deep' ? 'Write the script. Keep it SHORT: at most 24 lines, 2 or 3 scenes.' : 'Write the script.';
+  let ask = ctx.pace === 'short' && ctx.depth !== 'deep' ? 'Write the script. Keep it SHORT: at most 24 lines, 2 or 3 scenes.' : 'Write the script.';
+  if (ctx.answer === 'quick') ask += ' Give a QUICK ANSWER next to me (no board).';
+  else if (ctx.answer === 'board' || !ctx.answer) ask += ' Make it a WHITEBOARD LESSON: board right after meta.';
+  else ask += ' First decide: a QUICK ANSWER next to me, or a WHITEBOARD LESSON (board right after meta) only if a drawing really helps.';
+  if (ctx.drawings) ask += ' The user wants real drawings: write a picture line early and explain it part by part with show.';
   return `${head.join('\n')}${body}\n\n${ask}`;
 }
 
@@ -340,7 +458,8 @@ function buildChatUserMessage(ctx) {
 
 module.exports = {
   MOVE_PROMPT, MOVE_PROMPT_VERSION, buildMoveMessage,
-  SYSTEM_PROMPT, PROMPT_VERSION, buildUserMessage,
+  SYSTEM_PROMPT, PROMPT_VERSION, buildUserMessage, DRAW_WORDS, BOARD_WORDS, QUICK_WORDS,
+  SCREEN_PROMPT, SCREEN_PROMPT_VERSION, buildScreenMessage,
   READER_PROMPT, READER_PROMPT_VERSION, buildReaderUserMessage,
   CHAT_PROMPT, CHAT_PROMPT_VERSION, buildChatUserMessage,
 };

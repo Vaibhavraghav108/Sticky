@@ -10,7 +10,7 @@
 
 import { Stage } from './engine/stage.js';
 import { Stickman } from './engine/stickman.js';
-import { Runner } from './engine/runner.js';
+import { ScreenRunner, ScreenMark, PICTURE_CSS, CODE_CSS, mergeCodeBlocks } from './screen.js';
 import { parseLine, StepQueue } from './engine/lineformat.js';
 import { DEMOS, TEXT_DEMOS } from './demos.js';
 import { setPictures } from './engine/iconlib.js';
@@ -21,6 +21,7 @@ import { Idle } from './idle.js';
 import { loadMoves, findMove, playMove } from './engine/moves.js';
 import { throwMe, releaseVelocity, isFlying, THROW_SPEED } from './throw.js';
 import { createFriends } from './friends.js';
+import { startOverlapCheck } from './overlapcheck.js';
 
 const overlay = window.overlay || {
   setHitRects() {}, setInteractive() {}, showMenu() {}, onCommand() {}, explain() {}, cancel() {}, onBrain() {},
@@ -39,7 +40,28 @@ const me = stage.addActor(new Stickman({ id: 'me', x: hx, y: hy, main: true }));
 // Test hook (tools/test-mac-selection.js): lets the e2e test find the stickman on screen.
 if (params.get('debug') === '1') window.__sticky = { me, stage, closeAsk: () => closeAsk(), state: () => ({ askOpen, askPending, askSource, askSelection, askTimes, chip: askChipText.textContent || '' }) };
 me.facing = me.facingVis = -1;
-const runner = new Runner(stage);
+// Pictures Claude draws itself live in a DOM layer over the canvas (renderer/screen.js).
+const picStyle = document.createElement('style');
+picStyle.textContent = PICTURE_CSS + CODE_CSS;
+document.head.appendChild(picStyle);
+const picLayer = document.createElement('div');
+picLayer.id = 'pics';
+document.body.appendChild(picLayer);
+// The board runner plus screen mode (marks on the real screen) and Claude's own pictures.
+const runner = new ScreenRunner(stage, { picLayer });
+stage.onReplay = () => runner.prepareReplay();
+runner.onCopy = (text) => overlay.copyText?.(text); // a code card's Copy button
+// Test runs measure things covering each other (renderer/overlapcheck.js, tools/test-scenarios.js).
+if (SHOT_MODE) startOverlapCheck({ stage, runner });
+// Test runs: say who stopped a playing lesson (a stray real mouse/key, or the code), since a
+// report with an unexplained STOPPED can't tell a bug from a person at the computer.
+if (SHOT_MODE) {
+  const stop = runner.stop.bind(runner);
+  runner.stop = (...a) => {
+    if (runner.playing) console.log(`[stop-by] ${(new Error().stack || '').split('\n').slice(2, 7).map((l) => l.trim().replace(/^at /, '').replace(/\(?\S*\/renderer\//, '(')).join(' < ')}`);
+    return stop(...a);
+  };
+}
 // Screen size changed: back to the corner.
 window.addEventListener('resize', () => {
   if (runner.playing || dragging) return;
@@ -103,7 +125,7 @@ stage.capFps = () => (runner.playing || dragging || press || isFlying() || askOp
 
 const lessonControls = createLessonControls({ runner, stage, overlay, stop: stopEverything });
 // "My lessons": watch a past lesson again, free (renderer/lessons.js).
-const lessonsPanel = createLessons({ overlay, stage, me, isBusy: () => runner.playing || askOpen, play: (text) => { overlay.cancel(); closeAsk(); activeId = null; return window.playText(text); } });
+const lessonsPanel = createLessons({ overlay, stage, me, isBusy: () => runner.playing || askOpen, play: (text) => { overlay.cancel(); closeAsk(); activeId = null; runner.nextAnswer = 'auto'; return window.playText(text); } });
 
 // Eyes follow the mouse anywhere on screen (the main process sends the cursor).
 // Not while dragging (it's hanging from the cursor) or mid-lesson thinking.
@@ -133,15 +155,23 @@ let queue = null;
 let activeId = null;
 overlay.onBrain((ev) => {
   if (ev.type === 'memory') { showMemoryChip(ev.change); return; }
+  // Screen mode: where the screenshot Claude sees sits on the overlay (sent just before 'start').
+  if (ev.type === 'screenmap') { runner.nextScreenMap = ev.map; return; }
+  // Circle it failed before a lesson started: say so and drop the glowing circle.
+  if (ev.type === 'screen-error') { const c = stage.props.get('circ'); if (c && !runner.playing) runner.fadeRemove(c, 250); runner.remark(ev.message || "I couldn't read that part of the screen."); return; }
   if (ev.type === 'memoryUndone') { markChipUndone(ev.id); return; }
+  if (ev.type === 'thread') { threadInfo = ev.thread || null; return; }
   if (ev.type === 'start') {
     closeAsk();
     activeId = ev.id;
     queue?.end();
     queue = new StepQueue();
+    runner.nextLive = true; // picture parts may stream in for this lesson
+    runner.nextAnswer = ev.answer || 'board'; // quick answer next to the stickman, or the whiteboard
     lessonControls.playStream(queue, { feedback: true });
     return;
   }
+  if (ev.type === 'pic') { if (ev.id === activeId) runner.onPicture(ev); return; }
   if (ev.id !== activeId || !queue) return;
   if (ev.type === 'recipes') { runner.addRecipes(ev.text); return; } // learned / just-defined moves
   if (ev.type === 'line') {
@@ -177,7 +207,9 @@ runner.onPlaying = (on) => {
   if (on) lastUser = performance.now();
   if (on) friends.hide(); else setTimeout(() => { if (!runner.playing) friends.show(); }, 1500);
   if (on) { idle.interrupt(); playingLesson = activeId != null ? { id: activeId, ended: false } : null; }
-  else if (playingLesson && runner.lastOutcome) {
+  if (!on && SHOT_MODE) console.log(`[lesson-end] ${JSON.stringify(runner.lastOutcome || {})}`);
+  else if (on && SHOT_MODE) console.log('[lesson-start] {}');
+  if (!on && playingLesson && runner.lastOutcome) {
     overlay.lessonOutcome?.({ id: playingLesson.id, ended: playingLesson.ended, ...runner.lastOutcome });
     playingLesson = null;
   }
@@ -207,6 +239,10 @@ canvas.addEventListener('pointerdown', (e) => {
   if (e.button !== 0 || isFlying()) return;
   const pal = friends.list().find((a) => stage.hitActor(a, e.clientX, e.clientY));
   if (pal && !stage.hitActor(me, e.clientX, e.clientY)) { friends.tap(pal); return; }
+  // Circle it: the screen is dimmed (on Linux the overlay takes all clicks then). A click on the
+  // dimmed screen lifts the dim and the lesson goes on (owner, 2026-12-01: it used to stop the
+  // lesson); after that, clicks reach the apps underneath. Esc or a tap on the stickman stops.
+  if (stage.dim > 0.005 && runner.playing && !stage.hitActor(me, e.clientX, e.clientY)) { runner.liftDim(); return; }
   if (!stage.hitActor(me, e.clientX, e.clientY)) return;
   press = { x: e.clientX, y: e.clientY };
   userBack();
@@ -290,7 +326,8 @@ canvas.addEventListener('pointermove', (e) => { if (press && !(e.buttons & 1)) e
 canvas.addEventListener('pointerup', async () => {
   if (!press) return;
   if (endPress()) return;
-  if (runner.playing) await stopEverything();
+  if (runner.playing && askOpen) closeAsk(); // tapped again: back to the lesson
+  else if (runner.playing) pauseAndAsk();
   else if (settingsPanel.isOpen()) settingsPanel.close();
   else if (askOpen || askPending) closeAsk();
   else openAsk();
@@ -305,6 +342,8 @@ const askHint = document.getElementById('ask-hint');
 let askOpen = false;
 let askSelection = '';
 let askFile = null;
+let askArea = null;     // ✎ the part the user circled (overlay px); its screenshot is in main
+let circling = null;    // drawing the loop right now
 let attaching = false;
 const askPreview = document.getElementById('ask-preview');
 const askSubmit = document.getElementById('ask-submit');
@@ -355,22 +394,22 @@ function resetAskIdle() {
   clearTimeout(askIdleTimer);
   askIdleTimer = setTimeout(() => {
     // Only when nothing is typed: never throw away a half-written question.
-    if (askOpen && !attaching && !askFile && !askInput.value.trim()) closeAsk();
+    if (askOpen && !attaching && !askFile && !askArea && !askInput.value.trim()) closeAsk();
   }, ASK_IDLE_MS);
 }
 
 function updateAskHint() {
   const q = askInput.value.trim();
-  askSubmit.disabled = !q && !askSelection && !askFile;
-  askSubmit.textContent = !q && (askSelection || askFile) ? 'Explain →' : 'Ask →';
-  askHint.textContent = !q && askFile ? 'Enter to explain the file · Esc to close' : !q && askSelection ? `Enter to explain the ${askSource} text · Esc to close` : 'Enter to ask · Esc to close';
+  askSubmit.disabled = !q && !askSelection && !askFile && !askArea;
+  askSubmit.textContent = !q && (askSelection || askFile || askArea) ? 'Explain →' : 'Ask →';
+  askHint.textContent = !q && askArea ? 'Enter to explain the circled part · Esc to close' : !q && askFile ? 'Enter to explain the file · Esc to close' : !q && askSelection ? `Enter to explain the ${askSource} text · Esc to close` : 'Enter to ask · Esc to close';
 }
 
 function showAskChip() {
   const reading = askEl.classList.contains('reading');
   askChipText.textContent = reading ? 'reading the text you selected…'
-    : askFile ? askFile.name : askSelection ? `with ${askSource} text: "${askSelection.replace(/\s+/g, ' ').slice(0, 60)}"` : '';
-  askChip.classList.toggle('show', reading || !!askSelection || !!askFile);
+    : askArea ? '✎ the part you circled' : askFile ? askFile.name : askSelection ? `with ${askSource} text: "${askSelection.replace(/\s+/g, ' ').slice(0, 60)}"` : '';
+  askChip.classList.toggle('show', reading || !!askSelection || !!askFile || !!askArea);
   askPreview.textContent = askFile ? askFile.name : askSelection;
   if (!askSelection || askFile) { askPreview.hidden = true; askChipText.setAttribute('aria-expanded', 'false'); }
   document.getElementById('ask-chip-x').title = askFile ? 'Remove attached file' : `Don't use the ${askSource} text`;
@@ -379,18 +418,22 @@ function showAskChip() {
   placeAsk();
 }
 
-async function openAsk() {
+async function openAsk(opts = {}) {
   userBack();
-  if (runner.playing) await stopEverything();
+  // A tap during a lesson pauses it (pausedForAsk) to ask a follow-up; anything else stops it.
+  if (runner.playing && !pausedForAsk) await stopEverything();
+  refreshThread();
   if (askOpen || askPending) return;
   lessonControls.hide();
   if (settingsPanel.isOpen()) settingsPanel.close();
   // Start Claude now: its ~1 s start-up overlaps the typing (costs nothing if unused).
-  if (!SHOT_MODE || params.get('ask')) overlay.prewarm?.();
+  if (!SHOT_MODE || params.get('ask')) overlay.prewarm?.(opts.area ? 'screen' : '');
   const token = ++askToken;
   const t0 = performance.now();
   askSelection = '';
   askSource = 'selected';
+  askArea = opts.area || null;
+  if (opts.question) askInput.value = opts.question;
   askPreview.hidden = true;
   askChipText.setAttribute('aria-expanded', 'false');
   askAllow.classList.remove('show');
@@ -400,7 +443,7 @@ async function openAsk() {
   me.squish(0.5);
   // (Test mode never attaches the real selection, except SHOT_ASK=__open__ which only opens the box.)
   let read = null;
-  if (!(SHOT_MODE && params.get('ask') !== '__open__')) {
+  if (!(SHOT_MODE && params.get('ask') !== '__open__') && !askArea) {
     askReading = true;
     askPending = true;
     read = Promise.resolve(overlay.peekSelection?.()).catch((err) => {
@@ -493,6 +536,11 @@ function closeAsk() {
   askOpen = false;
   askReading = false;
   askToken++;
+  threadsList.hidden = true;
+  // Closed without asking: the paused lesson goes on.
+  if (pausedForAsk) { pausedForAsk = false; if (runner.playing) stage.clock.paused = false; }
+  if (askArea) { const c = stage.props.get('circ'); if (c && !runner.playing) runner.fadeRemove(c, 250); overlay.dropScreen?.(); }
+  askArea = null;
   clearTimeout(askIdleTimer);
   cancelAnimationFrame(askFollow);
   askInput.blur();
@@ -523,6 +571,8 @@ function closeAsk() {
 
 function submitAsk() {
   const question = askInput.value.trim();
+  if (question || askSelection || askFile || askArea) pausedForAsk = false; // the follow-up replaces the paused lesson
+  if (askArea) return submitCircled(question);
   if (!question && !askSelection && !askFile) {
     askEl.classList.remove('shake');
     void askEl.offsetWidth;
@@ -549,6 +599,8 @@ askInput.addEventListener('input', () => {
   placeAsk();
 });
 document.getElementById('ask-chip-x').addEventListener('click', () => {
+  if (askArea) { const c = stage.props.get('circ'); if (c) runner.fadeRemove(c, 250); }
+  askArea = null;
   askSelection = '';
   askFile = null;
   askPreview.hidden = true;
@@ -560,7 +612,7 @@ document.getElementById('ask-chip-x').addEventListener('click', () => {
 });
 // Not while the selection is being read: on macOS the Cmd+C fallback briefly activates the
 // other app (so we blur), and closing here would throw the text away.
-window.addEventListener('blur', () => { if (askOpen && !askReading && !attaching && !askFile && !askInput.value.trim()) closeAsk(); });
+window.addEventListener('blur', () => { if (askOpen && !askReading && !attaching && !askFile && !askArea && !askInput.value.trim()) closeAsk(); });
 // Clicking back into the box after using another app: the click reaches our window, but
 // on macOS (no Dock icon, accessory app) that doesn't make it key again, so the textarea
 // looks focused and typing goes nowhere (found by tools/test-ui-scenarios.js, scenario D).
@@ -578,12 +630,180 @@ window.addEventListener('focus', () => { if (askOpen && !askReading) setTimeout(
 // The box is HTML on top of the canvas, so it must be part of the click region too.
 askEl.addEventListener('pointermove', () => { if (askOpen) resetAskIdle(); });
 stage.extraScreenRects = () => {
-  const out = [...lessonControls.rects(), ...settingsPanel.rects(), ...lessonsPanel.rects(), ...memChipRects()]; // settings panel + memory chips are clickable too
+  if (circling) return [{ x: 0, y: 0, width: innerWidth, height: innerHeight }];
+  const out = [...lessonControls.rects(), ...settingsPanel.rects(), ...lessonsPanel.rects(), ...memChipRects(), ...runner.pinnedRects()]; // settings panel + memory chips are clickable too
   if (askClosing) return [...out, askClosing.rect];
   if (!askOpen) return out;
   const r = askEl.getBoundingClientRect();
   return [...out, { x: r.left - 8, y: r.top - 8, width: r.width + 16, height: r.height + 24 }];
 };
+
+// --- Circle it: circle a part of the screen and ask about it ----------------------------
+// The overlay hides itself for the screenshot (so Claude sees the screen, not us), main takes
+// it (brain/screenshot.js, ~0.5 s on GNOME) and keeps it; only a JPEG of it goes to Claude.
+async function grabScreen(fixture = null) {
+  const root = document.documentElement;
+  root.style.opacity = '0';
+  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  await sleep(90);
+  let r;
+  try { r = await overlay.captureScreen?.(fixture); } catch (err) { r = { ok: false, error: err?.message }; }
+  root.style.opacity = '';
+  return r || { ok: false, error: 'no screenshot support' };
+}
+
+// Only the circled part goes to Claude (owner: "only the circle", never the whole screen).
+function submitCircled(question) {
+  const area = askArea;
+  askArea = null; // keep the circle mark: the lesson points at it
+  overlay.selectionUsed?.();
+  askInput.value = '';
+  closeAsk();
+  overlay.explain({ question, screen: { area } });
+}
+document.getElementById('ask-circle').addEventListener('click', () => startCircle());
+
+// Threads (brain/threads.js): the ask box shows which conversation the question joins. Follow-ups
+// ("help me write the code") are answered with everything said in it so far; + New starts over,
+// ▾ picks an earlier one. A conversation ends by itself after 30 minutes without a question.
+let threadInfo = null;
+let pausedForAsk = false;
+const threadRow = document.getElementById('ask-thread');
+const threadsList = document.getElementById('ask-threads');
+function showThread() {
+  const t = threadInfo;
+  threadRow.hidden = !t && !threadRow.dataset.fresh;
+  threadRow.querySelector('.t-name').textContent = t ? `🧵 ${t.title} · ${t.n} ${t.n === 1 ? 'question' : 'questions'}` : '✨ New conversation';
+  askInput.placeholder = t ? 'Ask a follow-up, or something new…' : 'e.g. how does a vaccine work?';
+  if (askOpen) placeAsk();
+}
+async function refreshThread() {
+  try { threadInfo = await overlay.threadInfo?.() || null; } catch { threadInfo = null; }
+  delete threadRow.dataset.fresh;
+  threadsList.hidden = true;
+  showThread();
+}
+const ago = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'now' : m < 60 ? `${m} min` : m < 1440 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} d`; };
+threadRow.addEventListener('click', async (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  resetAskIdle();
+  if (b.dataset.t === 'new') {
+    await overlay.threadNew?.();
+    threadInfo = null;
+    threadRow.dataset.fresh = '1';
+    threadsList.hidden = true;
+    showThread();
+    askInput.focus();
+  } else if (b.dataset.t === 'list') {
+    if (!threadsList.hidden) { threadsList.hidden = true; placeAsk(); return; }
+    const list = await overlay.threadList?.() || [];
+    threadsList.replaceChildren(...(list.length ? list : [{ none: true }]).map((t) => {
+      const el = document.createElement('button');
+      if (t.none) { el.textContent = 'No earlier conversations yet'; el.disabled = true; return el; }
+      el.dataset.id = t.id;
+      el.className = t.current ? 'on' : '';
+      el.innerHTML = '<span></span><small></small>';
+      el.firstChild.textContent = t.title;
+      el.lastChild.textContent = `${t.n} · ${ago(t.updated)}`;
+      return el;
+    }));
+    threadsList.hidden = false;
+    placeAsk();
+  }
+});
+threadsList.addEventListener('click', async (e) => {
+  const b = e.target.closest('button[data-id]');
+  if (!b) return;
+  threadInfo = await overlay.threadSelect?.(b.dataset.id) || threadInfo;
+  threadsList.hidden = true;
+  showThread();
+  askInput.focus();
+});
+// A tap during a lesson: it pauses and the ask box opens for a follow-up (Esc or a tap goes back).
+function pauseAndAsk() {
+  pausedForAsk = true;
+  stage.clock.paused = true;
+  openAsk();
+}
+
+// Answer: Auto · Quick · Whiteboard (settings.answer; the brain reads it from main's settings).
+const askMode = document.getElementById('ask-mode');
+let answerMode = params.get('answer') || 'auto';
+function showAnswerMode() {
+  for (const b of askMode.querySelectorAll('button')) b.setAttribute('aria-checked', String(b.dataset.mode === answerMode));
+}
+showAnswerMode();
+overlay.getSettings?.().then((st) => { if (st?.settings?.answer) { answerMode = st.settings.answer; showAnswerMode(); } }).catch(() => {});
+overlay.onSettings?.((st) => { if (st?.answer && st.answer !== answerMode) { answerMode = st.answer; showAnswerMode(); } });
+askMode.addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-mode]');
+  if (!b) return;
+  answerMode = b.dataset.mode;
+  showAnswerMode();
+  overlay.setSetting?.('answer', answerMode);
+  resetAskIdle();
+  askInput.focus();
+});
+
+// ✎ Circle it: the screen is taken first (frozen as it is now), then the user draws a loop
+// on a see-through layer over everything; that part of the screenshot goes with the question.
+let grabbing = false;
+async function startCircle() {
+  if (circling || grabbing) return;
+  grabbing = true;
+  try { await circleNow(); } finally { grabbing = false; }
+}
+async function circleNow() {
+  const question = askOpen ? askInput.value : '';
+  if (runner.playing) await stopEverything();
+  if (askOpen) { closeAsk(); await sleep(420); }
+  const old = stage.props.get('circ');
+  if (old) stage.props.delete('circ');
+  const r = await grabScreen();
+  if (!r.ok) { runner.remark(`I couldn't see your screen (${String(r.error || '').slice(0, 60)}).`); return; }
+  // Linux: the click region updates every other frame; the layer must catch the first press.
+  stage._lastHitKey = null;
+  const layer = document.createElement('div');
+  layer.id = 'circle-layer';
+  layer.innerHTML = '<div class="circle-hint">Draw a circle around what you want explained · Esc to cancel</div><svg><path/></svg>';
+  document.body.appendChild(layer);
+  const path = layer.querySelector('path');
+  circling = { pts: [], layer, question };
+  overlay.focusWindow?.();
+  overlay.setInteractive(true);
+  lastInteractive = true;
+  const done = (ok) => {
+    const c = circling;
+    if (!c) return;
+    circling = null;
+    layer.remove();
+    window.removeEventListener('keydown', onKey, true);
+    overlay.setInteractive(false);
+    lastInteractive = false;
+    if (!ok) { overlay.dropScreen?.(); return; }
+    const xs = c.pts.map((p) => p[0]), ys = c.pts.map((p) => p[1]);
+    const x0 = Math.max(0, Math.min(...xs) - 6), y0 = Math.max(0, Math.min(...ys) - 6);
+    const rect = { x: x0, y: y0, w: Math.min(innerWidth, Math.max(...xs) + 6) - x0, h: Math.min(innerHeight, Math.max(...ys) + 6) - y0 };
+    if (c.pts.length < 5 || rect.w < 24 || rect.h < 24) { overlay.dropScreen?.(); runner.remark('Draw a bigger circle around it, then ask!'); return; }
+    const m = stage.addProp(new ScreenMark({ id: 'circ', stage, rect, style: 'loop', loop: c.pts }));
+    m.glow(3000);
+    openAsk({ area: rect, question: c.question });
+  };
+  const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(false); } };
+  window.addEventListener('keydown', onKey, true);
+  let down = false;
+  layer.addEventListener('pointerdown', (e) => { if (e.button !== 0) return; down = true; circling.pts = [[e.clientX, e.clientY]]; try { layer.setPointerCapture(e.pointerId); } catch {} });
+  layer.addEventListener('pointermove', (e) => {
+    if (!down || !circling) return;
+    const last = circling.pts[circling.pts.length - 1];
+    if (Math.hypot(e.clientX - last[0], e.clientY - last[1]) < 4) return;
+    circling.pts.push([e.clientX, e.clientY]);
+    path.setAttribute('d', 'M' + circling.pts.map((p) => p.join(',')).join(' L'));
+  });
+  layer.addEventListener('pointerup', () => { if (down) { down = false; done(true); } });
+  layer.addEventListener('contextmenu', (e) => { e.preventDefault(); done(false); });
+}
 
 // --- Memory chips: "🧠 Memory updated: … · Undo" next to the stickman -------------------
 // Several stack (newest on top, max 3). Hidden after a few seconds (paused while hovered).
@@ -708,8 +928,11 @@ canvas.addEventListener('drop', (e) => {
 });
 
 function isInteractive(x, y) {
+  if (circling) return true;
+  if (stage.dim > 0.005 && runner.playing) return true; // dimmed: a click lifts the dim
   if (press) return true; // mid-press/drag: keep getting mouse events, or the release is lost
   if (lessonControls.contains(x, y)) return true;
+  if (runner.pinnedContains(x, y)) return true; // code cards: Copy, ×
   if (lessonsPanel.contains(x, y)) return true;
   if (settingsPanel.contains(x, y)) return true;
   if (askOpen) {
@@ -729,8 +952,9 @@ overlay.onCommand(async (cmd) => {
   else if (cmd.startsWith('demo:')) { overlay.cancel(); closeAsk(); activeId = null; playDemo(cmd.slice(5)); }
   else if (cmd === 'replay') lessonControls.replay();
   else if (cmd === 'lessons') lessonsPanel.toggle();
+  else if (cmd === 'circle') startCircle();
   else if (cmd.startsWith('game:')) { if (!runner.playing) { closeAsk(); idle.interrupt(); friends.play(cmd.slice(5)); } }
-  else if (cmd === 'stop') stopEverything();
+  else if (cmd === 'stop') { if (askOpen && pausedForAsk) closeAsk(); else stopEverything(); } // Esc in the follow-up box: back to the lesson
   else if (cmd === 'wave') { // say hello (the About me window opened); never over a lesson
     if (runner.playing || dragging || askOpen) return;
     me.setPose('wave');
@@ -746,6 +970,84 @@ overlay.onCommand(async (cmd) => {
   else if (cmd.startsWith('idle:')) idle.setMode(cmd.slice(5));
   else if (cmd.startsWith('size:')) setSize(Number(cmd.slice(5)));
 });
+
+// Dev: SHOT_SCREEN="question" SHOT_CIRCLE="x,y,w,h" (overlay px) npm run shot → as if the user
+// had circled that part of the real screen and asked (real tokens).
+if (SHOT_MODE && params.has('screenask') && params.get('circle')) setTimeout(async () => {
+  const q = params.get('screenask') || '';
+  const c = params.get('circle')?.split(',').map(Number);
+  const r = await grabScreen();
+  console.log('screen capture', JSON.stringify(r));
+  if (!r.ok) return;
+  let area;
+  if (c?.length === 4 && c.every(Number.isFinite)) {
+    area = { x: c[0], y: c[1], w: c[2], h: c[3] };
+    const n = 24, loop = Array.from({ length: n + 1 }, (_, i) => [area.x + area.w / 2 + Math.cos(i / n * 6.283) * area.w / 2, area.y + area.h / 2 + Math.sin(i / n * 6.283) * area.h / 2]);
+    stage.addProp(new ScreenMark({ id: 'circ', stage, rect: area, style: 'loop', loop })).glow(3000);
+  }
+  overlay.explain({ question: q, screen: { area } });
+}, 1500);
+
+// Test runs (tools/test-scenarios.js): SHOT_SEQ = a JSON list of steps played like a user would,
+// one after another. Circles are fractions of the screen; `screen` names a fixture picture.
+//   { "ask": "q", "circle": [fx, fy, fw, fh], "screen": "coding-problem" }   circle (optional), type, Enter
+//   { "wait": "end" } | { "wait": ms }      until the lesson has played to the end / a pause
+//   { "click": [fx, fy] }                   a click on the screen (not on the stickman)
+//   { "tap": true }                         a tap on the stickman
+//   { "key": "Escape" }
+async function typeAndSubmit(q) {
+  if (!askOpen) await openAsk();
+  for (let i = 1; i <= q.length; i++) {
+    askInput.value = q.slice(0, i);
+    askInput.dispatchEvent(new Event('input'));
+    await sleep(12);
+  }
+  await sleep(300);
+  submitAsk();
+}
+async function waitLessonEnd() {
+  const t0 = performance.now();
+  while (!runner.playing && performance.now() - t0 < 60000) await sleep(200);
+  while (runner.playing && performance.now() - t0 < 400000) await sleep(300);
+  await sleep(1200);
+}
+function fakePointer(type, x, y) {
+  canvas.dispatchEvent(new PointerEvent(type, { clientX: x, clientY: y, button: 0, buttons: type === 'pointerup' ? 0 : 1, pointerId: 1, bubbles: true }));
+}
+async function runSeq(steps) {
+  for (const [i, st] of steps.entries()) {
+    console.log(`[seq] ${JSON.stringify({ i, ...st })}`);
+    if (st.ask != null) {
+      if (st.circle) {
+        if (runner.playing) await stopEverything();
+        const [fx, fy, fw, fh] = st.circle;
+        const area = { x: fx * innerWidth, y: fy * innerHeight, w: fw * innerWidth, h: fh * innerHeight };
+        const r = await grabScreen(st.screen || null);
+        if (!r.ok) { console.log('[seq] screen failed', JSON.stringify(r)); continue; }
+        const n = 28, loop = Array.from({ length: n + 1 }, (_, k) => [area.x + area.w / 2 + Math.cos(k / n * 6.283) * area.w / 2, area.y + area.h / 2 + Math.sin(k / n * 6.283) * area.h / 2]);
+        stage.addProp(new ScreenMark({ id: 'circ', stage, rect: area, style: 'loop', loop })).glow(3000);
+        await openAsk({ area });
+      }
+      await typeAndSubmit(st.ask);
+    } else if (st.wait === 'end') await waitLessonEnd();
+    else if (typeof st.wait === 'number') await sleep(st.wait);
+    else if (st.click) {
+      const x = st.click[0] * innerWidth, y = st.click[1] * innerHeight;
+      fakePointer('pointerdown', x, y); await sleep(60); fakePointer('pointerup', x, y);
+    } else if (st.tap) {
+      const [hx, hy] = me.headPoint();
+      const x = hx * stage.s + stage.ox, y = hy * stage.s + stage.oy + 20;
+      fakePointer('pointerdown', x, y); await sleep(60); fakePointer('pointerup', x, y);
+    } else if (st.key) window.dispatchEvent(new KeyboardEvent('keydown', { key: st.key }));
+    await sleep(300);
+  }
+  console.log('[seq] done');
+}
+if (SHOT_MODE && params.get('seq')) setTimeout(() => {
+  let steps = [];
+  try { steps = JSON.parse(params.get('seq')); } catch (err) { console.log('[seq] bad JSON', err.message); }
+  runSeq(steps);
+}, 1500);
 
 // Dev: SHOT_SETTINGS=1 npm run shot → opens the settings panel (for frame captures).
 if (SHOT_MODE && params.get('settings')) setTimeout(async () => { await settingsPanel.open(); if (params.get('settings') === 'fun') document.querySelector('#settings details.fun')?.setAttribute('open', ''); }, 700); // SHOT_SETTINGS=1|fun
@@ -833,7 +1135,19 @@ if (SHOT_MODE && params.get('moves')) setTimeout(async () => {
 }, 800);
 window.playMove = async (name) => { await loadMoves(); const m = findMove(name); if (m) await playMove(me, m); return m?.n; }; // DevTools
 
-if (SHOT_MODE && params.get('script')) setTimeout(() => window.playText(params.get('script')), 600);
+if (SHOT_MODE && params.get('script')) setTimeout(() => {
+  // SHOT_CIRCLE="x,y,w,h" with SHOT_SCRIPT: replay a circle lesson as if that part had been
+  // circled (screenshot px = overlay px, no Claude call).
+  const c = params.get('circle')?.split(',').map(Number);
+  if (c?.length === 4 && c.every(Number.isFinite)) {
+    const area = { x: c[0], y: c[1], w: c[2], h: c[3] };
+    const n = 24, loop = Array.from({ length: n + 1 }, (_, i) => [area.x + area.w / 2 + Math.cos(i / n * 6.283) * area.w / 2, area.y + area.h / 2 + Math.sin(i / n * 6.283) * area.h / 2]);
+    stage.addProp(new ScreenMark({ id: 'circ', stage, rect: area, style: 'loop', loop }));
+    runner.nextScreenMap = { ...area, sentW: area.w, sentH: area.h };
+  }
+  runner.nextAnswer = params.get('answer') || 'auto'; // SHOT_ANSWER=board replays the old way
+  window.playText(params.get('script'));
+}, 600);
 
 // Dev: SHOT_DRAG=1 npm run shot → drags the stickman, drops it, plays the DNS demo
 // (it runs onto the board and back to the corner).
@@ -891,7 +1205,7 @@ if (SHOT_MODE && params.get('drag')) {
   }, 800);
 }
 
-if (SHOT_MODE && !params.has('explain') && !params.has('ask') && !params.has('script') && !params.has('drag') && !params.has('eyes') && !params.has('settings') && !params.has('lessons') && !params.has('idleshow') && !params.has('moves') && !params.has('games') && !params.has('windows')) {
+if (SHOT_MODE && !params.has('explain') && !params.has('ask') && !params.has('seq') && !params.has('screenask') && !params.has('script') && !params.has('drag') && !params.has('eyes') && !params.has('settings') && !params.has('lessons') && !params.has('idleshow') && !params.has('moves') && !params.has('games') && !params.has('windows')) {
   setTimeout(async () => {
     if (runner.playing) return;
     if (params.get('demo')) return playDemo(params.get('demo'));
@@ -904,7 +1218,7 @@ if (SHOT_MODE && !params.has('explain') && !params.has('ask') && !params.has('sc
 window.play = (script) => lessonControls.play(script);
 window.playText = (text) => {
   const q = new StepQueue();
-  for (const l of text.split('\n')) { const it = parseLine(l); if (it) q.push(it); }
+  for (const l of mergeCodeBlocks(text.split('\n'))) { const it = parseLine(l); if (it) q.push(it); }
   q.end();
   return lessonControls.playStream(q);
 };

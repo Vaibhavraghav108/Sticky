@@ -52,7 +52,20 @@ const words = (s) => (s.toLowerCase().match(/[\p{L}\p{N}_]{3,}/gu) || []).filter
  */
 function trimToBudget(text, focus, budgetTokens = BUDGET_TOKENS) {
   if (approxTokens(text) <= budgetTokens) return text;
-  const paras = text.split(/\n{2,}|\n(?=\S)/).map((p) => p.trim()).filter((p) => p.length > 1);
+  // A paragraph bigger than a fifth of the budget is cut into pieces at sentence ends, so one
+  // huge paragraph (a law page's whole commentary) can't be dropped as a whole.
+  const piece = Math.max(400, Math.floor(budgetTokens * 4 / 5));
+  const paras = text.split(/\n{2,}|\n(?=\S)/).map((p) => p.trim()).filter((p) => p.length > 1).flatMap((p) => {
+    if (p.length <= piece) return [p];
+    const out = [];
+    let cur = '';
+    for (const sent of p.match(/[^.!?]+[.!?]+["”’)]*\s*|[^.!?]+$/g) || [p]) {
+      if (cur && cur.length + sent.length > piece) { out.push(cur.trim()); cur = ''; }
+      cur += sent;
+    }
+    if (cur.trim()) out.push(cur.trim());
+    return out.flatMap((c) => (c.length > piece * 1.5 ? c.match(new RegExp(`[\\s\\S]{1,${piece}}`, 'g')) : [c]));
+  });
   const focusWords = new Set(words(focus || ''));
   const scored = paras.map((p, i) => {
     const w = words(p);
@@ -118,16 +131,22 @@ async function htmlToArticle(html) {
   const { Readability } = require('@mozilla/readability');
   const { document } = parseHTML(html);
   const title = document.querySelector('title')?.textContent?.trim() || '';
+  // Fallback: visible text of the body without navigation and forms.
+  const body = String(html).replace(/<(nav|header|footer|aside|form|script|style)[\s\S]*?<\/\1>/gi, ' ');
+  const m = body.match(/<body[^>]*>([\s\S]*)<\/body>/i);
+  const whole = () => htmlText(m ? m[1] : body);
   try {
     const article = new Readability(document, { charThreshold: 200 }).parse();
     if (article?.content && article.textContent?.trim().length > 200) {
-      return { title: article.title || title, text: htmlText(article.content) };
+      const text = htmlText(article.content);
+      // Readability keeps one container. On short pages with several parts (Indian Kanoon:
+      // the law's text, then an editorial comment) it can drop the main part. If the whole
+      // page is not much longer, take all of it (trimToBudget keeps the relevant parts).
+      const all = whole();
+      return { title: article.title || title, text: all.length < text.length * 2 && all.length < 12000 ? all : text };
     }
   } catch {}
-  // Fallback: visible text of the body without navigation and forms.
-  const body = String(html).replace(/<(nav|header|footer|aside|form)[\s\S]*?<\/\1>/gi, ' ');
-  const m = body.match(/<body[^>]*>([\s\S]*)<\/body>/i);
-  return { title, text: htmlText(m ? m[1] : body) };
+  return { title, text: whole() };
 }
 
 let pdfjsPromise = null;
@@ -208,6 +227,16 @@ async function buildContext(input) {
   let focus = clean(input.focus || '') || question;
   const raw = clean(input.text || '');
 
+  // A link typed into the ask box ("explain https://… like a kid"): read that page, like
+  // Claude Code reads a link it is given; the rest of what was typed is the instruction.
+  if (question && !input.file && !input.url && !raw) {
+    const m = question.match(/\bhttps?:\/\/[^\s<>"']+|\bwww\.[^\s<>"']+\.[a-z]{2,}[^\s<>"']*/i);
+    if (m) {
+      const link = m[0].replace(/[).,;!?]+$/, '');
+      const rest = clean(question.replace(m[0], ' ')).replace(/^[\s:,-]+|[\s:,-]+$/g, '');
+      return buildContext({ url: /^www\./i.test(link) ? `https://${link}` : link, question: rest || 'explain what this page is about' });
+    }
+  }
   // Just a typed question, nothing attached.
   if (question && !input.file && !input.url && !raw) {
     return { kind: 'question', title: '', focus: '', question, text: '' };

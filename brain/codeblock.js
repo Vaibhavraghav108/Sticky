@@ -1,0 +1,35 @@
+// Code in a script (owner, 2026-12-01: "help me write the code" must show real code). Claude
+// writes a block, since a script line can't hold several lines:
+//   code id=c1 lang=python title="Your solution"
+//   | class Solution:
+//   |     def to_roman(self, n: int) -> str:
+//   end
+// The collector turns it into ONE JSON line ({"do":"code",...}, which parseLine accepts) the
+// moment the block is complete. The renderer does the same for replays (mergeCodeBlocks).
+
+function codeJson(block) {
+  const kv = {};
+  block.head.replace(/^\+?\s*code\s*/i, '').replace(/(\w+)=("([^"]*)"|(\S+))/g, (_, k, __, q, b) => { kv[k.toLowerCase()] = q ?? b; return ''; });
+  const step = { do: 'code', id: String(kv.id || 'code1').replace(/[^\w-]/g, '').slice(0, 24) || 'code1', lang: String(kv.lang || kv.language || '').slice(0, 20), title: String(kv.title || '').slice(0, 60), code: block.lines.slice(0, 40).join('\n') };
+  return `${block.head.startsWith('+') ? '+' : ''}${JSON.stringify(step)}`;
+}
+
+function makeCodeCollector() {
+  let block = null;
+  const push = (line) => {
+    if (block) {
+      if (/^\s*\|/.test(line)) { block.lines.push(line.replace(/^\s*\| ?/, '').slice(0, 160)); return []; }
+      const out = [codeJson(block)];
+      block = null;
+      if (/^\s*end\s*$/i.test(line)) return out;
+      return [...out, ...push(line)];
+    }
+    // `code id=c1 line=3` (light up a line) is an ordinary line, not a block.
+    if (/^\+?\s*code\b/i.test(line.trim()) && !/\b(text|code|line|row)=/.test(line)) { block = { head: line.trim(), lines: [] }; return []; }
+    return [line];
+  };
+  const finish = () => { if (!block) return []; const out = [codeJson(block)]; block = null; return out; };
+  return { push, finish };
+}
+
+module.exports = { makeCodeCollector };

@@ -12,14 +12,18 @@ make a significant decision or finish a milestone, update the relevant section.
 
 ## 0. START HERE: where we left off (keep this section current)
 
-**Last updated: 2026-11-30 (session 10: ready-made moves, throw, My lessons, "just for fun").**
+**Last updated: 2026-12-01 (threads, code cards, click lifts the dim, scenario tests + tester agent, §3.8ac; quick answers, §3.8ab; Circle it, §3.8aa).**
 
 ### What the app is today
 A working Electron overlay. Tap the stickman → ask box (type a question, attach a file, and/or
 use freshly selected/copied text) → the Claude CLI streams a compact script → our engine acts it
 out on a whiteboard docked bottom-right, in numbered scenes pitched at the user's level in that
-field (per-user memory, §3.8r). Prompts: desktop **v21** (+ recipe hash), reader **r4**, chat
-**c4**, page **p1-…-v21**, move-learning **m2** (`brain/prompt.js`, `brain/pageprompt.js`).
+field (per-user memory, §3.8r). **Quick answers** (§3.8ab): every question starts with no board; Claude
+answers simple ones in bubbles + a note card next to the stickman and opens the whiteboard only for real
+lessons (ask box switch Auto · Quick · Whiteboard). Prompts: desktop **v27** (+ recipe hash), circle **s1-<hash>**,
+reader **r4**, chat **c4**, move-learning **m2** (`brain/prompt.js`). **Circle it** (§3.8aa):
+circle a part of the screen, ask, and the stickman explains it right there (screen dimmed, no
+board unless a drawing helps). The browser extension (page mode) was **removed** on 2026-12-01.
 
 What exists, by area (details in the § named):
 - **Lessons:** verbs for people, objects, data and crowds (§3.8a–j), auto-layout (§3.8c),
@@ -31,10 +35,10 @@ What exists, by area (details in the § named):
   Verified by `env -u ELECTRON_RUN_AS_NODE npx electron tools/test-desktop-design.js`
   (real renderer, fake IPC).
 - **Right-click / tray menu** (`buildMenuTemplate()` in main.js): Ask, Explain selected/copied
-  text, Open a file, Read a PDF together, Connect browser (page mode), Stop / Replay, My lessons,
+  text, Circle part of the screen (Ctrl+Alt+C), Open a file, Read a PDF together, Stop / Replay, My lessons,
   Play with my friend (when the friend setting is on), Try a demo (DNS, recursion, bird hunter, witness positions), Learning
   profile, Settings, Quit. All settings live in the **Settings panel** (§3.8n, §3.8s, §3.8w).
-- **Other surfaces:** page mode in the browser (§3.8o), PDF reader + reader chat (§3.8p, §3.8q),
+- **Other surfaces:** Circle it (§3.8aa), PDF reader + reader chat (§3.8p, §3.8q),
   user memory with onboarding and a Learning profile panel (§3.8r).
 - **Alive:** face and moods, squash & stretch, effects (§3.8g–h); idle life (§3.8s); 2,401
   ready-made moves from Mascotte Stickman, MIT (§3.8u); grab and throw (tumbles and bounces in one piece, jelly wobble, sits up before standing:
@@ -57,9 +61,9 @@ reader/chat/memory via PR #6, desktop-controls redesign, idle-and-growth, growth
 moves, and `throw-and-lessons`, merged 2026-11-30: throw + My lessons (§3.8v), all moves with props +
 32 duos, a visiting friend with eight games, size setting, window climbing (§3.8w); sounds, music,
 scenery, tricks, ragdoll, mouse play and "Show me something fun" were built and then removed at the
-owner's request). New work goes on a new branch; merge only when the owner says (dev rule 4). All old feature
-branches were deleted (local and GitHub) on 2026-11-30 after checking each was merged: only `main` is left. `RESUME.md` is gone. `myenv/`, `node_modules/`, `shots/`,
-`extension/shared/` are git-ignored; run `npm install` after cloning.
+owner's request). On 2026-12-02 the `screenshot-page-mode` work (extension removed, Circle it, quick answers, threads, code cards, scenario tests: §3.8aa–ac) was committed and merged into `main` at the owner's request. New work goes on a new branch; merge only when the owner says (dev rule 4). All old feature
+branches were deleted (local and GitHub) on 2026-11-30 after checking each was merged: only `main` is left. `RESUME.md` is gone. `myenv/`, `node_modules/`, `shots/`
+are git-ignored; run `npm install` after cloning.
 
 **Open issues:** see [`issues.md`](issues.md) (dev rule 5).
 
@@ -79,22 +83,37 @@ code in the engine). Growth from now on should be **data**, plus a small escape 
    me something fun. Decide whether a slow drop should fall to the floor (I-22), then whether
    to merge.
 2. **Moves (merged):** leave it alone for a minute (dances, flips, gestures), a lesson with a
-   happy moment (small jump for joy), DevTools `playMove('backflip')`. Open: should moves also
-   play in page mode (the extension has the data, nothing uses it yet)?
+   happy moment (small jump for joy), DevTools `playMove('backflip')`.
 3. **Session 9 (merged):** Esc during a lesson, also with Brave focused (I-14); leave it alone
    20 s / 1 min / 5 min; Settings → "When I'm not busy"; a few real lessons until the first
    "📘 Learned a new move" chip (after the 3rd watched lesson) and a later lesson reusing it.
 4. **Reader, chat, memory:** right-click → Read a PDF together…, first-launch onboarding,
    Learning profile…, Too simple / Too hard, Undo on a "Memory updated" chip.
-5. **Page mode setup** (they have snap **Brave** and Firefox, no Chrome):
-   `node tools/build-extension.js` → `brave://extensions` → Developer mode → Load unpacked →
-   the repo's `extension/` folder (if snap Brave can't open it, copy the folder somewhere it can
-   read) → right-click → Connect browser… → paste the code in the extension's options page →
-   Save → Ctrl+Shift+Y on a blog. Questions for them: stickman size on the page, arrows across
-   the text OK (they fade after 2.6 s), Opus vs Haiku for page lessons.
-6. **Settings panel by hand** (Linux + Mac): clicks, Esc, click-away. Sonnet's cost per lesson
+5. **Threads and code** (§3.8ac, uncommitted): circle a coding problem → "what is this asking?" →
+   "help me write the code" (expect a code card with Copy, fitting the editor's starter code); tap
+   the stickman mid-lesson (it pauses, the box says 🧵 …); click the dimmed screen (the lesson goes
+   on); + New / ▾ in the ask box. Decide I-36 (follow-ups after a circle use Sonnet).
+6. **Quick answers** (§3.8ab, uncommitted): ask "which tts can I use?" (expect: bubbles + a note card
+   by the stickman, no board), then "how does a vaccine work?" (expect: the whiteboard). Try the
+   Answer switch in the ask box (Auto · Quick · Whiteboard) and Go deeper after a quick answer.
+7. **Circle it** (§3.8aa, uncommitted on `screenshot-page-mode`): restart the app, tap the
+   stickman → ✎ Circle (or Ctrl+Alt+C) → draw a loop round a word/sentence → "what does this
+   mean?" (expect: no board, an answer next to the circle) → then circle a diagram and ask "how
+   does this work?" (expect: the board slides in). Esc or a click on the dimmed screen closes it.
+   Questions: is the dim too dark, is Sonnet's ~$0.015-0.03 per circle OK.
+8. **Settings panel by hand** (Linux + Mac): clicks, Esc, click-away. Sonnet's cost per lesson
    is an estimate until real Smart runs are logged.
-7. **Mac friend:** window climbing (I-23), and all of sessions 9–10 on macOS.
+9. **Mac friend:** window climbing (I-23), and all of sessions 9–10 on macOS.
+
+### Resume here (paused 2026-12-01 at the owner's request)
+Scenario rerun with the screen awake (§3.8ac): quick-tts, circle-code, circle-click and the blog
+thread all OK (click doesn't stop, follow-up writes code, summary covers 4 pages); two board
+lessons were stopped by a real mouse click on Stop (`[stop-by]` log), not the app. Still to do:
+1. Replay the 5 cached lessons with the overlap check (baseline 52 pairs) and report before/after;
+   run it while nobody uses the screen (`tools/test-scenarios.js` now refuses a blank screen).
+2. Fix the last overlaps: a `send` card waiting at an actor stop sits on its body
+   (`holdPoint` in `do_send`; card=4242 on the spy, 42%); a table over the narrator during `lookup`.
+3. Re-run board-vaccine (cached, free); optional second tester-agent run; owner decides I-36.
 
 ### Next engineering steps (agreed order)
 1. **Escape hatch:** when nothing fits, Claude (Opus) writes a small drawing function
@@ -219,11 +238,11 @@ never limits which tools or AI agents build the app.
 2. **Visual first, minimal reading.** Speech bubbles stay short (one sentence). Never
    fall back to paragraphs of text.
 3. **The stickman makes its own props on its own stage.** It does **not** grab or move
-   real windows. Exception, **page mode** (owner decision 2026-11-29, reversing the earlier
-   "no real page text" rule): in a web page, through the browser extension, it may point at,
-   highlight, circle and underline the page's real words, lift **copies** of them, and scroll
-   the page. It never changes the page's real content, never clicks or types into the page,
-   and the overlay never catches the page's mouse events (§3.8o).
+   real windows. Exception, **Circle it** (owner decision 2026-12-01, replacing the browser
+   extension's page mode): after the user circles part of the screen, it may dim the screen and
+   draw marks, pointers and lines on the overlay over the real things in that part. It never
+   clicks or types into other apps, and only the circled part is ever sent (never the whole
+   screen; owner: "no user will give the full screen").
 4. **Style inspiration** is Alan Becker's *Animator vs. Animation* (the energy of a
    stick figure that's alive on a computer). **But the character must be original.**
    Do not copy Becker's characters, colours, look or scenes. We build in the genre and
@@ -853,7 +872,11 @@ and tokens low; the colourful objects didn't look good, you can remove them".
   three fresh v18 lessons, the picture test with pictures off and on, all 4 demos. Not
   verified by hand: real clicks in the panel on Linux (setShape) and macOS.
 
-### 3.8o Page mode: the stickman on the web page (session 6, 2026-11-29)
+### 3.8o Page mode: the stickman on the web page (session 6, 2026-11-29) — REMOVED 2026-12-01
+**Removed** with the browser extension (owner: "we don't need a stickman extension, our normal
+Sticky can do it with the screenshot"; also "remove the scrolling"). Replaced by Circle it
+(§3.8aa). The code is in git history (`main`) and in `~/sticky-backups/before-extension-removal-2026-12-01.tgz`
+(the uncommitted screenshot/tour/picture work). Kept for the record:
 Owner: "when I'm reading a blog, instead of the whiteboard the stickman should work with the
 whole screen: point out the words, take out the word, make me visualize on the whole page,
 scroll up and down, without disturbing the user experience." Rule 3 changed for this (§1).
@@ -1408,6 +1431,215 @@ was 0-2, a saved 2 becomes 1), `climb` (on, macOS only).
   dropdown (scrolling a page under the bar could have changed the lesson speed). Owner's speed reset to 1.
 - Replays of cached scripts no longer warn about `meta`/`learn` lines.
 
+### 3.8x Page screenshot mode (branch `screenshot-page-mode`, 2026-11-30, uncommitted)
+Owner: keep the extension, also give Claude a screenshot so it can explain ON a page's diagrams.
+- `submit()` (extension/page/main.js) hides the overlay, asks background.js for
+  `captureVisibleTab` (only the tab in front; JPEG ≤1024 px wide), lists the pictures on screen
+  (`PageText.visibleImages`, img1..12 with their place in the screenshot) and sends both with the
+  page text. `runClaude({ images })` sends the image as a content block (brain/claude.js).
+- New in page scripts: `mark id img=N [part="x0,y0,x1,y1"] style=box|circle` (a picture or part of
+  it, fractions), points `imgN:fx,fy` and `px:x,y` (any point key, and `draw points=`). They become
+  page units, so drawings scroll with the page. `imgN` alone is a hidden anchor for point/arrow.
+  Prompt p2 (`brain/pageprompt.js`): SCREENSHOT rules + example; the last message line says to
+  explain ON the pictures when there are any.
+- **No Haiku for screenshot mode (owner decision):** Haiku saw the image but never used the
+  picture verbs; `PageBrain` turns Fast into Smart (Sonnet) when a screenshot goes.
+- Measured on jalammar.github.io/illustrated-transformer ("what happens inside the black box?"):
+  Sonnet 66 lines, first line 1.8 s, $0.053 on the first (cache-writing) call; framed the black
+  box, input, output, encoders, decoders, drew a path and an arrow over the diagrams. Screenshot
+  ~1-1.5k image tokens. Harness: `NOSANDBOX=1 PAGE=<url> SCROLL_TO="words" ASK=... TIER=smart
+  node tools/test-page-mode.js` (saves screenshot.jpg, user.txt, script.txt). Open: I-29 (frames a
+  bit off). Not tried by hand in Brave.
+- **Circle to ask** (owner: "circle with a glow, that region is cropped and sent"): ask box →
+  "✎ Circle it" → the page gets a crosshair layer (only while drawing; Esc cancels) → the drawn
+  loop glows (`PageLoop` in pagemark.js, mark `circ`) → ask ("explain this one", or Enter). The
+  background crops that area from the full-resolution capture (sharper than the 1024 px window
+  shot); `px:x,y` and the picture list are in the crop's pixels; the message says THE USER CIRCLED
+  + the blocks inside it. Measured: Sonnet, 49 lines, first line 1.7 s, $0.048 (cache write).
+- **Whole page tour: REMOVED** (owner, 2026-11-30: "remove that whole page"; it took ~10 min and
+  $0.16 per page). The button, `tour()`, the TOUR prompt part and the `recap` verb are gone. Don't
+  re-add it unasked.
+- Engine fixes found by these tests: a row of cards works as a place (`send from=<row>`,
+  `near=<row>`: `Runner.point`, `rowBounds`). Prompt p3. Harness: `CIRCLE="x,y,w,h" ASK=…`
+  (files per call: user-N.txt, script-N.txt, screenshot-N.jpg, usage.jsonl).
+
+### 3.8y Pictures Claude draws itself + dimmed page (branch `screenshot-page-mode`, 2026-11-30, uncommitted)
+Owner: "explain clearly with good diagrams" gave line icons and boxes; wants real drawings (like
+textbook illustrations), drawn part by part while explaining, and the page dimmed so our things show.
+- Script: `picture id=p1 about="..." parts="a,b,c" [title] [near=<mark>]` then `show id=p1 part=a`
+  (+ the sentence). `brain/picture.js`: the `picture` line starts a second Sonnet call (Opus on Best)
+  that writes an SVG (viewBox 800x500) with one top-level `<g id=part>` per part; `SvgSplitter`
+  streams each finished group to the page (`{type:'pic'}` events). PageBrain sends `end` only after
+  the pictures finish; the cache stores them (`pics`), so replays are free. Usage log kind `picture`.
+- Page: `extension/page/pagepicture.js` (`PagePicture`): a paper card in the shadow DOM (not the
+  canvas), glued to the page, sanitized SVG (no scripts, handlers, outside links/images). `show`
+  waits for its part (`Runner.beforeStep`, a new hook in the shared runner, used only in page mode;
+  "Let me draw it for you…" after 1.5 s), then pen-traces outlines, fades in colour, then labels;
+  the part glows and the stickman points. Pictures survive `clear`; at the end every part shows and
+  the card stays on the page (× closes it; the next lesson removes it). Placement avoids marks and the
+  page's own pictures, then text. `p1:leaf` is a point (arrows, point).
+- Prompt p4: YOUR OWN PICTURES rules + example; `THE USER WANTS DRAWINGS: yes` when the question
+  has words like diagram/draw/clearly/nicely/better/detailed (`DRAW_WORDS`) or `msg.drawings`.
+- Dim: `canvas.dim` under the cards and the main canvas, rgba(16,18,24,0.42) while a lesson plays
+  (fades in/out), with holes over marks (words and picture marks stay bright). `api.dim` = 0 turns it off.
+- Measured on en.wikipedia.org/wiki/Photosynthesis, "explain how photosynthesis works clearly with
+  good diagrams" (Sonnet, two runs): script 53-54 lines, first line 1.9-2.0 s, $0.058 (cache write);
+  picture 6-7 parts, first part 8.2-8.3 s, whole 20-23 s, $0.031-0.038. Frames: `shots/pic2-sheet.png`.
+
+### 3.8z The typed text is the prompt; quick page lessons (2026-11-30, uncommitted)
+Owner: page lessons were slow, didn't say what the topic was, went deep for a law student
+(indiankanoon.org/doc/367586, Article 14); "whatever we type should act like a prompt, like a
+chatbot" ("explain me like a kid", "with ease", "in Hinglish"); a link typed in the box should be
+read like Claude Code reads it, then explained the way the prompt asks. Model: Clicky-style
+(quick, points at the real thing, follows the request).
+- **Prompt first** (desktop v22, page p5): THE USER ASKS is a chatbot prompt: its form, length,
+  style ("like a kid" = level new, "with ease"), language ("in Hinglish" = Hindi in English letters,
+  never Devanagari) and who they are ("I'm a law student") override the default rules.
+- **Page lessons quick and connected:** line 2 = the big picture in one sentence while pointing at
+  the heading; then the key points in page order, each mark → point → one say that links back;
+  pictures only when they help, no invented characters unless asked; one-line takeaway. Default
+  length simple 10-20 lines, deep 30-45. Site menus/ads are skipped.
+- **No screenshot (so no forced Sonnet) on text pages:** a screenshot goes only for a circled part
+  or when real pictures (≥160x110 px) are on screen; logos don't count. Before, every page ask
+  sent one and Fast became Sonnet.
+- **Page pace** (`PageRunner.pace`, read by `Runner.do_say` and the step gap; desktop unchanged):
+  gap 200 ms (350), bubble hold 650 ms + 38 ms/char (1,100 + 55), typing 22 ms/char (30).
+- **Memory in page mode:** `PageBrain(dataDir, { memory, onMemory })` (main.js passes both):
+  AUDIENCE lines go in the page message (docKey = hash of host + path, never sent); `meta`/`learn`
+  lines are applied and never reach the page.
+- **Typed links:** desktop `buildContext` fetches a URL found in a typed question (the rest is the
+  instruction, default "explain what this page is about"). Page mode: a link to another page is
+  fetched by PageBrain and sent as LINKED PAGE (not marked: explained with our own drawings).
+- **Reading fixes** (`brain/context.js`): Readability kept only Indian Kanoon's editorial comment
+  and dropped the law's text: if the whole page text is < 2x Readability's (and < 12k chars), the
+  whole text is used. `trimToBudget` dropped a paragraph bigger than the budget whole (only the
+  site menu was left): long paragraphs are now cut at sentence ends first.
+- **Measured** (Article 14 page, Haiku, law-student memory, first call so the prompt cache was
+  written): before ("explain this article", Sonnet because of the screenshot) 60 lines, $0.023,
+  over 116 s on the page (the capture ended first); after 36 lines, $0.0025, 78 s; "explain this
+  article in hinglish like a kid" 25 lines, first line 1.3 s, 48 s, Hinglish throughout. Desktop
+  "<link> explain me with ease in hinglish": 38 lines, first line 1.2 s, $0.0025. Haiku still
+  writes some `title` lines and `x,y` in page mode (harmless: a top strip, mapped to the window).
+- Harness: `MEMORY=<memory.json>` (a copy is used) and the log prints "lesson played N s".
+
+### 3.8aa Circle it on the desktop (2026-12-01, uncommitted on `screenshot-page-mode`)
+Owner: remove the extension, the desktop stickman should do it from a screenshot; then "only the
+circle, no user will give the full screen"; then "no whiteboard by default: dim the background and
+explain; the board only when it thinks it should (a word's meaning needs no drawing)".
+- **Flow:** ask box → **✎ Circle** (or menu "Circle part of the screen…", Ctrl+Alt+C). The overlay
+  hides itself (opacity 0, two frames), main takes a screenshot (`brain/screenshot.js`), a
+  see-through layer with a crosshair takes the loop (Esc / right-click cancels), the loop glows
+  (`ScreenMark` id `circ`, style loop) and the ask box reopens with "✎ the part you circled".
+  Enter → main crops that part at full resolution (`prepareShot`: ≤1280 px wide JPEG) and drops
+  the full screenshot at once (`lastShot = null`); it never reaches the renderer. A
+  `{type:'screenmap'}` event tells the renderer where the image sits (overlay px), so Claude's
+  pixels can be drawn back on the screen.
+- **Screenshot speed (measured here, GNOME 50 Wayland):** desktop portal
+  (`org.freedesktop.portal.Screenshot`, interactive=false, via a few lines of python3-gi) ~0.5-0.75 s
+  (first of a session ~3 s); Electron `desktopCapturer` 4-6 s every time (PipeWire cast), so it is
+  only the fallback (and the path on macOS/Windows: untested, I-30). The portal's PNG in ~/Pictures is
+  read and deleted (only that file: checked path, extension and age).
+- **Brain:** `input.screenshot` → `screenContext`, `SCREEN_PROMPT` = desktop prompt + CIRCLE MODE
+  rules (`s1-<hash>`), the image as a content block, Fast → Smart (owner: no Haiku for screenshots),
+  no My lessons entry (needs the screen). Cache key includes the image hash.
+- **Script:** `mark id box="x0,y0,x1,y1" [style] [label]` (pixels of the image), `point who=me
+  at=<mark>|circ|px:x,y`, `draw points="px:… px:…"`, `board`. Without `board` the lesson stays on the
+  screen: the screen dims (`stage.dim`, holes over the circle and marks), the stickman runs beside
+  the circle (`standBeside`; marks inside the circle → beside the circle, never on the words),
+  bubbles may go anywhere on screen (`Bubble.limits`, `setLayoutBounds`), the Pause/Stop bar sits
+  under the circle (`stage.barSpot`). Any board action (icon, arrow between board things, send,
+  picture…) opens the board by itself (`OFF_BOARD_OK` in screen.js). The board moves to the left
+  when the circle is on its spot (`stage.setBoardLeft`), cuts see-through windows over marks under
+  it (`boardHoles`), and marks under it are layout obstacles. Marks, arrows and lines that reach the
+  screen are `free` props (drawn outside the board's clip; on Linux only their outlines join the
+  click region). Linux: while dimmed the whole screen is the click region, so **a click on the
+  dimmed screen closes the lesson** (macOS: same, through `isInteractive`).
+- **Pictures on the board:** `picture`/`show` (§3.8y) now work in desktop lessons when the question
+  has drawing words (`DRAW_WORDS` → THE USER WANTS DRAWINGS: yes; rules in the desktop prompt).
+  `BoardPicture` = a DOM SVG card on the board's right half; `end` waits for the drawing; cached.
+  Replays without a live stream skip pictures.
+- **Measured (Sonnet, live):** circled 720x140 chat line, "what does this mean?": 11 lines, no
+  board, first line 1.7 s, $0.034 (prompt cache written); a circled 700x520 log, "explain this part
+  with a diagram": 35 lines $0.014 (cache warm) + picture 5 parts, first part 7.9 s, whole 19 s,
+  $0.033. Marks landed on the right lines/buttons. An early full-screen test: 53 lines, $0.047.
+- **Not yet:** a human using it; macOS/Windows/KDE capture (I-30); the board can still cover a
+  circle in the middle (I-31). Gone: the 📷 whole-screen option (owner).
+
+### 3.8ab Quick answers: the whiteboard only when it helps (2026-12-01, uncommitted)
+Owner: "I asked which TTS can I use and it started a visualization; it's a generic answer, it can
+directly give me the answer". Claude decides in the same call (no extra cost); the user can override.
+- **Every desktop question starts without the board** (circled or not). `ScreenRunner.beginQuick`:
+  the stickman stays where it stands, bubbles and layout may use the whole screen (`Bubble.limits`,
+  `setLayoutBounds`), the lesson bar sits beside its feet (`stage.barSpot`). `board` or any board
+  action (title, icon…) opens the board as in Circle it (`openBoard`, `OFF_BOARD_OK`).
+- **Note card** (`note id items="name: words; name: words" [title] [pick=]`, `NoteCard` in screen.js):
+  a sticky note beside the stickman (free prop; placed away from the circle, marks, bubbles and the
+  space above its head), items type in, `pick` sweeps a marker over one item, its bullet becomes a
+  green tick, and the stickman points at it. On an open board it is placed like any board thing.
+  Product rule 2 bent on purpose (owner OK): a few short lines, never paragraphs. The card stays up
+  2.5-9 s after the answer (Stop skips it).
+- **Answer setting** `answer` = auto | quick | board (settings.json, ask box switch "Answer: Auto ·
+  Quick · Whiteboard", Settings panel "Answers"). main.js adds it to every desktop request; the brain
+  (`answerMode`) turns it into `board` for Go deeper and for questions with BOARD_WORDS ("whiteboard",
+  "visualize", "animate", "act it out", "teach me") or DRAW_WORDS, and sends it in the `start` event
+  (`runner.nextAnswer`). Demos and SHOT_SCRIPT replays without a mode: board / auto (`SHOT_ANSWER`).
+  My lessons replays start in auto (old scripts open the board at their first title).
+- **Prompt v24:** ANSWER_RULES (quick answer vs whiteboard lesson, the note verb, a TTS example),
+  `ANSWER: x` line in the user and screen messages, whiteboard lessons start with `board` (DNS example
+  too); circle prompt s1 follows (hash).
+- **Measured (Haiku, live, 2026-12-01):** "which tts can I use" 4 lines, first line 2.1 s, $0.0016
+  (prompt cache write); "how does a vaccine work" `board` + 4 scenes, 22 lines, $0.0004; "what does
+  idempotent mean" 2 lines (a note), 1.0 s, $0.0003; "best free code editor for python?" note + pick,
+  1.0 s, $0.0003; "what is docker" a quick note, $0.0005. Frame captures: quick note at the corner,
+  board lesson, note in Circle it. Not by hand yet.
+- Known: answers under 3 lines are not cached (`scriptLines >= 3`), so asking again costs again
+  (~$0.0003); the TTS question matches the prompt's example.
+
+### 3.8ac Threads, code cards, click-through, scenario tests (2026-12-01, uncommitted)
+Owner, after a LeetCode circle: cards covered the text, a click on the screen stopped the lesson,
+"help me write the code" forgot the problem; and "I read a 20-page blog, ask about each page, then
+summarize everything / explain it on the whiteboard: keep a memory per conversation, like chats".
+- **Threads** (`brain/threads.js`, `<userData>/threads.json`, local; temp file in test runs,
+  `SHOT_THREADS`): each question + a short note of the answer (says, note/code cards, `memo`) is a
+  turn. The next desktop question gets `THREAD SO FAR` (oldest first, ~5,000 chars budget: newest
+  turns in full, older ones question + memo only). A thread ends after 30 min with no question or
+  on **+ New**; the ask box shows "🧵 title · n questions · + New · ▾" (▾ = earlier threads, pick to
+  continue). `memo text="…"` (prompt): Claude's 1-2 line note of what the content/circle showed,
+  never drawn. A follow-up within 10 min of a circle in the same thread gets that circled image
+  again (`EARLIER CIRCLED PART`, Sonnet; `Brain.lastCircle`, memory only). Not for reader/chat.
+  Tests: `node brain/threads.test.mjs`.
+- **Tap during a lesson = pause + ask a follow-up** (it used to stop the lesson). Esc / closing the
+  box resumes; a question replaces the lesson; Esc with no box open stops.
+- **Click on the dimmed screen lifts the dim** (`ScreenRunner.liftDim`), the lesson goes on; then
+  clicks reach the apps. It used to stop the lesson.
+- **Code cards** (`CodeCard` in screen.js, a DOM card like the pictures): Claude writes
+  `code id lang title` + `| line`… + `end` (`brain/codeblock.js` turns it into one JSON step;
+  `mergeCodeBlocks` for replays); lines type in, simple colours, Copy (IPC `copy-text`) and ×;
+  `code id line=3` lights a line and the stickman points. It stays after the lesson until × or the
+  next lesson (`runner.pinned`, click region `pinnedRects`).
+- **Cards on screen:** one note at a time (a new one replaces it), long words wrap, the note
+  splitter no longer cuts code (`n -= v`); `placeCard` searches the whole screen and avoids the
+  circle, marks, cards, bubbles, the space above the head and the stickman.
+- **Whiteboard overlap:** `send` cards wait beside each stop (free side), not on it
+  (`Runner.stopSpot`); bubbles have more places to go (`bubbleOffset`).
+- **Prompt v27:** CODE block (keep the screen's starter signature), THIS CONVERSATION rules, memo;
+  QUICK_WORDS ("what does this mean?", "define this", "translate this") → a quick answer on Auto.
+- **Tester agent findings (2026-12-01) and fixes:** the board sat half on a big circled article →
+  `placeBoardBeside` (the biggest free space beside the circle at ≥70% size, `stage.setBoardPlace`;
+  else the board covers it as an opaque sheet, `boardOpaque`, marks under it hidden); mark labels sat
+  on the page text → paper tags outside the circle with a dashed line (`placeMarkLabel`, 16 px);
+  the circle's yellow fill muddied the text → outline glow only; `set` on a box now clears the
+  cards that hid its value; `say`/`lookup` by a thing (an icon) → the narrator speaks for it and
+  points (`Runner.speaker`); the lesson bar flashed at the end of a quick answer → hidden until a
+  board has really been up. Thread lines carry no times (repeat questions hit the cache).
+- **Testing:** `renderer/overlapcheck.js` (shot mode) logs `[overlap]` pairs that stay covered
+  ≥0.6 s (text / circle / object / actor) and `[overlap-summary]` per lesson.
+  `node tools/test-scenarios.js [names]` plays `tools/scenarios.json` (SHOT_SEQ steps: circle on a
+  fixture screen, ask, wait, click, tap, Esc) and writes `shots/scenarios/report.md` + per-run
+  `report.json`, `sheet.png` (frames over the fixture). Fixture screens: `tools/fixtures/*.html`
+  (our own text) → `npx electron tools/render-fixtures.js` → `shots/fixtures/*.png`; test runs use
+  them instead of the real screen (`SHOT_SCREENSHOT`, `fixture` arg; never outside shot mode).
+
 ### 3.8 Codex (not used now, kept for later)
 Measured with codex-cli 0.169.0: default `codex exec --json` → 16,449 input tokens and ~7 s,
 with **no partial streaming** (the whole message arrives at the end). With
@@ -1456,7 +1688,8 @@ brain/
                     READER/CHAT/MOVE prompts
   memory.js         per-user, per-domain level (§3.8r); memory.test.mjs
   growth.js         journal, learned moves, pace/asked-before/deeper (§3.8t); growth.test.mjs
-  page.js / pageprompt.js / pagebridge.js   page mode (§3.8o, see below)
+  screenshot.js     Circle it: screenshot (GNOME portal / desktopCapturer), crop → JPEG (§3.8aa)
+  picture.js        pictures Claude draws itself: a second call writes an SVG, part by part (§3.8y)
 reader/             PDF reader window + chat (§3.8p, §3.8q): doc.js (pdf.js), quote.js,
                     marks.js, readerstage.js, readerrunner.js (detours), chat.js
 profile/            onboarding + Learning profile window (§3.8r)
@@ -1501,29 +1734,16 @@ renderer/
     moves.js        ready-made moves: load, search (findMove/pickMove), duos (§3.8u)
     moveprops.js    props for moves: balls, bow, rope, beams… (§3.8w)
 data/recipes.txt    the recipe library (data; also read by brain/prompt.js)
-brain/page.js       PageBrain: page-mode requests from the browser extension (§3.8o)
-brain/pageprompt.js page-mode prompt part + user message (numbered page blocks)
-brain/pagebridge.js localhost WebSocket server for the extension (pairing code)
-extension/          Chrome MV3 extension, page mode (§3.8o, extension/README.md):
-  background.js     toolbar/shortcut → inject; WebSocket relay to the app
-  content.js        loads page/main.js once per tab
-  page/main.js      overlay (shadow DOM canvas, pointer-events none), ask box, wiring
-  page/pagestage.js PageStage: stage in page units, follows scrolling, no whiteboard
-  page/pagerunner.js PageRunner: mark/pluck/scroll, 1000x600 points → visible window
-  page/pagemark.js  PageMark: marks on the page's real words
-  page/pagetext.js  PageText: numbered blocks for Claude, phrase → DOM Range
-  options.html/.js  pairing page; shared/ + icons/ are built (not in the repo)
-tools/build-extension.js   copies the engine etc. into extension/shared, draws its icons
-tools/test-page-mode.js    page-mode harness (headless Chromium + the real extension)
-tools/fixtures/sample-blog.html   test article for it
+renderer/screen.js  ScreenRunner (the desktop runner): Circle it marks/pointing/dim, `board`,
+                    BoardPicture (Claude's SVG pictures on the board) (§3.8aa)
 renderer/assets/
   icons.js          4,606 Tabler icons (built by tools/build-icons.js)
   pictures/         1,586 Fluent Emoji SVGs + LICENSE; pictures.js = search index
                     (built by tools/build-pictures.js, §3.8m)
   moves.js, moves/LICENSE   2,401 moves + 32 duos (built by tools/build-moves.js, §3.8u)
-tools/              build-* (icons, pictures, moves, extension, tray icon) and test-*
-                    harnesses (desktop design, UI/selection on macOS, memory, moves,
-                    page mode); shot-profile.js, make-sample-pdf.js
+tools/              build-* (icons, pictures, moves, tray icon) and test-*
+                    harnesses (desktop design, UI/selection on macOS, memory, moves);
+                    shot-profile.js, make-sample-pdf.js
 ```
 
 ### 4.1 Stickman rig (`stickman.js`)
@@ -1764,10 +1984,8 @@ the value back and despawn). The LLM only adds narration. Later: JS via Babel
 instrumentation.
 
 ### Step 3: Browser extension (also the fix for YouTube)
-**Built as page mode (§3.8o):** Chrome extension, localhost WebSocket with a pairing code,
-visible text blocks + selection, and the lesson plays on the page itself. Still to do: the
-YouTube transcript panel's text, Firefox testing, and handing over from the desktop stickman
-when it is tapped over a browser.
+Built as page mode (§3.8o), then **removed 2026-12-01** (owner: the desktop stickman can do it
+with a screenshot; Circle it, §3.8aa). YouTube transcripts: circle the transcript panel.
 
 ### Step 4: Latency and cost
 - Keep a warm CLI session instead of spawning per tap.
@@ -1830,13 +2048,11 @@ SHOT_READER=<pdf> SHOT_READER_SCRIPT=reader/demo-lines.txt npm run shot   # PDF 
 # If Electron/Chromium won't start ("No usable sandbox", Ubuntu AppArmor userns rule; seen when
 # run from an agent's shell), add --no-sandbox for TEST runs only:
 #   ELECTRON_OZONE_PLATFORM_HINT=x11 node_modules/.bin/electron . --ozone-platform=x11 --shot --no-sandbox
-node tools/build-extension.js          # page mode: copy the engine etc. into extension/shared (§3.8o)
-node tools/test-page-mode.js           # page mode harness: headless Chromium + the real extension on
-                                       # tools/fixtures/sample-blog.html, built-in script, frames in
-                                       # shots/page (no Claude call). Env: SCRIPT=<file>, PAGE=<file|URL>,
-                                       # SELECT="words", ASK="question" (real call through the app's
-                                       # bridge, ~$0.001 Haiku), SHOT_DIR, SHOT_EVERY, TIER, DEPTH,
-                                       # CHROME=<binary> (default: Playwright's Chromium in ~/.cache)
+SHOT_SCREEN="what does this mean?" SHOT_CIRCLE="x,y,w,h" npm run shot   # Circle it on the real
+                                       # screen (overlay px), real Sonnet call; saves screen.png +
+                                       # screen.json in SHOT_DIR to composite the frames on (§3.8aa)
+SHOT_SCRIPT=<file> SHOT_CIRCLE="x,y,w,h" npm run shot   # replay a circle lesson, no Claude call
+                                       # (screenshot px = overlay px)
 ```
 - Test runs open a real overlay on the desktop: if someone moves the mouse over it, it
   reacts (a "mystery" drag in a capture was the owner's real mouse). Test runs never
@@ -1881,6 +2097,13 @@ node tools/test-page-mode.js           # page mode harness: headless Chromium + 
 ---
 
 ## 8. History (newest first)
+- **2026-12-01 (evening):** Threads, code cards, click lifts the dim, tap pauses for a follow-up,
+  overlap check + scenario tests (§3.8ac). Prompt v26.
+- **2026-12-01 (later):** Quick answers (§3.8ab): no board by default, note cards, Answer switch
+  (Auto · Quick · Whiteboard), prompt v24. Uncommitted on `screenshot-page-mode`.
+- **2026-12-01:** Browser extension and page mode removed; Circle it on the desktop (§3.8aa):
+  portal screenshot, crop, dimmed screen with marks, board only when needed, Claude's SVG pictures
+  on the board. Prompts v23 / s1. Uncommitted on `screenshot-page-mode`.
 - **2026-11-30 (session 10, end):** `throw-and-lessons` merged into `main` and pushed.
 - **2026-11-30 (session 10, end):** AGENTS.md §0 rewritten as a current snapshot (what exists,
   git state, what waits on the owner, next steps); code map, status, roadmap and dev commands

@@ -41,3 +41,21 @@ button:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px
 /* The finished-lesson bar fades away after a while (lesson-controls.js hideLater). */
 #lesson-controls { transition: opacity 0.4s; }
 #lesson-controls.fading { opacity: 0; }
+
+/* Ask box: how to answer (Auto · Quick · Whiteboard), saved as settings.answer */
+.ask-mode { display: flex; align-items: center; gap: 4px; margin-top: 10px; font: 12px system-ui, sans-serif; color: #656e77; }
+.ask-mode span { margin-right: 4px; }
+.ask-mode button { font: 12px system-ui, sans-serif; border: 1px solid #d0d0c7; border-radius: 999px; padding: 3px 10px; color: #30363d; background: #fffdf6; cursor: pointer; }
+.ask-mode button:hover { background: #fff3bf; }
+.ask-mode button[aria-checked="true"] { background: #ffe887; border-color: #d1b956; font-weight: 600; }
+#lesson-controls.quiet { display: none; }
+
+/* Ask box: the conversation (thread) this question joins: 🧵 title · n · + New · ▾ */
+.ask-thread { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin: -4px 0 8px; font: 12px system-ui, sans-serif; color: #57606a; }
+.ask-thread .t-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.ask-thread button, .ask-threads button { font: 12px system-ui, sans-serif; border: 1px solid #d0d0c7; border-radius: 999px; padding: 2px 9px; color: #30363d; background: #fffdf6; cursor: pointer; margin-left: 4px; }
+.ask-thread button:hover, .ask-threads button:hover { background: #fff3bf; }
+.ask-threads { display: flex; flex-direction: column; gap: 4px; margin: 0 0 8px; max-height: 160px; overflow: auto; }
+.ask-threads button { text-align: left; border-radius: 8px; margin: 0; padding: 5px 9px; display: flex; justify-content: space-between; gap: 8px; }
+.ask-threads button small { color: #8c959f; white-space: nowrap; }
+.ask-threads button.on { background: #ffe887; border-color: #d1b956; }

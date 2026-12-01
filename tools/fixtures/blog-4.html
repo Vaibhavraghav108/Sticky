@@ -1,0 +1,12 @@
+<!doctype html>
+<!-- Test fixture (tools/test-scenarios.js): page 4 of a blog post, our own text. -->
+<html><head><meta charset="utf-8"><style>body{margin:0;background:#f6f5f1;font:19px/1.7 Georgia,serif;color:#222}
+.top{height:52px;background:#fff;border-bottom:1px solid #ddd;display:flex;align-items:center;padding:0 40px;font:600 16px system-ui;color:#333;gap:30px}
+.top span{font-weight:400;color:#777}
+main{max-width:760px;margin:30px auto;background:#fff;padding:30px 50px 40px;border-radius:8px;box-shadow:0 1px 4px rgba(0,0,0,.08)}
+h1{font:700 30px system-ui;margin:0 0 6px} .by{font:14px system-ui;color:#888;margin-bottom:18px}
+h2{font:700 24px system-ui;margin:10px 0 12px;color:#1a4d8f}
+.d{display:flex;align-items:center;gap:10px;margin:22px 0;font:15px system-ui}
+.d span{border:2px solid #1a4d8f;border-radius:8px;padding:10px 14px;background:#eef4fc}
+.d em{font-style:normal;color:#666;font-size:13px}
+.pg{font:13px system-ui;color:#999;text-align:right}</style></head><body><div class="top">The Curious Engineer<span>Articles</span><span>About</span></div><main><h2>4. Encrypting the data</h2><p>After the handshake, every message is encrypted with the session key using a fast symmetric cipher such as AES-GCM or ChaCha20. These run at gigabytes per second, so HTTPS costs very little speed today.</p><p>Each encrypted message also carries a short authentication tag. If even one bit is changed on the way, the tag no longer matches and the message is thrown away.</p><div class="d"><span>"card=4242…"</span><em>— AES + key →</em><span>"9f3a77c1…"</span><em>— tag checked →</em><span>"card=4242…"</span></div><p>So in short: certificates prove who the server is, the handshake makes a secret only the two sides know, and the session key keeps every message private and unchanged.</p><div class="pg">page 4 of 4</div></main></body></html>

@@ -96,7 +96,7 @@ function startClaude({ system, tier = 'fast', cwd }) {
  * @param warm  a process from startClaude() (same system + tier), or nothing to start one now
  * @returns {{ cancel: () => void, done: Promise<{ ok: boolean, error?: string, usage?: object, costUsd?: number, model?: string, warm?: boolean }> }}
  */
-function runClaude({ system, user, tier = 'fast', cwd, onText, warm }) {
+function runClaude({ system, user, tier = 'fast', cwd, onText, warm, images }) {
   const useWarm = warm && warm.alive() && warm.tier === tier && warm.system === system;
   if (warm && !useWarm) warm.kill();
   const proc = useWarm ? warm : startClaude({ system, tier, cwd });
@@ -104,7 +104,11 @@ function runClaude({ system, user, tier = 'fast', cwd, onText, warm }) {
     return { cancel() {}, done: Promise.resolve({ ok: false, error: 'Claude Code is not installed (claude command not found).' }) };
   }
   const { child } = proc;
-  child.stdin.end(JSON.stringify({ type: 'user', message: { role: 'user', content: user } }) + '\n');
+  // images: [{ mediaType, data (base64) }] go before the text (page screenshot mode).
+  const content = images?.length
+    ? [...images.map((i) => ({ type: 'image', source: { type: 'base64', media_type: i.mediaType || 'image/jpeg', data: i.data } })), { type: 'text', text: user }]
+    : user;
+  child.stdin.end(JSON.stringify({ type: 'user', message: { role: 'user', content } }) + '\n');
 
   let buf = '';
   let stderr = '';

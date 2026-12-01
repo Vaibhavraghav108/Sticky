@@ -11,11 +11,16 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { buildContext, approxTokens, trimToBudget } = require('./context');
+const { makeCodeCollector } = require('./codeblock');
+const { summarizeScript } = require('./threads');
+// `memo text="…"`: what the content showed, for the thread (brain/threads.js); never drawn.
+const isMemo = (line) => /^\+?\s*memo\b/i.test(String(line).trim());
 const { runClaude, startClaude } = require('./claude');
 const { parseBlock } = require('./growth');
+const { drawPicture, parsePictureLine } = require('./picture');
 let parseMemoryLine;
 try { ({ parseMemoryLine } = require('./memory')); } catch { parseMemoryLine = (raw) => (/^\+?\s*(meta|learn)\b/.test(raw) ? { do: 'ignored' } : null); }
-const { MOVE_PROMPT, buildMoveMessage, SYSTEM_PROMPT, PROMPT_VERSION, buildUserMessage, READER_PROMPT, READER_PROMPT_VERSION, buildReaderUserMessage, CHAT_PROMPT, CHAT_PROMPT_VERSION, buildChatUserMessage } = require('./prompt');
+const { BOARD_WORDS, QUICK_WORDS, DRAW_WORDS, SCREEN_PROMPT, SCREEN_PROMPT_VERSION, buildScreenMessage, MOVE_PROMPT, buildMoveMessage, SYSTEM_PROMPT, PROMPT_VERSION, buildUserMessage, READER_PROMPT, READER_PROMPT_VERSION, buildReaderUserMessage, CHAT_PROMPT, CHAT_PROMPT_VERSION, buildChatUserMessage } = require('./prompt');
 
 const CACHE_MAX_FILES = 400;
 // A pre-started Claude process waits at most this long for a question, then it is
@@ -38,10 +43,12 @@ class Brain {
    * @param {(event: object) => void} emit  sends events to the overlay
    * @param {{ memory?: object }} [opts]  memory: brain/memory.js Memory instance (optional)
    */
-  constructor(dataDir, emit, { memory, growth } = {}) {
+  constructor(dataDir, emit, { memory, growth, threads } = {}) {
     this.dataDir = dataDir;
     this.emit = emit;
     this.memory = memory || null;
+    this.threads = threads || null; // brain/threads.js: this conversation so far (overlay only)
+    this.lastCircle = null;         // the last circled image, reused by follow-ups for 10 minutes
     this.growth = growth || null; // brain/growth.js: journal, learned recipes, pace (overlay lessons)
     this.lessonId = null;         // growth id of the lesson playing now (finished by main.js)
     this.lastAudience = null; // { domain, topics, docKey } of the last request, for Too simple/hard
@@ -60,11 +67,14 @@ class Brain {
 
   // Start Claude before the question is known (the ask box just opened), so the CLI's
   // ~1 s start-up overlaps the user's typing. Sends nothing to the API until used.
-  prewarm(tier = 'fast') {
+  prewarm(tier = 'fast', kind = '') {
+    // A circle question runs on Sonnet (never Haiku) with the circle prompt.
+    const system = kind === 'screen' ? SCREEN_PROMPT : SYSTEM_PROMPT;
+    if (kind === 'screen' && tier === 'fast') tier = 'smart';
     const w = this.warm;
-    if (w && w.alive() && w.tier === tier && Date.now() - w.at < WARM_MAX_MS - 10000) return;
+    if (w && w.alive() && w.tier === tier && w.system === system && Date.now() - w.at < WARM_MAX_MS - 10000) return;
     this.dropWarm();
-    const proc = startClaude({ system: SYSTEM_PROMPT, tier, cwd: this.workDir });
+    const proc = startClaude({ system, tier, cwd: this.workDir });
     if (!proc) return;
     proc.timer = setTimeout(() => { if (this.warm === proc) this.dropWarm(); }, WARM_MAX_MS);
     this.warm = proc;
@@ -101,6 +111,7 @@ class Brain {
       this.current.cancelled = true;
       this.current.run?.cancel();
       this.current.warm?.kill();
+      for (const p of this.current.pics || []) p.run.cancel();
       this.current = null;
     }
   }
@@ -115,11 +126,24 @@ class Brain {
     const req = { id: ++this.reqId, cancelled: false };
     this.current = req;
     const t0 = Date.now();
-    this.emit({ type: 'start', id: req.id });
+    // How to answer (desktop only): 'auto' = Claude picks a quick answer next to the stickman or
+    // a whiteboard lesson; the renderer starts without the board unless it is 'board'.
+    const answer = input?.reader || input?.chat ? null : answerMode(input);
+    this.emit({ type: 'start', id: req.id, ...(answer ? { answer } : {}) });
     // Start Claude now (or take the one started when the ask box opened), so its start-up
     // overlaps reading the page/PDF. Killed again on a cache hit or an error.
     // Reader and chat use their own system prompt; a warm process with another prompt is useless.
-    const earlySystem = input?.chat ? CHAT_PROMPT : input?.reader ? READER_PROMPT : SYSTEM_PROMPT;
+    // input.screenshot = { data, mediaType, w, h, area } (main.js prepareShot): screen mode.
+    const shot = input?.screenshot && typeof input.screenshot.data === 'string' && input.screenshot.data.length < 4_000_000 ? input.screenshot : null;
+    // Threads (desktop only): a follow-up in the same conversation as a circle, within 10 minutes,
+    // sees that circled image again (it holds the details: names, code, numbers).
+    const useThread = !!this.threads && !input?.reader && !input?.chat;
+    const curThread = useThread ? this.threads.current() : null;
+    const lc = this.lastCircle;
+    const ctxImage = !shot && curThread && lc && lc.threadId === curThread.id && Date.now() - lc.at < 10 * 60 * 1000 ? lc : null;
+    // Owner, 2026-11-30: no Haiku for screenshots (it saw them but never marked anything on them).
+    if ((shot || ctxImage) && tier === 'fast') tier = 'smart';
+    const earlySystem = input?.chat ? CHAT_PROMPT : input?.reader ? READER_PROMPT : shot ? SCREEN_PROMPT : SYSTEM_PROMPT;
     const taken = this.takeWarm(tier);
     if (taken && taken.system !== earlySystem) taken.kill();
     req.warm = (taken && taken.system === earlySystem ? taken : null) || startClaude({ system: earlySystem, tier, cwd: this.workDir });
@@ -127,7 +151,7 @@ class Brain {
 
     let ctx;
     try {
-      ctx = input?.chat ? chatContext(input.chat) : input?.reader ? readerContext(input.reader) : await buildContext(input);
+      ctx = input?.chat ? chatContext(input.chat) : input?.reader ? readerContext(input.reader) : shot ? screenContext(input, shot) : await buildContext(input);
     } catch (err) {
       dropReqWarm();
       if (req.cancelled) return;
@@ -142,6 +166,21 @@ class Brain {
     ctx.depth = depth === 'deep' ? 'deep' : 'simple';
     const isReader = !!ctx.reader;
     const isChat = !!ctx.chat;
+    const isScreen = !!ctx.screen;
+    if (!isReader && !isChat) ctx.drawings = DRAW_WORDS.test(String(ctx.question || ''));
+    if (answer) ctx.answer = answer;
+    const thread = useThread ? this.threads.prepare() : null;
+    if (thread) ctx.thread = thread.lines;
+    if (ctxImage) ctx.contextImage = { w: ctxImage.w, h: ctxImage.h };
+    if (shot && thread) this.lastCircle = { data: shot.data, mediaType: shot.mediaType, w: shot.w, h: shot.h, at: Date.now(), threadId: thread.id };
+    // After the answer: its turn in the thread (question + what was said and shown).
+    const recordTurn = (lines) => {
+      if (!thread || req.cancelled) return;
+      const c = makeCodeCollector();
+      const sum = summarizeScript([...lines.flatMap((l) => c.push(l)), ...c.finish()]);
+      const info = this.threads.addTurn(thread.id, { q: ctx.question || '', kind: ctx.kind, ...sum, title: ctx.title });
+      if (info) this.emit({ type: 'thread', id: req.id, thread: info });
+    };
     const memory = this.memory;
     const docKey = docKeyFor(ctx, input);
     const userAsked = isChat || !!ctx.question;
@@ -199,28 +238,36 @@ class Brain {
       }
       return true;
     };
-    const system = isChat ? CHAT_PROMPT : isReader ? READER_PROMPT : SYSTEM_PROMPT;
-    const version = isChat ? CHAT_PROMPT_VERSION : isReader ? READER_PROMPT_VERSION : PROMPT_VERSION;
-    const user = isChat ? buildChatUserMessage(ctx) : isReader ? buildReaderUserMessage(ctx) : buildUserMessage(ctx);
+    const system = isChat ? CHAT_PROMPT : isReader ? READER_PROMPT : isScreen ? SCREEN_PROMPT : SYSTEM_PROMPT;
+    const version = isChat ? CHAT_PROMPT_VERSION : isReader ? READER_PROMPT_VERSION : isScreen ? SCREEN_PROMPT_VERSION : PROMPT_VERSION;
+    const user = isChat ? buildChatUserMessage(ctx) : isReader ? buildReaderUserMessage(ctx) : isScreen ? buildScreenMessage(ctx) : buildUserMessage(ctx);
     // Reader: version, file, page, question, depth and tier are all in the key (the user
     // message repeats most of them, along with the page text). Chat: the user message already
     // holds topic, history, question, page text and depth, so the key is version + tier + message.
     const keyParts = isChat ? [version, tier, 'chat', user] : isReader ? [version, tier, 'reader', ctx.file, ctx.page, ctx.question, ctx.depth, user] : [version, tier, user];
-    const key = crypto.createHash('sha256').update(isReader || isChat ? keyParts.join('\n') : `${version}\n${tier}\n${user}`).digest('hex').slice(0, 32);
+    const key = crypto.createHash('sha256').update(isReader || isChat ? keyParts.join('\n') : `${version}\n${tier}\n${user}${shot ? `\n${sha(shot.data)}` : ''}${ctxImage ? `\nctx:${sha(ctxImage.data)}` : ''}`).digest('hex').slice(0, 32);
     const cacheFile = path.join(this.cacheDir, `${key}.json`);
-    const log = { at: new Date().toISOString(), kind: ctx.kind, ...(isReader ? { file: ctx.file, page: ctx.page } : isChat ? { page: ctx.page } : {}), tier, depth: ctx.depth, contentTokensApprox: approxTokens(ctx.text) };
+    const log = { at: new Date().toISOString(), kind: ctx.kind, ...(shot ? { screenshot: `${shot.w}x${shot.h}${shot.area ? ' circled' : ''}` } : {}), ...(isReader ? { file: ctx.file, page: ctx.page } : isChat ? { page: ctx.page } : {}), tier, depth: ctx.depth, contentTokensApprox: approxTokens(ctx.text) };
 
     // 1) Cache hit: instant and free.
     if (fs.existsSync(cacheFile)) {
       try {
-        const { lines } = JSON.parse(fs.readFileSync(cacheFile, 'utf8'));
+        const { lines, pics } = JSON.parse(fs.readFileSync(cacheFile, 'utf8'));
         fs.utimesSync(cacheFile, new Date(), new Date());
-        for (const line of lines) {
-          if (takeRecipeLine(line) || takeMemoryLine(line, true)) continue;
+        const code = makeCodeCollector();
+        for (const line of [...lines.flatMap((l) => code.push(l)), ...code.finish()]) {
+          if (takeRecipeLine(line) || takeMemoryLine(line, true) || isMemo(line)) continue;
           if (lessonId) growth.noteLine(lessonId, line);
           this.emit({ type: 'line', id: req.id, line });
         }
+        // Pictures Claude drew for this lesson come back from the cache too (free).
+        for (const p of pics || []) {
+          this.emit({ type: 'pic', id: req.id, pic: p.pic, head: p.head, parts: p.parts, title: p.title });
+          for (const piece of p.pieces) this.emit({ type: 'pic', id: req.id, pic: p.pic, ...piece });
+          this.emit({ type: 'pic', id: req.id, pic: p.pic, done: true, ok: true });
+        }
         this.emit({ type: 'end', id: req.id, cached: true });
+        recordTurn(lines);
         if (lessonId) this.lessonLines = { lines, cached: true };
         dropReqWarm();
         this.logUsage({ ...log, cached: true, ms: Date.now() - t0 });
@@ -234,6 +281,15 @@ class Brain {
     const lines = [];
     let firstLineMs = null;
     let scriptLines = 0;
+    // A `picture` line starts the illustrator at once, in parallel with the rest of the script.
+    req.pics = [];
+    const startPicture = (line) => {
+      if (isReader || isChat) return;
+      const spec = parsePictureLine(line);
+      if (!spec || req.pics.length >= 2 || req.pics.some((p) => p.spec.id === spec.id)) return;
+      const run = drawPicture(spec, { tier: tier === 'best' ? 'best' : 'smart', cwd: this.workDir, emit: (ev) => this.emit({ ...ev, id: req.id }), isCancelled: () => req.cancelled });
+      req.pics.push({ spec, run });
+    };
     const flush = (final) => {
       let nl;
       while ((nl = pending.indexOf('\n')) >= 0 || (final && pending.trim())) {
@@ -241,13 +297,19 @@ class Brain {
         pending = nl >= 0 ? pending.slice(nl + 1) : '';
         if (!line || line.startsWith('```')) continue;
         lines.push(line);
-        if (takeRecipeLine(line)) continue;
-        if (!req.cancelled && takeMemoryLine(line, false)) continue;
-        if (lessonId) growth.noteLine(lessonId, line);
-        scriptLines++;
-        if (firstLineMs === null) firstLineMs = Date.now() - t0;
-        if (!req.cancelled) this.emit({ type: 'line', id: req.id, line });
+        for (const l of code.push(line)) playLine(l);
       }
+      if (final) for (const l of code.finish()) playLine(l);
+    };
+    const code = makeCodeCollector(); // `code` … `| line` … `end` → one step
+    const playLine = (line) => {
+      if (takeRecipeLine(line) || isMemo(line)) return;
+      if (!req.cancelled && takeMemoryLine(line, false)) return;
+      if (lessonId) growth.noteLine(lessonId, line);
+      scriptLines++;
+      if (firstLineMs === null) firstLineMs = Date.now() - t0;
+      if (!req.cancelled) this.emit({ type: 'line', id: req.id, line });
+      if (/^\+?\s*(picture|illustration)\b/i.test(line)) startPicture(line);
     };
     // How long Claude had been starting when the question was ready (≥ ~1000 = fully warm).
     const warmAgeMs = req.warm?.alive() ? Date.now() - req.warm.at : 0;
@@ -257,20 +319,29 @@ class Brain {
       tier,
       cwd: this.workDir,
       warm: req.warm,
+      images: shot || ctxImage ? [{ mediaType: (shot || ctxImage).mediaType === 'image/png' ? 'image/png' : 'image/jpeg', data: (shot || ctxImage).data }] : undefined,
       onText: (t) => { pending += t; flush(false); },
     });
     req.warm = null;
     const res = await req.run.done;
     if (req.cancelled) return;
     flush(true);
+    // The script is done; its pictures may still be drawing. 'end' waits for them.
+    const picResults = await Promise.all(req.pics.map(async (p) => ({ spec: p.spec, r: await p.run.done })));
+    if (req.cancelled) return;
+    for (const { spec, r } of picResults) {
+      this.logUsage({ at: new Date().toISOString(), kind: 'picture', tier: tier === 'best' ? 'best' : 'smart', ok: r.ok, error: r.error, model: r.model, parts: spec.parts.length, pieces: r.pieces.length, firstPartMs: r.firstPartMs, ms: r.ms, usage: r.usage, costUsd: r.costUsd });
+    }
+    const pics = picResults.filter(({ r }) => r.ok && r.head).map(({ spec, r }) => ({ pic: spec.id, head: r.head, parts: spec.parts, title: spec.title, pieces: r.pieces }));
 
     if (!res.ok) {
       this.emit({ type: 'error', id: req.id, message: friendlyError(res.error) });
     } else {
       this.emit({ type: 'end', id: req.id, cached: false });
+      recordTurn(lines);
       // Desktop lessons keep what was asked, for "My lessons" (listLessons): local only.
-      const meta = isReader || isChat ? {} : { q: String(ctx.question || ctx.title || ctx.text || '').replace(/\s+/g, ' ').trim().slice(0, 90), kind: ctx.kind, depth: ctx.depth, tier, at: Date.now() };
-      if (scriptLines >= 3) this.saveCache(cacheFile, lines, version, meta);
+      const meta = isReader || isChat || isScreen ? {} : { q: String(ctx.question || ctx.title || ctx.text || '').replace(/\s+/g, ' ').trim().slice(0, 90), kind: ctx.kind, depth: ctx.depth, tier, at: Date.now() };
+      if (scriptLines >= 3) this.saveCache(cacheFile, lines, version, { ...meta, ...(pics.length ? { pics } : {}) });
       if (lessonId) this.lessonLines = { lines, cached: false };
     }
     this.logUsage({
@@ -381,6 +452,22 @@ function readerContext(r) {
     reader: true, kind: 'pdf page', file: String(r.file || ''), page: Number(r.page) || 1, question,
     text: raw ? trimToBudget(raw, question, 1100) : '(no text on this page)',
   };
+}
+
+// The ask box switch (settings.answer) unless the question itself says: "on the whiteboard",
+// "visualize", "draw it"… = the whiteboard. Go deeper is always a whiteboard lesson.
+function answerMode(input) {
+  const q = String(input?.question || '');
+  if (input?.deeper || BOARD_WORDS.test(q) || DRAW_WORDS.test(q)) return 'board';
+  const set = ['auto', 'quick', 'board'].includes(input?.answer) ? input.answer : 'auto';
+  return set === 'auto' && QUICK_WORDS.test(q) ? 'quick' : set;
+}
+
+// Screen mode: the screenshot is the content; selected text (if any) goes along.
+function screenContext(input, shot) {
+  const question = String(input.question || '').trim().slice(0, 500);
+  const selection = String(input.text || '').replace(/\s+/g, ' ').trim().slice(0, 600);
+  return { screen: true, kind: 'screen', question, selection, text: selection, screenshot: { w: shot.w, h: shot.h, area: !!shot.area } };
 }
 
 // A doubt asked in the reader: trim the page around the question (smaller budget than a

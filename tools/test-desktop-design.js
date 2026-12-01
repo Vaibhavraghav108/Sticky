@@ -14,6 +14,8 @@ app.whenReady().then(async () => {
     ipcMain.handle('attach-file', () => ({ name: 'sample.pdf', path: '/test/sample.pdf' }));
     ipcMain.handle('get-settings', () => ({ settings, mod: 'mac', usage: { today: { lessons: 0, cost: 0 }, total: { lessons: 0, cost: 0 }, perLesson: { fast: .001, smart: .02, best: .04 } } }));
     ipcMain.handle('set-setting', (_e, key, value) => { settings[key] = value; return settings; });
+    ipcMain.handle('threads:info', () => null);
+    ipcMain.handle('threads:list', () => []);
     ipcMain.on('explain', (_e, data) => inputs.push(data));
     ipcMain.on('lesson-state', (_e, data) => states.push(data));
     ipcMain.on('lesson-feedback', (_e, data) => feedback.push(data));

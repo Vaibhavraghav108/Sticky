@@ -14,6 +14,12 @@ const DEPTHS = [
   { id: 'simple', name: 'Brief', sub: 'the main ideas' },
   { id: 'deep', name: 'Detailed', sub: 'explore each part' },
 ];
+// How a question is answered (also the switch in the ask box).
+const ANSWERS = [
+  { id: 'auto', name: 'Auto', sub: 'it picks' },
+  { id: 'quick', name: 'Quick', sub: 'short, no board' },
+  { id: 'board', name: 'Whiteboard', sub: 'a full lesson' },
+];
 const SPEEDS = [
   { id: 0.6, name: 'Slow' },
   { id: 1, name: 'Normal' },
@@ -66,7 +72,7 @@ export function createSettings({ overlay, stage, me, isBusy = () => false }) {
       ${k(...m, 'Space')}<span>ask a question</span>
       ${k(...m, 'E')}<span>explain the selected text</span>
       ${k(...m, 'Q')}<span>quit</span>
-      <span><kbd>tap</kbd></span><span>ask · tap again to stop a lesson</span>
+      <span><kbd>tap</kbd></span><span>ask · during a lesson: pause it and ask a follow-up</span>
       ${k('Esc')}<span>stop a lesson</span>`;
   }
 
@@ -80,6 +86,9 @@ export function createSettings({ overlay, stage, me, isBusy = () => false }) {
       <div class="sec"><div class="name">Quality</div><div class="opts">
         ${TIERS.map((t) => opt('tier', t, `<b>${t.name}</b><small>${t.model}</small><small class="cost">${perLesson(u.perLesson[t.id])} a lesson</small>`)).join('')}
       </div><div class="note">Fast is fine for most things. Best draws clearer lessons but costs ~40x more.</div></div>
+      <div class="sec"><div class="name">Answers</div><div class="opts">
+        ${ANSWERS.map((d) => opt('answer', d, `<b>${d.name}</b><small>${d.sub}</small>`)).join('')}
+      </div><div class="note">Auto: a quick answer right where I stand, the whiteboard when a drawing helps.</div></div>
       <div class="sec"><div class="name">Lesson depth</div><div class="opts">
         ${DEPTHS.map((d) => opt('depth', d, `<b>${d.name}</b><small>${d.sub}</small>`)).join('')}
       </div><div class="note">Learning level is set in your <button class="link" data-act="profile">Learning profile</button>.</div></div>
@@ -114,7 +123,7 @@ export function createSettings({ overlay, stage, me, isBusy = () => false }) {
 
   async function refresh() {
     try { state = await overlay.getSettings?.(); } catch { state = null; }
-    if (!state) state = { settings: { tier: 'fast', depth: 'simple', speed: 1, pictures: false, idle: 'lively' }, usage: { today: { lessons: 0, cost: 0 }, total: { lessons: 0, cost: 0 }, perLesson: { fast: 0.001, smart: 0.02, best: 0.04 } }, mod: 'ctrl' };
+    if (!state) state = { settings: { tier: 'fast', depth: 'simple', answer: 'auto', speed: 1, pictures: false, idle: 'lively' }, usage: { today: { lessons: 0, cost: 0 }, total: { lessons: 0, cost: 0 }, perLesson: { fast: 0.001, smart: 0.02, best: 0.04 } }, mod: 'ctrl' };
     render();
   }
 

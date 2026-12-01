@@ -11,8 +11,8 @@ const crypto = require('crypto');
 const { Brain } = require('./brain');
 const { Memory } = require('./brain/memory');
 const { Growth } = require('./brain/growth');
-const { PageBrain } = require('./brain/page');
-const { attachPageMode } = require('./brain/pagebridge');
+const { Threads } = require('./brain/threads');
+const { captureScreen, prepareShot } = require('./brain/screenshot');
 
 // Linux: transparent windows need this; we run through XWayland (see package.json)
 // because Wayland does not let apps keep a window above others.
@@ -27,7 +27,8 @@ let win;
 let brain;
 let memory = null; // brain/memory.js: what the user knows, per domain (see AGENTS.md 3.8r)
 let growth = null; // brain/growth.js: lesson journal, learned moves, pace (grows with the user)
-let pageMode = null; // browser extension link (§3.8o): { token, brain, ready }
+let threads = null; // brain/threads.js: this conversation so far (follow-ups know what "this" is)
+let lastShot = null; // screen mode: the last screenshot (full resolution, kept in main only)
 
 // --- Settings (stored in the per-user app data folder) ------------------------
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
@@ -36,8 +37,11 @@ const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
 // color = ours, friends 0 or 1 (a friend who visits and plays games with ours), climb = climbs windows (macOS only). Sounds, dancing to music, scenery and tricks were
 // removed at the owner's request, and the mouse fight (`mouse`) too (old keys are dropped).
 // size: the stickman's size (Settings → Size), outside lessons (lessons use the normal size).
+// answer: how a question is answered (the ask box switch): 'auto' = Claude picks a quick answer
+// next to the stickman or a whiteboard lesson, 'quick' = always the quick answer, 'board' = always
+// the whiteboard (as before 2026-12-01).
 let settings = { tier: 'fast', depth: 'simple', speed: 1, pictures: false, idle: 'lively', size: 1,
-  color: '#1f2328', friends: 0, climb: true };
+  color: '#1f2328', friends: 0, climb: true, answer: 'auto' };
 // macOS window climbing (setting `climb`): where the other apps' windows are, so the stickman
 // can sit on top of one and ride along. A small JXA loop reads the window list (positions only:
 // no titles, no Screen Recording permission) every 0.4 s and prints it when it changes. It is
@@ -105,6 +109,7 @@ const SIZES = [0.7, 1, 1.35, 1.7];
 const SETTING_OK = {
   tier: (v) => ['fast', 'smart', 'best'].includes(v),
   depth: (v) => ['simple', 'deep'].includes(v),
+  answer: (v) => ['auto', 'quick', 'board'].includes(v),
   speed: (v) => SPEEDS.includes(v),
   size: (v) => SIZES.includes(v),
   pictures: (v) => typeof v === 'boolean',
@@ -161,6 +166,8 @@ function usageSummary() {
 }
 function loadSettings() {
   try { settings = { ...settings, ...JSON.parse(fs.readFileSync(settingsFile(), 'utf8')) }; } catch {}
+  if (SHOT_MODE && SETTING_OK.answer(process.env.SHOT_ANSWER)) settings.answer = process.env.SHOT_ANSWER; // tests: SHOT_ANSWER=auto|quick|board
+  if (!SETTING_OK.answer(settings.answer)) settings.answer = 'auto';
   if (!SETTING_OK.friends(settings.friends)) settings.friends = Number(settings.friends) > 0 ? 1 : 0; // was 0-2
   for (const k of ['duos', 'tricks', 'scenery', 'sounds', 'music', 'mouse']) delete settings[k]; // removed features
 }
@@ -209,7 +216,7 @@ function createWindow() {
   setHitRects([]);
   if (!IS_LINUX) win.setIgnoreMouseEvents(true, { forward: true });
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'), {
-    query: { shot: SHOT_MODE ? '1' : '0', ...(process.env.STICKY_DEBUG ? { debug: '1' } : {}), speed: String(settings.speed), size: String(process.env.SHOT_SIZE || settings.size || 1), pictures: settings.pictures || process.env.SHOT_PICTURES ? '1' : '0', idle: SHOT_MODE ? (process.env.SHOT_IDLE_MODE || 'still') : (settings.idle || 'lively'), ...(process.env.SHOT_IDLE ? { idleshow: '1' } : {}), fun: JSON.stringify(Object.fromEntries(FUN_KEYS.map((k) => [k, process.env.SHOT_FUN && k in JSON.parse(process.env.SHOT_FUN) ? JSON.parse(process.env.SHOT_FUN)[k] : settings[k]]))), ...(process.env.SHOT_MOVES ? { moves: process.env.SHOT_MOVES } : {}), ...(process.env.SHOT_WINDOWS ? { windows: process.env.SHOT_WINDOWS } : {}), ...(process.env.SHOT_GAMES ? { games: process.env.SHOT_GAMES } : {}), ...(process.env.SHOT_HOUR ? { hour: process.env.SHOT_HOUR } : {}), ...(process.env.SHOT_SETTINGS ? { settings: process.env.SHOT_SETTINGS } : {}), ...(process.env.SHOT_LESSONS ? { lessons: process.env.SHOT_LESSONS } : {}), recipes: readRecipes(), ...(process.env.SHOT_EXPLAIN ? { explain: '1' } : {}), ...(process.env.SHOT_DEMO ? { demo: process.env.SHOT_DEMO } : {}), ...(process.env.SHOT_DRAG ? { drag: process.env.SHOT_DRAG } : {}), ...(process.env.SHOT_EYES ? { eyes: '1' } : {}), ...(process.env.SHOT_ASK ? { ask: process.env.SHOT_ASK } : {}), ...(process.env.SHOT_SCRIPT ? { script: fs.readFileSync(process.env.SHOT_SCRIPT, 'utf8') } : {}) },
+    query: { shot: SHOT_MODE ? '1' : '0', ...(process.env.STICKY_DEBUG ? { debug: '1' } : {}), speed: String(settings.speed), answer: settings.answer, size: String(process.env.SHOT_SIZE || settings.size || 1), pictures: settings.pictures || process.env.SHOT_PICTURES ? '1' : '0', idle: SHOT_MODE ? (process.env.SHOT_IDLE_MODE || 'still') : (settings.idle || 'lively'), ...(process.env.SHOT_IDLE ? { idleshow: '1' } : {}), fun: JSON.stringify(Object.fromEntries(FUN_KEYS.map((k) => [k, process.env.SHOT_FUN && k in JSON.parse(process.env.SHOT_FUN) ? JSON.parse(process.env.SHOT_FUN)[k] : settings[k]]))), ...(process.env.SHOT_MOVES ? { moves: process.env.SHOT_MOVES } : {}), ...(process.env.SHOT_WINDOWS ? { windows: process.env.SHOT_WINDOWS } : {}), ...(process.env.SHOT_GAMES ? { games: process.env.SHOT_GAMES } : {}), ...(process.env.SHOT_HOUR ? { hour: process.env.SHOT_HOUR } : {}), ...(process.env.SHOT_SETTINGS ? { settings: process.env.SHOT_SETTINGS } : {}), ...(process.env.SHOT_LESSONS ? { lessons: process.env.SHOT_LESSONS } : {}), recipes: readRecipes(), ...(process.env.SHOT_EXPLAIN ? { explain: '1' } : {}), ...(process.env.SHOT_DEMO ? { demo: process.env.SHOT_DEMO } : {}), ...(process.env.SHOT_DRAG ? { drag: process.env.SHOT_DRAG } : {}), ...(process.env.SHOT_EYES ? { eyes: '1' } : {}), ...(process.env.SHOT_ASK ? { ask: process.env.SHOT_ASK } : {}), ...(process.env.SHOT_SCREEN != null ? { screenask: process.env.SHOT_SCREEN } : {}), ...(process.env.SHOT_CIRCLE ? { circle: process.env.SHOT_CIRCLE } : {}), ...(process.env.SHOT_SEQ ? { seq: process.env.SHOT_SEQ } : {}), ...(process.env.SHOT_SCRIPT ? { script: fs.readFileSync(process.env.SHOT_SCRIPT, 'utf8') } : {}) },
   });
   win.once('ready-to-show', () => win.showInactive());
   startCursorWatch();
@@ -227,7 +234,7 @@ function createWindow() {
     // too hard" correction in between cancels it (pendingDone, below).
     if (ev.type === 'start') commitLessonDone('overlay');
     if (ev.type === 'end' && !ev.cached && brain?.lastAudience) pendingDone.overlay = { ...brain.lastAudience };
-  }, { memory, growth });
+  }, { memory, growth, threads });
 
   // First launch: wave, then ask who the user is (never in frame captures unless SHOT_ONBOARD=1).
   win.webContents.once('did-finish-load', () => {
@@ -283,7 +290,7 @@ function setHitRects(rects) {
       width: Math.max(1, Math.round(r.width)),
       height: Math.max(1, Math.round(r.height)),
     }))
-    .slice(0, 64);
+    .slice(0, 160);
   const key = JSON.stringify(clean);
   if (key === lastShapeKey) return;
   lastShapeKey = key;
@@ -560,7 +567,10 @@ let lastInput = null;
 function explain(input, { depth, deeper = false } = {}) {
   showStickman(); // never spend tokens on a lesson nobody can see
   lastInput = input;
-  brain.explain(deeper ? { ...input, deeper: true } : input, { tier: settings.tier, depth: depth || settings.depth });
+  // Circle it (also Go deeper on it): where the image Claude sees sits on the overlay, so its
+  // px:x,y can be drawn back on the real screen. Sent just before the brain's 'start'.
+  if (input?.screenMap) win?.webContents.send('brain', { type: 'screenmap', map: input.screenMap });
+  brain.explain({ ...input, answer: settings.answer, ...(deeper ? { deeper: true } : {}) }, { tier: settings.tier, depth: depth || settings.depth });
 }
 
 async function explainPicked() {
@@ -568,8 +578,55 @@ async function explainPicked() {
   explain({ text: r.text });
 }
 
-ipcMain.on('explain', async (_e, input) => {
-  if (input?.source === 'selection') explainPicked();
+// Circle it: the overlay hid itself; take the screenshot and keep it here (never sent to the
+// renderer). Only the part the user then circles is cut out and sent to Claude.
+// Test runs (tools/test-scenarios.js) may use a fixture picture instead of the real screen:
+// `fixture` names shots/fixtures/<name>.png (made by tools/render-fixtures.js), stretched over
+// the work area, so screenshot px = overlay px. Never outside shot mode.
+function fixtureShot(name) {
+  if (!SHOT_MODE || !/^[a-z0-9-]{1,40}$/.test(String(name || ''))) return null;
+  const file = path.join(__dirname, 'shots', 'fixtures', `${name}.png`);
+  if (!fs.existsSync(file)) { console.log('[screen] no fixture', name); return null; }
+  const wa = screen.getPrimaryDisplay().workArea;
+  const img = nativeImage.createFromPath(file).resize({ width: wa.width, height: wa.height, quality: 'good' });
+  return { img, bounds: wa, workArea: wa, ms: 0, via: `fixture:${name}` };
+}
+let shotCount = 0;
+ipcMain.handle('screen:capture', async (e, fixture) => {
+  if (!fromOverlay(e)) return { ok: false, error: 'not allowed' };
+  try {
+    lastShot = fixtureShot(fixture || process.env.SHOT_SCREENSHOT) || await captureScreen();
+    lastShot.at = Date.now();
+    // Test runs keep each screen (screen-N.png + when), so frames can be laid over it later.
+    if (SHOT_MODE) { try { const n = ++shotCount; fs.mkdirSync(SHOT_DIR, { recursive: true }); fs.writeFileSync(path.join(SHOT_DIR, `screen-${n}.png`), lastShot.img.toPNG()); fs.writeFileSync(path.join(SHOT_DIR, 'screen.png'), lastShot.img.toPNG()); fs.writeFileSync(path.join(SHOT_DIR, 'screen.json'), JSON.stringify({ bounds: lastShot.bounds, workArea: lastShot.workArea })); console.log(`[screen-file] ${JSON.stringify({ n, at: Date.now() })}`); } catch {} }
+    console.log(`[screen] screenshot ${lastShot.img.getSize().width}x${lastShot.img.getSize().height} via ${lastShot.via} in ${lastShot.ms} ms`);
+    return { ok: true };
+  } catch (err) {
+    lastShot = null;
+    console.log('[screen] screenshot failed:', err.message);
+    return { ok: false, error: IS_MAC ? 'allow Screen Recording in System Settings' : String(err.message || err).slice(0, 80) };
+  }
+});
+
+ipcMain.on('screen:drop', (e) => { if (fromOverlay(e)) lastShot = null; });
+
+function explainScreen(input) {
+  const fail = (message) => win?.webContents.send('brain', { type: 'screen-error', message });
+  if (!lastShot || Date.now() - lastShot.at > 10 * 60 * 1000) return fail('Circle it again, please: I lost the picture.');
+  const a = input.screen?.area;
+  const area = a && [a.x, a.y, a.w, a.h].every(Number.isFinite) ? { x: a.x, y: a.y, w: a.w, h: a.h } : null;
+  if (!area) return fail('Circle a part of the screen first.'); // never the whole screen
+  let shot;
+  try { shot = prepareShot(lastShot, area, { displays: screen.getAllDisplays() }); } catch (err) { console.log('[screen]', err.message); lastShot = null; return fail(`I couldn't cut out that part (${err.message}).`); }
+  lastShot = null; // the full screenshot is never kept after the circled part is cut out
+  // Where the image Claude sees sits on the overlay, so its px:x,y can be drawn back on screen.
+  const question = String(input.question || '').slice(0, 500);
+  explain({ question, text: typeof input.text === 'string' ? input.text.slice(0, 4000) : undefined, screenMap: shot.map, screenshot: { data: shot.data, mediaType: shot.mediaType, w: shot.w, h: shot.h, area: shot.area } });
+}
+
+ipcMain.on('explain', async (e, input) => {
+  if (input?.screen && fromOverlay(e)) explainScreen(input);
+  else if (input?.source === 'selection') explainPicked();
   else if (input?.source === 'clipboard') explain({ text: await readClip(false) });
   else explain(input || {});
 });
@@ -617,7 +674,8 @@ ipcMain.on('lesson-playing', (_e, on) => {
   }
 });
 // The ask box opened: start Claude now so its ~1 s start-up overlaps the typing.
-ipcMain.on('prewarm', () => { if (!SHOT_MODE || process.env.SHOT_ASK) brain?.prewarm(settings.tier); });
+// kind 'screen': a circle question (Sonnet + the circle prompt) is coming.
+ipcMain.on('prewarm', (_e, kind) => { if (!SHOT_MODE || process.env.SHOT_ASK) brain?.prewarm(settings.tier, kind === 'screen' ? 'screen' : ''); });
 // Settings panel.
 ipcMain.handle('get-settings', () => ({
   settings,
@@ -627,6 +685,13 @@ ipcMain.handle('get-settings', () => ({
 }));
 ipcMain.handle('set-setting', (_e, key, value) => setSetting(String(key), value));
 ipcMain.on('clear-cache', () => brain?.clearCache());
+// Threads for the ask box: which conversation a question joins, the list, + New, pick one.
+ipcMain.handle('threads:info', (e) => (fromOverlay(e) ? threads?.info() || null : null));
+ipcMain.handle('threads:list', (e) => (fromOverlay(e) ? threads?.list() || [] : []));
+ipcMain.handle('threads:new', (e) => { if (fromOverlay(e)) threads?.startNew(); return null; });
+ipcMain.handle('threads:select', (e, id) => (fromOverlay(e) && /^[0-9a-f]{12}$/.test(String(id)) ? threads?.select(String(id)) || null : null));
+// A code card's Copy button (overlay only).
+ipcMain.on('copy-text', (e, text) => { if (fromOverlay(e) && typeof text === 'string') clipboard.writeText(text.slice(0, 20000)); });
 // "My lessons" panel: saved lessons, replayed for free.
 ipcMain.handle('lessons:list', (e) => (fromOverlay(e) ? brain?.listLessons() || [] : []));
 ipcMain.handle('lessons:get', (e, id) => (fromOverlay(e) ? brain?.getLesson(id) || null : null));
@@ -709,9 +774,11 @@ function buildMenuTemplate() {
     { label: explainLabel(), click: explainPicked },
     { label: 'Open a file…', click: pickFile },
     { label: 'Read a PDF together…', click: pickPdfForReader },
-    { label: 'Connect browser…', enabled: !!pageMode, click: showPairing },
+    { label: 'Circle part of the screen…', accelerator: 'CommandOrControl+Alt+C', click: send('circle') },
     ...(lessonState.playing ? [{ label: 'Stop lesson', click: send('stop') }] :
       lessonState.replay ? [{ label: 'Replay last lesson', click: send('replay') }] : []),
+    // A quick answer has no lesson bar, so its "Go deeper" (a whiteboard lesson) is here too.
+    ...(!lessonState.playing && lessonState.replay && lastInput ? [{ label: 'Go deeper on the whiteboard', click: () => explain(lastInput, { depth: 'deep', deeper: true }) }] : []),
     { label: 'My lessons…', click: send('lessons') },
     ...(settings.friends ? [{ label: 'Play with my friend', submenu: [
       ['Football', 'football'], ['Badminton', 'badminton'], ['Sword fight', 'swords'], ['Energy battle', 'energy'],
@@ -729,25 +796,6 @@ function buildMenuTemplate() {
     { type: 'separator' },
     { label: 'Quit Sticky', click: () => app.quit() },
   ];
-}
-
-// Page mode (§3.8o): show the pairing code the browser extension needs.
-async function showPairing() {
-  if (!pageMode) return;
-  const { response } = await dialog.showMessageBox({
-    type: 'info',
-    title: 'Page mode',
-    message: 'Pair the browser extension',
-    // The code is pasted into the EXTENSION's options page, which only exists once the
-    // extension is loaded in the browser (owner: "nothing has opened where to paste the code").
-    detail: `Pairing code:\n\n${pageMode.token}\n\n`
-      + `1. Load the extension (once): in Chrome or Brave open chrome://extensions (Brave: brave://extensions), turn on Developer mode, click "Load unpacked" and pick this folder:\n${path.join(__dirname, 'extension')}\n\n`
-      + `2. Its options page opens by itself: paste this code and press Save. (Later: the extension's Details → Extension options.)\n\n`
-      + `3. On any web page press ${IS_MAC ? 'Cmd' : 'Ctrl'}+Shift+Y.`,
-    buttons: ['Copy code', 'Close'],
-    defaultId: 0,
-  });
-  if (response === 0) clipboard.writeText(pageMode.token);
 }
 
 ipcMain.on('show-menu', () => {
@@ -977,6 +1025,13 @@ function initMemory() {
     if (!process.env.SHOT_GROWTH) { try { fs.rmSync(gfile, { force: true }); } catch {} }
   }
   try { growth = new Growth(gfile); growth.tidy(); } catch (err) { console.warn('[growth] disabled:', err?.message || err); growth = null; }
+  // Threads: same rule (SHOT_THREADS=<path> to keep one across test runs).
+  let tfile = path.join(app.getPath('userData'), 'threads.json');
+  if (SHOT_MODE || READER_SHOT) {
+    tfile = process.env.SHOT_THREADS || path.join(os.tmpdir(), `sticky-shot-threads-${process.pid}.json`);
+    if (!process.env.SHOT_THREADS) { try { fs.rmSync(tfile, { force: true }); } catch {} }
+  }
+  try { threads = new Threads(tfile); } catch (err) { console.warn('[threads] disabled:', err?.message || err); threads = null; }
 }
 
 // First-launch onboarding: not in frame captures unless SHOT_ONBOARD=1.
@@ -1125,15 +1180,13 @@ app.whenReady().then(() => {
   globalShortcut.register('CommandOrControl+Alt+E', explainPicked);
   // Open the ask box from anywhere.
   globalShortcut.register('CommandOrControl+Alt+Space', () => { showStickman(); win?.webContents.send('command', 'ask'); });
-  // Page mode: the browser extension connects here (localhost only, pairing code).
-  // It shares the brain's private temp dir (no username in the path, §3.8n).
-  if (!SHOT_MODE) pageMode = attachPageMode({ dataDir: app.getPath('userData'), workDir: () => brain?.workDir, port: Number(settings.pagePort) || undefined, getSettings: () => settings, PageBrain });
+  // Circle a part of the screen and ask about it, from anywhere.
+  globalShortcut.register('CommandOrControl+Alt+C', () => { showStickman(); win?.webContents.send('command', 'circle'); });
 });
 
 app.on('will-quit', () => { clearInterval(windowTimer); windowTimer = null; try { windowProc?.kill(); } catch {} });
 app.on('will-quit', () => {
   globalShortcut.unregisterAll();
-  pageMode?.brain.cancel();
   brain?.dispose();
 });
 app.on('window-all-closed', () => app.quit());
