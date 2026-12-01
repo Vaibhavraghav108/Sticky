@@ -1,0 +1,25 @@
+[
+  { "name": "quick-tts", "about": "A simple question: expect a quick answer next to the stickman (bubbles + a note card), no board, no lesson bar.",
+    "check": "no board; the note card is readable and covers nothing; the bar never shows",
+    "steps": [ { "ask": "what's a good free text to speech tool?" }, { "wait": "end" } ] },
+  { "name": "board-vaccine", "about": "A how-it-works question: expect a whiteboard lesson.",
+    "check": "board opens at once; no text covers icons or other text; scenes are clear",
+    "steps": [ { "ask": "how does a vaccine work?" }, { "wait": "end" } ] },
+  { "name": "circle-code", "about": "Circle a coding problem, ask what it asks, then ask for help with the code (a follow-up that needs the earlier context).",
+    "check": "answer points at the problem's real parts; nothing covers the circled text; the follow-up knows the problem (function name to_roman) and shows code in a code card",
+    "steps": [ { "ask": "what is this problem asking?", "circle": [0.01, 0.06, 0.45, 0.72], "screen": "coding-problem" }, { "wait": "end" },
+               { "ask": "can you help me write the code? what should I write?" }, { "wait": "end" } ] },
+  { "name": "circle-click", "about": "Circle the problem, ask, then click somewhere on the screen while it explains.",
+    "check": "the click must NOT stop the lesson (lessons: ok, not STOPPED); the dim lifts",
+    "steps": [ { "ask": "explain this", "circle": [0.01, 0.06, 0.45, 0.72], "screen": "coding-problem" }, { "wait": 7000 },
+               { "click": [0.75, 0.6] }, { "wait": "end" } ] },
+  { "name": "blog-thread", "maxMs": 1500000, "about": "Read a 4-page blog: circle each page and ask about it, then ask for a short note of everything, then for a whiteboard explanation.",
+    "check": "each answer is about its page; the summary covers all 4 pages (certificates, handshake, session key, encryption); the whiteboard lesson uses the whole thread",
+    "steps": [
+      { "ask": "what is this about?", "circle": [0.29, 0.06, 0.42, 0.84], "screen": "blog-1" }, { "wait": "end" },
+      { "ask": "what does this mean?", "circle": [0.29, 0.06, 0.42, 0.84], "screen": "blog-2" }, { "wait": "end" },
+      { "ask": "explain this simply", "circle": [0.29, 0.06, 0.42, 0.84], "screen": "blog-3" }, { "wait": "end" },
+      { "ask": "and this?", "circle": [0.29, 0.06, 0.42, 0.84], "screen": "blog-4" }, { "wait": "end" },
+      { "ask": "give me a short note of everything we studied" }, { "wait": "end" },
+      { "ask": "now explain all of it on the whiteboard" }, { "wait": "end" } ] }
+]

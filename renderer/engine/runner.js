@@ -143,7 +143,7 @@ export class Runner {
         for (const step of script) {
           if (this.stopRequested) break;
           await this.exec(step);
-          await this.clock.wait(STEP_GAP);
+          await this.clock.wait(this.pace?.gap ?? STEP_GAP);
         }
         if (!this.stopRequested) await this.clock.wait(600);
       } catch (err) {
@@ -182,8 +182,12 @@ export class Runner {
             await Promise.all(group);
             group = [];
             if (this.betweenSteps) await this.betweenSteps(); // reader: doubts play here (never set by the overlay)
-            await this.clock.wait(STEP_GAP);
+            await this.clock.wait(this.pace?.gap ?? STEP_GAP);
           }
+          if (this.stopRequested) break;
+          // Page mode: a `show` waits here for its picture part, so the + sentence after it
+          // doesn't play before there is anything to see (never set on the desktop).
+          if (!item.parallel && this.beforeStep) await this.beforeStep(item.step);
           if (this.stopRequested) break;
           group.push(this.exec(item.step));
           this.stepsRun++;
@@ -301,7 +305,7 @@ export class Runner {
       if (!it.parallel && group.length) {
         await Promise.all(group);
         group = [];
-        await this.clock.wait(STEP_GAP);
+        await this.clock.wait(this.pace?.gap ?? STEP_GAP);
       }
       if (it.onlyNew && this.exists(it.step.id ?? it.step.who)) continue;
       group.push(this.exec({ ...it.step, _depth: depth }));
@@ -320,6 +324,19 @@ export class Runner {
     const a = this.stage.actors.get(id || 'me') || this.revive(id);
     if (!a || a.kind !== 'actor') { console.warn('no actor', id); return null; }
     return a;
+  }
+
+  // Who says / looks something up. Claude sometimes names a thing (an icon "eve", a "browser"
+  // icon): then the narrator does it for that thing and points at it, instead of skipping the
+  // line (tester, 2026-12-01: those sentences were never shown).
+  speaker(who) {
+    const x = this.stage.actors.get(who || 'me') || this.revive(who);
+    if (x?.kind === 'actor') return x;
+    const t = x || this.thing(who);
+    if (!t || !this.main) { console.warn('no actor', who); return null; }
+    this.pulse(t);
+    this.do_pose({ who: this.main.id, pose: 'point', at: t.id, ms: 1 });
+    return this.main;
   }
 
   thing(ref) {
@@ -380,10 +397,25 @@ export class Runner {
   point(ref) {
     if (Array.isArray(ref)) return this.clampPt(ref);
     const t = this.thing(ref);
-    if (!t) return null;
+    if (!t) {
+      // A row of cards (row id=fr) is a place too: its middle (send from=fr, arrow to=fr).
+      const ids = this.rowIds?.get(ref);
+      const cards = ids?.map((i) => this.thing(i)).filter(Boolean);
+      if (cards?.length) return [cards.reduce((s, c) => s + c.x, 0) / cards.length, cards.reduce((s, c) => s + c.y, 0) / cards.length];
+      return null;
+    }
     if (t.kind === 'actor') return [t.x, t.y - 58];
     const b = t.bodyBounds ? t.bodyBounds() : t.bounds();
     return [b.x + b.w / 2, b.y + b.h / 2];
+  }
+
+  // The box around a row of cards (row id=w), or null.
+  rowBounds(id) {
+    const cards = this.rowIds?.get(id)?.map((i) => this.thing(i)).filter(Boolean);
+    if (!cards?.length) return null;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const c of cards) { const r = c.bounds(); x0 = Math.min(x0, r.x); y0 = Math.min(y0, r.y); x1 = Math.max(x1, r.x + r.w); y1 = Math.max(y1, r.y + r.h); }
+    return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
   }
 
   // Point on a thing's edge facing `toward` (for arrow endpoints).
@@ -436,7 +468,8 @@ export class Runner {
     let want = null, bias = null;
     if (pl.rel) {
       const ref = this.thing(pl.ref);
-      if (ref) ({ pt: want, bias } = besidePoint(ref.bounds(), pl.rel, b.w, b.h));
+      const rb = ref ? ref.bounds() : this.rowBounds(pl.ref); // near=<a row of cards> too
+      if (rb) ({ pt: want, bias } = besidePoint(rb, pl.rel, b.w, b.h));
       else console.warn('place: no such thing', pl.ref);
     } else if (pl.at != null) {
       const c = this.point(pl.at);
@@ -455,7 +488,7 @@ export class Runner {
       } else if (this.zoomFrame) want = [this.zoomFrame.x + 40 + b.w / 2, this.zoomFrame.y + 45 + b.h / 2];
       else want = [300, 150];
     }
-    const c = findSpot(want, b.w, b.h, obstacles(this.stage, { exclude: [p, p.id] }), { bias });
+    const c = findSpot(want, b.w, b.h, obstacles(this.stage, { exclude: [p, p.id], bubbles: true }), { bias });
     p.x = c[0] - off[0];
     p.y = c[1] - off[1];
     this.lastPlaced = p;
@@ -476,7 +509,11 @@ export class Runner {
   // talking (`point` / `+say`: it walks over to the thing). The bubble rides along and
   // can end up on top of other things (page mode: on the article text). When the speaker
   // stops somewhere new, choose the spot again (not while walking: it would jitter).
+  // Also: something placed after the bubble may land under it (the + line of its sentence).
+  // Every 300 ms a bubble that covers things looks for a clearly better spot (owner,
+  // 2026-12-01: "bubbles cover images and objects"); it only moves when that halves the overlap.
   followBubbles() {
+    const now = performance.now();
     for (const b of this.stage.bubbles) {
       const a = b.actor, p = b.placedAt;
       if (!a || !p || a.bubble !== b) continue;
@@ -485,6 +522,15 @@ export class Runner {
         const obs = obstacles(this.stage, { exclude: [a, b], bubbles: true });
         b.offset = bubbleOffset(b.bw, b.bh, (off) => { b.offset = off; return b.bounds(); }, obs);
         b.placedAt = [a.x, a.y];
+      } else if (!a.moving && now - (b.checkedAt || 0) > 300) {
+        b.checkedAt = now;
+        const obs = obstacles(this.stage, { exclude: [a, b], bubbles: true });
+        const cur = cost(b.bounds(), obs, 4);
+        if (cur < 300) continue;
+        const old = b.offset;
+        const off = bubbleOffset(b.bw, b.bh, (o) => { b.offset = o; return b.bounds(); }, obs);
+        b.offset = off;
+        if (cost(b.bounds(), obs, 4) > cur * 0.5) b.offset = old;
       }
     }
   }
@@ -505,7 +551,7 @@ export class Runner {
     if (!p || p.kind !== 'label' || p.holder || this.stage.props.get(p.id) !== p) return;
     for (const b of this.stage.props.values()) if (b.items?.includes(p)) return;
     const b = p.bounds();
-    const obs = obstacles(this.stage, { exclude: [p, p.id] });
+    const obs = obstacles(this.stage, { exclude: [p, p.id], bubbles: true });
     if (!cost(b, obs, 6)) return;
     const c = findSpot([b.x + b.w / 2, b.y + b.h / 2], b.w, b.h, obs, { maxR: 200 });
     const [x0, y0] = [p.x, p.y], dx = c[0] - (b.x + b.w / 2), dy = c[1] - (b.y + b.h / 2);
@@ -667,8 +713,9 @@ export class Runner {
     me.mood = null;
     me.talking = false;
     me.tapFoot = false;
+    const b0 = stage.backdrop.alpha; // 0 when the board was never shown (circle lessons)
     await Promise.all([
-      this.clock.tween(400, (t) => { stage.backdrop.alpha = 1 - t; }),
+      this.clock.tween(400, (t) => { stage.backdrop.alpha = b0 * (1 - t); }),
       this.walkTo(me, stage.restPoint(), { run: true }),
     ]);
     me.face(me.x - 10);
@@ -836,9 +883,10 @@ export class Runner {
 
   // Speech bubble. Typing speed + a reading pause scale with the text length.
   async do_say({ who, text, ms, pose, mood }) {
-    const a = this.actor(who);
+    const a = this.speaker(who);
     if (!a || !text) return;
-    this.showSentence(a, String(text), (ms ?? 1100 + String(text).length * 55) + String(text).length * 30);
+    const P = { hold: 1100, perChar: 55, type: 30, ...this.pace };
+    this.showSentence(a, String(text), (ms ?? P.hold + String(text).length * P.perChar) + String(text).length * P.type);
     // The face matches the sentence: given mood=, or guessed from the punctuation.
     const t = String(text).trim();
     const m = MOODS.has(mood) ? mood : /!$/.test(t) ? 'happy' : /\?$/.test(t) ? 'curious' : null;
@@ -851,10 +899,10 @@ export class Runner {
     if (autoPose) { this.clearReach(a); a.setPose(autoPose); }
     const len = String(text).length;
     a.talking = true;
-    await this.clock.tween(len * 30, (t) => { b.shown = t * len; }, ease.linear);
+    await this.clock.tween(len * P.type, (t) => { b.shown = t * len; }, ease.linear);
     a.talking = false;
     // Long enough to read it twice at a child's pace.
-    await this.clock.wait(ms ?? 1100 + len * 55);
+    await this.clock.wait(ms ?? P.hold + len * P.perChar);
     await this.clock.tween(160, (t) => { b.alpha = 1 - t; });
     this.stage.bubbles.delete(b);
     if (a.bubble === b) a.bubble = null;
@@ -1101,8 +1149,19 @@ export class Runner {
     const t = this.thing(id);
     if (!t) return;
     await this.clock.tween(140, (k) => { t.alpha = 1 - k * 0.7; });
-    if (t.kind === 'box') t.value = value ?? text ?? '';
+    const before = t.bounds();
+    // A box set to a value shows that value: cards sitting in it would hide it (they did: the
+    // answer box stayed covered by the last card sent in, tester 2026-12-01).
+    if (t.kind === 'box') { t.value = value ?? text ?? ''; for (const it of t.items.splice(0)) this.fadeRemove(it, 200); }
     else if ('text' in t) { t.text = String(text ?? value ?? ''); t.shown = t.text.length; }
+    // A longer text must not run into its neighbours (a row of cards): it shrinks to its old
+    // width (not below 60%), and if it still covers something it moves to a free spot.
+    if (t.kind === 'label' && !t.holder) {
+      const obs = obstacles(this.stage, { exclude: [t, t.id], bubbles: true });
+      const b = t.bounds();
+      if (b.w > before.w + 2 && cost(b, obs, 4) > 0) t.scale = Math.max(0.6, (t.scale || 1) * before.w / b.w);
+      if (cost(t.bounds(), obs, 4) > 0) this.settle(t);
+    }
     this.stage.effects.push(new Sparkle(t.x, t.y, { r: 26, n: 4 }));
     await this.clock.tween(180, (k) => { t.alpha = 0.3 + 0.7 * k; });
   }
@@ -1405,7 +1464,7 @@ export class Runner {
       }
     }
     if (!t || t.kind !== 'table' || key == null) { console.warn('lookup: no table or key', ref, key); return; }
-    const a = who && this.actor(who);
+    const a = who && this.speaker(who);
     if (a) {
       await this.walkTo(a, this.standPoint(a, t.id));
       a.face(t.x);
@@ -1966,9 +2025,13 @@ export class Runner {
     const hops = stops.map((s, i) => ({ ref: s, pt: pts[i] })).filter((h) => h.pt);
     if (!hops.length) return;
     if (!it) {
-      const start = from != null ? hops.shift().pt : (() => { const m = this.main; return [m.x + m.facing * 30, m.y - 70]; })();
-      it = this.stage.addProp(new Label({ id: itemId, text: text || cardText(itemId), x: start[0], y: start[1], chip: true }));
+      const first = from != null ? hops.shift() : null;
+      it = new Label({ id: itemId, text: text || cardText(itemId), chip: true });
+      const start = first ? this.stopSpot(it, first.ref, first.pt) : (() => { const m = this.main; return [m.x + m.facing * 30, m.y - 70]; })();
+      [it.x, it.y] = start;
+      this.stage.addProp(it);
       await this.popIn(it, 220);
+      if (!hops.length) return; // the only stop was where it started
     } else {
       if (text) it.text = String(text);
       this.takeOut(it);
@@ -1982,7 +2045,9 @@ export class Runner {
       const h = hops[i];
       const last = i === hops.length - 1;
       const thing = this.thing(h.ref);
-      const dest = last && thing?.kind === 'actor' ? thing.holdPoint(it.w) : h.pt;
+      // At a stop the card sits beside the thing (its free side), never on its middle: the
+      // thing and its label stay readable (owner, 2026-12-01: cards covered boxes and icons).
+      const dest = thing?.kind === 'actor' ? thing.holdPoint(it.w) : this.stopSpot(it, h.ref, h.pt);
       const [x0, y0] = [it.x, it.y];
       const d = Math.hypot(dest[0] - x0, dest[1] - y0);
       await this.clock.tween(ms ? ms / hops.length : Math.max(320, (d / speed) * 1000), (k) => {
@@ -1994,6 +2059,7 @@ export class Runner {
       this.pulse(thing);
       if (!last) await this.clock.wait(140);
     }
+    this.claimed?.delete(it);
     const end = this.thing(hops[hops.length - 1].ref);
     if (end?.kind === 'actor') {
       if (end.held && end.held !== it) { const old = end.held; old.holder = null; this.fadeRemove(old, 150); }
@@ -2011,6 +2077,31 @@ export class Runner {
       }
       await this.settle(it);
     }
+  }
+
+  // Where a travelling card waits at a stop: just above the thing, else to its right, left or
+  // below, whichever covers the least (the stop itself and the card don't count).
+  stopSpot(card, ref, pt) {
+    const t = this.thing(ref);
+    if (!t || !t.bounds) return pt;
+    const b = (t.bodyBounds || t.bounds).call(t);
+    const w = card.w || 60, h = card.h || 30, g = 6;
+    const cands = [
+      [b.x + b.w / 2, b.y - h / 2 - g, 0],
+      [b.x + b.w + w / 2 + g, b.y + b.h / 2, 30],
+      [b.x - w / 2 - g, b.y + b.h / 2, 30],
+      [b.x + b.w / 2, (t.bounds().y + t.bounds().h) + h / 2 + g, 60],
+    ];
+    const obs = obstacles(this.stage, { exclude: [card, t, card.id, t.id], bubbles: true });
+    // Spots other cards are heading for right now (two cards sent together to one stop).
+    for (const [other, r] of this.claimed || []) if (other !== card) obs.push({ rect: r, weight: 2, owner: other });
+    let best = cands[0], bestCost = Infinity;
+    for (const [x, y, extra] of cands) {
+      const c = cost({ x: x - w / 2, y: y - h / 2, w, h }, obs, 4) + extra;
+      if (c < bestCost) { bestCost = c; best = [x, y]; }
+    }
+    (this.claimed ||= new Map()).set(card, { x: best[0] - w / 2, y: best[1] - h / 2, w, h });
+    return best;
   }
 
   // Open up a component to show what's inside: zoom target=router [title="Inside the router"]

@@ -1,3 +1,0 @@
-# Built by `node tools/build-extension.js` (copies of renderer/engine, pictures, font, icons).
-shared/
-icons/

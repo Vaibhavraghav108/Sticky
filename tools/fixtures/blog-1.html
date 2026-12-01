@@ -1,0 +1,12 @@
+<!doctype html>
+<!-- Test fixture (tools/test-scenarios.js): page 1 of a blog post, our own text. -->
+<html><head><meta charset="utf-8"><style>body{margin:0;background:#f6f5f1;font:19px/1.7 Georgia,serif;color:#222}
+.top{height:52px;background:#fff;border-bottom:1px solid #ddd;display:flex;align-items:center;padding:0 40px;font:600 16px system-ui;color:#333;gap:30px}
+.top span{font-weight:400;color:#777}
+main{max-width:760px;margin:30px auto;background:#fff;padding:30px 50px 40px;border-radius:8px;box-shadow:0 1px 4px rgba(0,0,0,.08)}
+h1{font:700 30px system-ui;margin:0 0 6px} .by{font:14px system-ui;color:#888;margin-bottom:18px}
+h2{font:700 24px system-ui;margin:10px 0 12px;color:#1a4d8f}
+.d{display:flex;align-items:center;gap:10px;margin:22px 0;font:15px system-ui}
+.d span{border:2px solid #1a4d8f;border-radius:8px;padding:10px 14px;background:#eef4fc}
+.d em{font-style:normal;color:#666;font-size:13px}
+.pg{font:13px system-ui;color:#999;text-align:right}</style></head><body><div class="top">The Curious Engineer<span>Articles</span><span>About</span></div><main><h1>How HTTPS keeps your data safe</h1><div class="by">A plain-words guide · 12 min read</div><h2>1. What HTTPS is</h2><p>When you open a website, your browser and the website's server send messages to each other. With plain HTTP those messages travel as readable text: anyone on the same Wi-Fi, your internet provider, or a router on the way could read or change them.</p><p>HTTPS is HTTP inside a protective tunnel called TLS. Three things are promised: <b>privacy</b> (nobody in the middle can read the messages), <b>integrity</b> (nobody can change them without it being noticed) and <b>authenticity</b> (you are really talking to the site whose name is in the address bar).</p><div class="d"><span>Browser</span><em>— readable text —</em><span>Wi-Fi / ISP</span><em>— readable text —</em><span>Server</span></div><p>The little padlock in the address bar means all three checks passed.</p><div class="pg">page 1 of 4</div></main></body></html>

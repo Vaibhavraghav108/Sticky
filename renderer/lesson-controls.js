@@ -45,10 +45,18 @@ export function createLessonControls({ runner, stage, overlay, stop }) {
     overlay.lessonState?.({ playing: running, replay: !!saved });
     place();
   }
+  // Quick answers (no board open: runner.onScreen) show no bar at all (owner, 2026-12-01): it
+  // comes in with the whiteboard. Esc still stops; Replay and Go deeper are in the menu.
+  // Until the board has really been up (not just at the moment the quick start ends: it flashed).
+  const quiet = () => !!current && (!!runner.onScreen || !current.board);
   function place() {
+    if (current && stage.backdrop.alpha > 0.5) current.board = true; // the whiteboard was up
+    el.classList.toggle('quiet', quiet());
     if (el.hidden) return;
-    el.style.left = `${Math.max(12, Math.min(innerWidth - el.offsetWidth - 12, stage.bx))}px`;
-    el.style.top = `${Math.max(12, stage.by - el.offsetHeight - 12)}px`;
+    // Circle it without the board: the runner gives a spot clear of the circle (stage.barSpot).
+    const spot = stage.barSpot?.(el.offsetWidth, el.offsetHeight);
+    el.style.left = `${Math.max(12, Math.min(innerWidth - el.offsetWidth - 12, spot ? spot.x : stage.bx))}px`;
+    el.style.top = `${Math.max(12, spot ? spot.y : stage.by - el.offsetHeight - 12)}px`;
   }
   window.addEventListener('resize', place);
   overlay.onSettings?.((s) => { speed.value = String(s.speed); });
@@ -74,6 +82,9 @@ export function createLessonControls({ runner, stage, overlay, stop }) {
   });
   async function playStream(queue, { feedback = false } = {}) {
     const id = ++serial;
+    // A follow-up asked while the lesson was paused: the old lesson must be able to leave (its
+    // exit animation runs on the clock).
+    stage.clock.paused = false;
     await runner.stop();
     if (id !== serial) { queue.end(); return; }
     const record = { items: [], feedback, cancelled: false };
@@ -89,11 +100,14 @@ export function createLessonControls({ runner, stage, overlay, stop }) {
     el.hidden = false;
     button('tooSimple').disabled = button('tooHard').disabled = false;
     render();
-    await runner.playStream(source);
+    const playing = runner.playStream(source);
+    place(); // the runner has decided by now: board, or a quick start (hide the bar)
+    await playing;
     if (id !== serial) return;
     current = null;
     if (!record.cancelled && !queue.error && record.items.length) { saved = record; hideLater(); }
     else el.hidden = true;
+    if (!record.board) el.hidden = true; // a quick answer: no "Lesson finished" bar either
     render();
   }
   function play(script) {
@@ -105,6 +119,7 @@ export function createLessonControls({ runner, stage, overlay, stop }) {
   function replay() {
     if (!saved || current) return;
     const record = saved;
+    stage.onReplay?.();
     const q = new StepQueue();
     for (const item of record.items) q.push(structuredClone(item));
     q.end();
@@ -116,6 +131,7 @@ export function createLessonControls({ runner, stage, overlay, stop }) {
     rects() {
       if (el.hidden) return [];
       place();
+      if (quiet()) return [];
       const r = el.getBoundingClientRect();
       return [{ x: r.left - 4, y: r.top - 4, width: r.width + 8, height: r.height + 8 }];
     },

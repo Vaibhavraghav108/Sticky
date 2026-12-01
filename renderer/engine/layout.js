@@ -154,6 +154,10 @@ export function bubbleOffset(w, h, rectFor, obs) {
     // beside the head (right, left), a bit higher up the body
     [w / 2 - 4, h / 2 + 14, 40], [-w / 2 - 52, h / 2 + 14, 40],
     [w / 2 - 4, h / 2 - 20, 40], [-w / 2 - 52, h / 2 - 20, 40],
+    // Crowded board (owner, 2026-12-01: bubbles covered boxes and icons): further up and out.
+    [-w, -40, 30], [w, -40, 30], [-0.5 * w, -80, 20], [0.5 * w, -80, 20], [-w, -80, 40], [w, -80, 40],
+    [0, -120, 40], [-0.6 * w, -120, 50], [0.6 * w, -120, 50], [0, -160, 70], [-w, -120, 60], [w, -120, 60],
+    [w / 2 + 30, h / 2 + 50, 60], [-w / 2 - 80, h / 2 + 50, 60],
   ];
   let best = [0, 0], bestScore = Infinity;
   for (const [dx, dy, extra] of cands) {

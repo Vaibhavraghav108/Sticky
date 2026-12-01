@@ -10,6 +10,9 @@ contextBridge.exposeInMainWorld('overlay', {
   // input: { source: 'selection' } | { text } | { url } | { file }
   explain: (input) => ipcRenderer.send('explain', input),
   cancel: () => ipcRenderer.send('cancel'),
+  // Screen mode: take a screenshot now (the overlay hides itself first); main keeps it.
+  captureScreen: (fixture) => ipcRenderer.invoke('screen:capture', fixture || null), // fixture: test runs only
+  dropScreen: () => ipcRenderer.send('screen:drop'),
   // A lesson started/ended: main listens for Esc (anywhere) only while one plays.
   lessonPlaying: (on) => ipcRenderer.send('lesson-playing', !!on),
   // How a Claude lesson ended (growth: watched to the end, or stopped and how far).
@@ -25,7 +28,7 @@ contextBridge.exposeInMainWorld('overlay', {
   blurWindow: () => ipcRenderer.send('blur-window'),
   // Undo a "Memory updated" chip (change id from the brain's { type:'memory' } event)
   undoMemory: (id) => ipcRenderer.send('memory:undo', String(id)),
-  prewarm: () => ipcRenderer.send('prewarm'),
+  prewarm: (kind) => ipcRenderer.send('prewarm', kind || ''),
   attachFile: () => ipcRenderer.invoke('attach-file'),
   lessonState: (state) => ipcRenderer.send('lesson-state', state),
   listLessons: () => ipcRenderer.invoke('lessons:list'),
@@ -37,6 +40,11 @@ contextBridge.exposeInMainWorld('overlay', {
   getSettings: () => ipcRenderer.invoke('get-settings'),
   setSetting: (key, value) => ipcRenderer.invoke('set-setting', key, value),
   clearCache: () => ipcRenderer.send('clear-cache'),
+  threadInfo: () => ipcRenderer.invoke('threads:info'),
+  threadList: () => ipcRenderer.invoke('threads:list'),
+  threadNew: () => ipcRenderer.invoke('threads:new'),
+  threadSelect: (id) => ipcRenderer.invoke('threads:select', String(id)),
+  copyText: (text) => ipcRenderer.send('copy-text', String(text || '').slice(0, 20000)), // code card Copy
   onSettings: (fn) => ipcRenderer.on('settings-changed', (_e, s) => fn(s)),
   onWindows: (fn) => ipcRenderer.on('windows', (_e, w) => fn(w)),
 });

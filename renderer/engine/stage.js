@@ -55,9 +55,42 @@ export class Stage {
     // bs/bx/by = the board's own placement; s/ox/oy = the same with the camera
     // applied (what everything else uses to convert stage ↔ screen).
     this.bs = Math.min(1.0, (this.W * 0.58) / STAGE_W, (this.H * 0.62) / STAGE_H);
-    this.bx = this.W - STAGE_W * this.bs - 50;
+    this.baseBs = this.bs;
+    // Normally bottom right; circle it moves it to the left when the circled part is on the right,
+    // or into the free space beside the circle (boardPlace: { x, y, s }, screen px).
+    this.bx = this.boardLeft ? 50 : this.W - STAGE_W * this.bs - 50;
     this.by = this.H - STAGE_H * this.bs - 50;
+    if (this.boardPlace) ({ x: this.bx, y: this.by, s: this.bs } = this.boardPlace);
     this.applyCam();
+  }
+
+  // Put the board somewhere else (or back: null) without anything jumping on screen: actors, the
+  // rest spot and free props (notes, code cards) are in stage units, so they are re-expressed.
+  setBoardPlace(place) {
+    const toScr = ([x, y]) => [x * this.s + this.ox, y * this.s + this.oy];
+    const s0 = this.s;
+    const keep = [...this.actors.values()].map((a) => [a, toScr([a.x, a.y])]);
+    const free = [...this.props.values()].filter((p) => p.free && p.kind !== 'screenmark').map((p) => [p, toScr([p.x, p.y])]);
+    const rest = this.restSpot && toScr(this.restSpot);
+    this.boardPlace = place || null;
+    this.resize();
+    for (const [a, p] of keep) [a.x, a.y] = this.toStage(...p);
+    for (const [p, q] of free) { [p.x, p.y] = this.toStage(...q); p.scale = (p.scale || 1) * s0 / this.s; }
+    if (rest) this.restSpot = this.toStage(...rest);
+  }
+
+  // Move the board to the left (or back) without anything jumping on screen: actors and the
+  // rest spot are in stage units, so they are re-expressed for the new placement.
+  setBoardLeft(on) {
+    on = !!on;
+    if (on === !!this.boardLeft) return;
+    const toScr = ([x, y]) => [x * this.s + this.ox, y * this.s + this.oy];
+    const keep = [...this.actors.values()].map((a) => [a, toScr([a.x, a.y])]);
+    const rest = this.restSpot && toScr(this.restSpot);
+    this.boardLeft = on;
+    this.resize();
+    for (const [a, p] of keep) [a.x, a.y] = this.toStage(...p);
+    if (rest) this.restSpot = this.toStage(...rest);
   }
 
   // --- camera -------------------------------------------------------------
@@ -233,7 +266,7 @@ export class Stage {
   busy() {
     if (this.camMoving()) return true;
     // lowFps effects (a sleeping "Zzz") are slow enough for the idle frame rate.
-    if (this.clock.tweens.size || this.effects.some((e) => !e.lowFps) || this.bubbles.size || this.backdrop.alpha > 0) return true;
+    if (this.clock.tweens.size || this.effects.some((e) => !e.lowFps) || this.bubbles.size || this.backdrop.alpha > 0 || this.dim > 0.005) return true;
     for (const p of this.props.values()) if (p.alive) return true;
     // Standing or hovering at home is "idle" (a hovering bob at ~20 fps looks fine).
     // calm: a slow idle pose (sitting, reading, dozing) also looks fine at ~20 fps.
@@ -334,14 +367,44 @@ export class Stage {
     const board = () => { ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.translate(this.bx + sx, this.by + sy); ctx.scale(this.bs, this.bs); };
     const camera = () => { ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.translate(this.ox + sx, this.oy + sy); ctx.scale(this.s, this.s); };
 
+    // Circle it: the screen dims while the stickman explains on it; the circled part and the
+    // marks stay bright (holes in the dim).
+    if (this.dim > 0.005) {
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.save();
+      ctx.fillStyle = `rgba(16, 18, 24, ${0.45 * this.dim})`;
+      ctx.fillRect(0, 0, this.W, this.H);
+      // Holes are cut out (not even-odd), so a mark inside the circle stays bright too.
+      ctx.globalCompositeOperation = 'destination-out';
+      ctx.fillStyle = '#000';
+      for (const p of this.props.values()) {
+        if (p.kind !== 'screenmark' || p.hidden || !p.rect || p.alpha <= 0.05) continue;
+        ctx.beginPath();
+        if (p.loop?.length > 2) { p.loop.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.closePath(); }
+        else { const r = p.rect, m = 8; ctx.rect(r.x - m, r.y - m, r.w + 2 * m, r.h + 2 * m); }
+        ctx.fill();
+      }
+      ctx.restore();
+    }
     board();
     if (this.backdrop.alpha > 0) {
       ctx.save();
       ctx.globalAlpha = this.backdrop.alpha;
-      ctx.fillStyle = 'rgba(255, 252, 244, 0.93)';
+      ctx.fillStyle = this.boardOpaque ? 'rgb(255, 252, 244)' : 'rgba(255, 252, 244, 0.93)';
       ctx.beginPath();
       ctx.roundRect(-30, -30, 1060, 660, 18);
+      // Screen mode: where a mark on the real screen lies under the board, the paper gets a
+      // see-through window, so the thing being explained stays visible.
       ctx.fill();
+      const holes = this.boardHoles();
+      if (holes.length) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'destination-out';
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = '#000';
+        for (const h of holes) ctx.fillRect(h.x, h.y, h.w, h.h);
+        ctx.restore();
+      }
       ctx.globalAlpha *= 0.55;
       drawPaths(ctx, [this.backdrop.path], 1, { color: INK, width: 1.6, halo: false });
       ctx.restore();
@@ -356,7 +419,9 @@ export class Stage {
     }
     camera();
 
-    const loose = [...this.props.values()].filter((p) => !p.holder);
+    // free: drawn on the real screen outside the board (screen marks, lines reaching them).
+    const loose = [...this.props.values()].filter((p) => !p.holder && !p.free);
+    const free = [...this.props.values()].filter((p) => !p.holder && p.free);
     // Safety net: props never draw outside the whiteboard, whatever the script says.
     ctx.save();
     if (this.backdrop.alpha > 0) {
@@ -372,6 +437,7 @@ export class Stage {
     for (const e of this.effects) e.draw(ctx);
     for (const b of this.bubbles) b.draw(ctx);
     if (zoomed) ctx.restore();
+    if (free.length) { camera(); for (const p of free) p.draw(ctx); }
     // Scene titles: fixed on the board, outside the camera and its clip.
     board();
     for (const p of loose) if (p.kind === 'title') p.draw(ctx);
@@ -384,9 +450,37 @@ export class Stage {
     if (this.backdrop.alpha > 0.01) list.push({ x: -40, y: -40, w: 1080, h: 680 });
     for (const a of this.actors.values()) list.push(a.bounds());
     for (const b of this.bubbles) list.push(b.bounds());
-    for (const p of this.props.values()) list.push(p.bounds());
+    for (const p of this.props.values()) if (!p.free) list.push(p.bounds());
     for (const e of this.effects) list.push(e.bounds());
     return list;
+  }
+
+  // Marks on the real screen that lie under the board, in board units (padded).
+  boardHoles() {
+    const out = [];
+    if (this.boardOpaque) return out; // the board covers a big circle: a clean sheet, no windows
+    for (const p of this.props.values()) {
+      if (p.kind !== 'screenmark' || p.hidden || p.alpha <= 0.05 || !p.rect) continue;
+      const pad = 12;
+      const x0 = Math.max(-30, (p.rect.x - pad - this.bx) / this.bs), y0 = Math.max(-30, (p.rect.y - pad - this.by) / this.bs);
+      const x1 = Math.min(1030, (p.rect.x + p.rect.w + pad - this.bx) / this.bs), y1 = Math.min(630, (p.rect.y + p.rect.h + pad - this.by) / this.bs);
+      if (x1 - x0 > 4 && y1 - y0 > 4) out.push({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 });
+    }
+    return out;
+  }
+
+  // Screen rects of free props (marks on the real screen): only their outlines catch clicks.
+  freeScreenRects() {
+    const out = [];
+    for (const p of this.props.values()) {
+      if (!p.free || p.alpha <= 0.02) continue;
+      if (p.screenRects) out.push(...p.screenRects());
+      else if (p.kind === 'arrow' && p.pts) {
+        // A long line: small boxes along it, not its whole bounding box.
+        for (let i = 0; i < p.pts.length; i += 2) { const [x, y] = p.pts[i]; out.push(this.toScreenRect({ x: x - 10, y: y - 10, w: 20, h: 20 }, 2)); }
+      } else out.push(this.toScreenRect(p.bounds(), 6));
+    }
+    return out;
   }
 
   reportHitRects() {
@@ -408,6 +502,9 @@ export class Stage {
       const o = rects[0];
       rects = [o, ...rects.slice(1).filter((r) => !(r.x >= o.x && r.y >= o.y && r.x + r.width <= o.x + o.width && r.y + r.height <= o.y + o.height))];
     }
+    rects.push(...this.freeScreenRects());
+    // Dimmed screen (Linux draws only inside the click region): the whole screen.
+    if (this.dim > 0.005) rects = [{ x: 0, y: 0, width: this.W, height: this.H }];
     // Screen-space extras (e.g. the "ask" text box, which is HTML, not canvas).
     if (this.extraScreenRects) rects.push(...this.extraScreenRects());
     // Round to 4px so tiny breathing motion doesn't trigger updates.

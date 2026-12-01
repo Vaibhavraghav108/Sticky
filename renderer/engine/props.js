@@ -385,9 +385,24 @@ export class Box extends Prop {
   get w() { return this.bw; }
   get h() { return this.bh; }
   get content() { return this.items[this.items.length - 1] || null; }
+  // The label sits above the box, left-aligned. A long one wraps (2 lines at most) and its real
+  // width counts: box labels used to run into each other (found by renderer/overlapcheck.js).
+  labelLines() {
+    if (this._lblKey !== `${this.label}|${this.bw}`) {
+      this._lblKey = `${this.label}|${this.bw}`;
+      const lines = wrap(this.label, 17, Math.max(this.bw + 30, 170));
+      this._lbl = lines.length > 2 ? [lines[0], `${lines.slice(1).join(' ').slice(0, 30)}…`] : lines;
+      this._lblW = Math.max(...this._lbl.map((l) => measure(l, 17))) + 4;
+    }
+    return this._lbl;
+  }
   bounds() {
     const b = super.bounds();
-    if (this.label) { b.y -= 24; b.h += 24; }
+    if (this.label) {
+      const n = this.labelLines().length, lh = 20 * this.scale;
+      b.y -= 4 + n * lh; b.h += 4 + n * lh;
+      b.w = Math.max(b.w, this._lblW * this.scale);
+    }
     return b;
   }
   bodyBounds() { return super.bounds(); } // without the label: arrows aim here
@@ -399,7 +414,8 @@ export class Box extends Prop {
     ctx.restore();
     drawPaths(ctx, [this.path], this.progress, { color: this.color, width: 2.2 });
     if (this.label && this.progress > 0.6) {
-      drawText(ctx, this.label, -this.bw / 2 + 2, -this.bh / 2 - 13, { size: 17, color: SUBTLE, align: 'left' });
+      const lines = this.labelLines();
+      lines.forEach((l, i) => drawText(ctx, l, -this.bw / 2 + 2, -this.bh / 2 - 13 - (lines.length - 1 - i) * 20, { size: 17, color: SUBTLE, align: 'left' }));
     }
     if (this.value !== '' && !this.content && this.progress > 0.8) {
       drawText(ctx, String(this.value), 0, 1, { size: 24, color: this.color });
