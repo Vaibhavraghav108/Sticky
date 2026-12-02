@@ -419,7 +419,7 @@ function resetAskIdle() {
 function updateAskHint() {
   const q = askInput.value.trim();
   askSubmit.disabled = !q && !askSelection && !askFile && !askArea;
-  askSubmit.textContent = !q && (askSelection || askFile || askArea) ? 'Explain →' : 'Ask →';
+  askSubmit.innerHTML = !q && (askSelection || askFile || askArea) ? 'Explain <i>↵</i>' : 'Ask <i>↵</i>';
   askHint.textContent = !q && askArea ? 'Enter to explain the circled part · Esc to close' : !q && askFile ? 'Enter to explain the file · Esc to close' : !q && askSelection ? `Enter to explain the ${askSource} text · Esc to close` : 'Enter to ask · Esc to close';
 }
 

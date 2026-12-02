@@ -60,6 +60,32 @@ button:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px
 .ask-threads button small { color: #8c959f; white-space: nowrap; }
 .ask-threads button.on { background: #ffe887; border-color: #d1b956; }
 
-/* Ask box: settings gear, top right */
-.ask-gear { position: absolute; top: 10px; right: 12px; width: 28px; height: 28px; border: 1px solid #d0d0c7; border-radius: 50%; background: #fffdf6; color: #30363d; font-size: 16px; line-height: 1; cursor: pointer; padding: 0; }
-.ask-gear:hover { background: #fff3bf; }
+
+/* Ask box redesign: header · composer (text + tools + Ask) · answer mode · hint. */
+#ask { width: 400px; padding: 14px 16px 12px; }
+.ask-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+#ask .ask-head label { margin: 0; font-size: 22px; line-height: 1.1; }
+.ask-gear { flex: none; width: 28px; height: 28px; border: none; border-radius: 50%; background: none; color: #656e77; font-size: 17px; line-height: 1; cursor: pointer; padding: 0; }
+.ask-gear:hover { background: #fff3bf; color: #1f2328; }
+.ask-field { border: 1.5px solid #cfd2d8; border-radius: 12px; background: #fff; padding: 8px 10px 8px; transition: border-color .12s, box-shadow .12s; }
+.ask-field:focus-within { border-color: #1f2328; box-shadow: 0 0 0 3px #fff3bf; }
+#ask .ask-field textarea { border: none; background: transparent; padding: 2px 0; min-height: 52px; box-shadow: none; font-size: 15.5px; }
+#ask .ask-field textarea:focus { box-shadow: none; }
+.ask-field .ask-actions { margin-top: 6px; }
+.ask-actions .tools { display: flex; gap: 2px; }
+.ask-actions .tools button { display: inline-flex; align-items: center; gap: 4px; border: none; background: none; padding: 4px 8px; border-radius: 8px; color: #57606a; }
+.ask-actions .tools button i { font-style: normal; font-size: 14px; }
+.ask-actions .tools button b { font-weight: 500; font-size: 12px; }
+.ask-actions .tools button:hover { background: #f1efe4; color: #1f2328; }
+#ask-submit { display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border-radius: 9px; background: #ffd33d; border: 1.5px solid #1f2328; color: #1f2328; font-weight: 600; font-size: 13px; }
+#ask-submit i { font-style: normal; opacity: .6; }
+#ask-submit:hover { background: #ffdc66; }
+#ask-submit:disabled { background: #f6f1d9; border-color: #d9d4b5; color: #8c959f; opacity: 1; }
+#ask .chip { margin-top: 6px; }
+.ask-mode { margin-top: 10px; padding: 3px; background: #f3f1e6; border-radius: 999px; gap: 2px; }
+.ask-mode span { margin: 0 6px 0 8px; color: #8c959f; }
+.ask-mode button { flex: 1; border-color: transparent; background: transparent; padding: 4px 8px; }
+.ask-mode button:hover { background: #fff8d6; }
+.ask-mode button[aria-checked="true"] { background: #fffdf6; border-color: #1f2328; font-weight: 600; box-shadow: 0 1px 0 #1f2328; }
+#ask .hint { margin-top: 8px; text-align: center; }
+.ask-thread { margin: 0 0 10px; }
