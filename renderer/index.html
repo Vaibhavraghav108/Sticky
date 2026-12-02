@@ -79,16 +79,17 @@
 <body>
   <canvas id="stage"></canvas>
   <div id="ask">
-    <button id="ask-gear" class="ask-gear" title="Settings" aria-label="Settings">⚙</button>
-    <label for="ask-input">What do you want to understand?</label>
+    <div class="ask-head"><label for="ask-input">How can I help?</label><button id="ask-gear" class="ask-gear" title="Settings" aria-label="Settings">⚙</button></div>
     <div class="ask-thread" id="ask-thread" hidden><span class="t-name"></span><span><button data-t="new" title="Start a new conversation">+ New</button><button data-t="list" title="Earlier conversations" aria-expanded="false">▾</button></span></div>
     <div class="ask-threads" id="ask-threads" hidden></div>
-    <textarea id="ask-input" rows="1" maxlength="500" placeholder="e.g. how does a vaccine work?"></textarea>
-    <div class="chip" id="ask-chip"><button id="ask-chip-text" aria-expanded="false" aria-controls="ask-preview"></button><button id="ask-chip-x" title="Don't use the selected text">×</button></div>
-    <div id="ask-preview" hidden></div>
-    <div class="ask-mode" id="ask-mode" role="radiogroup" aria-label="How should I answer?"><span>Answer:</span><button role="radio" data-mode="auto" title="I pick: a quick answer right here, or the whiteboard when a drawing helps">Auto</button><button role="radio" data-mode="quick" title="A short answer next to me, no whiteboard">Quick</button><button role="radio" data-mode="board" title="Always a full lesson on the whiteboard">Whiteboard</button></div>
-    <div class="ask-actions"><span><button id="ask-attach" title="Attach a file">📎 File</button> <button id="ask-circle" title="Circle a part of your screen to ask about it">✎ Circle</button></span><button id="ask-submit">Ask →</button></div>
-    <div class="hint" id="ask-hint">Enter to ask · Esc to close</div>
+    <div class="ask-field">
+      <textarea id="ask-input" rows="2" maxlength="500" placeholder="Ask anything, or paste a link…"></textarea>
+      <div class="chip" id="ask-chip"><button id="ask-chip-text" aria-expanded="false" aria-controls="ask-preview"></button><button id="ask-chip-x" title="Don't use the selected text">×</button></div>
+      <div id="ask-preview" hidden></div>
+      <div class="ask-actions"><span class="tools"><button id="ask-attach" title="Attach a file"><i>📎</i><b>File</b></button><button id="ask-circle" title="Circle a part of your screen to ask about it"><i>✎</i><b>Circle</b></button></span><button id="ask-submit">Ask <i>↵</i></button></div>
+    </div>
+    <div class="ask-mode" id="ask-mode" role="radiogroup" aria-label="How should I answer?"><span>Answer</span><button role="radio" data-mode="auto" title="I pick: a quick answer right here, or the whiteboard when a drawing helps">Auto</button><button role="radio" data-mode="quick" title="A short answer next to me, no whiteboard">Quick</button><button role="radio" data-mode="board" title="Always a full lesson on the whiteboard">Whiteboard</button></div>
+    <div class="hint" id="ask-hint">Enter to ask · Shift+Enter new line · Esc to close</div>
     <a class="allow" id="ask-allow" href="#">Allow reading selected text</a>
   </div>
   <script type="module" src="app.js"></script>
