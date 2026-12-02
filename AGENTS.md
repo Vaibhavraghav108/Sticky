@@ -75,8 +75,9 @@ building blocks, never per-topic code (owner asked twice; verified no topic-spec
 code in the engine). Growth from now on should be **data**, plus a small escape hatch.
 
 ### Waiting on the owner (try by hand, then decide)
-0. **Voice (merged, §3.8ad):** owner tried it ("it worked well"). Still to decide: which voice for
-   "me", Hinglish, and the licence question (I-43) before selling.
+0. **Voice (merged, §3.8ad):** owner tried it ("it worked well"). Voice picker with samples on branch
+   `voice-picker` (not merged yet). Still to decide: Hinglish, and the licence question (I-43)
+   before selling.
 1. **Session 10 (merged into `main`):** fling the stickman (fast drag, let go) and drop it
    slowly; right-click → My lessons… → ▶; Settings → Just for fun → "A friend" on, then leave
    it alone ~40 s (a friend visits: football, badminton, swords, archery…, then leaves) or
@@ -1655,8 +1656,13 @@ best quality for its size; Chatterbox/XTTS need a GPU, XTTS is non-commercial). 
   arrives (`StepQueue.prototype.push` hook in app.js), so it's ready when the stickman gets there.
   `Runner.do_say` starts the audio with the bubble and keeps the bubble (and the talking mouth) up
   until it ends (+350 ms); not ready after 2.5 s = that bubble stays silent (the lesson never waits
-  longer). Pause suspends the audio, Stop cuts it. Voices: "me" = `af_heart`; helpers get one of 8
-  others by a hash of their id (group members share one).
+  longer). Pause suspends the audio, Stop cuts it. Voices: "me" = the user's pick (setting
+  `voiceName`, default `af_heart`); helpers get one of 8 others by a hash of their id (group members
+  share one; never the stickman's own voice).
+- **Voice picker** (branch `voice-picker`, owner: "can't I use different voices?"): under the Voice
+  switch, 8 voices (`VOICES` in renderer/voice.js: Heart, Bella, Nicole, Emma, Michael, Puck, Fenrir,
+  George); a click picks it and plays a sample (`Voice.preview`). `SHOT_SETTINGS=voice` clicks Puck;
+  `SHOT_VOICE_NAME` sets the voice in test runs.
 - **Measured (Ryzen 5 5600H, 12 threads):** time to make ~3-4 s of speech: q8 (92 MB) ~2.8-4 s (≈1x
   real time, too slow), fp16 (163 MB) 1.3-2 s, **fp32 (326 MB, used) 1-1.6 s**; model load 0.8 s when
   downloaded. A replayed script and a live Haiku lesson ("how does a fridge keep food cold?", 34

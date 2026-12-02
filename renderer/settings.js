@@ -39,6 +39,8 @@ const IDLES = [
   { id: 'still', name: 'Still' },
 ];
 
+import { VOICES } from './voice.js';
+
 // "Just for fun" (all local, 0 tokens): ours colour and the extras' switches.
 const COLOURS = ['#1f2328', '#2f6fdb', '#e0662a', '#1f9d55', '#b23ad6', '#c62f4a', '#0e8a8a', '#d6336c'];
 const FUN_SWITCHES = [
@@ -49,7 +51,7 @@ const FUN_SWITCHES = [
 const perLesson = (v) => (v < 0.001 ? 'under $0.001' : v < 0.01 ? `~$${v.toFixed(3)}` : `~$${v.toFixed(2)}`);
 const money = (v) => (!v ? '$0' : v < 0.001 ? '<$0.001' : v < 1 ? `$${v.toFixed(3)}` : `$${v.toFixed(2)}`);
 
-export function createSettings({ overlay, stage, me, isBusy = () => false }) {
+export function createSettings({ overlay, stage, me, voice = null, isBusy = () => false }) {
   const el = document.createElement('div');
   el.id = 'settings';
   el.setAttribute('role', 'dialog');
@@ -108,7 +110,9 @@ export function createSettings({ overlay, stage, me, isBusy = () => false }) {
       <div class="sec"><div class="row${s.voice ? ' on' : ''}" data-toggle="voice" role="switch" tabindex="0" aria-checked="${!!s.voice}">
         <div class="txt">Voice<small>${voiceNote(state.voiceStatus, s.voice)}</small></div>
         <div class="switch" aria-hidden="true"></div>
-      </div></div>
+      </div>${s.voice ? `<div class="opts small wrap voices">
+        ${VOICES.map((v) => opt('voiceName', v, `<b>${v.name}</b><small>${v.sub}</small>`)).join('')}
+      </div><div class="note">Click a voice to hear it.</div>` : ''}</div>
       <details class="fun"${funOpen ? ' open' : ''}><summary>Just for fun</summary>
         <div class="sec"><div class="name">My colour</div><div class="swatches">
           ${COLOURS.map((c) => `<button class="sw${(s.color || '#1f2328').toLowerCase() === c ? ' on' : ''}" data-key="color" data-val="${c}" style="--c:${c}" aria-label="colour ${c}"></button>`).join('')}
@@ -157,6 +161,7 @@ export function createSettings({ overlay, stage, me, isBusy = () => false }) {
     let key = b.dataset.key, val = b.dataset.val;
     if (b.dataset.toggle) { key = b.dataset.toggle; val = !state.settings[key]; if (key === 'friends') val = val ? 1 : 0; }
     else if (key === 'speed' || key === 'size') val = Number(val);
+    if (key === 'voiceName') voice?.preview(val); // hear it, also when it was already picked
     if (!key) return;
     state.settings[key] = val; // show it at once; the main process confirms
     render();
