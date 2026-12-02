@@ -18,8 +18,7 @@
 
 const { spawn } = require('child_process');
 const fs = require('fs');
-const os = require('os');
-const path = require('path');
+const { findBin } = require('./providers');
 
 const TIERS = {
   fast: { model: 'haiku', effort: 'low' },
@@ -28,29 +27,9 @@ const TIERS = {
   best: { model: 'opus', effort: 'low' },
 };
 
-// Apps launched from a desktop icon often don't have the shell's PATH, so look
-// in the usual install locations too.
-function findClaude() {
-  if (process.env.CLAUDE_BIN && fs.existsSync(process.env.CLAUDE_BIN)) return process.env.CLAUDE_BIN;
-  const home = os.homedir();
-  const dirs = [
-    ...(process.env.PATH || '').split(path.delimiter),
-    path.join(home, '.local', 'bin'),
-    path.join(home, '.claude', 'local'),
-    path.join(home, '.npm-global', 'bin'),
-    '/opt/homebrew/bin',
-    '/usr/local/bin',
-    '/usr/bin',
-  ];
-  const names = process.platform === 'win32' ? ['claude.exe', 'claude.cmd'] : ['claude'];
-  for (const d of dirs) {
-    for (const n of names) {
-      const p = path.join(d, n);
-      try { if (fs.statSync(p).isFile()) return p; } catch {}
-    }
-  }
-  return null;
-}
+// Apps launched from a desktop icon often don't have the shell's PATH: brain/providers.js
+// also looks in the usual install locations.
+const findClaude = () => findBin('claude');
 
 function buildArgs(system, tier) {
   const { model, effort } = TIERS[tier] || TIERS.fast;

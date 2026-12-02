@@ -5,7 +5,7 @@
 // the page the moment its group is complete, so the first parts can be drawn while the rest
 // is still being written. The page reveals a part only when the script says `show`.
 
-const { runClaude } = require('./claude');
+const { runModel } = require('./ai');
 
 const PICTURE_SYSTEM = `You are an illustrator for a teaching app. You draw ONE clear, warm, hand-drawn textbook illustration as SVG.
 OUTPUT: only the SVG, starting with <svg and ending with </svg>. No prose, no code fences, no comments.
@@ -103,7 +103,7 @@ The learner will see each part appear one at a time while it is explained, so ea
       send(piece);
     },
   );
-  const run = runClaude({ system: PICTURE_SYSTEM, user, tier, cwd, onText: (t) => split.push(t) });
+  const run = runModel({ system: PICTURE_SYSTEM, user, tier, cwd, onText: (t) => split.push(t) });
   const done = run.done.then((res) => {
     send({ done: true, ok: !!(res.ok && head) });
     return {
