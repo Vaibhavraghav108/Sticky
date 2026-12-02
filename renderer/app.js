@@ -12,6 +12,7 @@ import { Stage } from './engine/stage.js';
 import { Stickman } from './engine/stickman.js';
 import { ScreenRunner, ScreenMark, PICTURE_CSS, CODE_CSS, mergeCodeBlocks } from './screen.js';
 import { parseLine, StepQueue } from './engine/lineformat.js';
+import { Voice } from './voice.js';
 import { DEMOS, TEXT_DEMOS } from './demos.js';
 import { setPictures } from './engine/iconlib.js';
 import { createLessonControls } from './lesson-controls.js';
@@ -51,6 +52,22 @@ document.body.appendChild(picLayer);
 const runner = new ScreenRunner(stage, { picLayer });
 stage.onReplay = () => runner.prepareReplay();
 runner.onCopy = (text) => overlay.copyText?.(text); // a code card's Copy button
+// The stickman's voice (setting `voice`, §3.8ad): each say/think line's audio is asked for
+// the moment the line arrives, so it is ready by the time the stickman says it.
+const voice = new Voice(overlay, stage.clock);
+voice.setOn(params.get('voice') === '1');
+runner.voice = voice;
+window.voice = voice;
+{
+  const push = StepQueue.prototype.push;
+  StepQueue.prototype.push = function (item) { if (!this.closed) voice.prefetch(item?.step); return push.call(this, item); };
+  const stop = runner.stop.bind(runner);
+  runner.stop = (...a) => { if (runner.playing) voice.stop(); return stop(...a); };
+}
+overlay.onVoiceStatus?.((st) => {
+  if (st.state === 'error') console.warn('[voice] error:', st.message);
+  else if (st.state === 'ready') console.log('[voice] ready');
+});
 // Test runs measure things covering each other (renderer/overlapcheck.js, tools/test-scenarios.js).
 if (SHOT_MODE) startOverlapCheck({ stage, runner });
 // Test runs: say who stopped a playing lesson (a stray real mouse/key, or the code), since a
@@ -967,6 +984,7 @@ overlay.onCommand(async (cmd) => {
   } else if (cmd.startsWith('speed:')) stage.clock.speed = Number(cmd.slice(6)) || 1;
   else if (cmd === 'settings') { closeAsk(); settingsPanel.toggle(); }
   else if (cmd.startsWith('pictures:')) setPictures(cmd === 'pictures:on');
+  else if (cmd.startsWith('voice:')) voice.setOn(cmd === 'voice:on');
   else if (cmd.startsWith('idle:')) idle.setMode(cmd.slice(5));
   else if (cmd.startsWith('size:')) setSize(Number(cmd.slice(5)));
 });

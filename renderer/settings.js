@@ -105,6 +105,10 @@ export function createSettings({ overlay, stage, me, isBusy = () => false }) {
         <div class="txt">Colour pictures <span style="color:#8c959f">(beta)</span><small>cartoon pictures instead of line drawings</small></div>
         <div class="switch" aria-hidden="true"></div>
       </div></div>
+      <div class="sec"><div class="row${s.voice ? ' on' : ''}" data-toggle="voice" role="switch" tabindex="0" aria-checked="${!!s.voice}">
+        <div class="txt">Voice<small>${voiceNote(state.voiceStatus, s.voice)}</small></div>
+        <div class="switch" aria-hidden="true"></div>
+      </div></div>
       <details class="fun"${funOpen ? ' open' : ''}><summary>Just for fun</summary>
         <div class="sec"><div class="name">My colour</div><div class="swatches">
           ${COLOURS.map((c) => `<button class="sw${(s.color || '#1f2328').toLowerCase() === c ? ' on' : ''}" data-key="color" data-val="${c}" style="--c:${c}" aria-label="colour ${c}"></button>`).join('')}
@@ -120,6 +124,15 @@ export function createSettings({ overlay, stage, me, isBusy = () => false }) {
       <div class="keys">${keys(mod)}</div>
       <details><summary>Storage</summary><div class="foot"><button class="link" data-act="clear">Forget saved explanations</button><span class="done" role="status"></span></div></details>`;
   }
+
+  // What the voice is doing: the first time it downloads its model (326 MB, once).
+  function voiceNote(st, on) {
+    if (!on) return 'it reads its bubbles aloud · runs on your computer, free';
+    if (st?.state === 'loading') return st.progress ? `getting my voice ready… ${st.progress}% (first time only)` : 'getting my voice ready…';
+    if (st?.state === 'error') return "my voice didn't load, try turning it off and on";
+    return 'it reads its bubbles aloud · runs on your computer, free';
+  }
+  overlay.onVoiceStatus?.((st) => { if (state) { state.voiceStatus = st; if (isOpen) render(); } });
 
   async function refresh() {
     try { state = await overlay.getSettings?.(); } catch { state = null; }
