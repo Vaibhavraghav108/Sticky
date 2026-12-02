@@ -40,6 +40,11 @@ contextBridge.exposeInMainWorld('overlay', {
   getSettings: () => ipcRenderer.invoke('get-settings'),
   setSetting: (key, value) => ipcRenderer.invoke('set-setting', key, value),
   clearCache: () => ipcRenderer.send('clear-cache'),
+  // AI providers: status, install the CLI, browser login. Progress lines arrive via onProviderProgress.
+  providerStatus: (id) => ipcRenderer.invoke('provider:status', String(id)),
+  providerInstall: (id) => ipcRenderer.invoke('provider:install', String(id)),
+  providerLogin: (id) => ipcRenderer.invoke('provider:login', String(id)),
+  onProviderProgress: (fn) => ipcRenderer.on('provider-progress', (_e, p) => fn(p)),
   threadInfo: () => ipcRenderer.invoke('threads:info'),
   threadList: () => ipcRenderer.invoke('threads:list'),
   threadNew: () => ipcRenderer.invoke('threads:new'),

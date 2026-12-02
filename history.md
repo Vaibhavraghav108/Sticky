@@ -94,6 +94,15 @@ Alternatives: restore emoji by default or add topic-specific drawings to the eng
 Consequences: keep asset licenses and fallback behavior; improve general lookup and line-art polish when needed.
 References: [iconlib.js](renderer/engine/iconlib.js), [picture license](renderer/assets/pictures/LICENSE).
 
+## D-013 — Selectable CLI provider (Claude Code or Codex), with one-click install
+
+Date: 2026-12-02. Status: implemented, awaiting user verification (I-58). Supersedes the "Claude only" part of D-002.
+
+Context: owner wants the app to run on either Claude Code or the ChatGPT Codex CLI, and to install a missing one from inside the app.
+Decision: a small provider layer (`brain/ai.js`, `providers.js`, `codex.js`). Both use the user's own CLI login; no API keys stored. Install runs only after the user presses Install, shows its command first, and writes to the user's home (no sudo).
+Consequences: Codex lessons start later (no streaming) and cannot disable tools; it runs read-only in an empty temp directory. Privacy review (I-1) now also applies to Codex. Direct API providers remain undecided.
+Alternatives: API-key providers (more setup, key storage); bundling the CLIs (size, licensing).
+
 ## D-003 — Keep the action engine; grow through data
 
 Date: 2026-11-28. Status: accepted; JavaScript drawing escape hatch planned.
@@ -106,7 +115,7 @@ References: [script reference](docs/reference/scripts.md), [recipe data](data/re
 
 ## D-002 — Claude CLI only at runtime
 
-Date: 2026-11-27. Status: accepted.
+Date: 2026-11-27. Status: accepted; the "only" part superseded 2026-12-02 by D-013.
 
 Context: the app needed a fast, compact, streamable generation path using the user's installed tools.
 Decision: use Claude CLI only for runtime AI generation, with disabled tools and compact action lines. Development agents remain unrestricted.
