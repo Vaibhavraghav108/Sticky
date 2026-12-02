@@ -48,6 +48,7 @@ const FUN_SWITCHES = [
   ['climb', 'Climbs your windows', 'sits on top of your windows, rides along (macOS)', 'darwin'],
 ];
 
+const TABS = [['lessons', '✎', 'Lessons'], ['look', '☺', 'Stickman'], ['voice', '♪', 'Voice'], ['about', 'ⓘ', 'Usage']];
 const perLesson = (v) => (v < 0.001 ? 'under $0.001' : v < 0.01 ? `~$${v.toFixed(3)}` : `~$${v.toFixed(2)}`);
 const money = (v) => (!v ? '$0' : v < 0.001 ? '<$0.001' : v < 1 ? `$${v.toFixed(3)}` : `$${v.toFixed(2)}`);
 
@@ -64,8 +65,23 @@ export function createSettings({ overlay, stage, me, voice = null, isBusy = () =
   let follow = 0;
   let cleared = false;
   let funOpen = false;
+  let tab = 'lessons';
   const platform = overlay.platform || 'linux';
   el.addEventListener('toggle', (e) => { if (e.target.matches?.('details.fun')) funOpen = e.target.open; }, true);
+
+
+  // Voice picker: one line showing the current voice; the 28 voices open on demand, one group at a time.
+  let voiceOpen = false, voiceTab = null;
+  function voicePicker(cur, opt) {
+    const v = VOICES.find((x) => x.id === cur) || VOICES[0];
+    const tab = voiceTab || (VOICE_GROUPS.find((g) => v.id.startsWith(g.prefix)) || VOICE_GROUPS[0]).prefix;
+    const short = { 'af_': 'US women', 'am_': 'US men', 'bf_': 'UK women', 'bm_': 'UK men' };
+    return `<div class="vpick"><div class="vsum"><span>Voice</span><b>${v.name}</b><small>${v.stars}</small></div>
+      <div class="vtabs">${VOICE_GROUPS.map((g) => `<button data-vtab="${g.prefix}" class="${g.prefix === tab ? 'on' : ''}">${short[g.prefix] || g.name}</button>`).join('')}</div>
+      <div class="opts small wrap voices">${VOICES.filter((x) => x.id.startsWith(tab)).map((x) => opt('voiceName', x, `<b>${x.name}</b><small>${x.stars}</small>`)).join('')}</div>
+      <div class="note">Tap a name to hear it · ★★★ sounds the most natural</div></div>`;
+  }
+  el.addEventListener('toggle', (e) => { if (e.target.matches?.('details.vpick')) voiceOpen = e.target.open; }, true);
 
   function keys(mod) {
     const m = mod === 'mac' ? ['⌘', '⌥'] : ['Ctrl', 'Alt'];
@@ -82,61 +98,80 @@ export function createSettings({ overlay, stage, me, voice = null, isBusy = () =
     if (!state) return;
     const { settings: s, usage: u, mod } = state;
     const opt = (key, o, body) => `<button class="opt${s[key] === o.id ? ' on' : ''}" data-key="${key}" data-val="${o.id}">${body}</button>`;
+    const card = (name, body, note = '', cls = '') => `<div class="card ${cls}">${name ? `<div class="name">${name}</div>` : ''}${body}${note ? `<div class="note">${note}</div>` : ''}</div>`;
+    const sw = (k, name, sub, extra = '') => `<div class="card"><div class="row${s[k] ? ' on' : ''}" data-toggle="${k}" role="switch" tabindex="0" aria-checked="${!!s[k]}">
+        <div class="txt">${name}${extra}<small>${sub}</small></div><div class="switch" aria-hidden="true"></div></div></div>`;
+    const group = (key, list, fmt) => `<div class="opts">${list.map((o) => opt(key, o, fmt(o))).join('')}</div>`;
+    const panes = {
+      lessons: `
+        ${card('Quality', group('tier', TIERS, (t) => `<b>${t.name}</b><small>${t.model}</small><small class="cost">${perLesson(u.perLesson[t.id])} a lesson</small>`), 'Fast is fine for most things. Best draws clearer lessons but costs ~40x more.', 'wide')}
+        ${card('Answers', group('answer', ANSWERS, (d) => `<b>${d.name}</b><small>${d.sub}</small>`), 'Auto: a quick answer where I stand, the whiteboard when a drawing helps.', 'wide')}
+        ${card('Lesson depth', group('depth', DEPTHS, (d) => `<b>${d.name}</b><small>${d.sub}</small>`), 'Your level is set in your <button class="link" data-act="profile">Learning profile</button>.')}
+        ${card('Speed', `<div class="opts small">${SPEEDS.map((v) => opt('speed', v, `<b>${v.name}</b>`)).join('')}</div>`)}`,
+      look: `
+        ${card('Size', `<div class="opts small">${SIZES.map((v) => opt('size', v, `<b>${v.name}</b>`)).join('')}</div>`, 'On the board during a lesson it is always the normal size.')}
+        ${card("When I'm not busy", `<div class="opts small">${IDLES.map((v) => opt('idle', v, `<b>${v.name}</b>`)).join('')}</div>`, 'Lively: little acts and naps. Still: just breathes.')}
+        ${card('My colour', `<div class="swatches">${COLOURS.map((c) => `<button class="sw${(s.color || '#1f2328').toLowerCase() === c ? ' on' : ''}" data-key="color" data-val="${c}" style="--c:${c}" aria-label="colour ${c}"></button>`).join('')}</div>`)}
+        ${sw('pictures', 'Colour pictures', 'cartoon pictures instead of line drawings', ' <span style="color:#8c959f">(beta)</span>')}
+        ${FUN_SWITCHES.filter(([, , , only]) => !only || only === platform).map(([k, name, sub]) => sw(k, name, sub)).join('')}`,
+      voice: `
+        ${card('', `<div class="row${s.voice ? ' on' : ''}" data-toggle="voice" role="switch" tabindex="0" aria-checked="${!!s.voice}">
+          <div class="txt">Read aloud<small>${voiceNote(state.voiceStatus, s.voice)}</small></div><div class="switch" aria-hidden="true"></div></div>${voiceFilesBlock()}`, '', 'wide')}
+        ${s.voice ? card('', voicePicker(s.voiceName, opt), '', 'wide') : ''}`,
+      about: `
+        ${card('Usage', `<div class="usage">Today: <b>${u.today.lessons} ${u.today.lessons === 1 ? 'lesson' : 'lessons'} · ${money(u.today.cost)}</b><br>All time: <b>${u.total.lessons} ${u.total.lessons === 1 ? 'lesson' : 'lessons'} · ${money(u.total.cost)}</b></div>`, 'Prices are what Claude Code reports. Repeats are free: they replay from memory.')}
+        ${card('Storage', `<div class="foot"><button class="link" data-act="clear">Forget saved explanations</button><span class="done" role="status"></span></div>`)}
+        ${card('Shortcuts', `<div class="keys">${keys(mod)}</div>`, '', 'wide')}`,
+    };
     el.innerHTML = `
       <button class="x" title="Close (Esc)">×</button>
       <h2>Settings</h2>
-      <div class="sec"><div class="name">Quality</div><div class="opts">
-        ${TIERS.map((t) => opt('tier', t, `<b>${t.name}</b><small>${t.model}</small><small class="cost">${perLesson(u.perLesson[t.id])} a lesson</small>`)).join('')}
-      </div><div class="note">Fast is fine for most things. Best draws clearer lessons but costs ~40x more.</div></div>
-      <div class="sec"><div class="name">Answers</div><div class="opts">
-        ${ANSWERS.map((d) => opt('answer', d, `<b>${d.name}</b><small>${d.sub}</small>`)).join('')}
-      </div><div class="note">Auto: a quick answer right where I stand, the whiteboard when a drawing helps.</div></div>
-      <div class="sec"><div class="name">Lesson depth</div><div class="opts">
-        ${DEPTHS.map((d) => opt('depth', d, `<b>${d.name}</b><small>${d.sub}</small>`)).join('')}
-      </div><div class="note">Learning level is set in your <button class="link" data-act="profile">Learning profile</button>.</div></div>
-      <div class="sec"><div class="name">Speed</div><div class="opts small">
-        ${SPEEDS.map((v) => opt('speed', v, `<b>${v.name}</b>`)).join('')}
-      </div></div>
-      <div class="sec"><div class="name">Size</div><div class="opts small">
-        ${SIZES.map((v) => opt('size', v, `<b>${v.name}</b>`)).join('')}
-      </div><div class="note">On the board during a lesson it is always the normal size.</div></div>
-      <div class="sec"><div class="name">When I'm not busy</div><div class="opts small">
-        ${IDLES.map((v) => opt('idle', v, `<b>${v.name}</b>`)).join('')}
-      </div><div class="note">Lively: little acts now and then, naps when left alone. Still: just breathes.</div></div>
-      <div class="sec"><div class="row${s.pictures ? ' on' : ''}" data-toggle="pictures" role="switch" tabindex="0" aria-checked="${!!s.pictures}">
-        <div class="txt">Colour pictures <span style="color:#8c959f">(beta)</span><small>cartoon pictures instead of line drawings</small></div>
-        <div class="switch" aria-hidden="true"></div>
-      </div></div>
-      <div class="sec"><div class="row${s.voice ? ' on' : ''}" data-toggle="voice" role="switch" tabindex="0" aria-checked="${!!s.voice}">
-        <div class="txt">Voice<small>${voiceNote(state.voiceStatus, s.voice)}</small></div>
-        <div class="switch" aria-hidden="true"></div>
-      </div>${s.voice ? `${VOICE_GROUPS.map((g) => `<div class="vgroup">${g.name}</div><div class="opts small wrap voices">
-        ${VOICES.filter((v) => v.id.startsWith(g.prefix)).map((v) => opt('voiceName', v, `<b>${v.name}</b><small>${v.stars}</small>`)).join('')}
-      </div>`).join('')}<div class="note">Click a voice to hear it. ★★★ = sounds the most natural.</div>` : ''}</div>
-      <details class="fun"${funOpen ? ' open' : ''}><summary>Just for fun</summary>
-        <div class="sec"><div class="name">My colour</div><div class="swatches">
-          ${COLOURS.map((c) => `<button class="sw${(s.color || '#1f2328').toLowerCase() === c ? ' on' : ''}" data-key="color" data-val="${c}" style="--c:${c}" aria-label="colour ${c}"></button>`).join('')}
-        </div></div>
-        ${FUN_SWITCHES.filter(([, , , only]) => !only || only === platform).map(([k, name, sub]) => `<div class="sec"><div class="row${s[k] ? ' on' : ''}" data-toggle="${k}" role="switch" tabindex="0" aria-checked="${!!s[k]}">
-          <div class="txt">${name}<small>${sub}</small></div><div class="switch" aria-hidden="true"></div></div></div>`).join('')}
-        <div class="note">All of this runs on your computer: no extra cost, a little more CPU with a friend.</div>
-      </details>
-      <hr>
-      <div class="usage">Today: <b>${u.today.lessons} ${u.today.lessons === 1 ? 'lesson' : 'lessons'} · ${money(u.today.cost)}</b>
-        &nbsp; All time: <b>${u.total.lessons} ${u.total.lessons === 1 ? 'lesson' : 'lessons'} · ${money(u.total.cost)}</b></div>
-      <div class="note">Prices are what Claude Code reports (API prices). Repeats are free: they replay from memory.</div>
-      <div class="keys">${keys(mod)}</div>
-      <details><summary>Storage</summary><div class="foot"><button class="link" data-act="clear">Forget saved explanations</button><span class="done" role="status"></span></div></details>`;
+      <div class="shell">
+        <nav class="tabs">${TABS.map(([id, icon, name]) => `<button data-tab="${id}" class="${id === tab ? 'on' : ''}"><i>${icon}</i>${name}</button>`).join('')}</nav>
+        <div class="pane">${panes[tab]}</div>
+      </div>`;
   }
 
   // What the voice is doing: the first time it downloads its model (326 MB, once).
   function voiceNote(st, on) {
     if (!on) return 'it reads its bubbles aloud · runs on your computer, free';
-    if (st?.state === 'loading') return st.progress ? `getting my voice ready… ${st.progress}% (first time only)` : 'getting my voice ready…';
+    if (st?.state === 'loading') return 'getting my voice ready…';
     if (st?.state === 'error') return "my voice didn't load, try turning it off and on";
     return 'it reads its bubbles aloud · runs on your computer, free';
   }
-  overlay.onVoiceStatus?.((st) => { if (state) { state.voiceStatus = st; if (isOpen) render(); } });
+  // What is downloaded and what isn't: the model (downloaded once) and the voices (come with
+  // the app). While the model downloads: a bar with how many MB are done.
+  const mb = (b) => `${Math.round(b / 1e6)} MB`;
+  function voiceFilesBlock() {
+    const f = state.voiceFiles;
+    if (!f) return '';
+    const st = state.voiceStatus || {};
+    const have = f.model.have || st.state === 'ready';
+    let mark = 'no', sym = '○', what = 'not downloaded yet · downloads once when you turn Voice on', bar = '';
+    if (have) { mark = 'ok'; sym = '✓'; what = st.state === 'loading' ? 'downloaded · loading…' : 'downloaded'; }
+    else if (st.state === 'loading') {
+      mark = 'dl'; sym = '↓';
+      const total = st.total || f.model.bytes, done = st.loaded || (total * (st.progress || 0)) / 100;
+      what = st.progress ? `downloading… ${mb(done)} of ${mb(total)} (${st.progress}%)` : 'starting the download…';
+      bar = `<div class="vbar"><i style="width:${Math.max(0, Math.min(100, st.progress || 0))}%"></i></div>`;
+    } else if (st.state === 'error') { mark = 'err'; sym = '✗'; what = "download failed · turn Voice off and on to try again"; }
+    if (mark === 'ok' && f.voices.have && st.state !== 'loading') return `<div class="vfiles"><div class="vf ok"><span class="sym">✓</span><span class="what">Voice ready <small>model + ${f.voices.count || 28} voices · ${mb(f.model.bytes + f.voices.bytes)}</small></span></div></div>`;
+    return `<div class="vfiles">
+      <div class="name">Downloads</div>
+      <div class="vf ${mark}"><span class="sym">${sym}</span><span class="what">Voice model <small>Kokoro 82M · ${mb(f.model.bytes)} · ${what}</small></span></div>${bar}
+      <div class="vf ${f.voices.have ? 'ok' : 'no'}"><span class="sym">${f.voices.have ? '✓' : '○'}</span><span class="what">${f.voices.count || 28} voices <small>${f.voices.have ? `${mb(f.voices.bytes)} · came with the app` : 'missing: reinstall the app'}</small></span></div>
+    </div>`;
+  }
+  overlay.onVoiceStatus?.((st) => {
+    if (!state) return;
+    if (st.state === 'ready' && state.voiceFiles) state.voiceFiles.model.have = true;
+    state.voiceStatus = st;
+    if (!isOpen) return;
+    // Download progress comes every 1%: swap just the Downloads block, not the whole panel.
+    const box = el.querySelector('.vfiles');
+    if (st.state === 'loading' && st.progress && box) box.outerHTML = voiceFilesBlock();
+    else render();
+  });
 
   async function refresh() {
     try { state = await overlay.getSettings?.(); } catch { state = null; }
@@ -150,6 +185,8 @@ export function createSettings({ overlay, stage, me, voice = null, isBusy = () =
   el.addEventListener('click', async (e) => {
     const b = e.target.closest('button, [data-toggle]');
     if (!b || !state) return;
+    if (b.dataset.tab) { tab = b.dataset.tab; render(); return; }
+    if (b.dataset.vtab) { voiceTab = b.dataset.vtab; render(); return; }
     if (b.classList.contains('x')) return close();
     if (b.dataset.act === 'profile') { close(); overlay.openProfile?.(); return; }
     if (b.dataset.act === 'clear') {
