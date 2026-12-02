@@ -51,6 +51,10 @@
 #settings .opts.small .opt { text-align: center; padding: 3px 6px 2px; }
 #settings .opts.small .opt.on { padding: 2.6px 5.6px 1.6px; }
 #settings .opts.small .opt b { font-size: 18px; }
+/* Voices: two rows of four, under the Voice switch. */
+#settings .opts.wrap { flex-wrap: wrap; margin-top: 8px; }
+#settings .opts.wrap .opt { flex: 1 0 22%; }
+#settings .opts.wrap .opt small { font-size: 13px; }
 
 /* On/off switch drawn in ink. */
 #settings .row { display: flex; align-items: center; gap: 10px; cursor: pointer; }
