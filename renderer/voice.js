@@ -2,21 +2,47 @@
 // the main process (brain/voice.js); we ask for each sentence as soon as its line arrives
 // (prefetch), so it is usually ready when the stickman gets there. The runner calls speak()
 // from do_say and keeps the bubble up until the audio ends.
-// Voices the user can pick for the stickman (Settings → Voice). Kokoro names: a = American,
-// b = British; f = woman, m = man.
+// Every English voice in kokoro-js, for Settings → Voice. Kokoro names: a = American, b = British;
+// f = woman, m = man. Stars come from Kokoro's own grades (A/B ★★★, C ★★, D/F ★), best first.
 export const VOICES = [
-  { id: 'af_heart', name: 'Heart', sub: 'warm' },
-  { id: 'af_bella', name: 'Bella', sub: 'bright' },
-  { id: 'af_nicole', name: 'Nicole', sub: 'soft' },
-  { id: 'bf_emma', name: 'Emma', sub: 'British' },
-  { id: 'am_michael', name: 'Michael', sub: 'calm' },
-  { id: 'am_puck', name: 'Puck', sub: 'playful' },
-  { id: 'am_fenrir', name: 'Fenrir', sub: 'deep' },
-  { id: 'bm_george', name: 'George', sub: 'British' },
+  { id: 'af_heart', name: 'Heart', stars: '★★★' },
+  { id: 'af_bella', name: 'Bella', stars: '★★★' },
+  { id: 'af_nicole', name: 'Nicole', stars: '★★★' },
+  { id: 'af_aoede', name: 'Aoede', stars: '★★' },
+  { id: 'af_kore', name: 'Kore', stars: '★★' },
+  { id: 'af_sarah', name: 'Sarah', stars: '★★' },
+  { id: 'af_alloy', name: 'Alloy', stars: '★★' },
+  { id: 'af_nova', name: 'Nova', stars: '★★' },
+  { id: 'af_sky', name: 'Sky', stars: '★★' },
+  { id: 'af_jessica', name: 'Jessica', stars: '★' },
+  { id: 'af_river', name: 'River', stars: '★' },
+  { id: 'am_fenrir', name: 'Fenrir', stars: '★★' },
+  { id: 'am_michael', name: 'Michael', stars: '★★' },
+  { id: 'am_puck', name: 'Puck', stars: '★★' },
+  { id: 'am_echo', name: 'Echo', stars: '★' },
+  { id: 'am_eric', name: 'Eric', stars: '★' },
+  { id: 'am_liam', name: 'Liam', stars: '★' },
+  { id: 'am_onyx', name: 'Onyx', stars: '★' },
+  { id: 'am_santa', name: 'Santa', stars: '★' },
+  { id: 'am_adam', name: 'Adam', stars: '★' },
+  { id: 'bf_emma', name: 'Emma', stars: '★★★' },
+  { id: 'bf_isabella', name: 'Isabella', stars: '★★' },
+  { id: 'bf_alice', name: 'Alice', stars: '★' },
+  { id: 'bf_lily', name: 'Lily', stars: '★' },
+  { id: 'bm_fable', name: 'Fable', stars: '★★' },
+  { id: 'bm_george', name: 'George', stars: '★★' },
+  { id: 'bm_lewis', name: 'Lewis', stars: '★' },
+  { id: 'bm_daniel', name: 'Daniel', stars: '★' },
+];
+export const VOICE_GROUPS = [
+  { prefix: 'af_', name: 'American women' },
+  { prefix: 'am_', name: 'American men' },
+  { prefix: 'bf_', name: 'British women' },
+  { prefix: 'bm_', name: 'British men' },
 ];
 const SAMPLE = "Hi! I'm your stickman. Tap me and I'll show you how it works!";
 // Helpers get other voices, the same one every time for the same name.
-const OTHERS = ['am_michael', 'bf_emma', 'am_puck', 'af_bella', 'bm_george', 'af_nicole', 'am_adam', 'bf_isabella', 'af_heart'];
+const OTHERS = ['am_michael', 'bf_emma', 'am_puck', 'af_bella', 'bm_george', 'af_nicole', 'am_fenrir', 'bf_isabella', 'af_heart'];
 const MAX_WAIT = 2500; // a sentence not ready by then stays silent (the lesson never waits longer)
 
 export class Voice {

@@ -1660,8 +1660,10 @@ best quality for its size; Chatterbox/XTTS need a GPU, XTTS is non-commercial). 
   `voiceName`, default `af_heart`); helpers get one of 8 others by a hash of their id (group members
   share one; never the stickman's own voice).
 - **Voice picker** (branch `voice-picker`, owner: "can't I use different voices?"): under the Voice
-  switch, 8 voices (`VOICES` in renderer/voice.js: Heart, Bella, Nicole, Emma, Michael, Puck, Fenrir,
-  George); a click picks it and plays a sample (`Voice.preview`). `SHOT_SETTINGS=voice` clicks Puck;
+  switch, all 28 English voices of kokoro-js (`VOICES` / `VOICE_GROUPS` in renderer/voice.js),
+  grouped American/British women/men, best first, stars from Kokoro's own grades (A/B ★★★, C ★★,
+  D/F ★); a click picks it and plays a sample (`Voice.preview`). Kokoro also ships Hindi, Spanish,
+  French, Italian, Japanese, Portuguese and Chinese voice files, but kokoro-js only speaks English. `SHOT_SETTINGS=voice` clicks Puck;
   `SHOT_VOICE_NAME` sets the voice in test runs.
 - **Measured (Ryzen 5 5600H, 12 threads):** time to make ~3-4 s of speech: q8 (92 MB) ~2.8-4 s (≈1x
   real time, too slow), fp16 (163 MB) 1.3-2 s, **fp32 (326 MB, used) 1-1.6 s**; model load 0.8 s when
