@@ -56,6 +56,7 @@ runner.onCopy = (text) => overlay.copyText?.(text); // a code card's Copy button
 // the moment the line arrives, so it is ready by the time the stickman says it.
 const voice = new Voice(overlay, stage.clock);
 voice.setOn(params.get('voice') === '1');
+voice.setMe(params.get('voicename') || 'af_heart');
 runner.voice = voice;
 window.voice = voice;
 {
@@ -89,7 +90,7 @@ runner.onMissing = (type, name) => overlay.reportMissing?.(type, name);
 runner.setRecipes(params.get('recipes') || '');
 // Colour pictures are a beta setting (off = line icons, the default).
 setPictures(params.get('pictures') === '1');
-const settingsPanel = createSettings({ overlay, stage, me, isBusy: () => runner.playing || askOpen });
+const settingsPanel = createSettings({ overlay, stage, me, voice, isBusy: () => runner.playing || askOpen });
 // Idle life (renderer/idle.js): small cute acts when nobody needs it, sleeps after a while.
 // Dev: SHOT_IDLE=1 plays every act once; SHOT_HOUR=8 pretends it's 8 in the morning.
 const idle = new Idle({
@@ -985,6 +986,7 @@ overlay.onCommand(async (cmd) => {
   else if (cmd === 'settings') { closeAsk(); settingsPanel.toggle(); }
   else if (cmd.startsWith('pictures:')) setPictures(cmd === 'pictures:on');
   else if (cmd.startsWith('voice:')) voice.setOn(cmd === 'voice:on');
+  else if (cmd.startsWith('voicename:')) voice.setMe(cmd.slice(10));
   else if (cmd.startsWith('idle:')) idle.setMode(cmd.slice(5));
   else if (cmd.startsWith('size:')) setSize(Number(cmd.slice(5)));
 });
@@ -1068,7 +1070,7 @@ if (SHOT_MODE && params.get('seq')) setTimeout(() => {
 }, 1500);
 
 // Dev: SHOT_SETTINGS=1 npm run shot → opens the settings panel (for frame captures).
-if (SHOT_MODE && params.get('settings')) setTimeout(async () => { await settingsPanel.open(); if (params.get('settings') === 'fun') document.querySelector('#settings details.fun')?.setAttribute('open', ''); }, 700); // SHOT_SETTINGS=1|fun
+if (SHOT_MODE && params.get('settings')) setTimeout(async () => { await settingsPanel.open(); if (params.get('settings') === 'fun') document.querySelector('#settings details.fun')?.setAttribute('open', ''); if (params.get('settings') === 'voice') setTimeout(() => document.querySelector('#settings [data-val="am_puck"]')?.click(), 2500); }, 700); // SHOT_SETTINGS=1|fun|voice (voice: clicks Puck, hear the sample)
 // SHOT_LESSONS=1 opens "My lessons"; SHOT_LESSONS=play also presses the first ▶.
 if (SHOT_MODE && params.get('lessons')) setTimeout(async () => {
   await lessonsPanel.open();

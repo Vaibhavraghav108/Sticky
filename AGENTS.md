@@ -12,7 +12,7 @@ make a significant decision or finish a milestone, update the relevant section.
 
 ## 0. START HERE: where we left off (keep this section current)
 
-**Last updated: 2026-12-02 (Kokoro voice merged into `main`, §3.8ad). Before: 2026-12-01 (threads, code cards, click lifts the dim, scenario tests + tester agent, §3.8ac; quick answers, §3.8ab; Circle it, §3.8aa).**
+**Last updated: 2026-12-02 (Kokoro voice and the voice picker merged into `main`, §3.8ad). Before: 2026-12-01 (threads, code cards, click lifts the dim, scenario tests + tester agent, §3.8ac; quick answers, §3.8ab; Circle it, §3.8aa).**
 
 ### What the app is today
 A working Electron overlay. Tap the stickman → ask box (type a question, attach a file, and/or
@@ -75,8 +75,9 @@ building blocks, never per-topic code (owner asked twice; verified no topic-spec
 code in the engine). Growth from now on should be **data**, plus a small escape hatch.
 
 ### Waiting on the owner (try by hand, then decide)
-0. **Voice (merged, §3.8ad):** owner tried it ("it worked well"). Still to decide: which voice for
-   "me", Hinglish, and the licence question (I-43) before selling.
+0. **Voice (merged, §3.8ad):** owner tried it ("it worked well"). Voice picker with samples on branch
+   `voice-picker` (merged into `main` 2026-12-02). Still to decide: Hinglish, and the licence question (I-43)
+   before selling.
 1. **Session 10 (merged into `main`):** fling the stickman (fast drag, let go) and drop it
    slowly; right-click → My lessons… → ▶; Settings → Just for fun → "A friend" on, then leave
    it alone ~40 s (a friend visits: football, badminton, swords, archery…, then leaves) or
@@ -1655,8 +1656,15 @@ best quality for its size; Chatterbox/XTTS need a GPU, XTTS is non-commercial). 
   arrives (`StepQueue.prototype.push` hook in app.js), so it's ready when the stickman gets there.
   `Runner.do_say` starts the audio with the bubble and keeps the bubble (and the talking mouth) up
   until it ends (+350 ms); not ready after 2.5 s = that bubble stays silent (the lesson never waits
-  longer). Pause suspends the audio, Stop cuts it. Voices: "me" = `af_heart`; helpers get one of 8
-  others by a hash of their id (group members share one).
+  longer). Pause suspends the audio, Stop cuts it. Voices: "me" = the user's pick (setting
+  `voiceName`, default `af_heart`); helpers get one of 8 others by a hash of their id (group members
+  share one; never the stickman's own voice).
+- **Voice picker** (branch `voice-picker`, merged 2026-12-02, owner: "can't I use different voices?"): under the Voice
+  switch, all 28 English voices of kokoro-js (`VOICES` / `VOICE_GROUPS` in renderer/voice.js),
+  grouped American/British women/men, best first, stars from Kokoro's own grades (A/B ★★★, C ★★,
+  D/F ★); a click picks it and plays a sample (`Voice.preview`). Kokoro also ships Hindi, Spanish,
+  French, Italian, Japanese, Portuguese and Chinese voice files, but kokoro-js only speaks English. `SHOT_SETTINGS=voice` clicks Puck;
+  `SHOT_VOICE_NAME` sets the voice in test runs.
 - **Measured (Ryzen 5 5600H, 12 threads):** time to make ~3-4 s of speech: q8 (92 MB) ~2.8-4 s (≈1x
   real time, too slow), fp16 (163 MB) 1.3-2 s, **fp32 (326 MB, used) 1-1.6 s**; model load 0.8 s when
   downloaded. A replayed script and a live Haiku lesson ("how does a fridge keep food cold?", 34
@@ -2124,6 +2132,7 @@ SHOT_SCRIPT=<file> SHOT_CIRCLE="x,y,w,h" npm run shot   # replay a circle lesson
 
 ## 8. History (newest first)
 - **2026-12-02:** Kokoro voice (§3.8ad): built on `kokoro-voice`, tried by the owner, merged into `main`.
+  Voice picker (28 English voices with samples) merged the same day.
 - **2026-12-01 (evening):** Threads, code cards, click lifts the dim, tap pauses for a follow-up,
   overlap check + scenario tests (§3.8ac). Prompt v26.
 - **2026-12-01 (later):** Quick answers (§3.8ab): no board by default, note cards, Answer switch
