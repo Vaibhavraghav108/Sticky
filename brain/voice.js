@@ -1,6 +1,7 @@
 // The stickman's voice (setting `voice`, off by default): Kokoro-82M (Apache-2.0) runs on
 // this computer in a worker thread (brain/voice-worker.mjs). 0 tokens, no network after the
 // one-time model download into <userData>/voice.
+const fs = require('fs');
 const path = require('path');
 const { Worker } = require('worker_threads');
 
@@ -58,6 +59,28 @@ class Voice {
   }
 }
 
+// What is on this computer, for the Settings panel: the model (downloaded once into
+// <userData>/voice) and the voices (they come with kokoro-js, nothing to download).
+const MODEL_FILE = ['onnx-community', 'Kokoro-82M-v1.0-ONNX', 'onnx', 'model.onnx'];
+const MODEL_BYTES = 325532232; // fp32 model.onnx as published; a smaller file = an unfinished download
+function voiceFiles(dataDir) {
+  let modelBytes = 0;
+  try { modelBytes = fs.statSync(path.join(dataDir, 'voice', ...MODEL_FILE)).size; } catch {}
+  let count = 0, bytes = 0;
+  try {
+    const dir = path.join(path.dirname(require.resolve('kokoro-js')), '..', 'voices');
+    for (const f of fs.readdirSync(dir)) {
+      if (!/^[ab][fm]_[a-z]+\.bin$/.test(f)) continue; // English voices only (renderer/voice.js VOICES)
+      count++;
+      bytes += fs.statSync(path.join(dir, f)).size;
+    }
+  } catch {}
+  return {
+    model: { have: modelBytes >= MODEL_BYTES, bytes: MODEL_BYTES },
+    voices: { have: count > 0, count, bytes },
+  };
+}
+
 // Bubbles may hold emoji, arrows and code-ish bits that a voice would read out oddly.
 function cleanForSpeech(s) {
   return String(s || '')
@@ -69,4 +92,4 @@ function cleanForSpeech(s) {
     .slice(0, 400);
 }
 
-module.exports = { Voice, cleanForSpeech };
+module.exports = { Voice, cleanForSpeech, voiceFiles };
