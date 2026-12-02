@@ -39,7 +39,7 @@ const IDLES = [
   { id: 'still', name: 'Still' },
 ];
 
-import { VOICES } from './voice.js';
+import { VOICES, VOICE_GROUPS } from './voice.js';
 
 // "Just for fun" (all local, 0 tokens): ours colour and the extras' switches.
 const COLOURS = ['#1f2328', '#2f6fdb', '#e0662a', '#1f9d55', '#b23ad6', '#c62f4a', '#0e8a8a', '#d6336c'];
@@ -110,9 +110,9 @@ export function createSettings({ overlay, stage, me, voice = null, isBusy = () =
       <div class="sec"><div class="row${s.voice ? ' on' : ''}" data-toggle="voice" role="switch" tabindex="0" aria-checked="${!!s.voice}">
         <div class="txt">Voice<small>${voiceNote(state.voiceStatus, s.voice)}</small></div>
         <div class="switch" aria-hidden="true"></div>
-      </div>${s.voice ? `<div class="opts small wrap voices">
-        ${VOICES.map((v) => opt('voiceName', v, `<b>${v.name}</b><small>${v.sub}</small>`)).join('')}
-      </div><div class="note">Click a voice to hear it.</div>` : ''}</div>
+      </div>${s.voice ? `${VOICE_GROUPS.map((g) => `<div class="vgroup">${g.name}</div><div class="opts small wrap voices">
+        ${VOICES.filter((v) => v.id.startsWith(g.prefix)).map((v) => opt('voiceName', v, `<b>${v.name}</b><small>${v.stars}</small>`)).join('')}
+      </div>`).join('')}<div class="note">Click a voice to hear it. ★★★ = sounds the most natural.</div>` : ''}</div>
       <details class="fun"${funOpen ? ' open' : ''}><summary>Just for fun</summary>
         <div class="sec"><div class="name">My colour</div><div class="swatches">
           ${COLOURS.map((c) => `<button class="sw${(s.color || '#1f2328').toLowerCase() === c ? ' on' : ''}" data-key="color" data-val="${c}" style="--c:${c}" aria-label="colour ${c}"></button>`).join('')}
