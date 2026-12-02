@@ -48,7 +48,7 @@ const FUN_SWITCHES = [
   ['climb', 'Climbs your windows', 'sits on top of your windows, rides along (macOS)', 'darwin'],
 ];
 
-const TABS = [['lessons', '✎', 'Lessons'], ['look', '☺', 'Stickman'], ['voice', '♪', 'Voice'], ['about', 'ⓘ', 'Usage']];
+const TABS = [['ai', '✦', 'AI'], ['lessons', '✎', 'Lessons'], ['look', '☺', 'Stickman'], ['voice', '♪', 'Voice'], ['about', 'ⓘ', 'Usage']];
 const perLesson = (v) => (v < 0.001 ? 'under $0.001' : v < 0.01 ? `~$${v.toFixed(3)}` : `~$${v.toFixed(2)}`);
 const money = (v) => (!v ? '$0' : v < 0.001 ? '<$0.001' : v < 1 ? `$${v.toFixed(3)}` : `$${v.toFixed(2)}`);
 
@@ -66,6 +66,7 @@ export function createSettings({ overlay, stage, me, voice = null, isBusy = () =
   let cleared = false;
   let funOpen = false;
   let tab = 'lessons';
+  const busy = {}; // provider id → { kind: 'install'|'login', log: string, error?: string } while a button works
   const platform = overlay.platform || 'linux';
   el.addEventListener('toggle', (e) => { if (e.target.matches?.('details.fun')) funOpen = e.target.open; }, true);
 
@@ -82,6 +83,32 @@ export function createSettings({ overlay, stage, me, voice = null, isBusy = () =
       <div class="note">Tap a name to hear it · ★★★ sounds the most natural</div></div>`;
   }
   el.addEventListener('toggle', (e) => { if (e.target.matches?.('details.vpick')) voiceOpen = e.target.open; }, true);
+
+  // AI providers: which CLI thinks, whether it is installed / logged in, and the buttons that fix that.
+  const provInfo = (id) => (state?.providers || []).find((p) => p.id === id);
+  const esc = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  function providersPane(s, opt, card) {
+    const list = state.providers || [];
+    if (!list.length) return card('', '<div class="note">Could not check the AI tools.</div>', '', 'wide');
+    const rows = list.map((p) => {
+      const b = busy[p.id];
+      const on = s.provider === p.id;
+      let mark, what, action = '';
+      if (!p.installed) {
+        mark = 'no'; what = 'not installed';
+        action = p.install?.missing ? `<small class="warn">${esc(p.install.missing)}</small>`
+          : `<button class="link" data-act="install" data-id="${p.id}"${b ? ' disabled' : ''}>${b?.kind === 'install' ? 'Installing…' : 'Install'}</button><small class="cmd">runs: ${esc(p.install?.text)}</small>`;
+      } else if (!p.loggedIn) {
+        mark = 'no'; what = `installed${p.version ? ` · ${esc(p.version)}` : ''} · not logged in`;
+        action = `<button class="link" data-act="login" data-id="${p.id}"${b ? ' disabled' : ''}>${b?.kind === 'login' ? 'Waiting for browser…' : 'Log in'}</button>`;
+      } else { mark = 'ok'; what = `ready${p.version ? ` · ${esc(p.version)}` : ''}`; }
+      const use = p.installed && p.loggedIn ? `<button class="opt${on ? ' on' : ''}" data-key="provider" data-val="${p.id}"><b>${on ? 'In use' : 'Use this'}</b></button>` : '';
+      const note = p.id === 'codex' ? 'Answers arrive all at once, so a lesson starts a little later than with Claude.' : '';
+      return `<div class="vf ${mark}"><span class="sym">${mark === 'ok' ? '✓' : '○'}</span><span class="what">${esc(p.name)} <small>${esc(p.maker)} · ${what}</small>${note ? `<small>${note}</small>` : ''}${action}${b?.log ? `<small class="cmd">${esc(b.log)}</small>` : ''}${b?.error ? `<small class="warn">${esc(b.error)}</small>` : ''}</span>${use}</div>`;
+    }).join('');
+    return card('Thinks with', `<div class="vfiles">${rows}</div>`, 'Sticky uses the AI tool already on your computer, with your own login. Nothing is installed until you press Install.', 'wide');
+  }
+  overlay.onProviderProgress?.((p) => { if (busy[p.id]) { busy[p.id].log = p.line; if (isOpen && tab === 'ai') render(); } });
 
   function keys(mod) {
     const m = mod === 'mac' ? ['⌘', '⌥'] : ['Ctrl', 'Alt'];
@@ -103,8 +130,9 @@ export function createSettings({ overlay, stage, me, voice = null, isBusy = () =
         <div class="txt">${name}${extra}<small>${sub}</small></div><div class="switch" aria-hidden="true"></div></div></div>`;
     const group = (key, list, fmt) => `<div class="opts">${list.map((o) => opt(key, o, fmt(o))).join('')}</div>`;
     const panes = {
+      ai: providersPane(s, opt, card),
       lessons: `
-        ${card('Quality', group('tier', TIERS, (t) => `<b>${t.name}</b><small>${t.model}</small><small class="cost">${perLesson(u.perLesson[t.id])} a lesson</small>`), 'Fast is fine for most things. Best draws clearer lessons but costs ~40x more.', 'wide')}
+        ${card('Quality', group('tier', TIERS, (t) => `<b>${t.name}</b><small>${(provInfo(s.provider)?.tierLabels || {})[t.id] || t.model}</small>${s.provider === 'codex' ? '' : `<small class="cost">${perLesson(u.perLesson[t.id])} a lesson</small>`}`), s.provider === 'codex' ? 'Higher quality thinks longer, so the first step comes later.' : 'Fast is fine for most things. Best draws clearer lessons but costs ~40x more.', 'wide')}
         ${card('Answers', group('answer', ANSWERS, (d) => `<b>${d.name}</b><small>${d.sub}</small>`), 'Auto: a quick answer where I stand, the whiteboard when a drawing helps.', 'wide')}
         ${card('Lesson depth', group('depth', DEPTHS, (d) => `<b>${d.name}</b><small>${d.sub}</small>`), 'Your level is set in your <button class="link" data-act="profile">Learning profile</button>.')}
         ${card('Speed', `<div class="opts small">${SPEEDS.map((v) => opt('speed', v, `<b>${v.name}</b>`)).join('')}</div>`)}`,
@@ -188,6 +216,19 @@ export function createSettings({ overlay, stage, me, voice = null, isBusy = () =
     if (b.dataset.tab) { tab = b.dataset.tab; render(); return; }
     if (b.dataset.vtab) { voiceTab = b.dataset.vtab; render(); return; }
     if (b.classList.contains('x')) return close();
+    if ((b.dataset.act === 'install' || b.dataset.act === 'login') && !busy[b.dataset.id]) {
+      const id = b.dataset.id, kind = b.dataset.act;
+      busy[id] = { kind, log: '' };
+      render();
+      const r = await (kind === 'install' ? overlay.providerInstall(id) : overlay.providerLogin(id));
+      delete busy[id];
+      if (r?.status && state) state.providers = state.providers.map((p) => (p.id === id ? r.status : p));
+      if (r && !r.ok && r.error) busy[id] = { kind, error: r.error };
+      // Just became ready and nothing else is: use it.
+      if (r?.status?.installed && r.status.loggedIn && !provInfo(state.settings.provider)?.loggedIn) { state.settings.provider = id; await overlay.setSetting?.('provider', id); }
+      render();
+      return;
+    }
     if (b.dataset.act === 'profile') { close(); overlay.openProfile?.(); return; }
     if (b.dataset.act === 'clear') {
       overlay.clearCache?.();

@@ -8,7 +8,8 @@ Settings live in `<userData>/settings.json`; main validates updates and broadcas
 
 | Key | Accepted values / behavior |
 | --- | --- |
-| `tier` | `fast`, `smart`, `best` → Haiku, Sonnet, Opus CLI aliases |
+| `provider` | `claude` (default) or `codex`: which installed CLI answers. Changed in Settings → AI |
+| `tier` | `fast`, `smart`, `best` → Haiku, Sonnet, Opus CLI aliases; with `codex` they map to low, medium, high reasoning effort on the account's default model |
 | `depth` | `simple`, `deep` |
 | `answer` | `auto`, `quick`, `board` |
 | `speed` | `0.6`, `1`, `1.3`; animation speed, not speech rate |

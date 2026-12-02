@@ -179,3 +179,11 @@
 
 /* Fixed size: the panel is the same on every tab (content scrolls inside if it is taller). */
 #settings .pane { height: min(560px, calc(100vh - 170px)); min-height: 0; max-height: none; }
+
+/* AI tab: provider rows (reuse the Downloads rows' look) */
+#settings .vf .what { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+#settings .vf .what small.cmd { font-family: ui-monospace, Menlo, monospace; font-size: 12px; word-break: break-all; }
+#settings .vf .what small.warn { color: #cf222e; }
+#settings .vf .what button.link { align-self: flex-start; }
+#settings .vf .what button[disabled] { opacity: .55; cursor: default; }
+#settings .vf > .opt { flex: none; padding: 4px 10px; }

@@ -2,7 +2,7 @@
 
 A desktop companion that acts out explanations. Ask about text, a PDF, code, a web page, or a circled part of your screen. Sticky gives short answers beside the character or opens a whiteboard with animated objects and helpers.
 
-Built with Electron and a live canvas engine. AI requests use your installed Claude Code CLI; optional speech runs locally with Kokoro.
+Built with Electron and a live canvas engine. AI requests use your installed Claude Code or Codex CLI (choose in Settings → AI, which can also install them); optional speech runs locally with Kokoro.
 
 ## Run locally
 

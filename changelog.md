@@ -2,6 +2,12 @@
 
 Every task producing a lasting result belongs here: code, docs, or useful investigation findings. Skip routine Q&A/status checks. Major decisions get a summary here and full reasoning in [history.md](history.md). New entries use timestamps with timezone; historical imports retain only known dates.
 
+## 2026-12-02 — AI provider choice and one-click install (incomplete: awaiting user verification)
+
+- Changed: Settings → AI tab lists Claude Code and Codex with installed / logged-in state, Install and Log in buttons, and a "Use this" choice; `provider` setting; Codex adapter; provider-aware error messages and cache keys.
+- Verification (macOS, 2026-12-02): syntax checks pass; provider detection finds both installed CLIs; a live Claude request through the new router succeeded; the Codex request reached Codex and returned its error (spend cap), confirming spawn and error handling. Not verified: a successful Codex answer, the install and login buttons, the new tab on screen (I-58).
+- Decision: [D-013](history.md#d-013--selectable-cli-provider-claude-code-or-codex-with-one-click-install). Branch `ai-providers`, not committed.
+
 ## 2026-12-02T15:38:34+05:30 — Documentation rewrite
 
 Status: user accepted the result and requested merge to main at 2026-12-02T15:40:24+05:30.

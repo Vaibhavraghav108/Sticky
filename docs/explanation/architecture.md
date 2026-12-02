@@ -22,6 +22,8 @@ flowchart LR
 
 [Claude adapter](../../brain/claude.js) starts the installed CLI with a replacement system prompt, disabled tools, isolated settings, and streaming JSON input/output. The brain uses a private temporary working directory, with a user-data fallback if creation fails. Full CLI-added context has not been audited (I-1).
 
+Settings → AI chooses the provider. [ai.js](../../brain/ai.js) routes every request to the Claude adapter or to [codex.js](../../brain/codex.js) (`codex exec --json`, read-only, user config ignored). [providers.js](../../brain/providers.js) finds each CLI, checks login, and runs the install (Claude: official installer script; Codex: `npm install -g --prefix ~/.local @openai/codex`) or browser login only when the user presses the button. Codex limits: no system-prompt flag (prompt is prepended), no token streaming (lesson starts after the full answer), no prewarm, tools cannot be disabled. Cache keys for non-Claude providers are separate.
+
 Opening the ask box can prewarm a CLI process. It expires after 60 seconds and is discarded on incompatible requests or cache hits. [Prompts](../../brain/prompt.js) separate desktop, circle, reader, chat, and learned-move contracts; changes require appropriate version invalidation.
 
 The local cache incorporates prompt/input/model context. Replays avoid a new lesson-generation call, but a changed thread or audience can change the cache key. Very short answers are not always cached. [Settings and data](../reference/settings-and-data.md) describes stored content.
