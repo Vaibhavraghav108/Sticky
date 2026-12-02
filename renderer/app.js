@@ -680,6 +680,7 @@ function submitCircled(question) {
   overlay.explain({ question, screen: { area } });
 }
 document.getElementById('ask-circle').addEventListener('click', () => startCircle());
+document.getElementById('ask-gear').addEventListener('click', () => { closeAsk(); settingsPanel.toggle(); }); // same as menu → Settings…
 
 // Threads (brain/threads.js): the ask box shows which conversation the question joins. Follow-ups
 // ("help me write the code") are answered with everything said in it so far; + New starts over,
@@ -1070,7 +1071,7 @@ if (SHOT_MODE && params.get('seq')) setTimeout(() => {
 }, 1500);
 
 // Dev: SHOT_SETTINGS=1 npm run shot → opens the settings panel (for frame captures).
-if (SHOT_MODE && params.get('settings')) setTimeout(async () => { await settingsPanel.open(); if (params.get('settings') === 'fun') document.querySelector('#settings details.fun')?.setAttribute('open', ''); if (params.get('settings') === 'voice') setTimeout(() => document.querySelector('#settings [data-val="am_puck"]')?.click(), 2500); }, 700); // SHOT_SETTINGS=1|fun|voice (voice: clicks Puck, hear the sample)
+if (SHOT_MODE && params.get('settings')) setTimeout(async () => { await settingsPanel.open(); if (params.get('settings') === 'fun') document.querySelector('#settings details.fun')?.setAttribute('open', ''); if (params.get('settings').startsWith('tab:')) document.querySelector(`#settings [data-tab="${params.get('settings').slice(4)}"]`)?.click(); if (params.get('settings') === 'voice') setTimeout(() => document.querySelector('#settings [data-val="am_puck"]')?.click(), 2500); }, 700); // SHOT_SETTINGS=1|fun|voice (voice: clicks Puck, hear the sample)
 // SHOT_LESSONS=1 opens "My lessons"; SHOT_LESSONS=play also presses the first ▶.
 if (SHOT_MODE && params.get('lessons')) setTimeout(async () => {
   await lessonsPanel.open();

@@ -1,6 +1,6 @@
 // Kokoro text-to-speech, in a worker thread so making audio never blocks the main process.
 // Messages in:  { type:'say', id, text, voice } | { type:'cancel' }
-// Messages out: { type:'status', state:'loading'|'ready'|'error', progress?, message? }
+// Messages out: { type:'status', state:'loading'|'ready'|'error', progress?, loaded?, total? (bytes), message? }
 //               { type:'audio', id, sr, pcm (Float32Array) } | { type:'fail', id, message }
 // Sentences are made one at a time, oldest first; 'cancel' drops the ones still waiting.
 import { parentPort, workerData } from 'node:worker_threads';
@@ -51,7 +51,10 @@ async function pump() {
       progress_callback: (p) => {
         if (p?.status !== 'progress' || !/\.onnx$/.test(p.file || '')) return;
         const pct = Math.floor(p.progress || 0);
-        if (pct !== last) { last = pct; parentPort.postMessage({ type: 'status', state: 'loading', progress: pct }); }
+        if (pct !== last) {
+          last = pct;
+          parentPort.postMessage({ type: 'status', state: 'loading', progress: pct, loaded: p.loaded || 0, total: p.total || 0 });
+        }
       },
     });
     parentPort.postMessage({ type: 'status', state: 'ready' });
