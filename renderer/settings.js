@@ -6,18 +6,17 @@
 // shape is clipped, so the panel's rectangle is added to the hit region (rects()).
 
 const TIERS = [
-  { id: 'fast', name: 'Fast', model: 'Haiku' },
-  { id: 'smart', name: 'Smart', model: 'Sonnet' },
-  { id: 'best', name: 'Best', model: 'Opus' },
+  { id: 'fast', name: 'Low', model: 'Haiku' },
+  { id: 'smart', name: 'Medium', model: 'Sonnet' },
+  { id: 'best', name: 'High', model: 'Opus' },
 ];
 const DEPTHS = [
   { id: 'simple', name: 'Brief', sub: 'the main ideas' },
   { id: 'deep', name: 'Detailed', sub: 'explore each part' },
 ];
-// How a question is answered (also the switch in the ask box).
+// How a question is answered (also the Whiteboard banner in the ask box).
 const ANSWERS = [
-  { id: 'auto', name: 'Auto', sub: 'it picks' },
-  { id: 'quick', name: 'Quick', sub: 'short, no board' },
+  { id: 'quick', name: 'On my screen', sub: 'no whiteboard' },
   { id: 'board', name: 'Whiteboard', sub: 'a full lesson' },
 ];
 const SPEEDS = [
@@ -85,12 +84,12 @@ export function createSettings({ overlay, stage, me, voice = null, isBusy = () =
     el.innerHTML = `
       <button class="x" title="Close (Esc)">×</button>
       <h2>Settings</h2>
-      <div class="sec"><div class="name">Quality</div><div class="opts">
+      <div class="sec"><div class="name">Model</div><div class="opts">
         ${TIERS.map((t) => opt('tier', t, `<b>${t.name}</b><small>${t.model}</small><small class="cost">${perLesson(u.perLesson[t.id])} a lesson</small>`)).join('')}
-      </div><div class="note">Fast is fine for most things. Best draws clearer lessons but costs ~40x more.</div></div>
+      </div><div class="note">Used for everything, also Circle it. Low is fine for most things; High draws clearer lessons but costs ~40x more.</div></div>
       <div class="sec"><div class="name">Answers</div><div class="opts">
         ${ANSWERS.map((d) => opt('answer', d, `<b>${d.name}</b><small>${d.sub}</small>`)).join('')}
-      </div><div class="note">Auto: a quick answer right where I stand, the whiteboard when a drawing helps.</div></div>
+      </div><div class="note">The whiteboard comes only when you turn it on (here or in the ask box).</div></div>
       <div class="sec"><div class="name">Lesson depth</div><div class="opts">
         ${DEPTHS.map((d) => opt('depth', d, `<b>${d.name}</b><small>${d.sub}</small>`)).join('')}
       </div><div class="note">Learning level is set in your <button class="link" data-act="profile">Learning profile</button>.</div></div>
@@ -140,7 +139,7 @@ export function createSettings({ overlay, stage, me, voice = null, isBusy = () =
 
   async function refresh() {
     try { state = await overlay.getSettings?.(); } catch { state = null; }
-    if (!state) state = { settings: { tier: 'fast', depth: 'simple', answer: 'auto', speed: 1, pictures: false, idle: 'lively' }, usage: { today: { lessons: 0, cost: 0 }, total: { lessons: 0, cost: 0 }, perLesson: { fast: 0.001, smart: 0.02, best: 0.04 } }, mod: 'ctrl' };
+    if (!state) state = { settings: { tier: 'fast', depth: 'simple', answer: 'quick', speed: 1, pictures: false, idle: 'lively' }, usage: { today: { lessons: 0, cost: 0 }, total: { lessons: 0, cost: 0 }, perLesson: { fast: 0.001, smart: 0.02, best: 0.04 } }, mod: 'ctrl' };
     render();
   }
 

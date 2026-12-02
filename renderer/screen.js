@@ -650,6 +650,7 @@ export class ScreenRunner extends Runner {
     this.onScreen = false;          // a lesson that has not opened the board (yet)
     this.nextAnswer = null;         // 'auto' | 'quick' | 'board' for the next lesson (brain 'start' event)
     this.lastAnswer = 'board';
+    this.boardAllowed = true;       // false while the Whiteboard banner is off (a 'quick' lesson)
     this.quickSide = -1;            // quick answer: the note card and the lesson bar go on this side of "me"
     this.pinned = [];               // code cards left up after their lesson (until × or the next lesson)
     this.codeCards = new Set();     // every code card with a DOM element
@@ -690,7 +691,10 @@ export class ScreenRunner extends Runner {
       for (const k of ['at', 'to', 'from', 'target', 'near', 'right', 'left', 'above', 'below']) {
         if (this.parsePx(step[k])) step[k] = this.anchorFor(step[k]) || undefined;
       }
-      if (this.onScreen && !this.offBoardOk(step)) return this.openBoard().then(() => super.exec(step));
+      if (this.onScreen && !this.offBoardOk(step)) {
+        // Whiteboard off (owner 2026-12-02): drawings still come, straight on the screen (no paper).
+        return this.openBoard().then(() => super.exec(step));
+      }
     }
     return super.exec(step);
   }
@@ -729,6 +733,9 @@ export class ScreenRunner extends Runner {
   }
   // `board`: the whiteboard comes in (on the side away from the circle) and the stickman runs to it.
   async do_board() { return this.openBoard(); }
+  // Whiteboard off (`quick`, owner 2026-12-02: "Claude can draw diagrams, sketches, lines without a
+  // whiteboard"): the same drawing area, but bare: no paper sheet, the screen dimmed behind it so the
+  // ink reads on any background. The area is where the board would be (the user's size and place).
   async openBoard() {
     if (!this.onScreen) return;
     if (this.boardOpening) return this.boardOpening;
@@ -747,8 +754,11 @@ export class ScreenRunner extends Runner {
       st.bubbles.clear();
       if (this.main) this.main.bubble = null;
       const d0 = st.dim || 0;
+      const bare = !this.boardAllowed;
+      st.bare = bare;
       await Promise.all([
-        this.clock.tween(350, (t) => { st.backdrop.alpha = t; st.dim = d0 * (1 - t); }),
+        bare ? (this.dimLifted ? null : this.clock.tween(350, (t) => { st.dim = Math.max(d0, t); }))
+          : this.clock.tween(350, (t) => { st.backdrop.alpha = t; st.dim = d0 * (1 - t); }),
         this.walkTo(this.main, [90, 540], { run: true }),
       ]);
       this.main.face(this.main.x + 10);
@@ -799,6 +809,9 @@ export class ScreenRunner extends Runner {
     const mode = this.nextAnswer || 'board';
     this.nextAnswer = null;
     this.lastAnswer = mode;
+    // 'quick' (Whiteboard banner off) = never the board. Demos, old replays ('auto' from My lessons,
+    // no mode) keep theirs: they were made for it.
+    this.boardAllowed = mode !== 'quick';
     this.picsLive = !!this.nextLive;
     this.nextLive = false;
     this.boardOpening = null;
@@ -882,6 +895,7 @@ export class ScreenRunner extends Runner {
     this.onScreen = false;
     await Promise.all([super.endLesson(), d0 > 0 ? this.clock.tween(500, (k) => { st.dim = d0 * (1 - k); }) : null]);
     st.dim = 0;
+    st.bare = false;
     st.barSpot = null;
     Bubble.limits = null;
     setLayoutBounds(BOARD_LIMITS);
@@ -1156,6 +1170,16 @@ export class ScreenRunner extends Runner {
     this.pictures.set(id, pic);
     pic.x = 1000 - pic.w - 20;
     pic.y = 74;
+    // One picture per scene (High model: all picture lines come first): a later picture waits
+    // off stage until its first `show`, then replaces the one before.
+    if ([...this.pictures.values()].some((p) => p !== pic && this.stage.props.get(p.id) === p)) { pic.waiting = true; return; }
+    return this.bringPicture(pic);
+  }
+  async bringPicture(pic) {
+    pic.waiting = false;
+    for (const p of this.pictures.values()) {
+      if (p !== pic && this.stage.props.get(p.id) === p) this.clock.tween(300, (k) => { p.alpha = 1 - k; }).then(() => { if (this.stage.props.get(p.id) === p) this.stage.props.delete(p.id); p.sync?.(); });
+    }
     this.stage.addProp(pic);
     pic.scale = 0.6; pic.alpha = 0;
     await this.clock.tween(380, (k) => { pic.scale = 0.6 + 0.4 * k; pic.alpha = k; }, ease.backOut);
@@ -1194,6 +1218,7 @@ export class ScreenRunner extends Runner {
   async do_show(step) {
     const pic = this.pictures.get(String(step.id ?? step.picture ?? step.target ?? ''));
     if (!pic) return;
+    if (pic.waiting) await this.bringPicture(pic);
     let part = step.part ?? step.what ?? step.text;
     part = part ? pic.resolvePart(part) : pic.nextHidden();
     if (!part || !pic.hasPart(part)) return;

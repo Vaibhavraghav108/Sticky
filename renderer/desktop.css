@@ -42,12 +42,24 @@ button:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px
 #lesson-controls { transition: opacity 0.4s; }
 #lesson-controls.fading { opacity: 0; }
 
-/* Ask box: how to answer (Auto · Quick · Whiteboard), saved as settings.answer */
-.ask-mode { display: flex; align-items: center; gap: 4px; margin-top: 10px; font: 12px system-ui, sans-serif; color: #656e77; }
-.ask-mode span { margin-right: 4px; }
-.ask-mode button { font: 12px system-ui, sans-serif; border: 1px solid #d0d0c7; border-radius: 999px; padding: 3px 10px; color: #30363d; background: #fffdf6; cursor: pointer; }
-.ask-mode button:hover { background: #fff3bf; }
-.ask-mode button[aria-checked="true"] { background: #ffe887; border-color: #d1b956; font-weight: 600; }
+/* Ask box: the Whiteboard banner (settings.answer: quick = off, board = on) and the model
+   slider (settings.tier: Low = Haiku, Medium = Sonnet, High = Opus). */
+.ask-opts { display: flex; align-items: stretch; gap: 8px; margin-top: 10px; font: 12px system-ui, sans-serif; }
+.board-toggle { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; font: 12px system-ui, sans-serif; border: 1px solid #d0d0c7; border-radius: 10px; padding: 6px 9px; color: #30363d; background: #fffdf6; cursor: pointer; }
+.board-toggle:hover { background: #fff3bf; }
+.board-toggle .b-sw { width: 26px; height: 15px; border-radius: 999px; background: #d0d0c7; position: relative; transition: background .15s; }
+.board-toggle .b-sw::after { content: ''; position: absolute; top: 2px; left: 2px; width: 11px; height: 11px; border-radius: 50%; background: #fff; transition: left .15s; }
+.board-toggle[aria-pressed="true"] { background: #ffe887; border-color: #d1b956; font-weight: 600; }
+.board-toggle[aria-pressed="true"] .b-sw { background: #2f6fdb; }
+.board-toggle[aria-pressed="true"] .b-sw::after { left: 13px; }
+.ask-model { flex: 1; min-width: 0; border: 1px solid #d0d0c7; border-radius: 10px; padding: 4px 10px 6px; background: #fffdf6; position: relative; }
+.ask-model .m-head { display: flex; gap: 6px; align-items: baseline; color: #30363d; }
+.ask-model .m-head span { color: #656e77; }
+.ask-model input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 14px; margin: 4px 0 0; background: transparent; position: relative; z-index: 1; cursor: pointer; }
+.ask-model input[type=range]::-webkit-slider-runnable-track { height: 10px; border-radius: 999px; background: linear-gradient(90deg, #2f6fdb var(--fill, 0%), #e3e1d8 var(--fill, 0%)); }
+.ask-model input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; margin-top: -4px; border-radius: 50%; background: #fff; border: 1px solid #a1a3a1; box-shadow: 0 1px 3px #0003; }
+.ask-model .m-dots { position: absolute; left: 19px; right: 19px; bottom: 11px; display: flex; justify-content: space-between; pointer-events: none; z-index: 2; }
+.ask-model .m-dots i { width: 4px; height: 4px; border-radius: 50%; background: #ffffffcc; }
 #lesson-controls.quiet { display: none; }
 
 /* Ask box: the conversation (thread) this question joins: 🧵 title · n · + New · ▾ */
@@ -59,3 +71,16 @@ button:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px
 .ask-threads button { text-align: left; border-radius: 8px; margin: 0; padding: 5px 9px; display: flex; justify-content: space-between; gap: 8px; }
 .ask-threads button small { color: #8c959f; white-space: nowrap; }
 .ask-threads button.on { background: #ffe887; border-color: #d1b956; }
+
+/* Whiteboard handles (renderer/boardhandles.js): move it, resize it, ↺ back to normal. */
+.board-grip { position: fixed; z-index: 3; display: flex; align-items: center; gap: 6px; padding: 3px 6px 3px 10px; background: #fffdf6; color: #30363d; border: 1px solid #a1a3a1; border-radius: 999px; box-shadow: 0 2px 8px #0002; font: 12px system-ui, sans-serif; cursor: grab; user-select: none; touch-action: none; }
+.board-grip.dragging { cursor: grabbing; background: #fff3bf; }
+.board-grip .g-dots { font-size: 14px; color: #656e77; }
+.board-grip .g-reset { font: 13px system-ui, sans-serif; border: 1px solid #d0d0c7; border-radius: 999px; padding: 0 7px; background: #fffdf6; cursor: pointer; }
+.board-grip .g-reset:hover { background: #fff3bf; }
+.board-corner { position: fixed; z-index: 3; width: 22px; height: 22px; touch-action: none; }
+.board-corner::after { content: ''; position: absolute; inset: 5px; border: 2px solid #727b85; border-radius: 3px; background: #fffdf6; }
+.board-corner.nw { cursor: nwse-resize; }
+.board-corner.se { cursor: nwse-resize; }
+.board-corner:hover::after { background: #ffe887; }
+.board-grip[hidden], .board-corner[hidden] { display: none; }
