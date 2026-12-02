@@ -184,6 +184,8 @@ class Brain {
     const memory = this.memory;
     const docKey = docKeyFor(ctx, input);
     const userAsked = isChat || !!ctx.question;
+    // The user's own words (question, and their side of a reader chat): a learn line must trace to these.
+    const userWords = [ctx.question, ...(isChat && Array.isArray(ctx.history) ? ctx.history.filter((h) => h && h.role !== 'me').map((h) => h.text) : [])].filter((x) => typeof x === 'string').join(' ');
     if (memory) {
       const sel = memory.select({ text: ctx.text, question: ctx.question, docKey });
       ctx.audience = sel.lines;
@@ -233,7 +235,7 @@ class Brain {
       if (step.do === 'meta' && step.domain && lessonId) growth?.setDomain(lessonId, step.domain);
       if (memory && step.do !== 'ignored') {
         let changes = [];
-        try { changes = memory.applyLine(step, { docKey, userAsked, cached }) || []; } catch (e) { console.log('[brain] memory.applyLine failed', e.message); }
+        try { changes = memory.applyLine(step, { docKey, userAsked, cached, question: userWords }) || []; } catch (e) { console.log('[brain] memory.applyLine failed', e.message); }
         if (!req.cancelled) for (const change of changes) this.emit({ type: 'memory', id: req.id, change });
       }
       return true;

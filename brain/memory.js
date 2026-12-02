@@ -37,6 +37,10 @@ const SEL_TOPICS = 3, SEL_TERMS = 8, SEL_NOTES = 2, BUDGET_CHARS = 240;
 const DAY = 86400000, FADE_PERIOD = 30 * DAY, FADE_STEP = 3;
 const MAX_LEVEL_LEARNS = 3; // learn lines applied per reply
 
+// words too common to prove a learn line came from the user's own words
+const STOP = new Set('the and for are but not you your with from that this what when how why who can does did has have was were will would could should about into than then them they their there here just like some any all out one two its it\'s his her our been being also more most much many very over under again only own same too use used using'.split(' '));
+const sigWords = (s) => (String(s || '').toLowerCase().match(/[\p{L}\p{N}_+#]{3,}/gu) || []).filter((w) => !STOP.has(w));
+
 const dict = () => Object.create(null);
 const badKey = (k) => k === '__proto__' || k === 'constructor' || k === 'prototype';
 const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
@@ -193,7 +197,7 @@ class Memory {
     };
 
     // 1. domain: saved for this doc → keyword guess (≥2 hits, best wins) → general
-    let domain = null;
+    let domain = null, unknown = false;
     if (on && typeof docKey === 'string' && validDomain(s.docs[docKey])) domain = s.docs[docKey];
     if (!domain) {
       let bestN = 1;
@@ -205,13 +209,21 @@ class Memory {
         if (sd) for (const dd of [sd.topics, sd.known, sd.struggled]) for (const k of Object.keys(dd)) if (has(k.toLowerCase())) n++;
         if (n > bestN) { bestN = n; domain = d.id; }
       }
+      // Nothing found locally: when the user has domains saved, let the model name it in line 1
+      // (meta domain=) and pick the level from the LEVELS list instead of guessing 'general'.
+      unknown = on && bestN === 1 && Object.keys(s.domains).length > 0;
     }
 
-    const dom = on ? s.domains[domain] : null;
+    const dom = on && !unknown ? s.domains[domain] : null;
     if (dom) this._fade(dom);
     const level = dom ? dom.level : s.defaultLevel;
-    const aud = ['domain=' + domain, 'level=' + level];
-    if (dom?.focus) aud.push('focus=' + q(dom.focus));
+    const aud = unknown ? [] : ['domain=' + domain, 'level=' + level];
+    if (unknown) {
+      const mine = Object.keys(s.domains).sort((a, b) => s.domains[b].seen - s.domains[a].seen).slice(0, 8);
+      if (!mine.includes('general')) mine.push('general');
+      aud.push('domain=? (line 1 must be meta domain=<id>; use that domain\'s level) LEVELS: ' + mine.map((id) => id + '=' + (s.domains[id] ? s.domains[id].level : s.defaultLevel)).join(' '));
+    }
+    if (!unknown && dom?.focus) aud.push('focus=' + q(dom.focus));
     if (s.profile.about) aud.push('about=' + q(s.profile.about));
 
     const topics = [];  // [name, level]
@@ -242,7 +254,7 @@ class Memory {
       else topics.pop();
       lines = render();
     }
-    return { domain, topics: topics.map(([n]) => n), lines };
+    return { domain, topics: topics.map(([n]) => n), lines, unknown };
   }
 
   // lazy fading: a topic unused for 30 days loses 3 score per 30 days, never below its explicit level
@@ -270,7 +282,7 @@ class Memory {
    * `meta` always applies (even cached); `learn` needs userAsked, is skipped when cached,
    * and only the first 3 per reply (see beginReply) count.
    */
-  applyLine(step, { docKey, userAsked, cached } = {}) {
+  applyLine(step, { docKey, userAsked, cached, question } = {}) {
     if (typeof step === 'string') step = parseMemoryLine(step);
     if (!step || typeof step !== 'object' || !this.s.enabled) return [];
     if (step.do === 'meta') {
@@ -291,6 +303,18 @@ class Memory {
 
     let r = null;
     const topic = clean(step.topic, 40), term = clean(step.term, 40).toLowerCase(), note = clean(step.note, 60);
+    // I-8: a topic named after its own domain adds nothing
+    const lt = topic.toLowerCase();
+    if (topic && (lt === dId || lt === LABEL[dId].toLowerCase())) return [];
+    // Gate: a claim must be traceable to the user's own words. `question` = the user's question or
+    // chat text; when a caller does not pass one (undefined) the gate is off (old behaviour).
+    if (typeof question === 'string') {
+      const uw = new Set(sigWords(question));
+      const traced = (v) => sigWords(v).some((w) => uw.has(w));
+      if (topic && !traced(topic)) return [];
+      if (!topic && term && !traced(term)) return [];
+      if (!topic && !term && note && (question.match(/[\p{L}\p{N}]+/gu) || []).length < 4) return [];
+    }
     if (topic && !badKey(topic) && validLevel(step.level)) r = this._learnTopic(dId, topic, step.level);
     else if (topic && !badKey(topic) && step.signal === 'fluent') r = this._event(dId, topic, 5);
     else if (term && !badKey(term) && (step.status === 'known' || step.status === 'struggled')) r = this._learnTerm(dId, term, step.status);
@@ -352,6 +376,10 @@ class Memory {
 
   // learn topic="X" level=L → explicit level for that topic
   _learnTopic(dId, name, level) {
+    // restating the level the AUDIENCE line already shows (this topic's, or the domain's for a new
+    // topic) is not news: ignore it, log nothing, create nothing
+    const d0 = this.s.domains[dId], k0 = d0 ? findKey(d0.topics, name) : null;
+    if ((k0 !== null ? d0.topics[k0].level : d0 ? d0.level : this.s.defaultLevel) === level) return [];
     const u = this._capture(dId, name), dom = this._dom(dId), now = this.now();
     const key = findKey(dom.topics, name) ?? name, old = dom.topics[key];
     const texts = [];
@@ -436,7 +464,13 @@ class Memory {
     const i = this.s.log.findIndex((e) => e.id === changeId);
     if (i < 0) return false;
     const u = this.s.log[i].u;
-    this.s.log.splice(i, 1);
+    // Out-of-order undo is refused (simplest safe choice): the snapshot restores the domain's
+    // scalars (and a whole-profile snapshot restores everything), so reverting an older change
+    // would also wipe a later change on the same domain. Only the latest change per domain can go.
+    // (entries of the same change share one snapshot and do not count as "later")
+    const mine = JSON.stringify(u);
+    if (this.s.log.slice(i + 1).some((e) => (u.all || e.u.all || e.u.d === u.d) && JSON.stringify(e.u) !== mine)) return false;
+    this.s.log = this.s.log.filter((e) => JSON.stringify(e.u) !== mine); // the whole change batch goes
     try {
       if (u.all) {
         const old = cleanState(JSON.parse(u.all));

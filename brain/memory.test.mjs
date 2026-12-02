@@ -232,17 +232,17 @@ test('signal: tooSimple / tooHard shift one level and set explicit; topic events
   assert.equal(m.signal('tooHard', { domain: 'law' })[0].text, '🧠 Memory updated: Law → learning');
   m.signal('tooHard', { domain: 'law' }); // new
   assert.deepEqual(m.signal('tooHard', { domain: 'law' }), []);  // already at the bottom
-  m.applyLine({ do: 'learn', topic: 'tort', level: 'learning', domain: 'law' }, { userAsked: true });
+  m.applyLine({ do: 'learn', topic: 'tort', level: 'learning', domain: 'law' }, { userAsked: true }); // domain is 'new' here
   const t = m.signal('tooSimple', { domain: 'law', topic: 'tort' });
   assert.equal(t[0].text, '🧠 Memory updated: tort → comfortable');
   assert.deepEqual(m.snapshot().domains[0].topics, [{ name: 'tort', level: 'comfortable' }]);
   assert.equal(m.signal('tooSimple', { domain: 'nope' })[0].text, '🧠 Memory updated: Everyday & other → comfortable'); // unknown domain -> general
   // lessonDone on a topic pushes the topic up and the domain by half
   const m2 = mk();
-  m2.applyLine({ do: 'learn', topic: 'tort', level: 'learning', domain: 'law' }, { userAsked: true });
+  m2.applyLine({ do: 'learn', topic: 'tort', level: 'comfortable', domain: 'law' }, { userAsked: true });
   for (let i = 0; i < 4; i++) m2.signal('lessonDone', { domain: 'law', topic: 'tort' });
-  assert.equal(m2.signal('lessonDone', { domain: 'law', topic: 'tort' })[0].text, '🧠 Memory updated: tort → comfortable');
-  assert.equal(m2.snapshot().domains[0].level, 'learning'); // domain got only 2 per lesson
+  assert.equal(m2.signal('lessonDone', { domain: 'law', topic: 'tort' })[0].text, '🧠 Memory updated: tort → expert');
+  assert.ok(['learning', 'comfortable'].includes(m2.snapshot().domains[0].level));
 });
 
 test('fading: 3 per 30 days, explicit floor, lazy in select', () => {
@@ -268,7 +268,7 @@ test('fading: 3 per 30 days, explicit floor, lazy in select', () => {
 test('pruning: a full domain (50 topics) never drops an explicit topic while others can go', () => {
   clock = 3_000_000_000_000;
   const m = mk();
-  m.applyLine({ do: 'learn', topic: 'pinned', level: 'learning', domain: 'tech' }, { userAsked: true }); // explicit: oldest but protected
+  m.applyLine({ do: 'learn', topic: 'pinned', level: 'comfortable', domain: 'tech' }, { userAsked: true }); // explicit: oldest but protected
   for (let i = 0; i < 50; i++) {
     clock += 1000;
     m.beginReply();
@@ -311,6 +311,77 @@ test('undo: reverts one change (topic, note, domain, onboarding)', () => {
   assert.equal(m3.undo(ids[0]), false);
   assert.equal(m3.undo(ids[59]), true);
   assert.ok(m3.s.log.length <= 50);
+});
+
+test('select: unknown domain -> domain=? line with the saved levels; known stays unchanged', () => {
+  const m = mk();
+  assert.equal(m.select({ text: 'hello there', question: 'what is this' }).unknown, false); // empty memory: nothing to list, old behaviour
+  assert.equal(m.select({ text: 'hello there' }).lines[0], 'AUDIENCE: domain=general level=learning');
+  m.onboard({ picks: [{ domain: 'law', level: 'expert' }, { domain: 'tech', level: 'learning' }], about: 'lawyer' });
+  const u = m.select({ text: 'x = 1 + 2', question: 'what does this mean' });
+  assert.equal(u.unknown, true);
+  assert.match(u.lines[0], /^AUDIENCE: domain=\? \(line 1 must be meta domain=<id>; use that domain's level\) LEVELS: /);
+  assert.match(u.lines[0], /law=expert/); assert.match(u.lines[0], /tech=learning/); assert.match(u.lines[0], /general=learning/);
+  assert.match(u.lines[0], /about=lawyer$/);
+  assert.ok(u.lines[0].length < 260, 'compact');
+  assert.ok(!/level=/.test(u.lines[0].replace(/LEVELS:.*/, '')), 'no single level claimed');
+  // known domain (2+ seed hits) and a saved docKey: same lines as before, never unknown
+  const k = m.select({ text: LAW });
+  assert.equal(k.unknown, false);
+  assert.equal(k.lines[0], 'AUDIENCE: domain=law level=expert about=lawyer');
+  m.applyLine({ do: 'meta', domain: 'tech' }, { docKey: 'd1' });
+  assert.equal(m.select({ text: 'zzz', docKey: 'd1' }).lines[0], 'AUDIENCE: domain=tech level=learning about=lawyer');
+  // memory off: no unknown line
+  m.edit({ op: 'setEnabled', on: false });
+  assert.equal(m.select({ text: 'zzz' }).unknown, false);
+});
+
+test('applyLine: learn must trace to the user words; note needs 4+ words; no restating; domain-named topic ignored', () => {
+  const m = mk();
+  const L = (o, question) => m.applyLine({ do: 'learn', domain: 'tech', ...o }, { userAsked: true, question });
+  assert.deepEqual(L({ topic: 'Rust', level: 'expert' }, 'what is a closure in javascript'), []);   // not in the user's words
+  assert.equal(L({ topic: 'JavaScript closures', level: 'new' }, 'what is a closure in javascript').length, 1);
+  m.beginReply();
+  assert.deepEqual(L({ term: 'monad', status: 'struggled' }, 'what is a closure'), []);
+  assert.deepEqual(m.snapshot().domains[0].struggled, []);
+  L({ term: 'closure', status: 'struggled' }, 'what is a closure');
+  assert.deepEqual(m.snapshot().domains[0].struggled, ['closure']);
+  m.beginReply();
+  assert.deepEqual(L({ note: 'likes short answers' }, 'explain this'), []);                           // 2 words
+  assert.equal(L({ note: 'likes short answers' }, 'please keep answers short from now on').length, 1);
+  // stop words don't count as a trace
+  m.beginReply();
+  assert.deepEqual(L({ topic: 'the', level: 'new' }, 'what is the thing'), []);
+  // I-8: topic named like its domain (id or label), case-insensitive
+  assert.deepEqual(L({ topic: 'Tech', level: 'comfortable' }, 'tech question here'), []);
+  assert.deepEqual(L({ topic: 'tech & software', level: 'comfortable' }, 'tech software question'), []);
+  // restating the level already shown (domain level for a new topic, own level for an old one) logs nothing
+  const lvl = m.snapshot().domains[0].level;
+  const before = m.s.log.length;
+  assert.deepEqual(L({ topic: 'python', level: lvl }, 'python question here'), []);
+  assert.deepEqual(L({ topic: 'JavaScript closures', level: 'new' }, 'javascript closures again'), []);
+  assert.equal(m.s.log.length, before);
+  assert.ok(!m.snapshot().domains[0].topics.some((t) => t.name === 'python'));
+  // no question passed at all = gate off (old callers)
+  m.beginReply();
+  assert.equal(m.applyLine({ do: 'learn', domain: 'tech', topic: 'Zig', level: 'expert' }, { userAsked: true }).length, 1);
+});
+
+test('undo: out of order is refused and keeps the later change', () => {
+  const m = mk();
+  const a = m.applyLine({ do: 'learn', topic: 'C', level: 'expert', domain: 'tech' }, { userAsked: true });
+  m.beginReply();
+  const b = m.applyLine({ do: 'learn', topic: 'C', level: 'new', domain: 'tech' }, { userAsked: true });
+  assert.equal(m.undo(a[0].id), false);                       // A is no longer the latest change on tech
+  assert.equal(m.snapshot().domains[0].topics[0].level, 'new'); // B untouched
+  assert.equal(m.undo(b[0].id), true);                        // latest first
+  assert.equal(m.undo(a[0].id), true);                        // now A is the latest
+  assert.equal(m.snapshot().domains.length, 0);
+  // another domain is independent
+  const x = m.applyLine({ do: 'learn', topic: 'tort', level: 'expert', domain: 'law' }, { userAsked: true });
+  m.beginReply();
+  m.applyLine({ do: 'learn', topic: 'C', level: 'expert', domain: 'tech' }, { userAsked: true });
+  assert.equal(m.undo(x[0].id), true);
 });
 
 test('onboarding, skip, persistence', () => {

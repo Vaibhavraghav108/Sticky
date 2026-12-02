@@ -26,9 +26,18 @@ class Threads {
     this.data = { v: 1, current: null, threads: [] };
     try {
       const d = JSON.parse(fs.readFileSync(file, 'utf8'));
-      if (d && Array.isArray(d.threads)) this.data = { v: 1, current: d.current || null, threads: d.threads };
+      if (d && Array.isArray(d.threads)) {
+        // keep only well-shaped threads; a thread whose turns are not a list starts empty (and is dropped)
+        const threads = d.threads.filter((t) => t && typeof t === 'object' && typeof t.id === 'string')
+          .map((t) => ({ ...t, turns: Array.isArray(t.turns) ? t.turns.filter((x) => x && typeof x === 'object') : [], title: typeof t.title === 'string' ? t.title : '', updated: Number.isFinite(t.updated) ? t.updated : 0 }));
+        this.data = { v: 1, current: typeof d.current === 'string' ? d.current : null, threads };
+        this.prune();
+      }
     } catch {}
   }
+  // Threads with no turns are not kept (30 empties must not push real threads out); the current
+  // one stays, so the thread a question is about to join survives until its first turn.
+  prune() { this.data.threads = this.data.threads.filter((t) => t.turns.length || t.id === this.data.current); }
   save() {
     try {
       fs.mkdirSync(path.dirname(this.file), { recursive: true });
@@ -51,9 +60,10 @@ class Threads {
     let t = this.current();
     if (!t) {
       t = { id: crypto.randomBytes(6).toString('hex'), title: '', created: this.now(), updated: this.now(), turns: [] };
+      this.data.current = t.id;
+      this.prune();
       this.data.threads.unshift(t);
       this.data.threads = this.data.threads.slice(0, MAX_THREADS);
-      this.data.current = t.id;
       this.save();
     }
     return { id: t.id, lines: this.contextLines(t) };
@@ -74,7 +84,7 @@ class Threads {
     return { id: t.id, title: t.title, n: t.turns.length };
   }
   // "+ New": the next question starts a new thread.
-  startNew() { this.data.current = null; this.save(); }
+  startNew() { this.data.current = null; this.prune(); this.save(); }
   // Pick an older thread from the list: it becomes current (and counts as used now).
   select(id) {
     const t = this.get(id);
@@ -82,6 +92,7 @@ class Threads {
     t.updated = this.now();
     this.data.current = t.id;
     this.data.threads = [t, ...this.data.threads.filter((x) => x !== t)];
+    this.prune();
     this.save();
     return { id: t.id, title: t.title, n: t.turns.length };
   }
@@ -113,7 +124,9 @@ class Threads {
       parts[i] = s;
     }
     while (total > CONTEXT_CHARS && parts.length > 2) total -= parts.shift().length;
-    return [`THREAD SO FAR (this conversation, oldest first; ${t.turns.length} earlier ${t.turns.length === 1 ? 'question' : 'questions'}):`, ...parts];
+    const n = t.turns.length, shown = parts.length;
+    const count = shown < n ? `${n} earlier questions, ${shown} shown` : `${n} earlier ${n === 1 ? 'question' : 'questions'}`;
+    return [`THREAD SO FAR (this conversation, oldest first; ${count}):`, ...parts];
   }
 }
 

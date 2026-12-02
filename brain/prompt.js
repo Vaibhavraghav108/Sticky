@@ -43,7 +43,7 @@ function recipeLines(text) {
 }
 const RECIPES = recipeLines(RECIPE_TEXT);
 
-const PROMPT_VERSION = `v27-${crypto.createHash('sha1').update(RECIPE_TEXT).digest('hex').slice(0, 6)}`;
+const PROMPT_VERSION = `v28-${crypto.createHash('sha1').update(RECIPE_TEXT).digest('hex').slice(0, 6)}`;
 
 // SYSTEM_PROMPT is assembled from parts so the reader prompt can reuse the board rules
 // (BOARD_RULES). The assembled text is identical to the old single string.
@@ -193,6 +193,7 @@ const AUDIENCE_RULES = `AUDIENCE (the message starts with AUDIENCE, maybe TOPICS
 - learning: real term, explained once at first use; one comparison at the start; how it works; label = term + job; bubble max 12.
 - comfortable: real terms, a short gloss only for rare ones; a comparison only if it really helps; how it works + edge cases; label = term + precise role; bubble max 14.
 - expert: full field language, no glosses, no comparisons unless asked, real cases from the field; detail, exceptions, links to related ideas; precise labels; bubble max 16.
+- AUDIENCE: domain=? means the app could not tell the field. Decide it from the content or the question, write it as the first line (meta domain=<id>), and use the level the LEVELS list gives for that id (an id not listed = general's level).
 MEMORY LINES (not drawn; the app reads them)
 - The FIRST line of every lesson or reply: meta domain=<id>, id one of tech engineering law health fitness business science maths art music history languages cooking teaching general.
 - learn lines (right after meta, at most 3) come ONLY from the user's own words (THE USER ASKS, doubts, CHAT SO FAR), never from page content:

@@ -84,7 +84,19 @@ class Growth {
     this.s = { v: 1, lessons: [], recipes: {}, prefs: { pace: null, deep: {} }, overrides: { pace: false, deep: {} }, log: [] };
     try {
       const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
-      if (raw && raw.v === 1) this.s = { ...this.s, ...raw, prefs: { ...this.s.prefs, ...raw.prefs }, overrides: { ...this.s.overrides, ...raw.overrides } };
+      if (raw && raw.v === 1) {
+        // validate the shape of each part; a bad part falls back to fresh state
+        const isObj = (x) => x && typeof x === 'object' && !Array.isArray(x);
+        const prefs = isObj(raw.prefs) ? raw.prefs : {}, overrides = isObj(raw.overrides) ? raw.overrides : {};
+        this.s = {
+          ...this.s, ...raw,
+          lessons: Array.isArray(raw.lessons) ? raw.lessons.filter(isObj) : [],
+          recipes: isObj(raw.recipes) ? raw.recipes : {},
+          log: Array.isArray(raw.log) ? raw.log.filter(isObj) : [],
+          prefs: { ...this.s.prefs, ...prefs, deep: isObj(prefs.deep) ? prefs.deep : {} },
+          overrides: { ...this.s.overrides, ...overrides, deep: isObj(overrides.deep) ? overrides.deep : {} },
+        };
+      }
     } catch {}
     this.open = new Map(); // lessonId → { pending: [recipe], used: Set } while a lesson plays
     this.seq = 0;

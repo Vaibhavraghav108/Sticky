@@ -214,5 +214,21 @@ test('journal keeps facts only and stays small', () => {
   assert.ok(g.s.lessons.every((l) => l.q.length <= 80));
 });
 
+test('bad-shape growth.json does not crash and falls back per part', () => {
+  const f = file();
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  fs.writeFileSync(f, JSON.stringify({ v: 1, lessons: 'x', recipes: [], prefs: { pace: 'short', deep: 5 }, overrides: null, log: 7 }));
+  const g = mk(f);
+  assert.deepEqual(g.s.lessons, []);
+  assert.deepEqual(g.s.recipes, {});
+  assert.deepEqual(g.s.log, []);
+  assert.deepEqual(g.s.prefs.deep, {});
+  assert.deepEqual(g.s.overrides, { pace: false, deep: {} });
+  assert.equal(g.s.prefs.pace, 'short'); // the good part is kept
+  const p = g.prepare({ question: 'how do tides work' });
+  g.finish(p.id, {});
+  assert.equal(g.s.lessons.length, 1);
+});
+
 console.log(`\n${passed} tests passed`);
 fs.rmSync(dir, { recursive: true, force: true });
