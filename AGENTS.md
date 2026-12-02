@@ -12,7 +12,7 @@ make a significant decision or finish a milestone, update the relevant section.
 
 ## 0. START HERE: where we left off (keep this section current)
 
-**Last updated: 2026-12-02 (Kokoro voice merged into `main`, §3.8ad). Before: 2026-12-01 (threads, code cards, click lifts the dim, scenario tests + tester agent, §3.8ac; quick answers, §3.8ab; Circle it, §3.8aa).**
+**Last updated: 2026-12-02 (Kokoro voice and the voice picker merged into `main`, §3.8ad). Before: 2026-12-01 (threads, code cards, click lifts the dim, scenario tests + tester agent, §3.8ac; quick answers, §3.8ab; Circle it, §3.8aa).**
 
 ### What the app is today
 A working Electron overlay. Tap the stickman → ask box (type a question, attach a file, and/or
@@ -76,7 +76,7 @@ code in the engine). Growth from now on should be **data**, plus a small escape 
 
 ### Waiting on the owner (try by hand, then decide)
 0. **Voice (merged, §3.8ad):** owner tried it ("it worked well"). Voice picker with samples on branch
-   `voice-picker` (not merged yet). Still to decide: Hinglish, and the licence question (I-43)
+   `voice-picker` (merged into `main` 2026-12-02). Still to decide: Hinglish, and the licence question (I-43)
    before selling.
 1. **Session 10 (merged into `main`):** fling the stickman (fast drag, let go) and drop it
    slowly; right-click → My lessons… → ▶; Settings → Just for fun → "A friend" on, then leave
@@ -1659,7 +1659,7 @@ best quality for its size; Chatterbox/XTTS need a GPU, XTTS is non-commercial). 
   longer). Pause suspends the audio, Stop cuts it. Voices: "me" = the user's pick (setting
   `voiceName`, default `af_heart`); helpers get one of 8 others by a hash of their id (group members
   share one; never the stickman's own voice).
-- **Voice picker** (branch `voice-picker`, owner: "can't I use different voices?"): under the Voice
+- **Voice picker** (branch `voice-picker`, merged 2026-12-02, owner: "can't I use different voices?"): under the Voice
   switch, all 28 English voices of kokoro-js (`VOICES` / `VOICE_GROUPS` in renderer/voice.js),
   grouped American/British women/men, best first, stars from Kokoro's own grades (A/B ★★★, C ★★,
   D/F ★); a click picks it and plays a sample (`Voice.preview`). Kokoro also ships Hindi, Spanish,
@@ -2132,6 +2132,7 @@ SHOT_SCRIPT=<file> SHOT_CIRCLE="x,y,w,h" npm run shot   # replay a circle lesson
 
 ## 8. History (newest first)
 - **2026-12-02:** Kokoro voice (§3.8ad): built on `kokoro-voice`, tried by the owner, merged into `main`.
+  Voice picker (28 English voices with samples) merged the same day.
 - **2026-12-01 (evening):** Threads, code cards, click lifts the dim, tap pauses for a follow-up,
   overlap check + scenario tests (§3.8ac). Prompt v26.
 - **2026-12-01 (later):** Quick answers (§3.8ab): no board by default, note cards, Answer switch
