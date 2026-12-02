@@ -43,7 +43,7 @@ function recipeLines(text) {
 }
 const RECIPES = recipeLines(RECIPE_TEXT);
 
-const PROMPT_VERSION = `v27-${crypto.createHash('sha1').update(RECIPE_TEXT).digest('hex').slice(0, 6)}`;
+const PROMPT_VERSION = `v30-${crypto.createHash('sha1').update(RECIPE_TEXT).digest('hex').slice(0, 6)}`;
 
 // SYSTEM_PROMPT is assembled from parts so the reader prompt can reuse the board rules
 // (BOARD_RULES). The assembled text is identical to the old single string.
@@ -115,7 +115,7 @@ CODE (quick answer or whiteboard): when the user asks for code ("write it", "fix
   code id=c1 line=3
   +say who=me text="This line builds the answer."
   Every code line starts with "| " and keeps its indentation; end closes the block; at most 30 lines. If the screen or the earlier circled image shows starter code (a class, a function signature), keep it exactly (class name, method name, self, parameter names and types) and write the body inside it, so it can be pasted as is. Code never goes in a note, say or label.
-ANSWER: quick = always a quick answer. ANSWER: board = always a whiteboard lesson. ANSWER: auto = you choose; if unsure, the quick answer (the user can ask to go deeper).
+ANSWER: quick = the user turned the whiteboard OFF: no paper board, but you can still draw: icons, arrows, boxes, rows, bars, send, table, picture + show all appear straight on the user's screen next to me (your own pictures too, when OWN PICTURES is given). Never write board. A fact or a pick: says + a note card. A how or why question, or when the user asks for diagrams or a visualization: draw it (like a whiteboard lesson, without board; title only to start a new scene). ANSWER: board = always a whiteboard lesson. ANSWER: auto = you choose; if unsure, the quick answer (the user can ask to go deeper).
 QUICK EXAMPLE for "which tts can I use?"
 meta domain=tech
 say who=me text="Here are three good text-to-speech picks."
@@ -225,14 +225,17 @@ function buildMoveMessage({ scripts = [], lines = null, taken = [] } = {}) {
   return `TAKEN: ${taken.join(', ') || '(none)'}\n\n${body}\n\nWrite the move (or none).`;
 }
 
-// Pictures Claude draws itself (brain/picture.js): a second call writes an SVG made of plain
-// shapes (circles, paths, polygons...), part by part. Costs a Sonnet call (~$0.03, ~20 s), so
-// only when the user asks for drawings (DRAW_WORDS → THE USER WANTS DRAWINGS: yes).
-const PICTURE_RULES = `YOUR OWN PICTURES (only when the message says THE USER WANTS DRAWINGS: yes)
+// Pictures Claude draws itself (brain/picture.js): a second call (the same model) writes an SVG
+// made of plain shapes, part by part. By the model slider (owner 2026-12-02): Low (Haiku) never
+// (ready-made pieces only), Medium (Sonnet) one picture of the main idea (OWN PICTURES: one), High
+// (Opus) a picture for every scene (OWN PICTURES: each). ~$0.03 (Sonnet) to ~$0.07 (Opus) each.
+const PICTURE_RULES = `YOUR OWN PICTURES (only when the message says OWN PICTURES: one or each)
 picture id=p1 about="what to draw: the real things, where they are, what moves where" parts="sun,leaf,co2_in,water_up,sugar,oxygen_out" [title="How a leaf makes food"]
-  An illustrator draws a coloured textbook picture (real shapes, its own arrows and labels) in the parts you list (3 to 8 short names, in the order you will explain them). It fills the right half of the board; put your own things on the left half. Nothing shows until you show a part. Write the picture line EARLY (it takes a few seconds to draw) and keep talking meanwhile.
+  An illustrator draws a coloured textbook picture (real shapes, its own arrows and labels) in the parts you list (3 to 8 short names, in the order you will explain them). It fills the right half of the drawing area; put your own things on the left half. Nothing shows until you show a part. It takes several seconds to draw: write picture lines EARLY and keep talking meanwhile.
 show id=p1 part=leaf   that part draws itself now (pen lines, colour, label) and me points at it. Put its sentence on the next + line.
-- Use it for a real thing whose look and parts matter (a plant, an organ, a machine, a circuit, a cell). At most 1 picture per lesson. Explain it part by part: show, then + say. No title or clear while a picture is up.`;
+- OWN PICTURES: one = ONE picture of the main idea (the thing whose look and parts matter most), explained part by part; the rest of the lesson uses icons, arrows, bars and the other pieces.
+- OWN PICTURES: each = every scene is built on its own picture (2 to 4 pictures, p1, p2...): write ALL the picture lines right after meta (and board), in scene order, before any say; then for each scene: title, show its parts one by one with + say. The first show of a new picture replaces the one before. Add a few pieces (arrows, cards, send) only where something moves.
+- Never a picture for a fact, a pick, a definition or a note-card answer.`;
 
 const SYSTEM_PROMPT = `${INTRO}${BOARD_RULES}\n\n${RECIPE_RULES}\n\n${AUDIENCE_RULES}\n\n${ANSWER_RULES}\n\n${EXPLAIN_RULES}\n\n${EXAMPLE}\n\n${PICTURE_RULES}`;
 
@@ -290,15 +293,15 @@ function buildScreenMessage(ctx) {
   if (ctx.selection) head.push(`THE USER SELECTED: "${String(ctx.selection).replace(/\s+/g, ' ').slice(0, 600)}"`);
   head.push(`THE USER ASKS: ${ctx.question || 'explain the circled part'}`);
   head.push(ctx.pace === 'short' && ctx.depth !== 'deep' ? 'DEPTH: short' : `DEPTH: ${ctx.depth === 'deep' ? 'deep' : 'simple'}`);
-  if (ctx.drawings) head.push('THE USER WANTS DRAWINGS: yes (use picture + show)');
+  if (ctx.pictures) head.push(`OWN PICTURES: ${ctx.pictures}`);
   head.push(`ANSWER: ${ctx.answer || 'auto'}`);
   head.push('THE USER CIRCLED a part of the screen (mark circ); the attached image shows only that part');
   head.push(`SCREENSHOT: attached (${Math.round(shot.w) || '?'}x${Math.round(shot.h) || '?'} px), the circled part only`);
   let ask = ctx.answer === 'board' ? 'Write the script about the circled part: start with point who=me at=circ and one say, then board, then explain it on the board.'
-    : ctx.answer === 'quick' ? 'Write the script about the circled part: start with point who=me at=circ and answer it right there, without the board.'
+    : ctx.answer === 'quick' ? 'Write the script about the circled part: start with point who=me at=circ and answer it right there; the whiteboard is OFF (never write board): a drawing, if it helps, appears straight on the screen.'
     : 'Write the script about the circled part: start with point who=me at=circ and answer it right there; open the board only if a drawing really helps.';
   ask += ' Do what THE USER ASKS, at its length; start with the big picture in one line.';
-  if (ctx.drawings) ask += ' The user wants real drawings: write a picture line early and explain it part by part with show.';
+  ask += pictureAsk(ctx);
   return `${head.join('\n')}\n\n${ask}`;
 }
 
@@ -314,6 +317,13 @@ function audienceLines(ctx) {
   return Array.isArray(ctx.audience) && ctx.audience.length ? ctx.audience : ['AUDIENCE: level=learning'];
 }
 
+// The last line about own pictures (Haiku-style models follow the last line best; cheap to repeat).
+function pictureAsk(ctx) {
+  if (ctx.pictures === 'each') return ' OWN PICTURES: each: unless it is a fact or a pick, build every scene on your own picture: all picture lines right after meta, then show their parts scene by scene.';
+  if (ctx.pictures === 'one') return ' OWN PICTURES: one: unless it is a fact or a pick, draw the main idea as your own picture early and explain it part by part with show.';
+  return '';
+}
+
 // The per-request message: what the user is looking at, already trimmed.
 function buildUserMessage(ctx) {
   const head = [`TYPE: ${ctx.kind}`, ...audienceLines(ctx), ...(Array.isArray(ctx.growth) ? ctx.growth : []), ...threadLines(ctx)];
@@ -321,15 +331,15 @@ function buildUserMessage(ctx) {
   if (ctx.focus) head.push(`THE USER IS STUCK ON: ${ctx.focus}`);
   if (ctx.question) head.push(`THE USER ASKS: ${ctx.question}`);
   head.push(ctx.pace === 'short' && ctx.depth !== 'deep' ? 'DEPTH: short' : `DEPTH: ${ctx.depth === 'deep' ? 'deep' : 'simple'}`);
-  if (ctx.drawings) head.push('THE USER WANTS DRAWINGS: yes (use picture + show)');
+  if (ctx.pictures) head.push(`OWN PICTURES: ${ctx.pictures}`);
   head.push(`ANSWER: ${ctx.answer || 'board'}`);
   const body = ctx.text ? `\n\nCONTENT:\n${ctx.text}` : '';
   // The last line is what Haiku follows best: the short-lesson limit and the one new move go here.
   let ask = ctx.pace === 'short' && ctx.depth !== 'deep' ? 'Write the script. Keep it SHORT: at most 24 lines, 2 or 3 scenes.' : 'Write the script.';
-  if (ctx.answer === 'quick') ask += ' Give a QUICK ANSWER next to me (no board).';
+  if (ctx.answer === 'quick') ask += ' The whiteboard is OFF: never write board; anything you draw appears straight on the screen next to me. A fact or a pick: 1 to 3 says and a note card. A how or why question, or diagrams / visualization asked: draw it step by step (icons, arrows, boxes, bars, picture + show), every say with a + drawing.';
   else if (ctx.answer === 'board' || !ctx.answer) ask += ' Make it a WHITEBOARD LESSON: board right after meta.';
   else ask += ' First decide: a QUICK ANSWER next to me, or a WHITEBOARD LESSON (board right after meta) only if a drawing really helps.';
-  if (ctx.drawings) ask += ' The user wants real drawings: write a picture line early and explain it part by part with show.';
+  ask += pictureAsk(ctx);
   return `${head.join('\n')}${body}\n\n${ask}`;
 }
 
