@@ -421,7 +421,7 @@ function resetAskIdle() {
 function updateAskHint() {
   const q = askInput.value.trim();
   askSubmit.disabled = !q && !askSelection && !askFile && !askArea;
-  askSubmit.textContent = !q && (askSelection || askFile || askArea) ? 'Explain →' : 'Ask →';
+  askSubmit.innerHTML = !q && (askSelection || askFile || askArea) ? 'Explain <i>↵</i>' : 'Ask <i>↵</i>';
   askHint.textContent = !q && askArea ? 'Enter to explain the circled part · Esc to close' : !q && askFile ? 'Enter to explain the file · Esc to close' : !q && askSelection ? `Enter to explain the ${askSource} text · Esc to close` : 'Enter to ask · Esc to close';
 }
 
@@ -682,6 +682,7 @@ function submitCircled(question) {
   overlay.explain({ question, screen: { area } });
 }
 document.getElementById('ask-circle').addEventListener('click', () => startCircle());
+document.getElementById('ask-gear').addEventListener('click', () => { closeAsk(); settingsPanel.toggle(); }); // same as menu → Settings…
 
 // Threads (brain/threads.js): the ask box shows which conversation the question joins. Follow-ups
 // ("help me write the code") are answered with everything said in it so far; + New starts over,
@@ -755,18 +756,21 @@ const askModel = document.getElementById('ask-model');
 const MODEL_STOPS = [{ tier: 'fast', level: 'Low', name: 'Haiku' }, { tier: 'smart', level: 'Medium', name: 'Sonnet' }, { tier: 'best', level: 'High', name: 'Opus' }];
 let answerMode = params.get('answer') === 'board' ? 'board' : 'quick';
 let tierNow = 'fast';
+let providerNow = 'claude'; // Codex has no Haiku/Sonnet/Opus: the slider names its effort instead
+const CODEX_NAMES = { fast: 'Low effort', smart: 'Medium effort', best: 'High effort' };
 function showAskOpts() {
   askBoard.setAttribute('aria-pressed', String(answerMode === 'board'));
   const i = Math.max(0, MODEL_STOPS.findIndex((m) => m.tier === tierNow));
   askModel.value = String(i);
   askModel.style.setProperty('--fill', `${i * 50}%`);
   document.getElementById('ask-model-level').textContent = MODEL_STOPS[i].level;
-  document.getElementById('ask-model-name').textContent = MODEL_STOPS[i].name;
+  document.getElementById('ask-model-name').textContent = providerNow === 'codex' ? CODEX_NAMES[MODEL_STOPS[i].tier] : MODEL_STOPS[i].name;
 }
 function takeSettings(s) {
   if (!s) return;
   if (s.answer) answerMode = s.answer === 'board' ? 'board' : 'quick';
   if (s.tier) tierNow = s.tier;
+  if (s.provider) providerNow = s.provider;
   // The whiteboard's saved size and place (boardhandles.js); not while it is being dragged.
   if ('board' in s && !boardHandles.dragging() && JSON.stringify(s.board || null) !== JSON.stringify(stage.userBoard || null)) stage.setUserBoard(s.board);
   showAskOpts();
@@ -1095,7 +1099,7 @@ if (SHOT_MODE && params.get('seq')) setTimeout(() => {
 }, 1500);
 
 // Dev: SHOT_SETTINGS=1 npm run shot → opens the settings panel (for frame captures).
-if (SHOT_MODE && params.get('settings')) setTimeout(async () => { await settingsPanel.open(); if (params.get('settings') === 'fun') document.querySelector('#settings details.fun')?.setAttribute('open', ''); if (params.get('settings') === 'voice') setTimeout(() => document.querySelector('#settings [data-val="am_puck"]')?.click(), 2500); }, 700); // SHOT_SETTINGS=1|fun|voice (voice: clicks Puck, hear the sample)
+if (SHOT_MODE && params.get('settings')) setTimeout(async () => { await settingsPanel.open(); if (params.get('settings') === 'fun') document.querySelector('#settings details.fun')?.setAttribute('open', ''); if (params.get('settings').startsWith('tab:')) document.querySelector(`#settings [data-tab="${params.get('settings').slice(4)}"]`)?.click(); if (params.get('settings') === 'voice') setTimeout(() => document.querySelector('#settings [data-val="am_puck"]')?.click(), 2500); }, 700); // SHOT_SETTINGS=1|fun|voice (voice: clicks Puck, hear the sample)
 // SHOT_BOARD_MOVE=1: 9 s into the lesson, drag the board's handle up-left, then its bottom-right
 // corner smaller, then press ↺ at 21 s (real pointer events on the handles).
 if (SHOT_MODE && params.get('boardmove')) {

@@ -1,0 +1,52 @@
+# Settings and local data
+
+Implementation references: [main.js](../../main.js) (`SETTING_OK`, `loadSettings`, `setSetting`), [settings.js](../../renderer/settings.js), and the brain modules below. Baseline inspected 2026-12-02.
+
+## Settings
+
+Settings live in `<userData>/settings.json`; main validates updates and broadcasts changes. The Settings panel is the user-facing entry point. Brief/Detailed labels map to `simple/deep` internally.
+
+| Key | Accepted values / behavior |
+| --- | --- |
+| `provider` | `claude` (default) or `codex`: which installed CLI answers. Changed in Settings → AI |
+| `tier` | `fast`, `smart`, `best` (shown as Low, Medium, High; the ask box slider) → Haiku, Sonnet, Opus CLI aliases, used for every request including Circle it and pictures; with `codex` they map to low, medium, high reasoning effort on the account's default model |
+| `depth` | `simple`, `deep` |
+| `answer` | `quick` (default: explain on the screen, drawings on the bare dimmed screen) or `board` (paper whiteboard). The ask box's Whiteboard toggle. `auto` exists only for tests (`SHOT_ANSWER`); a saved `auto` becomes `quick` |
+| `board` | `null` or `{ fx, fy, fs }`: the whiteboard's saved left/top (screen fractions) and scale, set by dragging its handles |
+| `speed` | `0.6`, `1`, `1.3`; animation speed, not speech rate |
+| `size` | `0.7`, `1`, `1.35`, `1.7`; lessons use size 1 |
+| `pictures` | Boolean; optional colour pictures, default off |
+| `idle` | `lively`, `calm`, `still` |
+| `color` | Six-digit hex colour |
+| `friends` | `0` or `1`; default off |
+| `climb` | Boolean; macOS window-edge behavior, verification pending |
+| `voice` | Boolean; local speech, default off |
+| `voiceName` | English Kokoro voice ID; default `af_heart`; picker list in [voice.js](../../renderer/voice.js) |
+
+The tier is never upgraded for images (Low on Circle it marks less). Own pictures follow the tier: Low none, Medium one, High one per scene. Settings usage figures combine logged usage with built-in estimates when history is insufficient. They are not a published pricing guarantee. Failed requests can cost tokens without counting as successful lessons.
+
+## Stored data
+
+Default user-data roots: `~/.config/stickman-tutor` on Linux and `~/Library/Application Support/stickman-tutor` on macOS. Electron's `app.getPath('userData')` is authoritative.
+
+| Path under user data | Contents and retention |
+| --- | --- |
+| `cache/` | Generated scripts and associated metadata/pictures; up to 400 files; used for repeats and My lessons |
+| `usage.jsonl` | Request timing, usage, estimated cost, success/cache status |
+| `missing.jsonl` | Unknown actions/icons/quotes encountered during playback |
+| `memory.json` | Structured learner profile, domains, topics, terms, notes, Undo log |
+| `growth.json` | Bounded lesson outcome journal, reusable moves, pace and depth preferences |
+| `threads.json` | Up to 30 desktop threads, 40 turns each; questions and concise answer/content summaries |
+| `voice/` | Downloaded Kokoro model cache |
+
+Memory, growth, and threads are local files, but selected audience facts and thread summaries are included in relevant Claude requests. Local storage does not mean no content is sent to Claude. Cached scripts and conversation summaries may contain user-provided content.
+
+Thread context targets roughly 5,000 characters. The circled image reused for follow-ups lives in memory for up to ten minutes, not in `threads.json`. A full captured desktop image is dropped after cropping. Learned-move batch scripts are held in memory until a batch is processed.
+
+Memory uses per-domain levels with scores and explicit overrides. Model `learn` updates require a user question, are capped, and cannot be learned from cached replay. Inspect [memory.js](../../brain/memory.js) before changing persistence or learning rules; [growth.js](../../brain/growth.js) and [threads.js](../../brain/threads.js) own their separate schemas.
+
+The overlay's resting spot is not persisted across restarts. Reader split/zoom preferences use the reader's local storage. Clearing cached explanations does not mean clearing all memory, thread, or usage files.
+
+## Test isolation
+
+`--shot` prevents settings saves and uses temporary memory, growth, and thread files unless explicit `SHOT_MEMORY`, `SHOT_GROWTH`, or `SHOT_THREADS` paths are supplied. It can still read existing settings, use the cache, and write logs. For fully isolated renderer captures use [capture-docs.js](../../tools/capture-docs.js), which stubs IPC and never starts the brain.

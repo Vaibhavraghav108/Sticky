@@ -13,7 +13,9 @@ const { Memory } = require('./brain/memory');
 const { Growth } = require('./brain/growth');
 const { Threads } = require('./brain/threads');
 const { captureScreen, prepareShot } = require('./brain/screenshot');
-const { Voice } = require('./brain/voice');
+const { Voice, voiceFiles } = require('./brain/voice');
+const providers = require('./brain/providers');
+const { setProvider } = require('./brain/ai');
 
 // Linux: transparent windows need this; we run through XWayland (see package.json)
 // because Wayland does not let apps keep a window above others.
@@ -111,6 +113,7 @@ const SIZES = [0.7, 1, 1.35, 1.7];
 // Allowed values for each setting (the settings panel sends key + value).
 const SETTING_OK = {
   tier: (v) => ['fast', 'smart', 'best'].includes(v),
+  provider: (v) => ['claude', 'codex'].includes(v), // which AI CLI thinks (brain/providers.js)
   depth: (v) => ['simple', 'deep'].includes(v),
   answer: (v) => ['quick', 'board'].includes(v),
   // The whiteboard's size and place (renderer/boardhandles.js): fractions of the screen, or null = default.
@@ -150,6 +153,7 @@ function setSetting(key, value) {
   if (key === 'voice') updateVoice();
   if (key === 'voiceName') win?.webContents.send('command', `voicename:${value}`);
   if (key === 'tier') brain?.dropWarm(); // a pre-started process is for one model
+  if (key === 'provider') { setProvider(value); brain?.dropWarm(); }
   win?.webContents.send('settings-changed', settings);
   return true;
 }
@@ -190,6 +194,8 @@ function loadSettings() {
   if (!SETTING_OK.answer(settings.answer)) settings.answer = 'quick';
   if (SHOT_MODE && ['auto', 'quick', 'board'].includes(process.env.SHOT_ANSWER)) settings.answer = process.env.SHOT_ANSWER; // tests: SHOT_ANSWER=auto|quick|board
   if (SHOT_MODE && ['fast', 'smart', 'best'].includes(process.env.SHOT_TIER)) settings.tier = process.env.SHOT_TIER; // tests: the model slider
+  if (!SETTING_OK.provider(settings.provider)) settings.provider = 'claude';
+  setProvider(settings.provider);
   if (!SETTING_OK.friends(settings.friends)) settings.friends = Number(settings.friends) > 0 ? 1 : 0; // was 0-2
   for (const k of ['duos', 'tricks', 'scenery', 'sounds', 'music', 'mouse']) delete settings[k]; // removed features
 }
@@ -701,18 +707,31 @@ ipcMain.on('lesson-playing', (_e, on) => {
 // kind 'screen': a circle question (Sonnet + the circle prompt) is coming.
 ipcMain.on('prewarm', (_e, kind) => { if (!SHOT_MODE || process.env.SHOT_ASK) brain?.prewarm(settings.tier, kind === 'screen' ? 'screen' : ''); });
 // Settings panel.
-ipcMain.handle('get-settings', () => ({
+ipcMain.handle('get-settings', async () => ({
+  providers: await Promise.all(providers.ids().map((id) => providers.status(id).then((st) => ({ ...st, install: providers.describeInstall(id) })))),
   settings,
   usage: usageSummary(),
   mod: IS_MAC ? 'mac' : 'ctrl',
   canClearCache: true,
   voiceStatus: voice?.status || { state: 'off' },
+  voiceFiles: voiceFiles(app.getPath('userData')),
 }));
 // The stickman's voice: the overlay asks for each sentence's audio as soon as the line arrives.
 ipcMain.handle('voice:say', (e, text, who) => (fromOverlay(e) && voice ? voice.say(String(text || ''), String(who || '')) : null));
 ipcMain.on('voice:cancel', (e) => { if (fromOverlay(e)) voice?.cancel(); });
 ipcMain.handle('set-setting', (_e, key, value) => setSetting(String(key), value));
 ipcMain.on('clear-cache', () => brain?.clearCache());
+// AI providers (Settings → AI): install the CLI, log in, re-check. Progress lines go to the overlay.
+// Only the overlay can start these; each press is one explicit user action.
+ipcMain.handle('provider:status', async (e, id) => (fromOverlay(e) && providers.PROVIDERS[id] ? { ...(await providers.status(id)), install: providers.describeInstall(id) } : null));
+for (const kind of ['install', 'login']) {
+  ipcMain.handle(`provider:${kind}`, async (e, id) => {
+    if (!fromOverlay(e) || !providers.PROVIDERS[id]) return { ok: false, error: 'Not allowed.' };
+    const send = (line) => { if (win && !win.isDestroyed()) win.webContents.send('provider-progress', { id, kind, line }); };
+    const r = await providers[kind](id, send);
+    return { ...r, status: { ...(await providers.status(id)), install: providers.describeInstall(id) } };
+  });
+}
 // Threads for the ask box: which conversation a question joins, the list, + New, pick one.
 ipcMain.handle('threads:info', (e) => (fromOverlay(e) ? threads?.info() || null : null));
 ipcMain.handle('threads:list', (e) => (fromOverlay(e) ? threads?.list() || [] : []));
@@ -1035,7 +1054,7 @@ ipcMain.on('reader:feedback', (e, kind) => {
 ipcMain.on('reader:askCancel', (e) => { if (fromReader(e)) readerChatBrain?.cancel(); });
 ipcMain.on('reader:cancel', (e) => { if (fromReader(e)) readerBrain?.cancel(); });
 ipcMain.on('reader:close', (e) => { if (fromReader(e)) readerWin.close(); });
-app.on('will-quit', () => { voice?.stop(); readerBrain?.dispose(); readerChatBrain?.dispose(); }); // stop Claude, remove their temp dirs
+app.on('will-quit', () => { providers.stopAll(); voice?.stop(); readerBrain?.dispose(); readerChatBrain?.dispose(); }); // stop Claude, remove their temp dirs
 
 // --- User memory plumbing (brain/memory.js, AGENTS.md 3.8r) --------------------------------
 // Frame captures never touch the real memory: SHOT_MEMORY=<path> or a fresh temp file.

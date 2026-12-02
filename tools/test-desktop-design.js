@@ -40,7 +40,10 @@ app.whenReady().then(async () => {
     assert.deepEqual(inputs[0], { question: 'Explain this example', file: '/test/sample.pdf' });
     await command('settings');
     await check(`document.querySelector('#settings').textContent.includes('Brief') && !document.querySelector('#settings').textContent.includes('10-year-old')`, 'depth labels');
-    await check(`!!document.querySelector('#settings details summary')`, 'storage section');
+    await check(`document.querySelectorAll('#settings .tabs [data-tab]').length >= 5`, 'settings tabs');
+    await js(`document.querySelector('#settings [data-tab="about"]').click()`);
+    await check(`!!document.querySelector('#settings [data-act="clear"]')`, 'storage section');
+    await js(`document.querySelector('#settings [data-tab="ai"]').click()`);
     await shot('design-settings');
     await command('settings');
     await js(`window.lessonTest = window.playText(${JSON.stringify('title text="A small example"\nicon id=book kind=book label="A useful idea" at=450,300\nwait ms=2000')}); true`);

@@ -15,7 +15,7 @@ const { makeCodeCollector } = require('./codeblock');
 const { summarizeScript } = require('./threads');
 // `memo text="…"`: what the content showed, for the thread (brain/threads.js); never drawn.
 const isMemo = (line) => /^\+?\s*memo\b/i.test(String(line).trim());
-const { runClaude, startClaude } = require('./claude');
+const { runModel, startModel, getProvider } = require('./ai');
 const { parseBlock } = require('./growth');
 const { drawPicture, parsePictureLine } = require('./picture');
 let parseMemoryLine;
@@ -73,7 +73,7 @@ class Brain {
     const w = this.warm;
     if (w && w.alive() && w.tier === tier && w.system === system && Date.now() - w.at < WARM_MAX_MS - 10000) return;
     this.dropWarm();
-    const proc = startClaude({ system, tier, cwd: this.workDir });
+    const proc = startModel({ system, tier, cwd: this.workDir });
     if (!proc) return;
     proc.timer = setTimeout(() => { if (this.warm === proc) this.dropWarm(); }, WARM_MAX_MS);
     this.warm = proc;
@@ -145,7 +145,7 @@ class Brain {
     const earlySystem = input?.chat ? CHAT_PROMPT : input?.reader ? READER_PROMPT : shot ? SCREEN_PROMPT : SYSTEM_PROMPT;
     const taken = this.takeWarm(tier);
     if (taken && taken.system !== earlySystem) taken.kill();
-    req.warm = (taken && taken.system === earlySystem ? taken : null) || startClaude({ system: earlySystem, tier, cwd: this.workDir });
+    req.warm = (taken && taken.system === earlySystem ? taken : null) || startModel({ system: earlySystem, tier, cwd: this.workDir });
     const dropReqWarm = () => { req.warm?.kill(); req.warm = null; };
 
     let ctx;
@@ -244,8 +244,10 @@ class Brain {
     // Reader: version, file, page, question, depth and tier are all in the key (the user
     // message repeats most of them, along with the page text). Chat: the user message already
     // holds topic, history, question, page text and depth, so the key is version + tier + message.
-    const keyParts = isChat ? [version, tier, 'chat', user] : isReader ? [version, tier, 'reader', ctx.file, ctx.page, ctx.question, ctx.depth, user] : [version, tier, user];
-    const key = crypto.createHash('sha256').update(isReader || isChat ? keyParts.join('\n') : `${version}\n${tier}\n${user}${shot ? `\n${sha(shot.data)}` : ''}${ctxImage ? `\nctx:${sha(ctxImage.data)}` : ''}`).digest('hex').slice(0, 32);
+    // A tier means different models per provider, so other providers get their own cache entries (Claude keys are unchanged).
+    const ktier = getProvider() === 'claude' ? tier : `${getProvider()}:${tier}`;
+    const keyParts = isChat ? [version, ktier, 'chat', user] : isReader ? [version, ktier, 'reader', ctx.file, ctx.page, ctx.question, ctx.depth, user] : [version, ktier, user];
+    const key = crypto.createHash('sha256').update(isReader || isChat ? keyParts.join('\n') : `${version}\n${ktier}\n${user}${shot ? `\n${sha(shot.data)}` : ''}${ctxImage ? `\nctx:${sha(ctxImage.data)}` : ''}`).digest('hex').slice(0, 32);
     const cacheFile = path.join(this.cacheDir, `${key}.json`);
     const log = { at: new Date().toISOString(), kind: ctx.kind, ...(shot ? { screenshot: `${shot.w}x${shot.h}${shot.area ? ' circled' : ''}` } : {}), ...(isReader ? { file: ctx.file, page: ctx.page } : isChat ? { page: ctx.page } : {}), tier, depth: ctx.depth, contentTokensApprox: approxTokens(ctx.text) };
 
@@ -317,7 +319,7 @@ class Brain {
     };
     // How long Claude had been starting when the question was ready (≥ ~1000 = fully warm).
     const warmAgeMs = req.warm?.alive() ? Date.now() - req.warm.at : 0;
-    req.run = runClaude({
+    req.run = runModel({
       system,
       user,
       tier,
@@ -376,7 +378,7 @@ class Brain {
     if (!batch.length) return null;
     const t0 = Date.now();
     let text = '';
-    const run = runClaude({ system: MOVE_PROMPT, user: buildMoveMessage({ scripts: batch.map((b) => b.lines), taken }), tier: 'fast', cwd: this.workDir, onText: (t) => { text += t; } });
+    const run = runModel({ system: MOVE_PROMPT, user: buildMoveMessage({ scripts: batch.map((b) => b.lines), taken }), tier: 'fast', cwd: this.workDir, onText: (t) => { text += t; } });
     const res = await run.done;
     this.logUsage({ at: new Date().toISOString(), kind: 'move', tier: 'fast', cached: false, ok: res.ok, model: res.model, ms: Date.now() - t0, lessons: batch.length,
       usage: res.usage && { input: res.usage.input_tokens, cacheRead: res.usage.cache_read_input_tokens, output: res.usage.output_tokens }, costUsd: res.costUsd });
@@ -491,9 +493,11 @@ function chatContext(c) {
 }
 
 function friendlyError(err = '') {
-  if (/not installed|not found|ENOENT/i.test(err)) return 'I need Claude Code installed to think. Install it, then tap me again.';
-  if (/log ?in|auth|credential|401/i.test(err)) return 'Please log in to Claude Code first (run: claude).';
-  if (/rate|limit|429|overloaded/i.test(err)) return 'Claude is busy or out of usage right now. Try again soon.';
+  const codex = getProvider() === 'codex';
+  const name = codex ? 'Codex' : 'Claude Code';
+  if (/not installed|not found|ENOENT/i.test(err)) return `I need ${name} installed to think. Install it from Settings → AI, then tap me again.`;
+  if (/log ?in|auth|credential|401/i.test(err)) return `Please log in to ${name} first (Settings → AI).`;
+  if (/rate|limit|429|overloaded|spend cap/i.test(err)) return `${codex ? 'Codex' : 'Claude'} is busy or out of usage right now. Try again soon.`;
   if (/HTTP|open the link|fetch|ENOTFOUND|abort/i.test(err)) return "I couldn't open that link.";
   return err.length < 140 ? err : 'Something went wrong while thinking.';
 }
