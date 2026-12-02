@@ -45,6 +45,10 @@ contextBridge.exposeInMainWorld('overlay', {
   threadNew: () => ipcRenderer.invoke('threads:new'),
   threadSelect: (id) => ipcRenderer.invoke('threads:select', String(id)),
   copyText: (text) => ipcRenderer.send('copy-text', String(text || '').slice(0, 20000)), // code card Copy
+  // The stickman's voice (Kokoro, local): audio for one sentence → { sr, pcm } or null.
+  voiceSay: (text, voice) => ipcRenderer.invoke('voice:say', String(text || '').slice(0, 400), String(voice || '')),
+  voiceCancel: () => ipcRenderer.send('voice:cancel'),
+  onVoiceStatus: (fn) => ipcRenderer.on('voice-status', (_e, s) => fn(s)),
   onSettings: (fn) => ipcRenderer.on('settings-changed', (_e, s) => fn(s)),
   onWindows: (fn) => ipcRenderer.on('windows', (_e, w) => fn(w)),
 });

@@ -35,6 +35,9 @@ notice), **low** (cosmetic or rare).
 | I-36 | threads / cost | low | A follow-up within 10 minutes of a circle resends the circled image, so it runs on Sonnet (~$0.014-0.04) even for "give me a short note" that only needs the thread text. | 2026-12-01 | Owner decision needed: only resend the image when the question needs details (code, numbers)? |
 | I-39 | circle it / stickman | low | In a circle lesson the stickman and its bubbles stand on real screen content outside the circle (an editor's code line, line numbers, a Submit button). | 2026-12-01, tester agent | Prefer empty screen areas (needs knowing where the page has content). |
 | I-40 | whiteboard / content | low | Some board lessons stay thin: a sentence shown only by a highlight (the germ is never destroyed), crowded small figures in one corner, an unknown icon kind ("hacker") becomes a plain box. | 2026-12-01, tester agent | Prompt/engine quality, not layout. |
+| I-43 | voice / licence | high (before selling) | Kokoro's `phonemizer` npm package says Apache-2.0 but contains espeak-ng (GPL-3.0) compiled to WebAssembly. Shipping it in a paid closed app may not be allowed. | 2026-12-02, Kokoro test (`kokoro-voice`) | Check before selling: ask a lawyer, or replace the text→phoneme step (Misaki-style dictionary + rules, or another non-GPL phonemizer). |
+| I-44 | voice / size | medium | The fastest Kokoro model (fp32) is a 326 MB download, and `onnxruntime-node` adds ~200 MB to node_modules (Linux GPU binaries included). The 92 MB q8 model was ~1x real time here (too slow). | 2026-12-02, Kokoro test | Package only the CPU runtime for each OS; maybe fp16 (163 MB, ~0.45x real time). |
+| I-45 | voice | low | Hinglish bubbles are read by an English voice (kokoro-js has English voices only), and the Slow/Quick speed setting doesn't change how fast it talks. | 2026-12-02, Kokoro test | Not heard by the owner yet. |
 
 ## Fixed
 
