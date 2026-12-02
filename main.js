@@ -13,6 +13,7 @@ const { Memory } = require('./brain/memory');
 const { Growth } = require('./brain/growth');
 const { Threads } = require('./brain/threads');
 const { captureScreen, prepareShot } = require('./brain/screenshot');
+const { Voice } = require('./brain/voice');
 
 // Linux: transparent windows need this; we run through XWayland (see package.json)
 // because Wayland does not let apps keep a window above others.
@@ -25,6 +26,7 @@ const IS_MAC = process.platform === 'darwin';
 
 let win;
 let brain;
+let voice = null; // brain/voice.js: Kokoro text-to-speech on this computer (setting `voice`)
 let memory = null; // brain/memory.js: what the user knows, per domain (see AGENTS.md 3.8r)
 let growth = null; // brain/growth.js: lesson journal, learned moves, pace (grows with the user)
 let threads = null; // brain/threads.js: this conversation so far (follow-ups know what "this" is)
@@ -41,7 +43,8 @@ const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
 // next to the stickman or a whiteboard lesson, 'quick' = always the quick answer, 'board' = always
 // the whiteboard (as before 2026-12-01).
 let settings = { tier: 'fast', depth: 'simple', speed: 1, pictures: false, idle: 'lively', size: 1,
-  color: '#1f2328', friends: 0, climb: true, answer: 'auto' };
+  color: '#1f2328', friends: 0, climb: true, answer: 'auto', voice: false };
+// voice: the stickman speaks its bubbles (Kokoro, local, 0 tokens; AGENTS.md §3.8ad).
 // macOS window climbing (setting `climb`): where the other apps' windows are, so the stickman
 // can sit on top of one and ride along. A small JXA loop reads the window list (positions only:
 // no titles, no Screen Recording permission) every 0.4 s and prints it when it changes. It is
@@ -117,7 +120,20 @@ const SETTING_OK = {
   color: (v) => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v),
   friends: (v) => v === 0 || v === 1,
   climb: (v) => typeof v === 'boolean',
+  voice: (v) => typeof v === 'boolean',
 };
+// Voice on: start the worker (loads the model; downloads it the first time). Off: stop it.
+function updateVoice() {
+  const on = settings.voice || (SHOT_MODE && process.env.SHOT_VOICE);
+  if (on) {
+    voice ||= new Voice(app.getPath('userData'), (st) => {
+      if (st.state !== 'loading' || st.progress % 10 === 0) console.log('[voice]', JSON.stringify(st));
+      if (win && !win.isDestroyed()) win.webContents.send('voice-status', st);
+    });
+    voice.start();
+  } else voice?.stop();
+  win?.webContents.send('command', `voice:${on ? 'on' : 'off'}`);
+}
 function setSetting(key, value) {
   if (!SETTING_OK[key]?.(value)) return false;
   settings[key] = value;
@@ -128,6 +144,7 @@ function setSetting(key, value) {
   if (key === 'idle') win?.webContents.send('command', `idle:${value}`);
   if (key === 'size') win?.webContents.send('command', `size:${value}`);
   if (key === 'climb') updateWindowWatch();
+  if (key === 'voice') updateVoice();
   if (key === 'tier') brain?.dropWarm(); // a pre-started process is for one model
   win?.webContents.send('settings-changed', settings);
   return true;
@@ -202,6 +219,7 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       backgroundThrottling: false,
+      autoplayPolicy: 'no-user-gesture-required', // the voice may speak before any click in this window
     },
   });
   // Stay visible over full-screen apps too (macOS puts each full-screen app in
@@ -216,7 +234,7 @@ function createWindow() {
   setHitRects([]);
   if (!IS_LINUX) win.setIgnoreMouseEvents(true, { forward: true });
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'), {
-    query: { shot: SHOT_MODE ? '1' : '0', ...(process.env.STICKY_DEBUG ? { debug: '1' } : {}), speed: String(settings.speed), answer: settings.answer, size: String(process.env.SHOT_SIZE || settings.size || 1), pictures: settings.pictures || process.env.SHOT_PICTURES ? '1' : '0', idle: SHOT_MODE ? (process.env.SHOT_IDLE_MODE || 'still') : (settings.idle || 'lively'), ...(process.env.SHOT_IDLE ? { idleshow: '1' } : {}), fun: JSON.stringify(Object.fromEntries(FUN_KEYS.map((k) => [k, process.env.SHOT_FUN && k in JSON.parse(process.env.SHOT_FUN) ? JSON.parse(process.env.SHOT_FUN)[k] : settings[k]]))), ...(process.env.SHOT_MOVES ? { moves: process.env.SHOT_MOVES } : {}), ...(process.env.SHOT_WINDOWS ? { windows: process.env.SHOT_WINDOWS } : {}), ...(process.env.SHOT_GAMES ? { games: process.env.SHOT_GAMES } : {}), ...(process.env.SHOT_HOUR ? { hour: process.env.SHOT_HOUR } : {}), ...(process.env.SHOT_SETTINGS ? { settings: process.env.SHOT_SETTINGS } : {}), ...(process.env.SHOT_LESSONS ? { lessons: process.env.SHOT_LESSONS } : {}), recipes: readRecipes(), ...(process.env.SHOT_EXPLAIN ? { explain: '1' } : {}), ...(process.env.SHOT_DEMO ? { demo: process.env.SHOT_DEMO } : {}), ...(process.env.SHOT_DRAG ? { drag: process.env.SHOT_DRAG } : {}), ...(process.env.SHOT_EYES ? { eyes: '1' } : {}), ...(process.env.SHOT_ASK ? { ask: process.env.SHOT_ASK } : {}), ...(process.env.SHOT_SCREEN != null ? { screenask: process.env.SHOT_SCREEN } : {}), ...(process.env.SHOT_CIRCLE ? { circle: process.env.SHOT_CIRCLE } : {}), ...(process.env.SHOT_SEQ ? { seq: process.env.SHOT_SEQ } : {}), ...(process.env.SHOT_SCRIPT ? { script: fs.readFileSync(process.env.SHOT_SCRIPT, 'utf8') } : {}) },
+    query: { shot: SHOT_MODE ? '1' : '0', ...(process.env.STICKY_DEBUG ? { debug: '1' } : {}), speed: String(settings.speed), answer: settings.answer, voice: settings.voice || process.env.SHOT_VOICE ? '1' : '0', size: String(process.env.SHOT_SIZE || settings.size || 1), pictures: settings.pictures || process.env.SHOT_PICTURES ? '1' : '0', idle: SHOT_MODE ? (process.env.SHOT_IDLE_MODE || 'still') : (settings.idle || 'lively'), ...(process.env.SHOT_IDLE ? { idleshow: '1' } : {}), fun: JSON.stringify(Object.fromEntries(FUN_KEYS.map((k) => [k, process.env.SHOT_FUN && k in JSON.parse(process.env.SHOT_FUN) ? JSON.parse(process.env.SHOT_FUN)[k] : settings[k]]))), ...(process.env.SHOT_MOVES ? { moves: process.env.SHOT_MOVES } : {}), ...(process.env.SHOT_WINDOWS ? { windows: process.env.SHOT_WINDOWS } : {}), ...(process.env.SHOT_GAMES ? { games: process.env.SHOT_GAMES } : {}), ...(process.env.SHOT_HOUR ? { hour: process.env.SHOT_HOUR } : {}), ...(process.env.SHOT_SETTINGS ? { settings: process.env.SHOT_SETTINGS } : {}), ...(process.env.SHOT_LESSONS ? { lessons: process.env.SHOT_LESSONS } : {}), recipes: readRecipes(), ...(process.env.SHOT_EXPLAIN ? { explain: '1' } : {}), ...(process.env.SHOT_DEMO ? { demo: process.env.SHOT_DEMO } : {}), ...(process.env.SHOT_DRAG ? { drag: process.env.SHOT_DRAG } : {}), ...(process.env.SHOT_EYES ? { eyes: '1' } : {}), ...(process.env.SHOT_ASK ? { ask: process.env.SHOT_ASK } : {}), ...(process.env.SHOT_SCREEN != null ? { screenask: process.env.SHOT_SCREEN } : {}), ...(process.env.SHOT_CIRCLE ? { circle: process.env.SHOT_CIRCLE } : {}), ...(process.env.SHOT_SEQ ? { seq: process.env.SHOT_SEQ } : {}), ...(process.env.SHOT_SCRIPT ? { script: fs.readFileSync(process.env.SHOT_SCRIPT, 'utf8') } : {}) },
   });
   win.once('ready-to-show', () => win.showInactive());
   startCursorWatch();
@@ -235,6 +253,7 @@ function createWindow() {
     if (ev.type === 'start') commitLessonDone('overlay');
     if (ev.type === 'end' && !ev.cached && brain?.lastAudience) pendingDone.overlay = { ...brain.lastAudience };
   }, { memory, growth, threads });
+  updateVoice();
 
   // First launch: wave, then ask who the user is (never in frame captures unless SHOT_ONBOARD=1).
   win.webContents.once('did-finish-load', () => {
@@ -682,7 +701,11 @@ ipcMain.handle('get-settings', () => ({
   usage: usageSummary(),
   mod: IS_MAC ? 'mac' : 'ctrl',
   canClearCache: true,
+  voiceStatus: voice?.status || { state: 'off' },
 }));
+// The stickman's voice: the overlay asks for each sentence's audio as soon as the line arrives.
+ipcMain.handle('voice:say', (e, text, who) => (fromOverlay(e) && voice ? voice.say(String(text || ''), String(who || '')) : null));
+ipcMain.on('voice:cancel', (e) => { if (fromOverlay(e)) voice?.cancel(); });
 ipcMain.handle('set-setting', (_e, key, value) => setSetting(String(key), value));
 ipcMain.on('clear-cache', () => brain?.clearCache());
 // Threads for the ask box: which conversation a question joins, the list, + New, pick one.
@@ -1007,7 +1030,7 @@ ipcMain.on('reader:feedback', (e, kind) => {
 ipcMain.on('reader:askCancel', (e) => { if (fromReader(e)) readerChatBrain?.cancel(); });
 ipcMain.on('reader:cancel', (e) => { if (fromReader(e)) readerBrain?.cancel(); });
 ipcMain.on('reader:close', (e) => { if (fromReader(e)) readerWin.close(); });
-app.on('will-quit', () => { readerBrain?.dispose(); readerChatBrain?.dispose(); }); // stop Claude, remove their temp dirs
+app.on('will-quit', () => { voice?.stop(); readerBrain?.dispose(); readerChatBrain?.dispose(); }); // stop Claude, remove their temp dirs
 
 // --- User memory plumbing (brain/memory.js, AGENTS.md 3.8r) --------------------------------
 // Frame captures never touch the real memory: SHOT_MEMORY=<path> or a fresh temp file.

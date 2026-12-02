@@ -898,11 +898,20 @@ export class Runner {
     const autoPose = pose || (a.pose === 'stand' && !a.held ? 'explain' : null);
     if (autoPose) { this.clearReach(a); a.setPose(autoPose); }
     const len = String(text).length;
+    // Voice (optional, renderer/voice.js): starts with the bubble; the bubble stays until it ends.
+    const spoken = this.voice?.on ? this.voice.speak(text, a.id) : null;
     a.talking = true;
     await this.clock.tween(len * P.type, (t) => { b.shown = t * len; }, ease.linear);
-    a.talking = false;
-    // Long enough to read it twice at a child's pace.
-    await this.clock.wait(ms ?? P.hold + len * P.perChar);
+    const sp = spoken && await spoken;
+    if (sp) {
+      await Promise.all([sp.end, this.clock.wait(ms ?? 500)]); // the mouth moves while it speaks
+      a.talking = false;
+      await this.clock.wait(350);
+    } else {
+      a.talking = false;
+      // Long enough to read it twice at a child's pace.
+      await this.clock.wait(ms ?? P.hold + len * P.perChar);
+    }
     await this.clock.tween(160, (t) => { b.alpha = 1 - t; });
     this.stage.bubbles.delete(b);
     if (a.bubble === b) a.bubble = null;
