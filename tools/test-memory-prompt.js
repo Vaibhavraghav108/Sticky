@@ -20,6 +20,21 @@ console.log('\n--- reader (no audience: default) ---\n' + P.buildReaderUserMessa
 console.log('\n--- chat ---\n' + P.buildChatUserMessage({ page: 2, text: 'page text', question: 'what is X?', depth: 'simple', topic: null, history: [{ role: 'user', text: 'hi' }], audience: aud }));
 assert(P.buildUserMessage({ kind: 'text', depth: 'simple', text: 'b' }).split('\n')[1] === 'AUDIENCE: level=learning');
 
+// Unknown domain: the rule is in every system prompt; the message carries the compact line as is.
+for (const [n, p] of [...sizes, ['screen', P.SCREEN_PROMPT]]) assert(/domain=\?/.test(p), `${n}: missing domain=? rule`);
+{
+  const { Memory } = require(path.join(root, 'brain/memory.js'));
+  const mm = new Memory(path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'mem-prompt-')), 'm.json'));
+  mm.onboard({ picks: [{ domain: 'law', level: 'expert' }] });
+  const sel = mm.select({ text: 'x = 1', question: 'what does this mean?' });
+  assert(sel.unknown && /domain=\?.*law=expert/.test(sel.lines[0]));
+  const um = P.buildUserMessage({ kind: 'text', depth: 'simple', text: 'b', audience: sel.lines });
+  const sm = P.buildScreenMessage({ kind: 'screen', question: 'what does this mean?', depth: 'simple', screenshot: { w: 10, h: 10 }, audience: sel.lines });
+  assert(um.includes(sel.lines[0]) && sm.includes(sel.lines[0]), 'unknown line reaches the overlay and screen messages');
+  const known = mm.select({ text: 'court contract plaintiff' });
+  assert(!known.unknown && !/domain=\?/.test(P.buildUserMessage({ kind: 'text', depth: 'simple', text: 'b', audience: known.lines })));
+}
+
 // 2) Brain interception with a fake runClaude and fake memory.
 const claudePath = require.resolve(path.join(root, 'brain/claude.js'));
 let script = [];

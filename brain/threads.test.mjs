@@ -53,6 +53,43 @@ const j = JSON.parse(out[1]);
 ok(out.length === 5 && j.do === 'code' && j.code === '    x = 1\ny = "a; b"', 'code block → one JSON step, indentation kept');
 ok(out[3] === 'code id=c1 line=2' && JSON.parse(out[4]).code === 'z', 'line= is a normal line; an unclosed block ends at the end');
 
+// bad shapes: turns null / threads of junk must not crash
+{
+  const f2 = path.join(dir, 'bad.json');
+  fs.writeFileSync(f2, JSON.stringify({ v: 1, current: 'a', threads: [{ id: 'a', turns: null, title: 'x', updated: 1 }, null, 5, { id: 'b', turns: [null, { q: 'hi' }], title: 7 }] }));
+  const tb = new Threads(f2, { now: () => now });
+  ok(tb.list().length === 1 && tb.list()[0].id === 'b' && tb.list()[0].n === 1, 'bad shapes: junk dropped, good turns kept');
+  let threw = false;
+  try { tb.prepare(); tb.info(); tb.contextLines(tb.get('b')); } catch { threw = true; }
+  ok(!threw, 'bad shapes: no crash');
+}
+// header count: all shown = old wording; dropped turns are said
+{
+  const f3 = path.join(dir, 'long.json');
+  const tl = new Threads(f3, { now: () => now });
+  const p1 = tl.prepare();
+  for (let i = 0; i < 3; i++) tl.addTurn(p1.id, { q: `q${i}`, kind: 'question', said: 'x' });
+  ok(/^THREAD SO FAR \(this conversation, oldest first; 3 earlier questions\):/.test(tl.prepare().lines[0]), 'header unchanged when every turn is shown');
+  for (let i = 0; i < 12; i++) tl.addTurn(p1.id, { q: `question number ${i}`, kind: 'question', memo: 'm'.repeat(250), said: 's'.repeat(400), cards: 'c'.repeat(400) });
+  const lines = tl.prepare().lines;
+  const shown = lines.length - 1;
+  ok(shown < 15 && lines[0].includes(`15 earlier questions, ${shown} shown`), 'header says how many were dropped');
+}
+// empty threads are not kept and cannot evict real ones
+{
+  const f4 = path.join(dir, 'empty.json');
+  const te = new Threads(f4, { now: () => now });
+  const real = te.prepare();
+  te.addTurn(real.id, { q: 'real one', kind: 'question' });
+  for (let i = 0; i < 35; i++) { te.startNew(); te.prepare(); }
+  ok(te.get(real.id) !== null, 'real thread survives 35 empty starts');
+  ok(te.data.threads.filter((x) => !x.turns.length).length <= 1, 'at most the current thread is empty');
+  te.startNew();
+  ok(te.data.threads.every((x) => x.turns.length), '+ New drops empties');
+  fs.writeFileSync(f4, JSON.stringify({ v: 1, current: null, threads: Array.from({ length: 5 }, (_, i) => ({ id: 'e' + i, turns: [], title: '', updated: 1 })) }));
+  ok(new Threads(f4).data.threads.length === 0, 'empties are dropped on load');
+}
+
 fs.rmSync(dir, { recursive: true, force: true });
 console.log(failed ? `${failed} of ${n} FAILED` : `${n} tests passed`);
 process.exit(failed ? 1 : 0);

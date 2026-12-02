@@ -1100,6 +1100,8 @@ ipcMain.on('memory:undo', (e, id) => {
 // --- Profile window: onboarding card + "What I know about you" panel (profile/) -----------
 let profileWin = null;
 let profileMode = 'onboarding';
+let appQuitting = false;
+app.on('before-quit', () => { appQuitting = true; });
 function openProfile(mode) {
   if (!memory) return;
   profileMode = mode === 'panel' ? 'panel' : 'onboarding';
@@ -1123,7 +1125,12 @@ function openProfile(mode) {
     if (IS_MAC) app.focus({ steal: true });
     profileWin.focus();
   });
-  profileWin.on('closed', () => { profileWin = null; });
+  profileWin.on('closed', () => {
+    profileWin = null;
+    // The window's own close button counts as Skip (I-7). Esc and Done already set onboarded, so this runs once.
+    // Quitting the app mid-onboarding is not a Skip: ask again next launch.
+    if (!appQuitting && memory && profileMode === 'onboarding' && !memory.onboarded) memory.skipOnboarding();
+  });
   profileWin.loadFile(path.join(__dirname, 'profile', 'index.html'));
 }
 
