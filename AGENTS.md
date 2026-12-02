@@ -12,7 +12,7 @@ make a significant decision or finish a milestone, update the relevant section.
 
 ## 0. START HERE: where we left off (keep this section current)
 
-**Last updated: 2026-12-01 (threads, code cards, click lifts the dim, scenario tests + tester agent, §3.8ac; quick answers, §3.8ab; Circle it, §3.8aa).**
+**Last updated: 2026-12-02 (Kokoro voice merged into `main`, §3.8ad). Before: 2026-12-01 (threads, code cards, click lifts the dim, scenario tests + tester agent, §3.8ac; quick answers, §3.8ab; Circle it, §3.8aa).**
 
 ### What the app is today
 A working Electron overlay. Tap the stickman → ask box (type a question, attach a file, and/or
@@ -75,6 +75,8 @@ building blocks, never per-topic code (owner asked twice; verified no topic-spec
 code in the engine). Growth from now on should be **data**, plus a small escape hatch.
 
 ### Waiting on the owner (try by hand, then decide)
+0. **Voice (merged, §3.8ad):** owner tried it ("it worked well"). Still to decide: which voice for
+   "me", Hinglish, and the licence question (I-43) before selling.
 1. **Session 10 (merged into `main`):** fling the stickman (fast drag, let go) and drop it
    slowly; right-click → My lessons… → ▶; Settings → Just for fun → "A friend" on, then leave
    it alone ~40 s (a friend visits: football, badminton, swords, archery…, then leaves) or
@@ -1640,6 +1642,29 @@ summarize everything / explain it on the whiteboard: keep a memory per conversat
   (our own text) → `npx electron tools/render-fixtures.js` → `shots/fixtures/*.png`; test runs use
   them instead of the real screen (`SHOT_SCREENSHOT`, `fixture` arg; never outside shot mode).
 
+### 3.8ad Voice: the stickman reads its bubbles aloud (2026-12-02, merged into `main`)
+Owner: "for TTS can we use Kokoro or better". Picked Kokoro-82M (Apache-2.0 weights, runs on the CPU,
+best quality for its size; Chatterbox/XTTS need a GPU, XTTS is non-commercial). 0 tokens.
+- **Setting** `voice` (default off: a 326 MB one-time download), Settings → "Voice". `SHOT_VOICE=1` turns it on in captures.
+- **Install:** `.npmrc` sets `onnxruntime-node-install-cuda=skip` (its Linux CUDA download 404s; we use the CPU).
+- **Main:** `brain/voice.js` starts `brain/voice-worker.mjs` (a worker thread: `kokoro-js` +
+  `onnxruntime-node`, never blocks the main process). Model downloads once into `<userData>/voice`
+  (progress shown in the Settings note). IPC `voice:say` (text, voice → `{ sr, pcm }`), `voice:cancel`.
+  Text is cleaned (emoji, arrows, markdown) before speaking.
+- **Renderer:** `renderer/voice.js`. Every `say`/`think` line's audio is asked for the moment the line
+  arrives (`StepQueue.prototype.push` hook in app.js), so it's ready when the stickman gets there.
+  `Runner.do_say` starts the audio with the bubble and keeps the bubble (and the talking mouth) up
+  until it ends (+350 ms); not ready after 2.5 s = that bubble stays silent (the lesson never waits
+  longer). Pause suspends the audio, Stop cuts it. Voices: "me" = `af_heart`; helpers get one of 8
+  others by a hash of their id (group members share one).
+- **Measured (Ryzen 5 5600H, 12 threads):** time to make ~3-4 s of speech: q8 (92 MB) ~2.8-4 s (≈1x
+  real time, too slow), fp16 (163 MB) 1.3-2 s, **fp32 (326 MB, used) 1-1.6 s**; model load 0.8 s when
+  downloaded. A replayed script and a live Haiku lesson ("how does a fridge keep food cold?", 34
+  lines, 4 says): every sentence ready with 0 ms wait; PulseAudio shows the app's stream playing;
+  frames look the same as without voice. Owner tried it by hand on Ubuntu: "it worked well".
+- **Open:** I-43 (espeak-ng inside `phonemizer` is GPL-3.0), I-44 (download/runtime size), I-45
+  (English voices only, speed setting doesn't change talking speed). Reader/chat don't speak yet.
+
 ### 3.8 Codex (not used now, kept for later)
 Measured with codex-cli 0.169.0: default `codex exec --json` → 16,449 input tokens and ~7 s,
 with **no partial streaming** (the whole message arrives at the end). With
@@ -1690,6 +1715,7 @@ brain/
   growth.js         journal, learned moves, pace/asked-before/deeper (§3.8t); growth.test.mjs
   screenshot.js     Circle it: screenshot (GNOME portal / desktopCapturer), crop → JPEG (§3.8aa)
   picture.js        pictures Claude draws itself: a second call writes an SVG, part by part (§3.8y)
+  voice.js, voice-worker.mjs  Kokoro text-to-speech in a worker thread (§3.8ad)
 reader/             PDF reader window + chat (§3.8p, §3.8q): doc.js (pdf.js), quote.js,
                     marks.js, readerstage.js, readerrunner.js (detours), chat.js
 profile/            onboarding + Learning profile window (§3.8r)
@@ -2097,6 +2123,7 @@ SHOT_SCRIPT=<file> SHOT_CIRCLE="x,y,w,h" npm run shot   # replay a circle lesson
 ---
 
 ## 8. History (newest first)
+- **2026-12-02:** Kokoro voice (§3.8ad): built on `kokoro-voice`, tried by the owner, merged into `main`.
 - **2026-12-01 (evening):** Threads, code cards, click lifts the dim, tap pauses for a follow-up,
   overlap check + scenario tests (§3.8ac). Prompt v26.
 - **2026-12-01 (later):** Quick answers (§3.8ab): no board by default, note cards, Answer switch
