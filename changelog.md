@@ -10,7 +10,7 @@ Status: user accepted the result and requested merge to main at 2026-12-02T15:40
 - Rules: agent-first plain English, Diátaxis structure, evidence labels, selective history reading, timestamped task records, and documentation plus local commit after user verification. Push and merge remain explicit requests.
 - Verification: source inspection against `37bb0fa` and the working tree on macOS, 2026-12-02; thread tests (17 passed), PDF quote checks passed. The isolated Electron capture completed successfully; all three PNGs were visually inspected. All 143 local file/heading links passed a repository check; `git diff --check` and `node --check tools/capture-docs.js` passed. No live Claude calls were made. npm config and Node module-format warnings are tracked as I-47 and I-57. Existing ask-box implementation edits remain unrelated and unstaged.
 - Decisions: [documentation workflow](history.md#d-012--agent-first-documentation-and-user-verified-commits); [future app control](history.md#d-011--general-app-control-is-a-future-capability).
-- Reference: branch `docs-update`; commit reference recorded after creation. I-46 tracks the rewrite.
+- Reference: branch `docs-update`; implementation commit `1c1a37b`. I-46 is fixed.
 
 ## 2026-12-02 — Settings and voice download status
 

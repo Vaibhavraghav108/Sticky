@@ -63,7 +63,7 @@ Historical fixes below retain their original evidence; migration does not imply 
 
 | ID | Area | Issue | Fixed in |
 |---|---|---|---|
-| I-46 | documentation | Contradictory status labels, removed-feature instructions, and obsolete README behavior. | Documentation rewrite on `docs-update`; owner approved merge 2026-12-02. Commit reference follows creation. |
+| I-46 | documentation | Contradictory status labels, removed-feature instructions, and obsolete README behavior. | Commit `1c1a37b`; owner approved merge 2026-12-02. |
 | I-42 | testing | A scenario run with GNOME's screen blanked ran ~10x slow (~1 fps): lessons were cut off by timeouts (STOPPED), wait steps ran on, and the overlap check reported 0 because it barely sampled. The report looked fine but was wrong. | `tools/test-scenarios.js` refuses to run while the screensaver is on and keeps the screen awake during a run (`gnome-session-inhibit`, no setting changed), commit `2ef677c` (merged 2026-12-02). |
 | I-41 | circle it / board | The board opened half on top of a big circled article: its border ran through the text and board things were drawn inside the see-through window (tester agent). | `placeBoardBeside`: beside the circle at ≥70% size, else an opaque sheet over it with the marks under it hidden, commit `2ef677c` (merged 2026-12-02). |
 | I-37 | circle it / marks | Mark labels sat on the page text just above each mark, ~10 px, hard to read. | Paper tags outside the circle with a dashed line to the mark (`placeMarkLabel`), commit `2ef677c` (merged 2026-12-02). |
