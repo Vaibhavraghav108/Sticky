@@ -1,107 +1,61 @@
-# Stickman Tutor
+# Sticky — Stickman Tutor
 
-A stickman that lives on your desktop and **acts out** explanations: it spawns helpers,
-draws boxes and arrows, writes text, and carries and throws values around, instead of
-giving you a wall of text.
+A desktop companion that acts out explanations. Ask about text, a PDF, code, a web page, or a circled part of your screen. Sticky gives short answers beside the character or opens a whiteboard with animated objects and helpers.
 
-## Run
+Built with Electron and a live canvas engine. AI requests use your installed Claude Code CLI; optional speech runs locally with Kokoro.
+
+## Run locally
+
+Install Node.js/npm and [Claude Code](https://claude.com/claude-code), then log in to the CLI. From this repository:
 
 ```bash
-npm install     # first time only (everything stays in ./node_modules)
+npm install
 npm start
 ```
 
-Needs [Claude Code](https://claude.com/claude-code) installed and logged in (`claude`).
+This is a development app, not a packaged release. Linux launch uses XWayland. macOS selection reading may require Accessibility permission; Circle it requires Screen Recording permission. Platform verification is incomplete; see [testing evidence](docs/how-to/testing.md#evidence-and-known-gaps).
 
-| Do this | What happens |
-|---|---|
-| Left-click the stickman (or `Ctrl+Alt+Space`) | A text box opens: type a question and press Enter. Selected text (Linux) / copied text (Mac/Windows) is attached automatically; Enter on an empty box explains it. Click again while it plays to stop |
-| Drop a PDF, code file, link or text onto the stickman | It explains that |
-| `Ctrl+Alt+E` | Explain the current selection without clicking |
-| Drag the stickman | Picks it up by the head and moves it |
-| Right-click the stickman | Menu: ask, explain a file, quality (Fast/Smart/Best), demos (DNS, recursion, bird hunter, witness positions), stop, speed, colour pictures (beta), Settings…, quit |
-| `Ctrl+Alt+Q` | Quit |
+## Ask about what you are reading
 
-`npm run shot` plays both demos and saves frames to `./shots` (for checking animations
-without watching the screen).
+![Sticky ask box with a sample DNS question and selected text](docs/images/ask.png)
 
-## Circle it
+Type a question, attach a file, or use selected/copied text. The ask box follows the stickman. Threads retain concise context for follow-up questions.
 
-Circle any part of your screen (tap the stickman → **✎ Circle**, or Ctrl+Alt+C) and ask about
-it ("what does this mean?", "explain this diagram"). Only the circled part is sent to Claude.
-The screen dims and the stickman explains right next to your circle, marking the real words;
-the whiteboard comes in only when a drawing helps.
+## Watch an explanation
 
-## How it works
+![A whiteboard scene showing a browser asking DNS for a website address](docs/images/whiteboard.png)
 
-```
-selection / file / link → brain/context.js (extract + trim to ~1,100 tokens)
-  → cache → brain/claude.js (lean `claude -p`, streamed) → one action per line
-  → renderer plays each line as it arrives
-```
-A typical web page costs ~3k input + ~350 output tokens on Haiku (about $0.001),
-the first movement comes ~2–3 s after the tap, and repeats are free from the cache.
-See AGENTS.md for the measurements and every design decision.
+Choose Auto, Quick, or Whiteboard. Lessons offer pause, speed, stop, replay, and feedback. Brief/Detailed controls depth; the learning profile separately tracks knowledge by field.
 
-```
-main.js            Electron: transparent always-on-top window; only the parts in use catch clicks
-brain/             content extraction + trimming, Claude Code runner, prompt, cache
-tools/build-icons.js  builds renderer/assets/icons.js from Tabler Icons (MIT)
-tools/build-pictures.js  builds renderer/assets/pictures/ (colour pictures, beta setting, off by default) from Microsoft Fluent Emoji Flat (MIT); licence in that folder
-renderer/
-  app.js           mouse, drag & drop, menu commands, streaming AI lines into the runner
-  settings.js/.css Settings panel (quality + cost, depth, speed, pictures, usage, shortcuts)
-  demos.js         hand-written example lessons (same steps Claude generates)
-  engine/
-    stickman.js    skeleton, poses, walk/run cycle, springy joints, arm IK
-    props.js       text, value chips, boxes, icons, arrows, highlight/cross/circle, bubbles
-    runner.js      runs a lesson script step by step (all the actions below)
-    stage.js       frame loop, drawing, click regions
-    sketch.js      hand-drawn wobbly lines that can "draw themselves"
-    clock.js       tweens / timing
-    lineformat.js  parses the compact lines Claude writes; queue for streaming
-```
+## Circle part of the screen
 
-On Linux it runs through XWayland (`--ozone-platform=x11`) because Wayland doesn't let
-apps keep windows on top or pass clicks through.
+![Sticky explaining a circled DNS definition over sample reading material](docs/images/circle.png)
 
-## Lesson script format
+Choose Circle and draw around what needs explaining. Only that region is sent to Claude. Clicking the dimmed background lifts the dim without stopping the explanation.
 
-Claude writes one action per line (`throw who=me to=dns`); each line becomes one step. Coordinates are in a 1000 x 600 stage. The main
-stickman is `"me"` and starts at `[90, 540]`. Anywhere a position is expected you can
-also pass the id of an actor or prop.
+Screenshots show the real renderer with canned lessons and sample content, captured on macOS. They illustrate UI, not guaranteed AI output. The ask-box capture reflects the working-tree UI on the capture date; see [image provenance](docs/images/README.md).
 
-| Action | Fields |
-|---|---|
-| `spawn` / `despawn` | `id`, `at`, `to?`, `label?`, `color?` (blue, orange, green, purple, red, teal) |
-| `walk` / `run` / `jump` | `who`, `to` |
-| `pose` | `who`, `pose` (stand, explain, point, think, cheer, shrug, crouch, wave, catch), `at?`, `ms?` |
-| `point` / `face` | `who`, `at` |
-| `say` / `think` | `who`, `text` (speech bubble, typed out) |
-| `write` | `id`, `text`, `at`, `who?` (stickman writes it by hand), `size?` |
-| `text` | `id`, `text`, `at` (just appears) |
-| `token` | `id`, `text`, `at` or `holder` or `in` (a value card you can carry) |
-| `box` | `id`, `at`, `label?`, `value?`, `w?`, `h?`, `who?` |
-| `icon` | `id`, `kind` (any noun: matched against ~4,600 line icons, e.g. house, car, bird, pistol, brain), `at` or `holder`, `label?`, `size?` |
-| `shoot` | `who`, `at`, `with?` (bullet, arrow, stone, beam) |
-| `fall` / `rise` | `who` or `id`, `to?`, `side?` |
-| `fly` | `id` or `who`, `path` ("x,y x,y ..."), `ms?` |
-| `hold` | `who`, `item` |
-| `measure` | `from`, `to`, `text` (distance ruler) |
-| `shock` / `shake` | `who`, `text?` / `ms?` |
-| `draw` | `id`, `points`, `closed?`, `label?` |
-| `arrow` | `from`, `to`, `label?`, `bend?`, `dashed?` |
-| `highlight` / `cross` / `circle` | `target` |
-| `pickup` / `drop` / `throw` | `who`, `item`, `into` / `at` / `to` |
-| `set` | `id`, `text` or `value` (change a value in place) |
-| `move` / `remove` / `clear` / `wait` | |
-| `together` | `steps: [...]` (runs in parallel) |
+## Common actions
 
-Unknown actions or missing ids are skipped with a warning, so an imperfect script never
-crashes the show.
+| Action | Result |
+| --- | --- |
+| Tap the stickman | Open the ask box; during a lesson, pause for a follow-up |
+| Close the follow-up box | Resume the paused lesson |
+| Esc outside the ask box | Stop the lesson; global-key behavior has a Wayland limitation |
+| Drag / release quickly | Place / throw the stickman |
+| Drop text, a URL, or a file | Explain the supplied content |
+| Right-click → Read a PDF together | Open the app's PDF reader and chat |
+| Right-click → My lessons | Replay saved desktop lessons without a new generation call |
+| Right-click → Settings | Quality, depth, speed, appearance, optional voice, and companion settings |
 
-## Next steps
+Shortcuts use Ctrl+Alt on Linux/Windows and Cmd+Option on macOS: Space asks, E explains selected/copied text, C starts Circle, Q quits.
 
-1. Python code tracer (in `myenv`) so code is animated from its real execution.
-2. Browser extension (page context and YouTube transcripts).
-3. Product work: Claude API provider, packaging, onboarding. See AGENTS.md §6.
+Voice is off by default and downloads a model of about 326 MB when enabled. English voices have previews in Settings. Voice distribution/licensing work remains open before a commercial release. The optional friend and colour pictures are also off by default.
+
+The browser extension has been removed; desktop Circle replaces it. General control of other apps is a planned future capability.
+
+## Development documentation
+
+Start with [AGENTS.md](AGENTS.md) for working rules and the task-specific document map. Read [architecture](docs/explanation/architecture.md), [product design](docs/explanation/product-design.md), [script reference](docs/reference/scripts.md), and [testing](docs/how-to/testing.md) as needed.
+
+[Bugs and planned work](issues.md) · [Task changelog](changelog.md) · [Major decisions](history.md) · [Documentation rules](docs/how-to/documentation.md)
