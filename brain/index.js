@@ -68,9 +68,8 @@ class Brain {
   // Start Claude before the question is known (the ask box just opened), so the CLI's
   // ~1 s start-up overlaps the user's typing. Sends nothing to the API until used.
   prewarm(tier = 'fast', kind = '') {
-    // A circle question runs on Sonnet (never Haiku) with the circle prompt.
+    // A circle question uses the circle prompt (on the user's model, Haiku too: owner 2026-12-02).
     const system = kind === 'screen' ? SCREEN_PROMPT : SYSTEM_PROMPT;
-    if (kind === 'screen' && tier === 'fast') tier = 'smart';
     const w = this.warm;
     if (w && w.alive() && w.tier === tier && w.system === system && Date.now() - w.at < WARM_MAX_MS - 10000) return;
     this.dropWarm();
@@ -141,8 +140,8 @@ class Brain {
     const curThread = useThread ? this.threads.current() : null;
     const lc = this.lastCircle;
     const ctxImage = !shot && curThread && lc && lc.threadId === curThread.id && Date.now() - lc.at < 10 * 60 * 1000 ? lc : null;
-    // Owner, 2026-11-30: no Haiku for screenshots (it saw them but never marked anything on them).
-    if ((shot || ctxImage) && tier === 'fast') tier = 'smart';
+    // Screenshots used to be forced onto Sonnet (Haiku marked little on them, 2026-11-30). Owner,
+    // 2026-12-02: the model slider decides for everything, Low = Haiku also for Circle it.
     const earlySystem = input?.chat ? CHAT_PROMPT : input?.reader ? READER_PROMPT : shot ? SCREEN_PROMPT : SYSTEM_PROMPT;
     const taken = this.takeWarm(tier);
     if (taken && taken.system !== earlySystem) taken.kill();
@@ -167,7 +166,8 @@ class Brain {
     const isReader = !!ctx.reader;
     const isChat = !!ctx.chat;
     const isScreen = !!ctx.screen;
-    if (!isReader && !isChat) ctx.drawings = DRAW_WORDS.test(String(ctx.question || ''));
+    // Own pictures by the model slider (owner 2026-12-02): Medium one, High one per scene, Low none.
+    if (!isReader && !isChat) ctx.pictures = tier === 'best' ? 'each' : tier === 'smart' ? 'one' : null;
     if (answer) ctx.answer = answer;
     const thread = useThread ? this.threads.prepare() : null;
     if (thread) ctx.thread = thread.lines;
@@ -284,11 +284,13 @@ class Brain {
     // A `picture` line starts the illustrator at once, in parallel with the rest of the script.
     req.pics = [];
     const startPicture = (line) => {
-      if (isReader || isChat) return;
+      if (isReader || isChat) return false;
       const spec = parsePictureLine(line);
-      if (!spec || req.pics.length >= 2 || req.pics.some((p) => p.spec.id === spec.id)) return;
-      const run = drawPicture(spec, { tier: tier === 'best' ? 'best' : 'smart', cwd: this.workDir, emit: (ev) => this.emit({ ...ev, id: req.id }), isCancelled: () => req.cancelled });
+      const max = ctx.pictures === 'each' ? 4 : ctx.pictures === 'one' ? 1 : 0;
+      if (!spec || req.pics.length >= max || req.pics.some((p) => p.spec.id === spec.id)) return false;
+      const run = drawPicture(spec, { tier, cwd: this.workDir, emit: (ev) => this.emit({ ...ev, id: req.id }), isCancelled: () => req.cancelled });
       req.pics.push({ spec, run });
+      return true;
     };
     const flush = (final) => {
       let nl;
@@ -305,11 +307,13 @@ class Brain {
     const playLine = (line) => {
       if (takeRecipeLine(line) || isMemo(line)) return;
       if (!req.cancelled && takeMemoryLine(line, false)) return;
+      // A picture the illustrator won't draw (Low model, or over the limit) never reaches the
+      // renderer: an empty card would wait for parts that never come. Its show lines do nothing.
+      if (/^\+?\s*(picture|illustration)\b/i.test(line) && !startPicture(line)) return;
       if (lessonId) growth.noteLine(lessonId, line);
       scriptLines++;
       if (firstLineMs === null) firstLineMs = Date.now() - t0;
       if (!req.cancelled) this.emit({ type: 'line', id: req.id, line });
-      if (/^\+?\s*(picture|illustration)\b/i.test(line)) startPicture(line);
     };
     // How long Claude had been starting when the question was ready (≥ ~1000 = fully warm).
     const warmAgeMs = req.warm?.alive() ? Date.now() - req.warm.at : 0;
@@ -330,7 +334,7 @@ class Brain {
     const picResults = await Promise.all(req.pics.map(async (p) => ({ spec: p.spec, r: await p.run.done })));
     if (req.cancelled) return;
     for (const { spec, r } of picResults) {
-      this.logUsage({ at: new Date().toISOString(), kind: 'picture', tier: tier === 'best' ? 'best' : 'smart', ok: r.ok, error: r.error, model: r.model, parts: spec.parts.length, pieces: r.pieces.length, firstPartMs: r.firstPartMs, ms: r.ms, usage: r.usage, costUsd: r.costUsd });
+      this.logUsage({ at: new Date().toISOString(), kind: 'picture', tier, ok: r.ok, error: r.error, model: r.model, parts: spec.parts.length, pieces: r.pieces.length, firstPartMs: r.firstPartMs, ms: r.ms, usage: r.usage, costUsd: r.costUsd });
     }
     const pics = picResults.filter(({ r }) => r.ok && r.head).map(({ spec, r }) => ({ pic: spec.id, head: r.head, parts: spec.parts, title: spec.title, pieces: r.pieces }));
 
@@ -454,9 +458,12 @@ function readerContext(r) {
   };
 }
 
-// The ask box switch (settings.answer) unless the question itself says: "on the whiteboard",
-// "visualize", "draw it"… = the whiteboard. Go deeper is always a whiteboard lesson.
+// The ask box's Whiteboard banner (settings.answer): 'board' = a whiteboard lesson, anything else
+// = on the screen only (owner 2026-12-02: the board comes only when the user turns it on, also for
+// Go deeper). 'auto' (Claude picks) is left only for test runs (SHOT_ANSWER=auto).
 function answerMode(input) {
+  if (input?.answer === 'board') return 'board';
+  if (input?.answer !== 'auto') return 'quick';
   const q = String(input?.question || '');
   if (input?.deeper || BOARD_WORDS.test(q) || DRAW_WORDS.test(q)) return 'board';
   const set = ['auto', 'quick', 'board'].includes(input?.answer) ? input.answer : 'auto';

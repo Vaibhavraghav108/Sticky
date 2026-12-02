@@ -55,13 +55,51 @@ export class Stage {
     // bs/bx/by = the board's own placement; s/ox/oy = the same with the camera
     // applied (what everything else uses to convert stage ↔ screen).
     this.bs = Math.min(1.0, (this.W * 0.58) / STAGE_W, (this.H * 0.62) / STAGE_H);
-    this.baseBs = this.bs;
+    this.baseBs = this.bs; // the default size (the user's size is a multiple of it)
     // Normally bottom right; circle it moves it to the left when the circled part is on the right,
     // or into the free space beside the circle (boardPlace: { x, y, s }, screen px).
     this.bx = this.boardLeft ? 50 : this.W - STAGE_W * this.bs - 50;
     this.by = this.H - STAGE_H * this.bs - 50;
     if (this.boardPlace) ({ x: this.bx, y: this.by, s: this.bs } = this.boardPlace);
+    else if (this.userBoard && !this.boardLeft) this.applyUserBoard();
     this.applyCam();
+  }
+
+  // The user moved/resized the board (renderer/boardhandles.js; owner 2026-12-02: "the whiteboard
+  // is too big, I want to set its size and move it anywhere"). Saved as fractions of the screen
+  // (settings.board = { fx, fy, fs }: left/top edge of the paper, scale vs the default), so it
+  // survives a screen change. The board keeps its shape: lessons are laid out on a 1000x600 grid.
+  applyUserBoard() {
+    const u = this.userBoard;
+    const max = Math.min((this.W - 8) / 1060, (this.H - 8) / 660);
+    const s = Math.max(0.2, Math.min(max, this.baseBs * u.fs));
+    const x0 = Math.max(4, Math.min(this.W - 1060 * s - 4, u.fx * this.W));
+    const y0 = Math.max(4, Math.min(this.H - 660 * s - 4, u.fy * this.H));
+    this.bs = s;
+    this.bx = x0 + 30 * s;
+    this.by = y0 + 30 * s;
+  }
+  setUserBoard(u) {
+    const ok = u && [u.fx, u.fy, u.fs].every(Number.isFinite);
+    this.userBoard = ok ? { fx: u.fx, fy: u.fy, fs: u.fs } : null;
+    this.resize();
+  }
+  // The paper's rectangle on the screen (px).
+  boardRect() {
+    const s = this.bs;
+    return { x: this.bx - 30 * s, y: this.by - 30 * s, w: 1060 * s, h: 660 * s };
+  }
+  // Drag/resize: everything on the board goes with it (stage units), the stickman's rest spot
+  // stays where it is on the screen. Returns the saved form.
+  moveBoard(x0, y0, s) {
+    const rest = this.restSpot && [this.restSpot[0] * this.s + this.ox, this.restSpot[1] * this.s + this.oy];
+    this.userBoard = { fx: x0 / this.W, fy: y0 / this.H, fs: s / this.baseBs };
+    // During a circle lesson the board had a place of its own: the user's wins from now on.
+    this.boardPlace = null;
+    this.boardLeft = false;
+    this.resize();
+    if (rest) this.restSpot = this.toStage(...rest);
+    return this.userBoard;
   }
 
   // Put the board somewhere else (or back: null) without anything jumping on screen: actors, the
