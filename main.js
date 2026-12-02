@@ -13,7 +13,7 @@ const { Memory } = require('./brain/memory');
 const { Growth } = require('./brain/growth');
 const { Threads } = require('./brain/threads');
 const { captureScreen, prepareShot } = require('./brain/screenshot');
-const { Voice } = require('./brain/voice');
+const { Voice, voiceFiles } = require('./brain/voice');
 
 // Linux: transparent windows need this; we run through XWayland (see package.json)
 // because Wayland does not let apps keep a window above others.
@@ -704,6 +704,7 @@ ipcMain.handle('get-settings', () => ({
   mod: IS_MAC ? 'mac' : 'ctrl',
   canClearCache: true,
   voiceStatus: voice?.status || { state: 'off' },
+  voiceFiles: voiceFiles(app.getPath('userData')),
 }));
 // The stickman's voice: the overlay asks for each sentence's audio as soon as the line arrives.
 ipcMain.handle('voice:say', (e, text, who) => (fromOverlay(e) && voice ? voice.say(String(text || ''), String(who || '')) : null));
