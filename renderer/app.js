@@ -23,6 +23,7 @@ import { loadMoves, findMove, playMove } from './engine/moves.js';
 import { throwMe, releaseVelocity, isFlying, THROW_SPEED } from './throw.js';
 import { createFriends } from './friends.js';
 import { startOverlapCheck } from './overlapcheck.js';
+import { createBoardHandles } from './boardhandles.js';
 
 const overlay = window.overlay || {
   setHitRects() {}, setInteractive() {}, showMenu() {}, onCommand() {}, explain() {}, cancel() {}, onBrain() {},
@@ -143,6 +144,7 @@ stage.capFps = () => (runner.playing || dragging || press || isFlying() || askOp
 
 const lessonControls = createLessonControls({ runner, stage, overlay, stop: stopEverything });
 // "My lessons": watch a past lesson again, free (renderer/lessons.js).
+const boardHandles = createBoardHandles({ stage, runner, overlay }); // move / resize the whiteboard
 const lessonsPanel = createLessons({ overlay, stage, me, isBusy: () => runner.playing || askOpen, play: (text) => { overlay.cancel(); closeAsk(); activeId = null; runner.nextAnswer = 'auto'; return window.playText(text); } });
 
 // Eyes follow the mouse anywhere on screen (the main process sends the cursor).
@@ -649,7 +651,7 @@ window.addEventListener('focus', () => { if (askOpen && !askReading) setTimeout(
 askEl.addEventListener('pointermove', () => { if (askOpen) resetAskIdle(); });
 stage.extraScreenRects = () => {
   if (circling) return [{ x: 0, y: 0, width: innerWidth, height: innerHeight }];
-  const out = [...lessonControls.rects(), ...settingsPanel.rects(), ...lessonsPanel.rects(), ...memChipRects(), ...runner.pinnedRects()]; // settings panel + memory chips are clickable too
+  const out = [...lessonControls.rects(), ...settingsPanel.rects(), ...lessonsPanel.rects(), ...memChipRects(), ...runner.pinnedRects(), ...boardHandles.rects()]; // settings panel + memory chips are clickable too
   if (askClosing) return [...out, askClosing.rect];
   if (!askOpen) return out;
   const r = askEl.getBoundingClientRect();
@@ -745,24 +747,46 @@ function pauseAndAsk() {
   openAsk();
 }
 
-// Answer: Auto · Quick · Whiteboard (settings.answer; the brain reads it from main's settings).
-const askMode = document.getElementById('ask-mode');
-let answerMode = params.get('answer') || 'auto';
-function showAnswerMode() {
-  for (const b of askMode.querySelectorAll('button')) b.setAttribute('aria-checked', String(b.dataset.mode === answerMode));
+// Whiteboard banner (settings.answer: 'quick' = off, the stickman explains on the screen only;
+// 'board' = a whiteboard lesson) and the model slider (settings.tier). Owner, 2026-12-02: the
+// board comes only when this is on; Low/Medium/High = Haiku/Sonnet/Opus for everything.
+const askBoard = document.getElementById('ask-board');
+const askModel = document.getElementById('ask-model');
+const MODEL_STOPS = [{ tier: 'fast', level: 'Low', name: 'Haiku' }, { tier: 'smart', level: 'Medium', name: 'Sonnet' }, { tier: 'best', level: 'High', name: 'Opus' }];
+let answerMode = params.get('answer') === 'board' ? 'board' : 'quick';
+let tierNow = 'fast';
+function showAskOpts() {
+  askBoard.setAttribute('aria-pressed', String(answerMode === 'board'));
+  const i = Math.max(0, MODEL_STOPS.findIndex((m) => m.tier === tierNow));
+  askModel.value = String(i);
+  askModel.style.setProperty('--fill', `${i * 50}%`);
+  document.getElementById('ask-model-level').textContent = MODEL_STOPS[i].level;
+  document.getElementById('ask-model-name').textContent = MODEL_STOPS[i].name;
 }
-showAnswerMode();
-overlay.getSettings?.().then((st) => { if (st?.settings?.answer) { answerMode = st.settings.answer; showAnswerMode(); } }).catch(() => {});
-overlay.onSettings?.((st) => { if (st?.answer && st.answer !== answerMode) { answerMode = st.answer; showAnswerMode(); } });
-askMode.addEventListener('click', (e) => {
-  const b = e.target.closest('button[data-mode]');
-  if (!b) return;
-  answerMode = b.dataset.mode;
-  showAnswerMode();
+function takeSettings(s) {
+  if (!s) return;
+  if (s.answer) answerMode = s.answer === 'board' ? 'board' : 'quick';
+  if (s.tier) tierNow = s.tier;
+  // The whiteboard's saved size and place (boardhandles.js); not while it is being dragged.
+  if ('board' in s && !boardHandles.dragging() && JSON.stringify(s.board || null) !== JSON.stringify(stage.userBoard || null)) stage.setUserBoard(s.board);
+  showAskOpts();
+}
+showAskOpts();
+overlay.getSettings?.().then((st) => takeSettings(st?.settings)).catch(() => {});
+overlay.onSettings?.((s) => takeSettings(s));
+askBoard.addEventListener('click', () => {
+  answerMode = answerMode === 'board' ? 'quick' : 'board';
+  showAskOpts();
   overlay.setSetting?.('answer', answerMode);
   resetAskIdle();
   askInput.focus();
 });
+askModel.addEventListener('input', () => {
+  tierNow = MODEL_STOPS[Number(askModel.value)]?.tier || 'fast';
+  showAskOpts();
+  resetAskIdle();
+});
+askModel.addEventListener('change', () => { overlay.setSetting?.('tier', tierNow); askInput.focus(); });
 
 // ✎ Circle it: the screen is taken first (frozen as it is now), then the user draws a loop
 // on a see-through layer over everything; that part of the screenshot goes with the question.
@@ -950,6 +974,7 @@ function isInteractive(x, y) {
   if (stage.dim > 0.005 && runner.playing) return true; // dimmed: a click lifts the dim
   if (press) return true; // mid-press/drag: keep getting mouse events, or the release is lost
   if (lessonControls.contains(x, y)) return true;
+  if (boardHandles.contains(x, y)) return true;
   if (runner.pinnedContains(x, y)) return true; // code cards: Copy, ×
   if (lessonsPanel.contains(x, y)) return true;
   if (settingsPanel.contains(x, y)) return true;
@@ -1071,6 +1096,29 @@ if (SHOT_MODE && params.get('seq')) setTimeout(() => {
 
 // Dev: SHOT_SETTINGS=1 npm run shot → opens the settings panel (for frame captures).
 if (SHOT_MODE && params.get('settings')) setTimeout(async () => { await settingsPanel.open(); if (params.get('settings') === 'fun') document.querySelector('#settings details.fun')?.setAttribute('open', ''); if (params.get('settings') === 'voice') setTimeout(() => document.querySelector('#settings [data-val="am_puck"]')?.click(), 2500); }, 700); // SHOT_SETTINGS=1|fun|voice (voice: clicks Puck, hear the sample)
+// SHOT_BOARD_MOVE=1: 9 s into the lesson, drag the board's handle up-left, then its bottom-right
+// corner smaller, then press ↺ at 21 s (real pointer events on the handles).
+if (SHOT_MODE && params.get('boardmove')) {
+  const fire = (el, type, x, y) => el.dispatchEvent(new PointerEvent(type, { bubbles: true, clientX: x, clientY: y, button: 0, buttons: type === 'pointerup' ? 0 : 1, pointerId: 1 }));
+  const drag = async (el, dx, dy) => {
+    const b = el.getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2;
+    fire(el, 'pointerdown', x, y);
+    for (let i = 1; i <= 10; i++) { fire(el, 'pointermove', x + dx * i / 10, y + dy * i / 10); await sleep(40); }
+    fire(el, 'pointerup', x + dx, y + dy);
+  };
+  setTimeout(async () => {
+    const g = document.querySelector('.board-grip');
+    console.log('[boardmove] before', JSON.stringify(stage.boardRect()), 'grip shown', !g.hidden, 'W', stage.W, 'H', stage.H, 'base', stage.baseBs, 'bs', stage.bs, 'user', JSON.stringify(stage.userBoard), 'place', JSON.stringify(stage.boardPlace), 'left', stage.boardLeft);
+    await drag(g, -innerWidth * 0.35, -innerHeight * 0.25);
+    console.log('[boardmove] moved', JSON.stringify(stage.boardRect()));
+    await sleep(3000);
+    await drag(document.querySelector('.board-corner.se'), -innerWidth * 0.15, -innerHeight * 0.1);
+    console.log('[boardmove] resized', JSON.stringify(stage.boardRect()), JSON.stringify(stage.userBoard));
+    await sleep(9000);
+    document.querySelector('.board-grip .g-reset').click();
+    console.log('[boardmove] reset', JSON.stringify(stage.boardRect()));
+  }, 9000);
+}
 // SHOT_LESSONS=1 opens "My lessons"; SHOT_LESSONS=play also presses the first ▶.
 if (SHOT_MODE && params.get('lessons')) setTimeout(async () => {
   await lessonsPanel.open();

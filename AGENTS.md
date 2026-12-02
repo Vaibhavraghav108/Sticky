@@ -12,7 +12,7 @@ make a significant decision or finish a milestone, update the relevant section.
 
 ## 0. START HERE: where we left off (keep this section current)
 
-**Last updated: 2026-12-02 (Kokoro voice and the voice picker merged into `main`, §3.8ad). Before: 2026-12-01 (threads, code cards, click lifts the dim, scenario tests + tester agent, §3.8ac; quick answers, §3.8ab; Circle it, §3.8aa).**
+**Last updated: 2026-12-02 (model slider, whiteboard only on request, movable board: §3.8ae, branch `model-slider-board`). Before: 2026-12-02 (Kokoro voice and the voice picker merged into `main`, §3.8ad). Before: 2026-12-01 (threads, code cards, click lifts the dim, scenario tests + tester agent, §3.8ac; quick answers, §3.8ab; Circle it, §3.8aa).**
 
 ### What the app is today
 A working Electron overlay. Tap the stickman → ask box (type a question, attach a file, and/or
@@ -20,7 +20,7 @@ use freshly selected/copied text) → the Claude CLI streams a compact script �
 out on a whiteboard docked bottom-right, in numbered scenes pitched at the user's level in that
 field (per-user memory, §3.8r). **Quick answers** (§3.8ab): every question starts with no board; Claude
 answers simple ones in bubbles + a note card next to the stickman and opens the whiteboard only for real
-lessons (ask box switch Auto · Quick · Whiteboard). Prompts: desktop **v27** (+ recipe hash), circle **s1-<hash>**,
+lessons (ask box switch Auto · Quick · Whiteboard). Prompts: desktop **v30** (+ recipe hash), circle **s1-<hash>**,
 reader **r4**, chat **c4**, move-learning **m2** (`brain/prompt.js`). **Circle it** (§3.8aa):
 circle a part of the screen, ask, and the stickman explains it right there (screen dimmed, no
 board unless a drawing helps). The browser extension (page mode) was **removed** on 2026-12-01.
@@ -1673,6 +1673,57 @@ best quality for its size; Chatterbox/XTTS need a GPU, XTTS is non-commercial). 
 - **Open:** I-43 (espeak-ng inside `phonemizer` is GPL-3.0), I-44 (download/runtime size), I-45
   (English voices only, speed setting doesn't change talking speed). Reader/chat don't speak yet.
 
+### 3.8ae Model slider, whiteboard only on request, movable board (2026-12-02, branch `model-slider-board`)
+Owner: "a slider Low/Medium/High = Haiku/Sonnet/Opus for everything; the whiteboard only when I click
+the Whiteboard banner, otherwise the stickman explains on the overlay; the whiteboard is too big, let me
+size it and move it anywhere".
+- **Ask box:** the Auto · Quick · Whiteboard switch is gone. Now a **🧑‍🏫 Whiteboard** toggle
+  (`settings.answer`: `quick` = off, `board` = on) and a 3-stop **model slider** (`settings.tier`: Low
+  fast/Haiku, Medium smart/Sonnet, High best/Opus; the Settings panel says Low/Medium/High too).
+- **The model is used for everything:** the forced Sonnet for Circle it / circle follow-ups (§3.8aa) is
+  removed, pictures (§3.8y) use the slider's model too. Only the background move-learning call (§3.8t)
+  stays on Haiku. Haiku on Circle it marked little in the 2026-11-30 tests: that is the user's trade-off now.
+- **Whiteboard off = no paper, but drawings still come:** `answerMode` (brain) returns `board` only when
+  the toggle is on (Go deeper and words like "visualize" no longer switch it); `auto` is kept only for
+  tests (`SHOT_ANSWER=auto`), an old saved `auto` becomes `quick`. First version (v28) dropped every
+  drawing with the board off; owner tried "how transformer works using diagrams" and got only sticky
+  notes ("Claude can create diagrams, sketches, lines without a whiteboard"). Now (prompt **v29**) a
+  `quick` lesson's first drawing line opens the same drawing area **bare** (`stage.bare`: no paper
+  sheet, the screen dimmed behind so the ink reads; it is where the board would be, the user's size and
+  place, with the same handles). ANSWER: quick tells Claude: never `board`, drawings appear on the
+  screen; a fact = says + note; how/why or diagrams asked = draw it step by step. Demos and My lessons
+  replays (`auto` / no mode) keep their paper board (`ScreenRunner.boardAllowed`).
+- **Own pictures by the slider** (owner 2026-12-02, prompt **v30**): Low (Haiku) = ready-made pieces only
+  (a `picture` line is dropped in the brain, never reaches the renderer); Medium (Sonnet) = `OWN PICTURES:
+  one`: one picture of the main idea (§3.8y) plus pieces; High (Opus) = `OWN PICTURES: each`: 2-4 pictures,
+  one per scene, all `picture` lines right after meta so they draw in parallel; a later picture waits off
+  stage (`pic.waiting`) until its first `show`, then replaces the one before (`bringPicture`). The
+  user's words (DRAW_WORDS) no longer decide it. Works with the board on or off. Live, "tell me how
+  transformer works using diagrams", whiteboard off: Sonnet 1 picture (6 parts, first part 6.8 s)
+  $0.038 + $0.035 = **$0.073**; Opus 3 pictures (4 parts each, first parts 6.3-9.2 s, ~20 s each, drawn
+  while scene 1 plays) $0.083 + $0.164 = **$0.25**. Frame captures: both look like textbook diagrams with
+  the pieces beside them. `SHOT_TIER=fast|smart|best` sets the slider in test runs.
+- **Movable, resizable board** (`renderer/boardhandles.js`): while a lesson's board is up, a "⠿ drag to
+  move ↺" pill above its top right and grips on the top-left and bottom-right corners. Dragging moves
+  everything on the board with it (stage units); a corner scales it with the opposite corner fixed (the
+  shape stays 1000x600: lessons are laid out on that grid); ↺ = default. Saved as `settings.board =
+  { fx, fy, fs }` (paper's left/top as screen fractions, scale vs the default; `Stage.applyUserBoard`
+  clamps it on screen). The Pause/Stop bar follows (`stage.barMoved` now set by lesson-controls). A
+  circle lesson still places the board beside the circle; a drag then wins. Click region: Linux
+  `extraScreenRects`, macOS `isInteractive`.
+- **Verified** (frame captures): DNS demo with `SHOT_BOARD_MOVE=1` (real pointer events on the
+  handles: move up-left, shrink from the corner to 82%, ↺ back), the board's contents and the bar
+  follow; a script with title/icon/arrow under `SHOT_ANSWER=quick` skipped all three, note + bubbles
+  only; ask box capture. Unit tests and `tools/test-desktop-design.js` pass. Not tried by hand yet
+  (Linux click region on the handles, macOS).
+- **Live Haiku, prompt v29, whiteboard off:** "tell me how transformer works using diagrams": no `board`
+  line, 15 lines, 442 output tokens; a row of words, an embedding vector, links, an attention bar chart,
+  icons, all drawn on the dimmed screen (frame capture). Its `links from=cat` failed (the row's cards
+  are `words1..`, not `cat`).
+- **Live Haiku, prompt v28 (older), whiteboard off:** "how does a vaccine work?" first gave 2 says (the
+  system-prompt rule alone); with the step-by-step ask on the message's last line: 5 says, 4 note
+  cards (one per step), 367 output tokens, no board lines. "which tts can I use?": 2 says.
+
 ### 3.8 Codex (not used now, kept for later)
 Measured with codex-cli 0.169.0: default `codex exec --json` → 16,449 input tokens and ~7 s,
 with **no partial streaming** (the whole message arrives at the end). With
@@ -1734,6 +1785,7 @@ renderer/
   lesson-controls.js Pause/Resume, Speed, Stop, Replay, feedback bar
   settings.js/.css  Settings panel (HTML over the canvas, like the ask box; §3.8n)
   lessons.js/.css   My lessons panel (§3.8v)
+  boardhandles.js   move / resize the whiteboard (§3.8ae)
   throw.js          grab, fling, tumble, bounce, land (§3.8v)
   friends.js        the friend: wanders, games and two-player moves with ours (§3.8w)
   games.js          football, badminton, swords, energy, boxing, catch (§3.8w)
@@ -2078,6 +2130,7 @@ SHOT_MOVES="backflip;wave" npm run shot   # play moves; also SHOT_FUN, SHOT_IDLE
                                        # SHOT_GAMES, SHOT_WINDOWS (§3.8w)
 SHOT_DRAG=throw npm run shot           # two throws (§3.8v)
 SHOT_LESSONS=1|play npm run shot       # My lessons panel, optionally press the first ▶
+SHOT_DEMO=dns SHOT_BOARD_MOVE=1 npm run shot   # drag, resize and reset the whiteboard (§3.8ae)
 SHOT_READER=<pdf> SHOT_READER_SCRIPT=reader/demo-lines.txt npm run shot   # PDF reader (§3.8p)
 # If Electron/Chromium won't start ("No usable sandbox", Ubuntu AppArmor userns rule; seen when
 # run from an agent's shell), add --no-sandbox for TEST runs only:
@@ -2131,6 +2184,9 @@ SHOT_SCRIPT=<file> SHOT_CIRCLE="x,y,w,h" npm run shot   # replay a circle lesson
 ---
 
 ## 8. History (newest first)
+- **2026-12-02 (evening):** Model slider (Low/Medium/High = Haiku/Sonnet/Opus for everything), the
+  whiteboard only when the ask box toggle is on (drawings still come on the bare screen), movable/resizable
+  board, own pictures by the slider (Medium one, High one per scene) (§3.8ae). Prompt v30.
 - **2026-12-02:** Kokoro voice (§3.8ad): built on `kokoro-voice`, tried by the owner, merged into `main`.
   Voice picker (28 English voices with samples) merged the same day.
 - **2026-12-01 (evening):** Threads, code cards, click lifts the dim, tap pauses for a follow-up,

@@ -50,7 +50,7 @@ export function createLessonControls({ runner, stage, overlay, stop }) {
   // Until the board has really been up (not just at the moment the quick start ends: it flashed).
   const quiet = () => !!current && (!!runner.onScreen || !current.board);
   function place() {
-    if (current && stage.backdrop.alpha > 0.5) current.board = true; // the whiteboard was up
+    if (current && (stage.backdrop.alpha > 0.5 || stage.bare)) current.board = true; // the whiteboard (or the bare drawing area) was up
     el.classList.toggle('quiet', quiet());
     if (el.hidden) return;
     // Circle it without the board: the runner gives a spot clear of the circle (stage.barSpot).
@@ -59,6 +59,7 @@ export function createLessonControls({ runner, stage, overlay, stop }) {
     el.style.top = `${Math.max(12, spot ? spot.y : stage.by - el.offsetHeight - 12)}px`;
   }
   window.addEventListener('resize', place);
+  stage.barMoved = place; // the board moved (circle it, or the user dragged it)
   overlay.onSettings?.((s) => { speed.value = String(s.speed); });
   // The wheel must never change the speed: the bar floats over the user's page, and scrolling
   // that page under it used to be able to change the lesson speed.
