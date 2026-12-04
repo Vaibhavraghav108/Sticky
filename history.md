@@ -4,6 +4,25 @@ This file records why major choices were made. Current behavior lives in [docs](
 
 Historical entries below were extracted from the former AGENTS.md. Their dates are known; exact times were not recorded. Full original notes are recoverable with `git show 37bb0fa:AGENTS.md`. Historical measurements are observations from those runs, not current price or performance guarantees.
 
+## D-016 — Whiteboard off means nothing opens; Circle animates the page itself
+
+Date: 2026-12-04. Status: implemented, awaiting user verification (I-78). Supersedes the owner's 2026-12-02 "bare drawing area" choice (Whiteboard off still drew icons and diagrams in a dimmed area where the board would be) and the picture-card part of D-015.
+Context: with the Whiteboard switch off, the owner still saw a small whiteboard-like area appear (board things such as icons opened the bare drawing area) and generated pictures ("drawing its own images"). The owner wants the stickman to teach on the website itself, for example animating blood moving through the arteries of a heart diagram, without opening anything or using images.
+Decision: Whiteboard off = no board, no bare drawing area and no generated pictures. Board-only actions are skipped (warned), not drawn. Circle gets on-page animation: `flow` (arrowheads gliding along a path through the real vessel, wire or line, coloured by kind) and `mark style=pulse` (a beating part), plus `color=` on marks. Questions without a Circle answer with bubbles, moods, poses and a note card, because the app cannot see the page unless the user circles it (only the circled crop is ever sent).
+Alternatives: keep the bare drawing area (the owner's complaint); a picture card beside the stickman (the owner does not want images when the board is off); capturing the active window for every question so the stickman can draw on it (rejected: AGENTS.md allows sending only the circled region).
+Consequences: Whiteboard-off answers cost less (no picture calls, about $0.03 to $0.07 each). A how-question asked without Circle and with the board off gets no diagram; the user circles the thing or turns the board on. Flow accuracy depends on the model's pixel estimates; a point a few pixels outside a thin vessel shows. The tap menu (I-74) only works on whiteboard lessons.
+References: [screen.js](renderer/screen.js) `ScreenFlow`, `do_flow`, `exec`; [prompt.js](brain/prompt.js) `SCREEN_RULES`, `ANSWER_RULES`; [index.js](brain/index.js) own pictures; I-78.
+
+## D-015 — Circle explains on the page; the board only on request
+
+Date: 2026-12-04. Status: implemented, awaiting user verification (I-76). Supersedes the "open a board only when drawing helps" part of D-008. Partly superseded by D-016 the same day: with the Whiteboard off there are no picture cards, and board-only actions are skipped instead of opening a board.
+
+Context: the owner circled things on websites and got a whiteboard-like layout: a picture, `icon` or `arrow` opened a board (paper, or a paperless board layout in quick mode) and the stickman ran to its corner, away from the circled thing. The owner asked that a circled thing be explained in place, with highlights, labels, arrows, drawn shapes and images, without opening a window or whiteboard.
+Decision: in Circle, the board opens only when the Whiteboard switch is on (`ANSWER: board`). Otherwise the model walks through the circled thing itself: numbered marks, arrows between marks, drawn paths and outlines (`draw … closed=1`), mood on its says. A generated picture is allowed as a smaller card beside the stickman, only when the circled part is plain text; never for a diagram, chart or photo. Only the circled crop is sent (unchanged).
+Alternatives: keep letting the model open a board when it judged a drawing helpful (the owner's complaint); HeyClicky-style full-screen watching (rejected again: AGENTS.md forbids sending the full screen); drawing board-style icons straight onto the page (they still lay out as a board and cover the page).
+Consequences: a how-question about plain text gets less animation in Circle than a whiteboard lesson; the Whiteboard switch is the way to get one. Board-only actions (`icon`, `token`, `row`, `bars`, `table`) still open a board if a model writes them. New on-page shapes (callouts, number badges, a magnifier) remain future work.
+References: [prompt.js](brain/prompt.js) `SCREEN_RULES`, [screen.js](renderer/screen.js) `OFF_BOARD_OK`, I-76.
+
 ## D-012 — Agent-first documentation and user-verified commits
 
 Date: 2026-12-02. Status: accepted; owner approved merging the implementation on 2026-12-02.
@@ -94,13 +113,27 @@ Alternatives: restore emoji by default or add topic-specific drawings to the eng
 Consequences: keep asset licenses and fallback behavior; improve general lookup and line-art polish when needed.
 References: [iconlib.js](renderer/engine/iconlib.js), [picture license](renderer/assets/pictures/LICENSE).
 
+## D-014 — Stream Codex lessons through App Server
+
+Date: 2026-12-02. Status: implemented, awaiting user verification (I-59).
+
+Context: the Codex adapter waited for a complete answer before Sticky could play the first action. Claude already played complete lines while generation was running.
+
+Decision: use the installed Codex App Server with one ephemeral, read-only thread per lesson or picture request. Initialize the process while the ask box is open and feed answer deltas to the existing line buffer. Keep the installed login and isolate lesson requests from personal tool and hook settings.
+
+Alternatives: the existing `codex exec --json` path is retained for installations where an isolated App Server thread cannot be established. A direct API integration would need separate provider setup.
+
+Consequences: the first action can play before the rest of the answer finishes. The wait still depends on the model, reasoning effort, and how soon it produces a complete action. Fallback is limited to setup failures so Sticky does not resubmit a started turn.
+
+References: [architecture](docs/explanation/architecture.md#request-and-playback-flow), I-59.
+
 ## D-013 — Selectable CLI provider (Claude Code or Codex), with one-click install
 
 Date: 2026-12-02. Status: implemented, awaiting user verification (I-58). Supersedes the "Claude only" part of D-002.
 
 Context: owner wants the app to run on either Claude Code or the ChatGPT Codex CLI, and to install a missing one from inside the app.
 Decision: a small provider layer (`brain/ai.js`, `providers.js`, `codex.js`). Both use the user's own CLI login; no API keys stored. Install runs only after the user presses Install, shows its command first, and writes to the user's home (no sudo).
-Consequences: Codex lessons start later (no streaming) and cannot disable tools; it runs read-only in an empty temp directory. Privacy review (I-1) now also applies to Codex. Direct API providers remain undecided.
+Consequences at the time: Codex used the non-streaming `exec` path in a read-only empty temp directory. D-014 added the streaming path. Privacy review (I-1) also applies to Codex. Direct API providers remain undecided.
 Alternatives: API-key providers (more setup, key storage); bundling the CLIs (size, licensing).
 
 ## D-003 — Keep the action engine; grow through data

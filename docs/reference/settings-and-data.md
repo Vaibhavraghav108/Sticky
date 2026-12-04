@@ -9,7 +9,7 @@ Settings live in `<userData>/settings.json`; main validates updates and broadcas
 | Key | Accepted values / behavior |
 | --- | --- |
 | `provider` | `claude` (default) or `codex`: which installed CLI answers. Changed in Settings → AI |
-| `tier` | `fast`, `smart`, `best` (shown as Low, Medium, High; the ask box slider) → Haiku, Sonnet, Opus CLI aliases, used for every request including Circle it and pictures; with `codex` they map to low, medium, high reasoning effort on the account's default model |
+| `tier` | `fast`, `smart`, `best` (shown as Low, Medium, High in the ask box) select Haiku, Sonnet, Opus in Claude Code or low, medium, high effort on the model selected by Codex. This applies to all requests, including Circle it and pictures. |
 | `depth` | `simple`, `deep` |
 | `answer` | `quick` (default: explain on the screen, drawings on the bare dimmed screen) or `board` (paper whiteboard). The ask box's Whiteboard toggle. `auto` exists only for tests (`SHOT_ANSWER`); a saved `auto` becomes `quick` |
 | `board` | `null` or `{ fx, fy, fs }`: the whiteboard's saved left/top (screen fractions) and scale, set by dragging its handles |
@@ -32,7 +32,7 @@ Default user-data roots: `~/.config/stickman-tutor` on Linux and `~/Library/Appl
 | Path under user data | Contents and retention |
 | --- | --- |
 | `cache/` | Generated scripts and associated metadata/pictures; up to 400 files; used for repeats and My lessons |
-| `usage.jsonl` | Request timing, usage, estimated cost, success/cache status |
+| `usage.jsonl` | Request timing, usage, estimated cost, success/cache status, the Codex lesson transport (`app-server` or `exec`), and for whiteboard lessons a `check` quality summary from `brain/lessoncheck.js` (score, scenes, talk, change, reveals, rebuilt, moods, meActs, flag count) |
 | `missing.jsonl` | Unknown actions/icons/quotes encountered during playback |
 | `memory.json` | Structured learner profile, domains, topics, terms, notes, Undo log |
 | `growth.json` | Bounded lesson outcome journal, reusable moves, pace and depth preferences |

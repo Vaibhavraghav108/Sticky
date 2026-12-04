@@ -417,11 +417,20 @@ export class Stage {
       ctx.fillStyle = '#000';
       for (const p of this.props.values()) {
         if (p.kind !== 'screenmark' || p.hidden || !p.rect || p.alpha <= 0.05) continue;
+        if (p.pts?.length > 1) {
+          // A flow (screen.js ScreenFlow): a bright band along its path, not its whole box.
+          ctx.save();
+          ctx.strokeStyle = '#000'; ctx.lineWidth = 30; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+          ctx.beginPath(); p.pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.stroke();
+          ctx.restore();
+          continue;
+        }
         ctx.beginPath();
         if (p.loop?.length > 2) { p.loop.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.closePath(); }
         else { const r = p.rect, m = 8; ctx.rect(r.x - m, r.y - m, r.w + 2 * m, r.h + 2 * m); }
         ctx.fill();
       }
+      this.cutPicWindows(ctx);
       ctx.restore();
     }
     board();
@@ -443,6 +452,10 @@ export class Stage {
         for (const h of holes) ctx.fillRect(h.x, h.y, h.w, h.h);
         ctx.restore();
       }
+      ctx.save();
+      ctx.globalCompositeOperation = 'destination-out';
+      this.cutPicWindows(ctx);
+      ctx.restore();
       ctx.globalAlpha *= 0.55;
       drawPaths(ctx, [this.backdrop.path], 1, { color: INK, width: 1.6, halo: false });
       ctx.restore();
@@ -494,6 +507,27 @@ export class Stage {
   }
 
   // Marks on the real screen that lie under the board, in board units (padded).
+  // Pictures are HTML under the canvas when picsUnder is set (desktop, I-76): cut a window in
+  // whatever is painted so far (the dim, the board paper) so the picture shows through, and
+  // everything drawn after it (props, me, bubbles) lies on top of it. Expects
+  // destination-out; draws in screen pixels.
+  cutPicWindows(ctx) {
+    if (!this.picsUnder) return;
+    const { dpr } = this;
+    ctx.save();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = '#000';
+    for (const p of this.props.values()) {
+      if (p.kind !== 'picture' || p.alpha <= 0.02) continue;
+      const k = this.s * (p.scale ?? 1);
+      ctx.globalAlpha = Math.min(1, p.alpha);
+      ctx.beginPath();
+      ctx.roundRect(p.x * this.s + this.ox, p.y * this.s + this.oy, p.w * k, p.h * k, 14 * k);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
   boardHoles() {
     const out = [];
     if (this.boardOpaque) return out; // the board covers a big circle: a clean sheet, no windows

@@ -91,6 +91,12 @@ function parseRows(v) {
 }
 
 // "a, b, c" | "a|b|c" | "a b c" (no commas: split on spaces) | array  →  ['a','b','c']
+// A computed number for a grid cell: whole numbers stay whole, others get up to 2 decimals.
+function fmtNum(v) {
+  if (!Number.isFinite(v)) return '0';
+  const r = Math.round(v * 100) / 100;
+  return String(Object.is(r, -0) ? 0 : r);
+}
 function splitList(v) {
   if (Array.isArray(v)) return v.map(String);
   const t = String(v ?? '').trim();
@@ -166,6 +172,7 @@ export class Runner {
     this.stopRequested = false;
     this.queue = queue;
     this.stepsRun = 0; // how much of the lesson was played (growth: stopped early or watched?)
+    this.played = [];  // top-level steps in order (I-74: replay or explain one part of the board)
     const run = (async () => {
       const me = this.main;
       let thinking = null;
@@ -189,11 +196,14 @@ export class Runner {
           // doesn't play before there is anything to see (never set on the desktop).
           if (!item.parallel && this.beforeStep) await this.beforeStep(item.step);
           if (this.stopRequested) break;
+          this.played.push(item.step);
           group.push(this.exec(item.step));
           this.stepsRun++;
           item = await queue.next();
         }
         await Promise.all(group);
+        // Desktop: a part the user tapped near the very end still gets its detour.
+        if (this.afterSteps && !this.stopRequested) await this.afterSteps();
         if (queue.error && !this.stopRequested) await this.do_say({ who: 'me', text: queue.error, pose: 'shrug' });
         // Leave the finished picture up for a moment before cleaning up.
         if (!this.stopRequested) await this.clock.wait(queue.error ? 300 : 2200);
@@ -341,7 +351,88 @@ export class Runner {
 
   thing(ref) {
     if (typeof ref !== 'string') return null;
-    return this.stage.get(ref) || this.revive(ref);
+    const t = this.stage.get(ref);
+    if (t) return t;
+    const r = this.revive(ref);
+    // A card of a row comes back with its whole row (and the row's label), not alone.
+    if (r && this.rowIds) {
+      for (const [rid, ids] of this.rowIds) {
+        if (!ids.includes(ref)) continue;
+        for (const other of [...ids, `${rid}_label`]) if (other !== ref) this.revive(other);
+        break;
+      }
+    }
+    return r;
+  }
+
+  // ---- one part of the board (I-74): which thing is under the cursor, and which steps made it ----
+
+  // The board thing at a screen point (props first, then helpers; never me, titles or lines).
+  thingAt(sx, sy) {
+    const [x, y] = this.stage.toStage(sx, sy);
+    const props = [...this.stage.props.values()].reverse();
+    for (const p of props) {
+      if (!p.id || p.noBlock || p.alpha < 0.3 || p.pending || String(p.id).includes('__')) continue;
+      if (['title', 'arrow', 'links', 'zoomframe'].includes(p.kind)) continue;
+      const b = p.bounds();
+      if (x >= b.x - 4 && x <= b.x + b.w + 4 && y >= b.y - 4 && y <= b.y + b.h + 4) return p;
+    }
+    for (const a of this.stage.actors.values()) if (a !== this.main && a.alpha > 0.3 && this.stage.hitActor(a, sx, sy)) return a;
+    return null;
+  }
+
+  // Does a step mention this id (as its id, who, from, to, item, target, grid, a list of stops…)?
+  // A card of a row counts its row (the `row id=nums` line made nums3).
+  stepRefs(step, id) {
+    if (!step || !id) return false;
+    let rowId = null;
+    for (const [rid, ids] of this.rowIds || []) if (ids.includes(id)) { rowId = rid; break; }
+    for (const [k, v] of Object.entries(step)) {
+      if (k === 'do' || k === 'text' || k === 'label') continue;
+      const words = Array.isArray(v) ? v.map(String) : typeof v === 'string' ? v.split(/[\s,;]+/) : [];
+      if (words.includes(id) || (rowId && words.includes(rowId))) return true;
+    }
+    return false;
+  }
+
+  // The steps to replay for one thing: from the title of the scene where it was made, to the
+  // last step that used it. Null if no played step mentions it.
+  partSteps(id) {
+    const played = this.played || [];
+    const first = played.findIndex((st) => this.stepRefs(st, id));
+    if (first < 0) return null;
+    let last = first;
+    played.forEach((st, i) => { if (this.stepRefs(st, id)) last = i; });
+    let start = first;
+    while (start > 0 && played[start].do !== 'title') start--;
+    const body = played.slice(start, last + 1).filter((st) => st.do !== 'board');
+    // Things those steps use that were made in an earlier scene (scan grid=img, img from scene 1):
+    // their making lines go first, so the replay has them too.
+    const MAKERS = new Set(['icon', 'grid', 'vector', 'row', 'box', 'spawn', 'table', 'bars', 'token', 'group', 'text', 'write']);
+    const madeAt = new Map();
+    played.forEach((st, i) => { if (MAKERS.has(st.do) && st.id && i < start) madeAt.set(String(st.id), i); });
+    const need = new Set();
+    for (const st of body) {
+      for (const [k, v] of Object.entries(st)) {
+        if (k === 'do' || k === 'text' || k === 'label') continue;
+        for (const w of Array.isArray(v) ? v.map(String) : typeof v === 'string' ? v.split(/[\s,;]+/) : []) if (madeAt.has(w)) need.add(madeAt.get(w));
+      }
+    }
+    const before = [...need].sort((x, y) => x - y).map((i) => ({ ...played[i], parallel: false }));
+    // After the scene's title (a title clears the board), before the rest of the scene.
+    return body[0]?.do === 'title' ? [body[0], ...before, ...body.slice(1)] : [...before, ...body];
+  }
+
+  // A parsed step written back as a script line (for the model: "this is what the board did").
+  static stepToLine(step) {
+    if (!step?.do) return '';
+    const parts = [step.do];
+    for (const [k, v] of Object.entries(step)) {
+      if (k === 'do' || k === 'parallel' || v == null || typeof v === 'object' && !Array.isArray(v)) continue;
+      const val = Array.isArray(v) ? v.join(',') : String(v);
+      parts.push(`${k}=${/[\s"]/.test(val) ? JSON.stringify(val) : val}`);
+    }
+    return parts.join(' ');
   }
 
   // Bring back something from an earlier scene (see `offstage`).
@@ -361,6 +452,7 @@ export class Runner {
     t.holder = null; t.alpha = 0; t.progress = 1; t.alive = false;
     if (t.kind === 'icon') t.scale = 1;
     if (t.kind === 'box') t.items = [];
+    if (t.kind === 'grid') { t.win = null; t.marks = []; }
     this.place(t, { at: [t.x, t.y] });
     this.stage.addProp(t);
     this.clock.tween(250, (k) => { t.alpha = k; });
@@ -380,7 +472,8 @@ export class Runner {
     const props = [...this.stage.props.values()].filter((p) => !keepSet.has(p));
     const actors = [...this.stage.actors.values()].filter((a) => a !== me && !keepSet.has(a));
     for (const p of props) {
-      if (['icon', 'box', 'label'].includes(p.kind) && !p.noBlock && p.id) this.offstage.set(p.id, p);
+      // Grids, bar charts and tables too (I-72): a later scene can scan the same grid again.
+      if (['icon', 'box', 'label', 'grid', 'bars', 'table'].includes(p.kind) && !p.noBlock && p.id) this.offstage.set(p.id, p);
     }
     for (const a of actors) this.offstage.set(a.id, a);
     await Promise.all([
@@ -882,7 +975,8 @@ export class Runner {
   async do_point(step) { return this.do_pose({ ...step, pose: 'point' }); }
 
   // Speech bubble. Typing speed + a reading pause scale with the text length.
-  async do_say({ who, text, ms, pose, mood }) {
+  // speak= (voice on): what is said aloud, a teacher's fuller sentence; the bubble keeps text=.
+  async do_say({ who, text, ms, pose, mood, speak }) {
     const a = this.speaker(who);
     if (!a || !text) return;
     const P = { hold: 1100, perChar: 55, type: 30, ...this.pace };
@@ -899,14 +993,16 @@ export class Runner {
     if (autoPose) { this.clearReach(a); a.setPose(autoPose); }
     const len = String(text).length;
     // Voice (optional, renderer/voice.js): starts with the bubble; the bubble stays until it ends.
-    const spoken = this.voice?.on ? this.voice.speak(text, a.id) : null;
+    const said = String(speak || text);
+    const spoken = this.voice?.on ? this.voice.speak(said, a.id, m) : null;
     a.talking = true;
     await this.clock.tween(len * P.type, (t) => { b.shown = t * len; }, ease.linear);
     const sp = spoken && await spoken;
     if (sp) {
       await Promise.all([sp.end, this.clock.wait(ms ?? 500)]); // the mouth moves while it speaks
       a.talking = false;
-      await this.clock.wait(350);
+      // A question to the learner gets a moment to think before the answer comes.
+      await this.clock.wait(/\?["')]*$/.test(said.trim()) ? 900 : 350);
     } else {
       a.talking = false;
       // Long enough to read it twice at a child's pace.
@@ -1156,6 +1252,17 @@ export class Runner {
   // Change a box's value or a label's text in place.
   async do_set({ id, text, value }) {
     const t = this.thing(id);
+    // set on a row (set id=nums text="1,3,5,8"): each card takes its new value, left to right.
+    const rowCards = !t && this.rowIds?.get(id);
+    if (rowCards) {
+      const vals = splitList(text ?? value);
+      await Promise.all(rowCards.map(async (cid, i) => {
+        if (vals[i] == null || String(this.thing(cid)?.text) === vals[i]) return;
+        await this.clock.wait(i * 90);
+        await this.do_set({ id: cid, text: vals[i] });
+      }));
+      return;
+    }
     if (!t) return;
     await this.clock.tween(140, (k) => { t.alpha = 1 - k * 0.7; });
     const before = t.bounds();
@@ -1382,8 +1489,12 @@ export class Runner {
   }
 
   // Freehand doodle: draw id=nest points="x,y x,y ..." [closed=1] [label]
-  async do_draw({ id, points, closed, label, color }) {
+  async do_draw(step) {
+    const { id, points, closed, label, color } = step;
     const pts = this.points(points);
+    // Models sometimes write draw like an icon ("draw id=ag kind=virus at=200,300 label=…").
+    // Skipping it left the screen empty and broke every arrow to it: draw the icon instead.
+    if (pts.length < 2 && (step.kind || step.at)) return this.do_icon({ ...step, kind: step.kind || label || id });
     if (pts.length < 2) return;
     const d = this.stage.addProp(new Doodle({ id: id || `d${this.autoId++}`, points: pts, closed: !!closed, label, color: color && this.color(color) }));
     d.progress = 0;
@@ -1658,6 +1769,191 @@ export class Runner {
   async do_vector(step) {
     const vals = splitList(step.values ?? step.text);
     return this.do_grid({ ...step, values: vals.map((v) => [v]), rows: undefined, cols: undefined });
+  }
+
+  // ---- operations on grids (I-72): show a computation happening, not just its result ----
+
+  // scan id grid with=<filter grid> [stride=1] [how=dot|max|min|avg|sum] [size=2] [label]
+  // A window slides over the grid; at each stop the numbers under it are combined (with a
+  // filter: multiply cell by cell and add up = a convolution) and the result flies into a
+  // new grid `id`, which fills cell by cell. The first stops are slow, the rest speed up.
+  // Convolution, image filters (blur, edges), sliding windows, moving averages.
+  async do_scan(step) {
+    let src = this.thing(step.grid ?? step.in ?? step.over ?? step.from);
+    let kg = step.with != null || step.filter != null || step.kernel != null ? this.thing(step.with ?? step.filter ?? step.kernel) : null;
+    // Models sometimes name the picture as the filter (`scan id=blurred grid with=px`): with no
+    // real source grid, scan the with= grid itself; a window with no filter is most often a blur.
+    if (src?.kind !== 'grid' && kg?.kind === 'grid') {
+      console.warn('scan: no source grid; scanning', kg.id);
+      src = kg; kg = null;
+      step = { ...step, how: step.how || step.op || 'avg', size: step.size || 3 };
+    }
+    if (src?.kind !== 'grid') { console.warn('scan: no such grid', step.grid ?? step.in ?? step.over); return; }
+    if ((step.with ?? step.filter ?? step.kernel) != null && kg && kg.kind !== 'grid') console.warn('scan: no such filter grid', step.with ?? step.filter ?? step.kernel);
+    const kernel = kg?.kind === 'grid' ? kg.cells : null;
+    const num = (v) => { const x = Number.parseFloat(v); return Number.isFinite(x) ? x : 0; };
+    const size = Math.max(1, Math.min(5, Number.parseInt(step.size, 10) || 2));
+    const kh = kernel ? kernel.length : size, kw = kernel ? Math.max(...kernel.map((r) => r.length)) : size;
+    const how = String(step.how || step.op || (kernel ? 'dot' : 'max')).toLowerCase();
+    const stride = Math.max(1, Math.min(5, Number.parseInt(step.stride, 10) || (step.pool ? kh : 1)));
+    const H = src.cells.length, W = src.cols;
+    const oh = Math.floor((H - kh) / stride) + 1, ow = Math.floor((W - kw) / stride) + 1;
+    if (oh < 1 || ow < 1) { console.warn('scan: window bigger than the grid'); return; }
+
+    // Compute every output first (so the new grid knows its colours and widths), then animate.
+    const out = [], winners = [], terms = [];
+    for (let r = 0; r < oh; r++) {
+      out.push([]); winners.push([]); terms.push([]);
+      for (let c = 0; c < ow; c++) {
+        const vals = [], prods = [];
+        for (let i = 0; i < kh; i++) for (let j = 0; j < kw; j++) {
+          const a = num(src.cells[r * stride + i]?.[c * stride + j]);
+          vals.push({ a, i, j });
+          if (kernel) prods.push([src.cells[r * stride + i]?.[c * stride + j] ?? '0', kernel[i]?.[j] ?? '0', a * num(kernel[i]?.[j])]);
+        }
+        let v;
+        if (kernel && how !== 'max' && how !== 'min') v = prods.reduce((s, p) => s + p[2], 0);
+        else if (how === 'min') v = Math.min(...vals.map((x) => x.a));
+        else if (how === 'avg' || how === 'mean' || how === 'average') v = vals.reduce((s, x) => s + x.a, 0) / vals.length;
+        else if (how === 'sum') v = vals.reduce((s, x) => s + x.a, 0);
+        else v = Math.max(...vals.map((x) => x.a));
+        // The cell that wins a max / min pool gets a ring.
+        const pick = how === 'max' || how === 'min' ? vals.find((x) => x.a === v) : null;
+        out[r].push(fmtNum(v));
+        winners[r].push(pick ? [r * stride + pick.i, c * stride + pick.j] : null);
+        terms[r].push(prods);
+      }
+    }
+
+    const id = step.id || `${src.id}_out`;
+    // The same scan again (models often write it once, then again as a caption's + line):
+    // the result is already there, so point at it instead of computing it twice.
+    const sig = JSON.stringify([src.id, src.cells, kernel, how, stride, kh, kw]);
+    const done = this.stage.props.get(id);
+    if (done?.kind === 'grid' && done.scanSig === sig && !done.hidden.size) { await this.pulse(done); return; }
+    const hidden = [];
+    for (let r = 0; r < oh; r++) for (let c = 0; c < ow; c++) hidden.push(`${r},${c}`);
+    const label = step.label ?? (kernel ? 'result' : `${how} of each ${kh}×${kw}`);
+    const old = this.stage.props.get(id);
+    if (old) this.stage.props.delete(id);
+    const g = new Grid({ id, cells: out, label, hidden, color: step.color && this.color(step.color) });
+    g.scanSig = sig;
+    const hasPlace = ['at', 'right', 'left', 'above', 'below', 'near'].some((k) => step[k] != null);
+    this.place(g, hasPlace ? step : { right: src.id });
+    this.stage.addProp(g);
+    await this.clock.tween(300, (k) => { g.progress = k; }, ease.linear);
+    if (kg) this.pulse(kg);
+
+    const n = oh * ow;
+    const SLOW = Math.min(2, n);
+    // Fast stops share about 3.5 s however big the grid is.
+    const fast = Math.max(70, Math.min(260, 3500 / Math.max(1, n - SLOW)));
+    let calc = null;
+    for (let i = 0; i < n; i++) {
+      const r = Math.floor(i / ow), c = i % ow;
+      const slow = i < SLOW;
+      src.win = { r: r * stride, c: c * stride, h: kh, w: kw, kernel };
+      src.marks = winners[r][c] ? [winners[r][c]] : [];
+      if (slow) {
+        // Show the sum being made under the grids: "0×-1 + 9×1 + … = 27".
+        const t = terms[r][c];
+        const cellsIn = src.cells.slice(r * stride, r * stride + kh).flatMap((row) => row.slice(c * stride, c * stride + kw));
+        const text = kernel
+          ? `${(t.length <= 4 ? t : t.slice(0, 3)).map(([a, k]) => `${a}×${k}`).join(' + ')}${t.length > 4 ? ' + …' : ''} = ${out[r][c]}`
+          : cellsIn.length <= 4 ? `${how}(${cellsIn.join(', ')}) = ${out[r][c]}` : `${how} of these ${cellsIn.length} = ${out[r][c]}`;
+        if (calc) this.stage.props.delete(calc.id);
+        // Under both grids, centred between them, so it never covers a cell.
+        const gb = g.bounds(), sb = src.bounds();
+        const x0 = Math.min(gb.x, sb.x), x1 = Math.max(gb.x + gb.w, sb.x + sb.w);
+        calc = new Label({ id: `${id}__calc`, text, size: 17, noBlock: true });
+        calc.x = Math.max(calc.w / 2 + 10, Math.min(990 - calc.w / 2, (x0 + x1) / 2));
+        calc.y = Math.min(585, Math.max(gb.y + gb.h, sb.y + sb.h) + 22);
+        this.stage.addProp(calc);
+        await this.clock.wait(900);
+      } else await this.clock.wait(fast * 0.4);
+      // The result flies from the window into its cell.
+      const [fx, fy] = src.blockCenter(r * stride, c * stride, kh, kw);
+      const [tx, ty] = g.cellCenter(r, c);
+      const chip = new Label({ id: `${id}__chip`, text: out[r][c], chip: true, size: 16, noBlock: true });
+      chip.x = fx; chip.y = fy;
+      this.stage.addProp(chip);
+      await this.clock.tween(slow ? 520 : fast * 0.6, (k) => { chip.x = lerp(fx, tx, k); chip.y = lerp(fy, ty, k) - Math.sin(k * Math.PI) * (slow ? 40 : 14); }, ease.inOut);
+      this.stage.props.delete(chip.id);
+      g.hidden.delete(`${r},${c}`);
+      if (slow) { this.pulse(g); await this.clock.wait(350); }
+    }
+    if (calc) this.stage.props.delete(calc.id);
+    src.win = null;
+    src.marks = [];
+    this.lastPlaced = g;
+    this.stage.effects.push(new Sparkle(g.x, g.y - g.h / 2 - 10, { color: '#e0662a', r: 26, n: 4 }));
+    await this.clock.wait(300);
+  }
+
+  // ---- step tracing on rows of cards (I-72): sorting, searching, stacks ----
+
+  // A card named by a script: its id, or the model's usual slips: "id2" or "2" for the
+  // 2nd card of the last row made (`row id=nums` makes nums1, nums2…).
+  rowCard(ref) {
+    const t = this.thing(ref);
+    if (t) return t;
+    const m = String(ref ?? '').match(/^(?:id|card|item|n)?(\d+)$/i);
+    const rows = this.rowIds ? [...this.rowIds.values()] : [];
+    const last = rows[rows.length - 1];
+    if (m && last) return this.thing(last[Number(m[1]) - 1]) || null;
+    return null;
+  }
+
+  // compare a b: both cards rise, the sign between them shows how they compare (<, >, =,
+  // or ≠ for words), then they settle. One step of a sort, a search, a max.
+  async do_compare(step) {
+    const a = this.rowCard(step.a ?? step.from ?? step.id), b = this.rowCard(step.b ?? step.to ?? step.with);
+    if (!a || !b || a === b) { console.warn('compare: need two cards', step.a ?? step.from, step.b ?? step.to); return; }
+    const va = Number.parseFloat(a.text), vb = Number.parseFloat(b.text);
+    const sign = Number.isFinite(va) && Number.isFinite(vb) ? (va > vb ? '>' : va < vb ? '<' : '=')
+      : String(a.text ?? '').localeCompare(String(b.text ?? '')) === 0 ? '=' : '≠';
+    const ya = a.y, yb = b.y;
+    const s = new Label({ id: `cmp${this.autoId++}`, text: sign, size: 30, noBlock: true, color: '#e0662a' });
+    s.x = (a.x + b.x) / 2; s.y = Math.min(ya, yb) - 34;
+    s.alpha = 0;
+    this.stage.addProp(s);
+    a.chipT = 1; b.chipT = 1;
+    await this.clock.tween(260, (k) => { a.y = ya - 16 * k; b.y = yb - 16 * k; s.alpha = k; }, ease.out);
+    await this.clock.wait(Number(step.ms) || 520);
+    await this.clock.tween(220, (k) => { a.y = ya - 16 * (1 - k); b.y = yb - 16 * (1 - k); s.alpha = 1 - k; }, ease.inOut);
+    a.y = ya; b.y = yb;
+    this.stage.props.delete(s.id);
+  }
+
+  // swap a b: two things trade places along arcs (a sorting step, reordering). Row cards keep
+  // their slot names: after `swap nums1 nums2`, nums1 is still the first card from the left,
+  // now showing the other value, so the script can go on counting positions.
+  async do_swap(step) {
+    const a = this.rowCard(step.a ?? step.from ?? step.id), b = this.rowCard(step.b ?? step.to ?? step.with);
+    if (!a || !b || a === b) { console.warn('swap: need two things', step.a ?? step.from, step.b ?? step.to); return; }
+    const [ax, ay, bx, by] = [a.x, a.y, b.x, b.y];
+    const lift = Math.min(70, 26 + Math.abs(bx - ax) * 0.18);
+    await this.clock.tween(Number(step.ms) || 620, (k) => {
+      a.x = lerp(ax, bx, k); a.y = lerp(ay, by, k) - Math.sin(k * Math.PI) * lift;
+      b.x = lerp(bx, ax, k); b.y = lerp(by, ay, k) + Math.sin(k * Math.PI) * lift;
+    }, ease.inOut);
+    a.x = bx; a.y = by; b.x = ax; b.y = ay;
+    // Slot names stay with the places (only for cards of a row; other things keep their ids).
+    const inRow = [...(this.rowIds?.values() || [])].some((ids) => ids.includes(a.id) && ids.includes(b.id));
+    if (inRow) {
+      const ida = a.id;
+      this.stage.props.delete(a.id); this.stage.props.delete(b.id);
+      a.id = b.id; b.id = ida;
+      this.stage.addProp(a); this.stage.addProp(b);
+    }
+    this.stage.effects.push(new Dust(ax, ay + 18, 0, 1, 0.4), new Dust(bx, by + 18, 0, 1, 0.4));
+  }
+
+  // reduce id grid [size=2] [how=max|avg|min|sum]: shrink a grid block by block (pooling,
+  // downsampling): each size×size block becomes one cell. A scan with stride = size.
+  async do_reduce(step) {
+    const size = Math.max(1, Math.min(5, Number.parseInt(step.size, 10) || 2));
+    return this.do_scan({ ...step, with: undefined, filter: undefined, kernel: undefined, size, stride: step.stride ?? size, how: step.how || step.op || 'max' });
   }
 
   // ---- groups, fights, daily-life actions (session 4, step 2) ----

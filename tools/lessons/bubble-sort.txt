@@ -1,0 +1,22 @@
+board
+title text="1. Compare neighbours, swap if needed"
+row id=nums items="5,1,4,2" at=500,300 label="the list to sort"
+say who=me text="Bubble sort compares two neighbours at a time."
++compare a=nums1 b=nums2
+say who=me text="5 is bigger than 1, so they swap."
++swap a=nums1 b=nums2
+compare a=nums2 b=nums3
+swap a=nums2 b=nums3
+compare a=nums3 b=nums4
+swap a=nums3 b=nums4
+say who=me text="The biggest number, 5, has bubbled to the end."
++highlight target=nums4
+title text="2. Repeat until nothing swaps"
+compare a=nums1 b=nums2
+compare a=nums2 b=nums3
+swap a=nums2 b=nums3
+say who=me text="Each pass fixes one more number at the end."
++highlight target=nums3
+compare a=nums1 b=nums2
+say who=me text="A pass with no swaps: the list is sorted, 1 2 4 5."
++anim who=me what=celebrate

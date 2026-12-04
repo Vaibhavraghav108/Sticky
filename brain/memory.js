@@ -147,6 +147,15 @@ function oldest(d, filter) {
 }
 const findKey = (d, name) => { const l = name.toLowerCase(); return Object.keys(d).find((k) => k.toLowerCase() === l) ?? null; };
 
+// The level a question asks for in its own words, or null. English and common Hinglish.
+const ASK_NEW = /\b(eli5|like (i'?m|i am|im) (5|five|a kid|a child)|like a (kid|child|5 year old)|for (a )?(kid|child|beginner|layman)s?|beginner|layman|from scratch|no background)\b/i;
+const ASK_EASY = /\b(simple|simply|simplest|plain|easy|easily|basic|basics|in short|aasan|asaan|aasaan|samjhao)\b/i;
+function askedLevel(question) {
+  if (ASK_NEW.test(question)) return 'new';
+  if (ASK_EASY.test(question)) return 'learning';
+  return null;
+}
+
 // ---- Memory ------------------------------------------------------------------------------------
 class Memory {
   /**
@@ -192,11 +201,13 @@ class Memory {
       return f ? words.has(f[0]) && lower.includes(name) : lower.includes(name);
     };
 
-    // 1. domain: saved for this doc → keyword guess (≥2 hits, best wins) → general
+    // 1. domain: saved for this doc → keyword guess (best wins) → general. Page or file text
+    // needs ≥2 hits (one stray word in a long text proves little); a typed question alone needs
+    // only 1 ("how does a vaccine work" is health, not general).
     let domain = null;
     if (on && typeof docKey === 'string' && validDomain(s.docs[docKey])) domain = s.docs[docKey];
     if (!domain) {
-      let bestN = 1;
+      let bestN = typeof text === 'string' && text.trim() ? 1 : 0;
       domain = 'general';
       for (const d of DOMAINS) {
         let n = 0;
@@ -209,7 +220,11 @@ class Memory {
 
     const dom = on ? s.domains[domain] : null;
     if (dom) this._fade(dom);
-    const level = dom ? dom.level : s.defaultLevel;
+    // The user's own words beat the stored level for this question (nothing is saved):
+    // "like I'm 5", "for a beginner" → new; "simple", "plain English", "easily" → at most learning.
+    const stored = dom ? dom.level : s.defaultLevel;
+    const asks = askedLevel(typeof question === 'string' ? question : '');
+    const level = asks && LEVELS.indexOf(asks) < LEVELS.indexOf(stored) ? asks : stored;
     const aud = ['domain=' + domain, 'level=' + level];
     if (dom?.focus) aud.push('focus=' + q(dom.focus));
     if (s.profile.about) aud.push('about=' + q(s.profile.about));
@@ -539,4 +554,4 @@ class Memory {
 // quote a value only when it has spaces or separators
 function q(v) { return /[\s,;|=]/.test(v) ? '"' + v + '"' : v; }
 
-module.exports = { Memory, DOMAINS, LEVELS, parseMemoryLine };
+module.exports = { Memory, DOMAINS, LEVELS, parseMemoryLine, askedLevel };

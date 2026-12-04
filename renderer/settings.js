@@ -102,7 +102,7 @@ export function createSettings({ overlay, stage, me, voice = null, isBusy = () =
         action = `<button class="link" data-act="login" data-id="${p.id}"${b ? ' disabled' : ''}>${b?.kind === 'login' ? 'Waiting for browser…' : 'Log in'}</button>`;
       } else { mark = 'ok'; what = `ready${p.version ? ` · ${esc(p.version)}` : ''}`; }
       const use = p.installed && p.loggedIn ? `<button class="opt${on ? ' on' : ''}" data-key="provider" data-val="${p.id}"><b>${on ? 'In use' : 'Use this'}</b></button>` : '';
-      const note = p.id === 'codex' ? 'Answers arrive all at once, so a lesson starts a little later than with Claude.' : '';
+      const note = p.id === 'codex' ? 'Streams lessons on supported Codex installations.' : '';
       return `<div class="vf ${mark}"><span class="sym">${mark === 'ok' ? '✓' : '○'}</span><span class="what">${esc(p.name)} <small>${esc(p.maker)} · ${what}</small>${note ? `<small>${note}</small>` : ''}${action}${b?.log ? `<small class="cmd">${esc(b.log)}</small>` : ''}${b?.error ? `<small class="warn">${esc(b.error)}</small>` : ''}</span>${use}</div>`;
     }).join('');
     return card('Thinks with', `<div class="vfiles">${rows}</div>`, 'Sticky uses the AI tool already on your computer, with your own login. Nothing is installed until you press Install.', 'wide');

@@ -5,6 +5,7 @@
 //   mark id box="x0,y0,x1,y1" [style=box|circle|underline|highlight] [label]   (screenshot px)
 //   point who=me at=<mark>|px:x,y      (a dotted line runs from its hand to the spot)
 //   arrow from=<board thing> to=<mark>, draw points="px:x,y px:x,y ..."
+//   flow id points="px:..." [color] [label]   (arrowheads gliding along a path on the page)
 // The marks are drawn on the overlay over the real screen (the overlay covers the work area),
 // so they sit exactly on the thing Claude saw. They are "free" props: drawn outside the board's
 // clip, and on Linux only their outline is part of the click region (clicks still reach the app).
@@ -20,13 +21,18 @@ import { ease } from './engine/clock.js';
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const MARK_COLOR = '#e8590c';
 const LABEL_PX = 16; // mark labels, screen px (readable at any board scale)
-const STYLE_WORDS = { highlight: 'highlight', hl: 'highlight', marker: 'highlight', underline: 'underline', line: 'underline', circle: 'circle', ring: 'circle', oval: 'circle', box: 'box', frame: 'box', square: 'box', rect: 'box', loop: 'loop' };
+const STYLE_WORDS = { highlight: 'highlight', hl: 'highlight', marker: 'highlight', underline: 'underline', line: 'underline', circle: 'circle', ring: 'circle', oval: 'circle', box: 'box', frame: 'box', square: 'box', rect: 'box', loop: 'loop', pulse: 'pulse', beat: 'pulse', beating: 'pulse', throb: 'pulse' };
+// color= on marks and flows: a few clear inks that read on any page (red/blue for blood with and
+// without oxygen, hot/cold, in/out). Anything else keeps the orange mark ink.
+const COLOR_WORDS = { red: '#e03131', blue: '#1c7ed6', green: '#2f9e44', orange: MARK_COLOR, purple: '#9c36b5', yellow: '#f59f00', pink: '#d6336c', teal: '#0c8599', black: '#1f2328' };
+const colorOf = (v) => COLOR_WORDS[String(v || '').toLowerCase()] || (/^#[0-9a-f]{6}$/i.test(String(v || '')) ? String(v) : MARK_COLOR);
 
 // A mark on the real screen. Its place is kept in SCREEN pixels (overlay CSS px) and turned
 // into stage units every time it is asked, so it never moves when the board's camera zooms.
 export class ScreenMark {
-  constructor({ id, stage, rect, style = 'box', label = '', loop = null, hidden = false }) {
+  constructor({ id, stage, rect, style = 'box', label = '', loop = null, hidden = false, color = MARK_COLOR }) {
     this.kind = 'screenmark';
+    this.color = color;
     this.id = id;
     this.stage = stage;
     this.rect = rect;           // { x, y, w, h } screen px
@@ -70,6 +76,7 @@ export class ScreenMark {
     return out;
   }
   glow(ms = 2400) { this.glowUntil = performance.now() + ms; }
+  get alive() { return this.style === 'pulse' && this.alpha > 0.02; } // keeps frames coming for the beat
   draw(ctx) {
     if (this.hidden || this.alpha <= 0) return;
     if (this.underBoard && this.stage.boardOpaque && this.stage.backdrop.alpha > 0.3) return; // under the board's sheet
@@ -92,7 +99,7 @@ export class ScreenMark {
       ctx.restore();
     }
     // Paths are made in stage units now (the camera may have moved since the last frame).
-    let paths, width = 3.2 / Math.max(0.6, s), color = MARK_COLOR, halo = true;
+    let paths, width = 3.2 / Math.max(0.6, s), color = this.color || MARK_COLOR, halo = true;
     if (this.style === 'loop' && this.loop?.length > 2) {
       const pts = this.loop.map(([px, py]) => this.toStage(px, py));
       paths = [sketchPath(pts, this.seed, { wobble: 0.6, closed: true })];
@@ -110,6 +117,23 @@ export class ScreenMark {
       ctx.closePath();
       ctx.stroke();
       ctx.restore();
+    } else if (this.style === 'pulse') {
+      // A beating part (a heart, a pump, a signal): a steady ring plus two rings that swell out
+      // and fade, "lub-dub", over and over while the lesson runs (it is `alive`).
+      const cx = x + w / 2, cy = y + h / 2, rx = w / 2 + 8 / s, ry = h / 2 + 8 / s;
+      const t = (performance.now() % 1100) / 1100;
+      ctx.save();
+      ctx.strokeStyle = color;
+      for (const t0 of [0, 0.22]) {
+        const k = t - t0;
+        if (k < 0 || k > 0.6) continue;
+        const q = k / 0.6;
+        ctx.lineWidth = (5 - 3 * q) / s;
+        ctx.globalAlpha = this.alpha * (1 - q) * 0.8 * this.progress;
+        ctx.beginPath(); ctx.ellipse(cx, cy, rx * (1 + 0.28 * q), ry * (1 + 0.28 * q), 0, 0, Math.PI * 2); ctx.stroke();
+      }
+      ctx.restore();
+      paths = [sketchPath(circlePoints(cx, cy, rx, ry, 34), this.seed, { wobble: 1.2 })];
     } else if (this.style === 'circle') {
       paths = [sketchPath(circlePoints(x + w / 2, y + h / 2, w / 2 + 10 / s, h / 2 + 9 / s, 34), this.seed, { wobble: 1.6 })];
     } else if (this.style === 'underline') {
@@ -141,6 +165,76 @@ export class ScreenMark {
     ctx.shadowColor = 'rgba(0,0,0,0.25)'; ctx.shadowBlur = 6 / s;
     ctx.beginPath(); ctx.roundRect(x0, y0, x1 - x0, y1 - y0, 7 / s); ctx.fill(); ctx.shadowColor = 'transparent'; ctx.stroke();
     drawText(ctx, this.label, x0 + 8 / s, (y0 + y1) / 2 + 1 / s, { size: LABEL_PX / s, align: 'left', color: '#a3360a', halo: false });
+    ctx.restore();
+  }
+}
+
+// A flow on the real screen (owner 2026-12-04: "arrows moving inside the arteries, how blood
+// flows"): a soft coloured track along a path over the page, with arrowheads that keep gliding
+// along it while the lesson runs. Blood through a vessel, current through a wire, water through
+// a pipe, data along a line of a diagram. It is a screen mark (kind screenmark): it stays across
+// scenes, me can point at it, its label is a tag beside it, and clicks still reach the app.
+const FLOW_GAP = 34, FLOW_SPEED = 70; // screen px between arrowheads, px per second
+export class ScreenFlow extends ScreenMark {
+  constructor({ id, stage, pts, color = MARK_COLOR, label = '' }) {
+    const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+    const x0 = Math.min(...xs), y0 = Math.min(...ys);
+    super({ id, stage, rect: { x: x0, y: y0, w: Math.max(6, Math.max(...xs) - x0), h: Math.max(6, Math.max(...ys) - y0) }, style: 'flow', label, color });
+    this.pts = pts;              // screen px
+    this.noBlock = true;         // a thin line: board things may cross it
+    this.lens = [0];
+    for (let i = 1; i < pts.length; i++) this.lens.push(this.lens[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+    this.len = this.lens[this.lens.length - 1] || 1;
+  }
+  get alive() { return this.alpha > 0.02; }
+  // The point and direction at a distance along the path (screen px).
+  at(d) {
+    let i = 1;
+    while (i < this.lens.length - 1 && this.lens[i] < d) i++;
+    const a = this.pts[i - 1], b = this.pts[i], seg = this.lens[i] - this.lens[i - 1] || 1;
+    const k = clamp((d - this.lens[i - 1]) / seg, 0, 1);
+    return { x: a[0] + (b[0] - a[0]) * k, y: a[1] + (b[1] - a[1]) * k, ang: Math.atan2(b[1] - a[1], b[0] - a[0]) };
+  }
+  screenRects() {
+    if (this.alpha <= 0.02 || !(this.label && this.labelRect)) return [];
+    const r = this.labelRect;
+    return [{ x: r.x - 6, y: r.y - 6, width: r.w + 12, height: r.h + 12 }];
+  }
+  draw(ctx) {
+    if (this.alpha <= 0) return;
+    if (this.underBoard && this.stage.boardOpaque && this.stage.backdrop.alpha > 0.3) return;
+    const s = this.stage.s || 1, upto = this.len * this.progress;
+    ctx.save();
+    ctx.globalAlpha *= this.alpha;
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    // The track: a wide soft band and a thin core, drawn as far as the pen has got.
+    const track = [];
+    for (let i = 0; i < this.pts.length; i++) {
+      if (this.lens[i] <= upto) track.push(this.pts[i]);
+      else { const p = this.at(upto); track.push([p.x, p.y]); break; }
+    }
+    const st = track.map(([x, y]) => this.toStage(x, y));
+    const glowing = performance.now() < this.glowUntil;
+    for (const [w, a] of [[glowing ? 16 : 11, 0.22], [2.4, 0.75]]) {
+      ctx.strokeStyle = this.color; ctx.globalAlpha = this.alpha * a; ctx.lineWidth = w / s;
+      ctx.beginPath(); st.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.stroke();
+    }
+    // The arrowheads glide along (only on the part already drawn).
+    ctx.globalAlpha = this.alpha;
+    ctx.fillStyle = this.color; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.4 / s;
+    const off = (performance.now() / 1000 * FLOW_SPEED) % FLOW_GAP;
+    for (let d = off; d < upto - 4; d += FLOW_GAP) {
+      const p = this.at(d), [x, y] = this.toStage(p.x, p.y), r = 8.5 / s;
+      // Fade in at the start and out at the end, so they seem to come from and go somewhere.
+      ctx.globalAlpha = this.alpha * Math.min(1, d / 20, (this.len - d) / 20);
+      ctx.beginPath();
+      ctx.moveTo(x + Math.cos(p.ang) * r, y + Math.sin(p.ang) * r);
+      ctx.lineTo(x + Math.cos(p.ang + 2.4) * r, y + Math.sin(p.ang + 2.4) * r);
+      ctx.lineTo(x + Math.cos(p.ang - 2.4) * r, y + Math.sin(p.ang - 2.4) * r);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+    }
+    ctx.globalAlpha = this.alpha;
+    if (this.label && this.labelRect && this.progress > 0.6) this.drawLabel(ctx, s, Math.min(1, (this.progress - 0.6) / 0.4));
     ctx.restore();
   }
 }
@@ -610,6 +704,7 @@ export class BoardPicture {
 
 export const PICTURE_CSS = `
   #pics { position: fixed; left: 0; top: 0; width: 0; height: 0; pointer-events: none; z-index: 1; }
+  #pics-under { position: fixed; left: 0; top: 0; width: 0; height: 0; pointer-events: none; z-index: -1; }
   .pic { position: fixed; left: 0; top: 0; transform-origin: 0 0; box-sizing: border-box; pointer-events: none;
     padding: ${PAD}px; padding-top: 0; background: #fffdf6; border: 2px solid #1f2328; border-radius: 14px 16px 13px 15px;
     box-shadow: 0 0 0 4px rgba(255,255,255,0.7), 0 6px 18px rgba(0,0,0,0.18); }
@@ -628,19 +723,22 @@ export const PICTURE_CSS = `
 //
 // Circle it (owner, 2026-12-01): no whiteboard by default. The screen dims (the circle and the
 // marks stay bright), the stickman runs next to the circle and answers right there: a word's
-// meaning needs a pointer and a sentence, not a drawing. The board opens only when Claude
-// writes `board` (a drawing helps), or by itself when Claude starts drawing board things.
+// meaning needs a pointer and a sentence, not a drawing. The board opens only with the Whiteboard
+// switch on (D-016: off = nothing opens; board things are skipped, the page itself is animated).
 // Things that work without the board: the screen actions, speech, poses, moods, waits, notes.
 //
 // Quick answers (owner, 2026-12-01): every question now starts like that, circled or not
 // (unless the ask box switch says Whiteboard). "Which TTS can I use?" gets a few bubbles and a
 // note card next to the stickman, where it stands; a whiteboard lesson starts with `board`.
-const OFF_BOARD_OK = new Set(['mark', 'point', 'say', 'think', 'pose', 'mood', 'wait', 'face', 'highlight', 'underline', 'circle', 'board', 'clear', 'remove', 'walk', 'run', 'nod', 'shrug', 'cheer', 'anim', 'dance', 'celebrate', 'jump', 'shock', 'meta', 'learn', 'note', 'code']);
+const OFF_BOARD_OK = new Set(['mark', 'point', 'say', 'think', 'pose', 'mood', 'wait', 'face', 'highlight', 'underline', 'circle', 'board', 'clear', 'remove', 'walk', 'run', 'nod', 'shrug', 'cheer', 'anim', 'dance', 'celebrate', 'jump', 'shock', 'meta', 'learn', 'note', 'code',
+  // A picture is a card beside the stickman on the page, not a reason to open a board (I-76).
+  'picture', 'show', 'reveal', 'flow']);
 const BOARD_LIMITS = { x0: 12, y0: 66, x1: 988, y1: 588 };
 export class ScreenRunner extends Runner {
-  constructor(stage, { picLayer } = {}) {
+  constructor(stage, { picLayer, picUnder } = {}) {
     super(stage);
     this.picLayer = picLayer;
+    this.picUnder = picUnder || picLayer; // pictures (under the canvas on the desktop, I-76)
     this.screenMap = null;          // { x, y, w, h (overlay px of the image), sentW, sentH } for this lesson
     this.nextScreenMap = null;      // set by app.js just before the lesson's stream starts
     this.pictures = new Map();
@@ -692,12 +790,18 @@ export class ScreenRunner extends Runner {
         if (this.parsePx(step[k])) step[k] = this.anchorFor(step[k]) || undefined;
       }
       if (this.onScreen && !this.offBoardOk(step)) {
-        // Whiteboard off (owner 2026-12-02): drawings still come, straight on the screen (no paper).
+        // Whiteboard OFF (owner 2026-12-04, supersedes 2026-12-02's bare drawing area): nothing
+        // opens; no board, no dimmed drawing area beside the circle. A board thing (icon, box,
+        // row, title...) is skipped; the lesson goes on with what works on the page.
+        if (!this.boardAllowed) { console.warn('whiteboard off: skipped', step.do); return Promise.resolve(); }
         return this.openBoard().then(() => super.exec(step));
       }
     }
     return super.exec(step);
   }
+  // Tap a thing → Show me again / Explain this part (I-74) is for whiteboard lessons; on the page
+  // the marks and the circle are not taps (clicks go through to the app).
+  thingAt(sx, sy) { return this.onScreen ? null : super.thingAt(sx, sy); }
   offBoardOk(step) {
     const d = String(step.do || '').toLowerCase();
     if (OFF_BOARD_OK.has(d)) return true;
@@ -737,7 +841,7 @@ export class ScreenRunner extends Runner {
   // whiteboard"): the same drawing area, but bare: no paper sheet, the screen dimmed behind it so the
   // ink reads on any background. The area is where the board would be (the user's size and place).
   async openBoard() {
-    if (!this.onScreen) return;
+    if (!this.onScreen || !this.boardAllowed) return; // Whiteboard off: never (owner 2026-12-04)
     if (this.boardOpening) return this.boardOpening;
     this.boardOpening = (async () => {
       const st = this.stage;
@@ -812,12 +916,14 @@ export class ScreenRunner extends Runner {
     // 'quick' (Whiteboard banner off) = never the board. Demos, old replays ('auto' from My lessons,
     // no mode) keep theirs: they were made for it.
     this.boardAllowed = mode !== 'quick';
+    // A streamed lesson's picture parts may already be waiting (a cached lesson sends them all
+    // at once, maybe while the last lesson was still ending): keep them (newPictureStream).
+    if (!this.nextLive) this.earlyPics = {};
     this.picsLive = !!this.nextLive;
     this.nextLive = false;
     this.boardOpening = null;
     for (const p of this.pictures.values()) p.remove();
     this.pictures.clear();
-    this.earlyPics = {};
     let circ = this.stage.props.get('circ');
     // Replay / Go deeper of a circle lesson: the circle and its map come back.
     if (!circ && this.screenMap && this.lastScreen?.circ) circ = this.stage.addProp(new ScreenMark({ id: 'circ', stage: this.stage, ...this.lastScreen.circ, style: 'loop' }));
@@ -881,7 +987,150 @@ export class ScreenRunner extends Runner {
   // Stopping must not wait for a picture part that will never come (cancelled drawing).
   async stop() {
     for (const p of this.pictures.values()) p.finish();
+    this.pendingPart = null;
     return super.stop();
+  }
+
+  // ---- one part of the board, again (I-74) ----
+  // The user tapped a thing on the board during a lesson and picked:
+  //   'again'   → its steps play again, slower, with a close-up on it (no AI call), or
+  //   'explain' → a short explanation of just that part streams in (`queue`, from app.js).
+  // Either plays as a detour at the next step boundary: the board is put aside, the detour
+  // plays on a clean board, then the board comes back exactly as it was and the lesson goes on.
+  // (The PDF reader has its own detour for chat doubts: reader/readerrunner.js.)
+  requestPart(kind, id, queue = null) {
+    if (!this.playing) return false;
+    this.pendingPart = { kind, id, queue };
+    this.betweenSteps = this.afterSteps = () => this.runPendingPart();
+    return true;
+  }
+
+  async runPendingPart() {
+    const part = this.pendingPart;
+    this.pendingPart = null;
+    if (!part || this.stopRequested || this.inPart) return;
+    this.inPart = true;
+    // Read the lesson's steps now: the detour sets the history aside while it plays.
+    const steps = part.kind === 'again' ? this.partSteps(part.id) : null;
+    try {
+      await this.detourBoard(async () => {
+        if (part.kind === 'again') await this.replayPart(part.id, steps);
+        else await this.playPartQueue(part.queue);
+      });
+    } finally {
+      this.inPart = false;
+    }
+  }
+
+  // Replay the steps that made and used one thing, at 60% speed; the camera moves in on it
+  // as soon as it is there. The replay is not recorded (it is not part of the lesson).
+  async replayPart(id, steps) {
+    if (!steps?.length) { await this.do_say({ who: 'me', text: "Hmm, I can't find how I made that.", ms: 1200 }); return; }
+    const speed0 = this.clock.speed;
+    this.clock.speed = speed0 * 0.6;
+    let close = false;
+    try {
+      let group = [];
+      for (const step of steps) {
+        if (this.stopRequested) break;
+        if (!step.parallel && group.length) {
+          await Promise.all(group);
+          group = [];
+          if (!close && this.stage.get(id)) { close = true; await this.do_closeup({ target: id }); }
+          await this.clock.wait(300);
+        }
+        group.push(this.exec(step));
+      }
+      await Promise.all(group);
+      if (!close && this.stage.get(id) && !this.stopRequested) await this.do_closeup({ target: id });
+      if (!this.stopRequested) await this.clock.wait(1200);
+    } finally {
+      this.clock.speed = speed0;
+      if (close || this.stage.camOn) await this.wideShot();
+    }
+  }
+
+  // An AI explanation of one part: same group / parallel rules as the lesson loop.
+  async playPartQueue(queue) {
+    if (!queue) return;
+    const me = this.main;
+    const thinking = this.showThinking(me);
+    const mainQueue = this.queue;
+    this.queue = queue; // stop() ends whatever queue is current
+    let item = await queue.next();
+    this.hideThinking(me, thinking);
+    let group = [];
+    try {
+      while (item && !this.stopRequested) {
+        if (!item.parallel && group.length) { await Promise.all(group); group = []; await this.clock.wait(350); }
+        if (this.stopRequested) break;
+        if (item.step?.do !== 'board') group.push(this.exec(item.step));
+        item = await queue.next();
+      }
+      await Promise.all(group);
+      if (queue.error && !this.stopRequested) await this.do_say({ who: 'me', text: queue.error, pose: 'shrug' });
+      if (!this.stopRequested) await this.clock.wait(900);
+    } finally {
+      this.queue = mainQueue;
+    }
+  }
+
+  // Put the board aside, run body() on a clean board, then bring the board back as it was.
+  async detourBoard(body) {
+    const { stage } = this;
+    const me = this.main;
+    const snap = {
+      props: [...stage.props.values()],
+      actors: [...stage.actors.values()].filter((a) => a !== me),
+      holders: new Map([...stage.props.values()].map((p) => [p, p.holder])),
+      held: new Map([...stage.actors.values()].map((a) => [a, a.held])),
+      alpha: new Map([...stage.props.values(), ...stage.actors.values()].map((o) => [o, o.alpha])),
+      titleProp: this.titleProp, lastPlaced: this.lastPlaced, zoomFrame: this.zoomFrame, inZoom: this.inZoom,
+      offstage: new Map(this.offstage), rowIds: new Map(this.rowIds || []), played: this.played,
+      cam: { ...stage.cam }, spot: [me.x, me.y], facing: me.facing,
+    };
+    await this.wideShot();
+    stage.bubbles.clear();
+    me.bubble = null;
+    for (const [a] of snap.held) a.held = null;
+    for (const [p] of snap.holders) p.holder = null;
+    this.clearReach(me);
+    me.setPose('stand');
+    const fading = [...snap.props, ...snap.actors];
+    await this.clock.tween(260, (k) => { for (const o of fading) o.alpha = snap.alpha.get(o) * (1 - k); });
+    for (const p of snap.props) if (stage.props.get(p.id) === p) stage.props.delete(p.id);
+    for (const a of snap.actors) stage.actors.delete(a.id);
+    this.titleProp = null; this.lastPlaced = null; this.zoomFrame = null; this.inZoom = false;
+    this.offstage = new Map();
+    this.played = null; // the detour's steps are not part of the lesson
+    try {
+      await body();
+    } catch (err) {
+      console.warn('part detour failed:', err?.message || err);
+    }
+    this.played = snap.played;
+    if (this.stopRequested) return; // the lesson is ending: endLesson clears the stage
+    // Clear the detour's things, then put the board back.
+    stage.bubbles.clear();
+    me.bubble = null;
+    this.clearReach(me);
+    await Promise.all([
+      ...[...stage.props.values()].map((p) => this.fadeRemove(p, 250)),
+      ...[...stage.actors.values()].filter((a) => a !== me).map((a) => this.do_despawn({ id: a.id })),
+    ]);
+    this.offstage = snap.offstage;
+    this.rowIds = snap.rowIds;
+    this.titleProp = snap.titleProp; this.lastPlaced = snap.lastPlaced; this.zoomFrame = snap.zoomFrame; this.inZoom = snap.inZoom;
+    for (const p of snap.props) { p.alpha = 0; stage.addProp(p); }
+    for (const a of snap.actors) { a.alpha = 0; stage.actors.set(a.id, a); }
+    for (const [p, h] of snap.holders) p.holder = h;
+    for (const [a, h] of snap.held) a.held = h;
+    me.setPose('stand');
+    await Promise.all([
+      this.clock.tween(320, (k) => { for (const o of fading) o.alpha = snap.alpha.get(o) * k; }),
+      this.walkTo(me, snap.spot, { run: true }),
+    ]);
+    me.facing = snap.facing;
   }
   async endLesson() {
     const st = this.stage;
@@ -930,12 +1179,12 @@ export class ScreenRunner extends Runner {
     }
     if (!rect) {
       const t = step.target && this.thing(step.target);
-      if (t?.kind === 'screenmark') { if (step.style) t.style = STYLE_WORDS[String(step.style).toLowerCase()] || t.style; t.glow(); return; }
+      if (t?.kind === 'screenmark') { if (step.style && !t.pts) t.style = STYLE_WORDS[String(step.style).toLowerCase()] || t.style; if (step.color) t.color = colorOf(step.color); t.glow(); return; }
       console.warn('mark: no box on the screen', step);
       return;
     }
     const style = STYLE_WORDS[String(step.style || 'box').toLowerCase()] || 'box';
-    const m = this.stage.addProp(new ScreenMark({ id, stage: this.stage, rect, style, label: step.label || '' }));
+    const m = this.stage.addProp(new ScreenMark({ id, stage: this.stage, rect, style, label: step.label || '', color: colorOf(step.color) }));
     // Marked while the board covers that part of the screen: it stays under the board's sheet.
     const st = this.stage;
     if (st.boardOpaque && st.backdrop.alpha > 0.3) {
@@ -954,18 +1203,29 @@ export class ScreenRunner extends Runner {
     const w = measure(m.label, LABEL_PX) + 16, h = LABEL_PX + 10;
     const circ = st.props.get('circ')?.rect;
     const taken = [...st.props.values()].filter((o) => o !== m && o.kind === 'screenmark' && o.labelRect).map((o) => o.labelRect);
+    if (this.main) {
+      const r = st.toScreenRect(this.main.bounds(), 8);
+      taken.push({ x: r.x, y: r.y, w: r.width, h: r.height }); // not on me
+      // Nor where my speech bubble goes (above my head, either side): a tag under it was hidden.
+      taken.push({ x: r.x - 300, y: r.y - 150, w: r.width + 600, h: 150 });
+    }
+    for (const b of st.bubbles) { const r = st.toScreenRect(b.bounds(), 6); taken.push({ x: r.x, y: r.y, w: r.width, h: r.height }); }
     const free = (r) => r.x >= 6 && r.x + r.w <= W - 6 && r.y >= 6 && r.y + r.h <= H - 6 && !taken.some((t) => r.x < t.x + t.w + 4 && r.x + r.w + 4 > t.x && r.y < t.y + t.h + 4 && r.y + r.h + 4 > t.y);
-    const cy = m.rect.y + m.rect.h / 2;
+    // A flow's tag goes by the middle of its path (its box may be mostly empty page).
+    const mr = m.pts ? ((p) => ({ x: p.x - 4, y: p.y - 4, w: 8, h: 8 }))(m.at(m.len / 2)) : m.rect;
+    const cy = mr.y + mr.h / 2;
     const tries = [];
     if (circ && m !== st.props.get('circ')) {
-      const sides = W - (circ.x + circ.w) >= circ.x ? [1, -1] : [-1, 1];
+      // The margin on the mark's own side first: a short leader line, not one across the
+      // whole circled diagram (I-77). The other side if there is no room.
+      const sides = circ.x + circ.w - (mr.x + mr.w) < mr.x - circ.x ? [1, -1] : [-1, 1];
       for (const side of sides) {
         const x = side > 0 ? circ.x + circ.w + 16 : circ.x - 16 - w;
-        for (const dy of [0, 32, -32, 64, -64, 96, -96]) tries.push({ x, y: cy - h / 2 + dy, w, h, lead: [[side > 0 ? x : x + w, cy + dy], [side > 0 ? m.rect.x + m.rect.w + 3 : m.rect.x - 3, cy]] });
+        for (const dy of [0, 32, -32, 64, -64, 96, -96, 128, -128, 160, -160]) tries.push({ x, y: cy - h / 2 + dy, w, h, lead: [[side > 0 ? x : x + w, cy + dy], [side > 0 ? mr.x + mr.w + 3 : mr.x - 3, cy]] });
       }
     }
-    const above = { x: Math.min(m.rect.x, W - w - 6), y: Math.max(6, m.rect.y - h - 6), w, h };
-    tries.push(above, { ...above, y: above.y - 32 }, { x: above.x, y: m.rect.y + m.rect.h + 6, w, h });
+    const above = { x: Math.min(mr.x, W - w - 6), y: Math.max(6, mr.y - h - 6), w, h };
+    tries.push(above, { ...above, y: above.y - 32 }, { x: above.x, y: mr.y + mr.h + 6, w, h });
     m.labelRect = tries.find(free) || above;
   }
   async do_highlight(step) { const t = this.thing(step.target ?? step.id); if (t?.kind === 'screenmark') { t.style = 'highlight'; t.glow(); return; } return super.do_highlight?.(step); }
@@ -1019,6 +1279,29 @@ export class ScreenRunner extends Runner {
       return;
     }
     return super.do_draw(step);
+  }
+  // flow id points="px:x,y px:x,y ..." [color] [label]   or   flow id from=<mark> to=<mark> [via="px:..."]
+  // Something moving along a path on the real page: the track draws itself, then arrowheads keep
+  // gliding along it (blood in a vessel, current in a wire, data along a diagram's line).
+  async do_flow(step) {
+    const id = String(step.id || `f${this.autoId++}`);
+    const st = this.stage;
+    const old = st.props.get(id);
+    if (old?.pts) { if (step.color) old.color = colorOf(step.color); old.glow(2000); return; }
+    let pts = [];
+    if (typeof step.points === 'string' && /px:/i.test(step.points)) {
+      pts = step.points.trim().split(/\s+(?=px:)|[;]+/).map((t) => this.parsePx(t.trim())).filter(Boolean).map((p) => this.pxToScreen(...p)).filter(Boolean);
+    } else {
+      // Between two marks (centre to centre), through via= points if given.
+      const ends = [step.from, step.to].map((r) => this.thing(r)).map((t) => (t?.rect ? [t.rect.x + t.rect.w / 2, t.rect.y + t.rect.h / 2] : null));
+      const via = typeof step.via === 'string' ? step.via.trim().split(/\s+(?=px:)|[;]+/).map((t) => this.parsePx(t.trim())).filter(Boolean).map((p) => this.pxToScreen(...p)).filter(Boolean) : [];
+      if (ends[0] && ends[1]) pts = [ends[0], ...via, ends[1]];
+    }
+    if (pts.length < 2) { console.warn('flow: needs points="px:x,y px:x,y ..." or from= and to= marks', step); return; }
+    const f = st.addProp(new ScreenFlow({ id, stage: st, pts, color: colorOf(step.color), label: step.label || '' }));
+    if (f.label) this.placeMarkLabel(f);
+    f.progress = 0;
+    await this.clock.tween(clamp(f.len * 2.2, 500, 1600), (k) => { f.progress = k; }, ease.inOut);
   }
 
   // ---- code cards
@@ -1128,7 +1411,7 @@ export class ScreenRunner extends Runner {
     for (const p of st.props.values()) {
       if (p === n || p.alpha <= 0.05 || p.hidden) continue;
       if (p.kind === 'screenmark') blockers.push({ r: p.bounds(), k: p.id === 'circ' ? 1 : 4 });
-      else if (p.kind === 'note' || p.kind === 'code' || p.kind === 'picture') blockers.push({ r: p.bounds(), k: p.free || !this.onScreen ? 4 : 1 });
+      else if (p.kind === 'note' || p.kind === 'code' || p.kind === 'picture') blockers.push({ r: p.bounds(), k: p.free || p.kind === 'picture' || !this.onScreen ? 4 : 1 });
     }
     for (const c of this.pinned) blockers.push({ r: c.bounds(), k: 4 });
     for (const bb of st.bubbles) blockers.push({ r: bb.bounds(), k: 2 });
@@ -1155,7 +1438,8 @@ export class ScreenRunner extends Runner {
   // "Show every sentence" never glows a whole note card (a picked item is shown by pick=).
   mentioned(text, speaker) {
     const t = super.mentioned(text, speaker);
-    return t?.kind === 'note' ? null : t;
+    // A picture glows its own parts (show); a flow is a line (a highlight bar on its box was noise).
+    return t?.kind === 'note' || t?.kind === 'picture' || t?.pts ? null : t;
   }
 
   // ---- pictures (brain/picture.js)
@@ -1164,12 +1448,16 @@ export class ScreenRunner extends Runner {
     if (this.pictures.has(id) || !this.picLayer) return;
     // Only while a Claude stream can still send its parts (a replay of My lessons can't).
     if (!this.picsLive && !this.earlyPics[id]) return;
-    const pic = new BoardPicture({ id, stage: this.stage, layer: this.picLayer, title: step.title || step.label || '' });
+    const pic = new BoardPicture({ id, stage: this.stage, layer: this.picUnder, title: step.title || step.label || '' });
+    pic.stream = this.picStream;
     for (const ev of this.earlyPics[id] || []) this.applyPic(pic, ev);
     delete this.earlyPics[id];
     this.pictures.set(id, pic);
     pic.x = 1000 - pic.w - 20;
     pic.y = 74;
+    // On the real screen (no board): beside me, clear of the circle, marks and cards, and
+    // smaller, so it doesn't cover the page being explained (I-76).
+    if (this.onScreen) { pic.widthU = 340; pic.sizeCard(); this.placeCard(pic); pic.x -= pic.w / 2; pic.y -= pic.h / 2; }
     // One picture per scene (High model: all picture lines come first): a later picture waits
     // off stage until its first `show`, then replaces the one before.
     if ([...this.pictures.values()].some((p) => p !== pic && this.stage.props.get(p.id) === p)) { pic.waiting = true; return; }
@@ -1184,8 +1472,15 @@ export class ScreenRunner extends Runner {
     pic.scale = 0.6; pic.alpha = 0;
     await this.clock.tween(380, (k) => { pic.scale = 0.6 + 0.4 * k; pic.alpha = k; }, ease.backOut);
   }
+  // A new lesson stream starts (app.js, brain 'start'): its picture parts must not go to the
+  // last lesson's picture of the same id (models nearly always say p1).
+  newPictureStream() {
+    this.earlyPics = {};
+    this.picStream = (this.picStream || 0) + 1;
+  }
   onPicture(ev) {
-    const pic = this.pictures.get(ev.pic);
+    let pic = this.pictures.get(ev.pic);
+    if (pic && pic.stream !== this.picStream) pic = null;
     if (!pic) { (this.earlyPics[ev.pic] = this.earlyPics[ev.pic] || []).push(ev); return; }
     this.applyPic(pic, ev);
   }

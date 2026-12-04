@@ -5,6 +5,7 @@ Run commands from the repository root after `npm install`. `package.json` curren
 ## Node checks
 
 ```bash
+node --test brain/codex.test.mjs
 node brain/memory.test.mjs
 node brain/growth.test.mjs
 node brain/threads.test.mjs
@@ -28,6 +29,20 @@ The first uses the real renderer with fake IPC. The latter two drive macOS apps 
 
 On Ubuntu, an agent shell may report `No usable sandbox` because of user-namespace restrictions. Add `--no-sandbox` only to a test invocation when required; do not change production defaults.
 
+## Lesson quality
+
+```bash
+node --test brain/lessoncheck.test.mjs
+node --test brain/snap.test.mjs                     # Circle snapping on made-up images
+node tools/lesson-bench.js cache                    # score lessons in the app's cache (free)
+node tools/lesson-bench.js script tools/lessons/alexnet-scan.txt
+node tools/lesson-bench.js live --tier fast --limit 5   # real AI calls: costs usage
+```
+
+[lessoncheck.js](../../brain/lessoncheck.js) is a heuristic: it counts whether scenes show changes or only talk, and flags still scenes, objects rebuilt per scene, and picture-heavy lessons. It does not judge correctness. It also reports `moods` (different feelings the stickman shows) and `meActs` (lines where the stickman takes part in the story); these are measured, not scored. `live` runs [lesson-bench.json](../../tools/lesson-bench.json) (30 questions over ten explanation shapes) through the real brain in a temporary data folder, then writes `shots/bench/<time>/report.md` and a replayable `<name>.txt` per question. Compare runs with the same provider, tier and depth.
+
+For a live Circle check without touching the app's real cache, usage log or settings, point the config folder at a temporary directory and use a fixture image (never a capture of a real desktop): `XDG_CONFIG_HOME=$(mktemp -d) SHOT_TIER=smart SHOT_SCREENSHOT=<name in shots/fixtures> SHOT_SCREEN="how does this work?" SHOT_CIRCLE="x,y,w,h" npm run shot` (Linux; costs usage). Composite the frames over `screen.png` in the shot folder to see the result. Without an AI call, replay a hand-written Circle script with `SHOT_CIRCLE="x,y,w,h" SHOT_SCRIPT=/absolute/path/to/lesson.txt npm run shot` (pixel coordinates are relative to the circle; the Whiteboard is off by default in a fresh config, so board lines log `whiteboard off: skipped`), and composite the frames over the fixture yourself.
+
 ## Replay without Claude
 
 ```bash
@@ -48,13 +63,15 @@ Useful modes: `SHOT_IDLE=1`, `SHOT_HOUR=8`, `SHOT_IDLE_MODE=lively`, `SHOT_SIZE=
 
 ## Live AI checks
 
-These use the installed Claude CLI and can consume tokens:
+These use the selected CLI and can consume allowance:
 
 ```bash
 SHOT_ASK='How does a vaccine work?' npm run shot
 SHOT_EXPLAIN='https://example.com' npm run shot
 SHOT_SCREEN='What does this mean?' SHOT_CIRCLE='100,100,500,300' npm run shot
 ```
+
+For provider latency checks, use the same text question, tier, and answer mode with an isolated, empty cache for each run. Compare `firstLineMs` with `ms` in `usage.jsonl`. For Codex, `transport: "app-server"` identifies streaming and `transport: "exec"` identifies the compatibility path.
 
 The last captures real desktop content within the chosen region. Use sample material, never private content. For scripted fixtures:
 

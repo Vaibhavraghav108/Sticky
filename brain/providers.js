@@ -24,7 +24,7 @@ const PROVIDERS = {
     id: 'codex', name: 'Codex', maker: 'OpenAI (ChatGPT)', bin: 'codex', envBin: 'CODEX_BIN',
     tierLabels: { fast: 'Low effort', smart: 'Medium effort', best: 'High effort' },
     loginArgs: ['login'], loginHelp: 'run: codex login',
-    streams: false, // whole answer at once: the first step comes later
+    streams: true, // App Server, with codex exec as the compatibility fallback
   },
 };
 const ids = () => Object.keys(PROVIDERS);

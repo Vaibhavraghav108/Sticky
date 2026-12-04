@@ -16,6 +16,11 @@ ORDER (it is drawn while you write it, part by part):
 3. Nothing outside the parts except <defs>.
 STYLE: like a friendly science book. Soft colours with 2-3 shades per object, slightly irregular dark brown outlines (#4a3a2a, stroke-width 2 to 3, round caps and joins), real recognisable shapes (a leaf looks like a leaf, a heart like a heart), not boxes and icons. Arrows show what moves and where (colour them by what moves: blue water, yellow light, red/grey gases...). Labels: font-family="Patrick Hand, Comic Sans MS, cursive", font-size 20 to 26, dark (#2b2b2b), short (1 to 4 words), placed next to what they name, with a thin curved leader line if needed. Leave a 20 px margin. Keep the whole SVG compact: no more detail than helps understanding, under 9000 characters.`;
 
+const COMPACT_PICTURE_VERSION = 'compact-svg-v1';
+const COMPACT_PICTURE_SYSTEM = `Draw a clear teaching diagram that is revealed part by part. Output only SVG, starting immediately with <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500">.
+Write exactly one top-level <g id="PART"> for each requested part, in order, then close the SVG. Put all shapes and labels inside those groups. Make each group readable when revealed in that order.
+Use flat colours, dark outlines, short readable labels and simple arrows. Draw the recognizable outline of real objects when relevant. Use a few shapes per part and keep the whole drawing under 3000 characters. Avoid backgrounds, gradients, filters and repeated decoration. Start with the shapes needed for the first part.`;
+
 // "picture id=p1 about="..." parts="a,b,c"" → { id, about, parts, title } (or null)
 function parsePictureLine(line) {
   const m = String(line).trim().match(/^\+?\s*(picture|illustration|diagram_picture)\b(.*)$/i);
@@ -84,7 +89,7 @@ class SvgSplitter {
 
 // Draws one picture. emit({ type:'pic', pic, head } | { type:'pic', pic, part, svg } |
 // { type:'pic', pic, base: svg } | { type:'pic', pic, done, ok }). Returns { pieces, usage... }.
-function drawPicture(spec, { tier = 'smart', cwd, emit, isCancelled }) {
+function drawPicture(spec, { tier = 'smart', cwd, emit, isCancelled, compact = false }) {
   const t0 = Date.now();
   const parts = spec.parts.length ? spec.parts : ['picture'];
   const user = `Draw: ${spec.about}
@@ -103,7 +108,7 @@ The learner will see each part appear one at a time while it is explained, so ea
       send(piece);
     },
   );
-  const run = runModel({ system: PICTURE_SYSTEM, user, tier, cwd, onText: (t) => split.push(t) });
+  const run = runModel({ system: compact ? COMPACT_PICTURE_SYSTEM : PICTURE_SYSTEM, user, tier, cwd, onText: (t) => split.push(t) });
   const done = run.done.then((res) => {
     send({ done: true, ok: !!(res.ok && head) });
     return {
@@ -114,4 +119,4 @@ The learner will see each part appear one at a time while it is explained, so ea
   return { cancel: () => run.cancel(), done };
 }
 
-module.exports = { drawPicture, parsePictureLine, SvgSplitter, PICTURE_SYSTEM };
+module.exports = { drawPicture, parsePictureLine, SvgSplitter, PICTURE_SYSTEM, COMPACT_PICTURE_VERSION };
