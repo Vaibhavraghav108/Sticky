@@ -1,22 +1,14 @@
-// Runs one request through the user's installed Codex CLI (ChatGPT login). Same contract
-// as runClaude (brain/claude.js): { cancel, done }, with onText(chunk) for the answer.
-//
-// Differences from the Claude path, all of them CLI limits:
-//   - Codex has no "replace the system prompt" flag, so our system prompt is put in front of
-//     the question inside one prompt (sent on stdin).
-//   - `codex exec --json` prints a finished message, not token deltas: the lesson starts
-//     when the answer is complete (slower first step than Claude's streaming).
-//   - There is no pre-warm (startCodex returns null).
-//   - It cannot turn tools off, so it runs read-only in an empty private temp dir with the
-//     user's config and exec rules ignored.
-// Quality tiers map to reasoning effort (the model stays the account's default, because
-// model names a ChatGPT login accepts differ per account).
+// Runs through the user's installed Codex CLI (ChatGPT login). App Server streams
+// the answer. Older or incompatible installations fall back to isolated codex exec.
 
 const { spawn } = require('child_process');
+const { randomUUID } = require('crypto');
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
 const { findBin } = require('./providers');
+const { startServer, streamTurn } = require('./codex-server');
+
+const ANSWER_ONLY = 'Do not run commands or read files. Answer only in the requested lesson format.';
 
 const TIERS = {
   fast: { effort: 'low' },
@@ -45,22 +37,15 @@ function parseEvent(ev) {
   return {};
 }
 
-function runCodex({ system, user, tier = 'fast', cwd, onText, images }) {
-  const bin = findBin('codex');
-  if (!bin) return { cancel() {}, done: Promise.resolve({ ok: false, error: 'Codex is not installed (codex command not found).' }) };
-  fs.mkdirSync(cwd, { recursive: true });
-  const files = [];
-  for (const [i, img] of (images || []).entries()) {
-    const f = path.join(cwd, `img-${Date.now()}-${i}.${img.mediaType === 'image/png' ? 'png' : 'jpg'}`);
-    try { fs.writeFileSync(f, Buffer.from(img.data, 'base64')); files.push(f); } catch {}
-  }
+function runExec(bin, { system, user, tier, cwd, onText }, files) {
   const child = spawn(bin, buildArgs(tier, files), { cwd, stdio: ['pipe', 'pipe', 'pipe'], env: process.env });
   child.stdin.on('error', () => {});
   child.stdin.end(`${system}\n\n---\nDo not run commands or read files. Answer only in the format above.\n\n${user}\n`);
 
   let buf = '', stderr = '', error = null, usage = null;
+  child.stdout.setEncoding('utf8');
   child.stdout.on('data', (chunk) => {
-    buf += chunk.toString('utf8');
+    buf += chunk;
     let nl;
     while ((nl = buf.indexOf('\n')) >= 0) {
       const line = buf.slice(0, nl).trim();
@@ -76,24 +61,77 @@ function runCodex({ system, user, tier = 'fast', cwd, onText, images }) {
   child.stderr.on('data', (d) => { stderr += d.toString('utf8'); });
 
   const done = new Promise((resolve) => {
-    const cleanup = () => { for (const f of files) try { fs.unlinkSync(f); } catch {} };
-    child.on('error', (err) => { cleanup(); resolve({ ok: false, error: err.message }); });
+    child.on('error', (err) => resolve({ ok: false, error: err.message }));
     child.on('close', (code, signal) => {
-      cleanup();
       if (signal) return resolve({ ok: false, error: 'cancelled', cancelled: true });
       const bad = code !== 0 || error;
       resolve({
         ok: !bad,
         error: bad ? (error || stderr.trim().split('\n').pop() || `codex exited with code ${code}`) : undefined,
         usage: usage && { input_tokens: usage.input_tokens, output_tokens: usage.output_tokens, cache_read_input_tokens: usage.cached_input_tokens },
-        model: 'codex',
-        warm: false,
       });
     });
   });
   return { cancel: () => child.kill('SIGTERM'), done };
 }
 
-const startCodex = () => null; // no pre-warm for Codex
+function startCodex({ system, tier = 'fast', cwd }) {
+  const bin = findBin('codex');
+  if (!bin) return null;
+  fs.mkdirSync(cwd, { recursive: true });
+  const server = startServer(bin, cwd);
+  return { bin, server, system, tier, at: Date.now(), alive: server.alive, kill: server.kill };
+}
+
+function runCodex({ system, user, tier = 'fast', cwd, onText, warm, images }) {
+  const useWarm = !!(warm?.server && warm.alive() && warm.system === system && warm.tier === tier);
+  if (!useWarm) warm?.kill();
+  const proc = useWarm ? warm : startCodex({ system, tier, cwd });
+  if (!proc) return { cancel() {}, done: Promise.resolve({ ok: false, error: 'Codex is not installed (codex command not found).' }) };
+  const { bin, server } = proc;
+  const files = [];
+  let fallback;
+  let cancelled = false;
+  const done = (async () => {
+    try {
+      for (const img of images || []) {
+        const file = path.join(cwd, `img-${randomUUID()}.${img.mediaType === 'image/png' ? 'png' : 'jpg'}`);
+        try { fs.writeFileSync(file, Buffer.from(img.data, 'base64')); files.push(file); } catch {}
+      }
+      const mcpServers = await server.ready;
+      let threadId;
+      if (!cancelled && mcpServers) {
+        try {
+          const result = await server.call('thread/start', {
+            cwd, ephemeral: true, sandbox: 'read-only', approvalPolicy: 'never',
+            baseInstructions: system, developerInstructions: ANSWER_ONLY,
+            config: { mcp_servers: mcpServers },
+          });
+          if (result.thread?.ephemeral && result.approvalPolicy === 'never' &&
+              result.sandbox?.type === 'readOnly' && result.sandbox.networkAccess === false &&
+              result.instructionSources?.length === 0) threadId = result.thread.id;
+        } catch {
+          // Try the older command only before submitting a turn.
+        }
+      }
+      if (cancelled) return { ok: false, error: 'cancelled', cancelled: true, model: 'codex' };
+      if (threadId) {
+        const input = [...files.map((file) => ({ type: 'localImage', path: file })), { type: 'text', text: user }];
+        const effort = (TIERS[tier] || TIERS.fast).effort;
+        const result = await streamTurn(server, threadId, input, effort, onText);
+        return { ...result, model: 'codex', warm: useWarm, transport: 'app-server' };
+      }
+      server.kill();
+      fallback = runExec(bin, { system, user, tier, cwd, onText }, files);
+      return { ...await fallback.done, model: 'codex', warm: false, transport: 'exec' };
+    } catch (err) {
+      return { ok: false, error: cancelled ? 'cancelled' : err.message, cancelled, model: 'codex' };
+    } finally {
+      server.kill();
+      for (const file of files) try { fs.unlinkSync(file); } catch {}
+    }
+  })();
+  return { cancel: () => { cancelled = true; server.kill(); fallback?.cancel(); }, done };
+}
 
 module.exports = { runCodex, startCodex, parseEvent, buildArgs, TIERS };

@@ -245,7 +245,7 @@ function createWindow() {
   setHitRects([]);
   if (!IS_LINUX) win.setIgnoreMouseEvents(true, { forward: true });
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'), {
-    query: { shot: SHOT_MODE ? '1' : '0', ...(process.env.STICKY_DEBUG ? { debug: '1' } : {}), speed: String(settings.speed), answer: settings.answer, voice: settings.voice || process.env.SHOT_VOICE ? '1' : '0', voicename: process.env.SHOT_VOICE_NAME || settings.voiceName || 'af_heart', size: String(process.env.SHOT_SIZE || settings.size || 1), pictures: settings.pictures || process.env.SHOT_PICTURES ? '1' : '0', idle: SHOT_MODE ? (process.env.SHOT_IDLE_MODE || 'still') : (settings.idle || 'lively'), ...(process.env.SHOT_IDLE ? { idleshow: '1' } : {}), fun: JSON.stringify(Object.fromEntries(FUN_KEYS.map((k) => [k, process.env.SHOT_FUN && k in JSON.parse(process.env.SHOT_FUN) ? JSON.parse(process.env.SHOT_FUN)[k] : settings[k]]))), ...(process.env.SHOT_MOVES ? { moves: process.env.SHOT_MOVES } : {}), ...(process.env.SHOT_WINDOWS ? { windows: process.env.SHOT_WINDOWS } : {}), ...(process.env.SHOT_GAMES ? { games: process.env.SHOT_GAMES } : {}), ...(process.env.SHOT_HOUR ? { hour: process.env.SHOT_HOUR } : {}), ...(process.env.SHOT_SETTINGS ? { settings: process.env.SHOT_SETTINGS } : {}), ...(process.env.SHOT_LESSONS ? { lessons: process.env.SHOT_LESSONS } : {}), ...(process.env.SHOT_BOARD_MOVE ? { boardmove: '1' } : {}), recipes: readRecipes(), ...(process.env.SHOT_EXPLAIN ? { explain: '1' } : {}), ...(process.env.SHOT_DEMO ? { demo: process.env.SHOT_DEMO } : {}), ...(process.env.SHOT_DRAG ? { drag: process.env.SHOT_DRAG } : {}), ...(process.env.SHOT_EYES ? { eyes: '1' } : {}), ...(process.env.SHOT_ASK ? { ask: process.env.SHOT_ASK } : {}), ...(process.env.SHOT_SCREEN != null ? { screenask: process.env.SHOT_SCREEN } : {}), ...(process.env.SHOT_CIRCLE ? { circle: process.env.SHOT_CIRCLE } : {}), ...(process.env.SHOT_SEQ ? { seq: process.env.SHOT_SEQ } : {}), ...(process.env.SHOT_SCRIPT ? { script: fs.readFileSync(process.env.SHOT_SCRIPT, 'utf8') } : {}) },
+    query: { shot: SHOT_MODE ? '1' : '0', ...(process.env.STICKY_DEBUG ? { debug: '1' } : {}), speed: String(settings.speed), answer: settings.answer, voice: settings.voice || process.env.SHOT_VOICE ? '1' : '0', voicename: process.env.SHOT_VOICE_NAME || settings.voiceName || 'af_heart', size: String(process.env.SHOT_SIZE || settings.size || 1), pictures: settings.pictures || process.env.SHOT_PICTURES ? '1' : '0', idle: SHOT_MODE ? (process.env.SHOT_IDLE_MODE || 'still') : (settings.idle || 'lively'), ...(process.env.SHOT_IDLE ? { idleshow: '1' } : {}), fun: JSON.stringify(Object.fromEntries(FUN_KEYS.map((k) => [k, process.env.SHOT_FUN && k in JSON.parse(process.env.SHOT_FUN) ? JSON.parse(process.env.SHOT_FUN)[k] : settings[k]]))), ...(process.env.SHOT_MOVES ? { moves: process.env.SHOT_MOVES } : {}), ...(process.env.SHOT_WINDOWS ? { windows: process.env.SHOT_WINDOWS } : {}), ...(process.env.SHOT_GAMES ? { games: process.env.SHOT_GAMES } : {}), ...(process.env.SHOT_HOUR ? { hour: process.env.SHOT_HOUR } : {}), ...(process.env.SHOT_SETTINGS ? { settings: process.env.SHOT_SETTINGS } : {}), ...(process.env.SHOT_LESSONS ? { lessons: process.env.SHOT_LESSONS } : {}), ...(process.env.SHOT_BOARD_MOVE ? { boardmove: '1' } : {}), recipes: readRecipes(), ...(process.env.SHOT_EXPLAIN ? { explain: '1' } : {}), ...(process.env.SHOT_DEMO ? { demo: process.env.SHOT_DEMO } : {}), ...(process.env.SHOT_DRAG ? { drag: process.env.SHOT_DRAG } : {}), ...(process.env.SHOT_EYES ? { eyes: '1' } : {}), ...(process.env.SHOT_ASK ? { ask: process.env.SHOT_ASK } : {}), ...(process.env.SHOT_SCREEN != null ? { screenask: process.env.SHOT_SCREEN } : {}), ...(process.env.SHOT_CIRCLE ? { circle: process.env.SHOT_CIRCLE } : {}), ...(process.env.SHOT_SEQ ? { seq: process.env.SHOT_SEQ } : {}), ...(process.env.SHOT_SCRIPT ? { script: fs.readFileSync(process.env.SHOT_SCRIPT, 'utf8') } : {}), ...(process.env.SHOT_PART ? { part: process.env.SHOT_PART } : {}) },
   });
   win.once('ready-to-show', () => win.showInactive());
   startCursorWatch();
@@ -600,7 +600,8 @@ function explain(input, { depth, deeper = false } = {}) {
   // Circle it (also Go deeper on it): where the image Claude sees sits on the overlay, so its
   // px:x,y can be drawn back on the real screen. Sent just before the brain's 'start'.
   if (input?.screenMap) win?.webContents.send('brain', { type: 'screenmap', map: input.screenMap });
-  brain.explain({ ...input, answer: settings.answer, ...(deeper ? { deeper: true } : {}) }, { tier: settings.tier, depth: depth || settings.depth });
+  // voice: Claude also writes what the stickman SAYS aloud (speak=), only when it will be heard.
+  brain.explain({ ...input, answer: settings.answer, voice: !!settings.voice, ...(deeper ? { deeper: true } : {}) }, { tier: settings.tier, depth: depth || settings.depth });
 }
 
 async function explainPicked() {
@@ -651,7 +652,7 @@ function explainScreen(input) {
   lastShot = null; // the full screenshot is never kept after the circled part is cut out
   // Where the image Claude sees sits on the overlay, so its px:x,y can be drawn back on screen.
   const question = String(input.question || '').slice(0, 500);
-  explain({ question, text: typeof input.text === 'string' ? input.text.slice(0, 4000) : undefined, screenMap: shot.map, screenshot: { data: shot.data, mediaType: shot.mediaType, w: shot.w, h: shot.h, area: shot.area } });
+  explain({ question, text: typeof input.text === 'string' ? input.text.slice(0, 4000) : undefined, screenMap: shot.map, screenshot: { data: shot.data, mediaType: shot.mediaType, w: shot.w, h: shot.h, area: shot.area, pixels: shot.pixels } });
 }
 
 ipcMain.on('explain', async (e, input) => {
@@ -661,6 +662,29 @@ ipcMain.on('explain', async (e, input) => {
   else explain(input || {});
 });
 ipcMain.on('cancel', () => brain?.cancel());
+// One part of the board explained again (I-74): the user tapped a thing during a lesson and
+// asked "Explain this part". A separate brain, so the lesson's own stream is not cancelled. The
+// renderer is not trusted: every field is clipped, and only short script lines go to the model.
+let partBrain = null;
+ipcMain.on('explain-part', (e, req) => {
+  if (!win || win.isDestroyed() || e.sender !== win.webContents || !req || typeof req !== 'object') return;
+  const clip = (v, n) => String(v ?? '').replace(/[\r\n]+/g, ' ').slice(0, n);
+  const label = clip(req.label, 80).trim() || clip(req.id, 40);
+  if (!label) return;
+  const lines = (Array.isArray(req.lines) ? req.lines : []).slice(-30).map((l) => clip(l, 300)).filter(Boolean);
+  const titles = (Array.isArray(req.titles) ? req.titles : []).slice(-6).map((t) => clip(t, 80)).filter(Boolean);
+  partBrain ||= new Brain(app.getPath('userData'), (ev) => {
+    if (win && !win.isDestroyed()) win.webContents.send('brain-part', ev);
+  }, { memory });
+  const question = [
+    `In a whiteboard lesson${titles.length ? ` (scenes: ${titles.join(' / ')})` : ''}, the student tapped "${label}"${req.scene ? ` in the scene "${clip(req.scene, 80)}"` : ''} and did not understand that part.`,
+    lines.length ? `What the board did for it:\n${lines.join('\n')}` : '',
+    `Explain ONLY that part again, more simply and step by step, as ONE short scene of 8 to 14 lines: start with its title, show how it works with real values (move, send, scan, swap, set), and end with one say that links it back to the lesson. Write no meta, learn, memo, board or picture lines.`,
+  ].filter(Boolean).join('\n\n');
+  partBrain.explain({ question, answer: 'board' }, { tier: settings.tier, depth: 'simple' });
+});
+ipcMain.on('cancel-part', () => partBrain?.cancel());
+app.on('will-quit', () => partBrain?.dispose());
 // How a Claude lesson ended on stage (renderer: runner.lastOutcome). Growth learns from it:
 // watched to the end → the moves Claude made in it are kept; stopped early → noted (and the
 // lesson doesn't count as "understood" for memory).
@@ -717,7 +741,7 @@ ipcMain.handle('get-settings', async () => ({
   voiceFiles: voiceFiles(app.getPath('userData')),
 }));
 // The stickman's voice: the overlay asks for each sentence's audio as soon as the line arrives.
-ipcMain.handle('voice:say', (e, text, who) => (fromOverlay(e) && voice ? voice.say(String(text || ''), String(who || '')) : null));
+ipcMain.handle('voice:say', (e, text, who, speed) => (fromOverlay(e) && voice ? voice.say(String(text || ''), String(who || ''), Number(speed) || 1) : null));
 ipcMain.on('voice:cancel', (e) => { if (fromOverlay(e)) voice?.cancel(); });
 ipcMain.handle('set-setting', (_e, key, value) => setSetting(String(key), value));
 ipcMain.on('clear-cache', () => brain?.clearCache());

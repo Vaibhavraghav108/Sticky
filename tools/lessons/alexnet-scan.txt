@@ -1,0 +1,22 @@
+board
+title text="1. A photo is a grid of numbers"
+grid id=img at=210,300 values="0,0,0,9,9,9; 0,0,0,9,9,9; 0,0,9,9,9,9; 0,0,9,9,9,9; 0,9,9,9,9,9; 0,9,9,9,9,9" label="photo: 6×6 pixels, 9 = bright"
+say who=me text="To AlexNet, a photo is just numbers: one per pixel."
++highlight target=img
+grid id=k at=520,150 values="-1,0,1; -1,0,1; -1,0,1" label="filter: finds edges"
+say who=me text="A filter is a small grid that looks for one pattern."
++highlight target=k
+title text="2. The filter slides over the photo"
+say who=me text="At each spot: multiply pixel by filter, then add up."
++scan id=fmap grid=img with=k at=760,300 label="feature map: where edges are"
+say who=me text="Big numbers trace the slanted edge, dark to bright."
++highlight target=fmap
+title text="3. Pooling keeps the strongest clue"
+say who=me text="Pooling keeps only the biggest number in each 2×2 block."
++reduce id=pool grid=fmap size=2 how=max at=760,500 label="pooled: 4× smaller"
+title text="4. Stack it: lines, shapes, parts, a name"
+row id=layers items="pixels,edges,shapes,dog parts,scores" at=500,250
+say who=me text="AlexNet repeats this 5 times, each layer finding bigger patterns."
++send item=pic text="dog photo" from=layers1 via=layers2,layers3,layers4 to=layers5
+bars id=scores at=500,450 items="husky=82; wolf=11; cat=1" label="scores for each name" pick=husky
+say who=me text="The last layer scores every name. Husky wins!"

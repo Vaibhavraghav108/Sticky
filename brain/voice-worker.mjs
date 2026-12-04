@@ -1,5 +1,5 @@
 // Kokoro text-to-speech, in a worker thread so making audio never blocks the main process.
-// Messages in:  { type:'say', id, text, voice } | { type:'cancel' }
+// Messages in:  { type:'say', id, text, voice, speed? } | { type:'cancel' }
 // Messages out: { type:'status', state:'loading'|'ready'|'error', progress?, loaded?, total? (bytes), message? }
 //               { type:'audio', id, sr, pcm (Float32Array) } | { type:'fail', id, message }
 // Sentences are made one at a time, oldest first; 'cancel' drops the ones still waiting.
@@ -28,9 +28,9 @@ async function pump() {
   if (busy || !tts) return;
   busy = true;
   while (waiting.length) {
-    const { id, text, voice } = waiting.shift();
+    const { id, text, voice, speed } = waiting.shift();
     try {
-      const a = await tts.generate(text, { voice: voice in tts.voices ? voice : 'af_heart' });
+      const a = await tts.generate(text, { voice: voice in tts.voices ? voice : 'af_heart', speed: speed || 1 });
       const pcm = a.audio instanceof Float32Array ? a.audio : Float32Array.from(a.audio);
       parentPort.postMessage({ type: 'audio', id, sr: a.sampling_rate, pcm }, [pcm.buffer]);
     } catch (e) {

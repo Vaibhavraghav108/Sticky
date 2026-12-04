@@ -13,13 +13,15 @@ const path = require('path');
 const { buildContext, approxTokens, trimToBudget } = require('./context');
 const { makeCodeCollector } = require('./codeblock');
 const { summarizeScript } = require('./threads');
+const { checkSummary } = require('./lessoncheck');
 // `memo text="…"`: what the content showed, for the thread (brain/threads.js); never drawn.
 const isMemo = (line) => /^\+?\s*memo\b/i.test(String(line).trim());
 const { runModel, startModel, getProvider } = require('./ai');
 const { parseBlock } = require('./growth');
-const { drawPicture, parsePictureLine } = require('./picture');
+const { drawPicture, parsePictureLine, COMPACT_PICTURE_VERSION } = require('./picture');
 let parseMemoryLine;
 try { ({ parseMemoryLine } = require('./memory')); } catch { parseMemoryLine = (raw) => (/^\+?\s*(meta|learn)\b/.test(raw) ? { do: 'ignored' } : null); }
+const { snapLine, validPixels } = require('./snap');
 const { BOARD_WORDS, QUICK_WORDS, DRAW_WORDS, SCREEN_PROMPT, SCREEN_PROMPT_VERSION, buildScreenMessage, MOVE_PROMPT, buildMoveMessage, SYSTEM_PROMPT, PROMPT_VERSION, buildUserMessage, READER_PROMPT, READER_PROMPT_VERSION, buildReaderUserMessage, CHAT_PROMPT, CHAT_PROMPT_VERSION, buildChatUserMessage } = require('./prompt');
 
 const CACHE_MAX_FILES = 400;
@@ -58,15 +60,15 @@ class Brain {
     // the path (the old <userData>/claude-workdir path contained it; an actor was once
     // named after the username). mkdtemp makes it 0700 with a random name.
     try { this.workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sticky-')); } catch { this.workDir = path.join(dataDir, 'claude-workdir'); }
-    this.warm = null; // a pre-started Claude process (see prewarm)
+    this.warm = null; // a pre-started provider process (see prewarm)
     this.usageLog = path.join(dataDir, 'usage.jsonl');
     fs.mkdirSync(this.cacheDir, { recursive: true });
     this.current = null;
     this.reqId = 0;
   }
 
-  // Start Claude before the question is known (the ask box just opened), so the CLI's
-  // ~1 s start-up overlaps the user's typing. Sends nothing to the API until used.
+  // Start the provider when the ask box opens so CLI startup overlaps typing.
+  // Prewarming does not submit a model request.
   prewarm(tier = 'fast', kind = '') {
     // A circle question uses the circle prompt (on the user's model, Haiku too: owner 2026-12-02).
     const system = kind === 'screen' ? SCREEN_PROMPT : SYSTEM_PROMPT;
@@ -129,7 +131,7 @@ class Brain {
     // a whiteboard lesson; the renderer starts without the board unless it is 'board'.
     const answer = input?.reader || input?.chat ? null : answerMode(input);
     this.emit({ type: 'start', id: req.id, ...(answer ? { answer } : {}) });
-    // Start Claude now (or take the one started when the ask box opened), so its start-up
+    // Start the provider now (or take the one started when the ask box opened), so startup
     // overlaps reading the page/PDF. Killed again on a cache hit or an error.
     // Reader and chat use their own system prompt; a warm process with another prompt is useless.
     // input.screenshot = { data, mediaType, w, h, area } (main.js prepareShot): screen mode.
@@ -167,8 +169,13 @@ class Brain {
     const isChat = !!ctx.chat;
     const isScreen = !!ctx.screen;
     // Own pictures by the model slider (owner 2026-12-02): Medium one, High one per scene, Low none.
-    if (!isReader && !isChat) ctx.pictures = tier === 'best' ? 'each' : tier === 'smart' ? 'one' : null;
+    // Whiteboard off: never (owner 2026-12-04: "teach on the website itself, not with images").
+    if (!isReader && !isChat) ctx.pictures = answer === 'quick' ? null : tier === 'best' ? 'each' : tier === 'smart' ? 'one' : null;
+    const compactPicture = ctx.pictures === 'one' && getProvider() === 'codex';
+    ctx.compactPicture = compactPicture;
     if (answer) ctx.answer = answer;
+    // Voice on: Claude also writes the spoken lines (speak=); off, it writes none (no tokens spent).
+    if (!isReader && !isChat && input?.voice) ctx.voice = true;
     const thread = useThread ? this.threads.prepare() : null;
     if (thread) ctx.thread = thread.lines;
     if (ctxImage) ctx.contextImage = { w: ctxImage.w, h: ctxImage.h };
@@ -239,7 +246,8 @@ class Brain {
       return true;
     };
     const system = isChat ? CHAT_PROMPT : isReader ? READER_PROMPT : isScreen ? SCREEN_PROMPT : SYSTEM_PROMPT;
-    const version = isChat ? CHAT_PROMPT_VERSION : isReader ? READER_PROMPT_VERSION : isScreen ? SCREEN_PROMPT_VERSION : PROMPT_VERSION;
+    const promptVersion = isChat ? CHAT_PROMPT_VERSION : isReader ? READER_PROMPT_VERSION : isScreen ? SCREEN_PROMPT_VERSION : PROMPT_VERSION;
+    const version = compactPicture ? `${promptVersion}-${COMPACT_PICTURE_VERSION}` : promptVersion;
     const user = isChat ? buildChatUserMessage(ctx) : isReader ? buildReaderUserMessage(ctx) : isScreen ? buildScreenMessage(ctx) : buildUserMessage(ctx);
     // Reader: version, file, page, question, depth and tier are all in the key (the user
     // message repeats most of them, along with the page text). Chat: the user message already
@@ -278,7 +286,9 @@ class Brain {
       } catch {}
     }
 
-    // 2) Ask Claude and forward each complete line the moment it arrives.
+    // 2) Ask the provider and forward each complete line the moment it arrives.
+    // Circle: marks and flows are snapped onto the circled image's real words, shapes and strokes.
+    const snapPx = shot ? validPixels(shot.pixels) : null;
     let pending = '';
     const lines = [];
     let firstLineMs = null;
@@ -290,16 +300,17 @@ class Brain {
       const spec = parsePictureLine(line);
       const max = ctx.pictures === 'each' ? 4 : ctx.pictures === 'one' ? 1 : 0;
       if (!spec || req.pics.length >= max || req.pics.some((p) => p.spec.id === spec.id)) return false;
-      const run = drawPicture(spec, { tier, cwd: this.workDir, emit: (ev) => this.emit({ ...ev, id: req.id }), isCancelled: () => req.cancelled });
+      const run = drawPicture(spec, { tier, cwd: this.workDir, compact: compactPicture, emit: (ev) => this.emit({ ...ev, id: req.id }), isCancelled: () => req.cancelled });
       req.pics.push({ spec, run });
       return true;
     };
     const flush = (final) => {
       let nl;
       while ((nl = pending.indexOf('\n')) >= 0 || (final && pending.trim())) {
-        const line = (nl >= 0 ? pending.slice(0, nl) : pending).trim();
+        let line = (nl >= 0 ? pending.slice(0, nl) : pending).trim();
         pending = nl >= 0 ? pending.slice(nl + 1) : '';
         if (!line || line.startsWith('```')) continue;
+        line = snapPx ? snapLine(line, snapPx) : line; // Circle: onto the real thing (cached snapped)
         lines.push(line);
         for (const l of code.push(line)) playLine(l);
       }
@@ -356,9 +367,12 @@ class Brain {
       ok: res.ok,
       error: res.ok ? undefined : res.error,
       model: res.model,
+      transport: res.transport,
       warmAgeMs,
       lines: scriptLines,
       firstLineMs,
+      // Whiteboard lessons: how much the board shows vs talks (brain/lessoncheck.js; no AI call).
+      check: res.ok && lines.some((l) => /^\+?\s*title\b/.test(l)) ? checkSummary(lines) : undefined,
       ms: Date.now() - t0,
       usage: res.usage && {
         input: res.usage.input_tokens,

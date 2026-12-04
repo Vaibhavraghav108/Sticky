@@ -37,9 +37,14 @@ loop.run()
 print('%s %s' % (out.get('code', 9), out.get('uri', '')))
 `;
 
+// The system Python, not whichever python3 is first on PATH: launched from a terminal with a
+// virtual environment active (the repo's myenv), PATH's python3 has no `gi` module, the portal
+// call died, and the desktopCapturer fallback asked to "Share screen" on every Circle.
+const SYSTEM_PYTHON = ['/usr/bin/python3', '/bin/python3'].find((p) => { try { fs.accessSync(p, fs.constants.X_OK); return true; } catch { return false; } }) || 'python3';
+
 function portalShot() {
   return new Promise((resolve, reject) => {
-    execFile('python3', ['-I', '-c', PORTAL_PY], { timeout: 17000 }, (err, stdout) => {
+    execFile(SYSTEM_PYTHON, ['-I', '-c', PORTAL_PY], { timeout: 17000 }, (err, stdout) => {
       if (err) return reject(new Error(`portal: ${err.message.slice(0, 120)}`));
       const [code, uri] = String(stdout).trim().split(/\s+/);
       if (code !== '0' || !uri) return reject(new Error(code === '1' ? 'screenshot not allowed' : `portal answered ${code}`));
@@ -107,7 +112,11 @@ function prepareShot(shot, area = null, { displays = null, maxW = 1280 } = {}) {
   if (s.width > maxW) img = img.resize({ width: maxW, quality: 'good' });
   const out = img.getSize();
   const data = img.toJPEG(82).toString('base64');
-  return { data, mediaType: 'image/jpeg', w: out.width, h: out.height, area: !!area, map: { ...map, sentW: out.width, sentH: out.height } };
+  // The same pixels, raw, for snapping marks and flows onto the real thing (brain/snap.js).
+  // They stay on this computer: only `data` (the JPEG) goes to the model.
+  let pixels = null;
+  try { const bmp = img.toBitmap(); if (bmp.length === out.width * out.height * 4) pixels = { data: bmp, w: out.width, h: out.height }; } catch {}
+  return { data, mediaType: 'image/jpeg', w: out.width, h: out.height, area: !!area, pixels, map: { ...map, sentW: out.width, sentH: out.height } };
 }
 
 module.exports = { captureScreen, prepareShot };

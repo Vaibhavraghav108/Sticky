@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-const { Memory, DOMAINS, LEVELS, parseMemoryLine } = createRequire(import.meta.url)('./memory.js');
+const { Memory, DOMAINS, LEVELS, parseMemoryLine, askedLevel } = createRequire(import.meta.url)('./memory.js');
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sticky-mem-'));
 let n = 0;
@@ -473,6 +473,32 @@ test('parseMemoryLine', () => {
   assert.deepEqual(parseMemoryLine('learn do=evil topic=x'), { do: 'learn', topic: 'x' });
   assert.deepEqual(parseMemoryLine('meta'), { do: 'meta' });
   for (const no of ['say hi', 'metadata x=1', 'learner x=1', '', '- say hello', '+ move me to 3,4', null, undefined, 42, 'Meta domain=law']) assert.equal(parseMemoryLine(no), null, String(no));
+});
+
+// 2026-12-04 bug: "how a vaccine works" matched one health word, fell back to general (expert)
+// and got APC/MHC/IgG jargon although the user asked for "simple plain English".
+test('a typed question needs one keyword; page text still needs two', () => {
+  const m = mk();
+  m.edit({ op: 'addDomain', domain: 'general', level: 'expert' });
+  assert.equal(m.select({ question: 'okay tell me how a vaccine works' }).domain, 'health');
+  assert.equal(m.select({ text: 'A recipe page that mentions a vaccine once among other words.', question: 'what is this' }).domain, 'general');
+  assert.equal(m.select({ question: 'hey' }).domain, 'general');
+});
+
+test('the question\'s own words lower the level for that request only', () => {
+  assert.equal(askedLevel('explain DNS like im 5'), 'new');
+  assert.equal(askedLevel('for a beginner please'), 'new');
+  assert.equal(askedLevel('how a vaccine works in simple plain eng'), 'learning');
+  assert.equal(askedLevel('aasan bhasha mein samjhao'), 'learning');
+  assert.equal(askedLevel('how does a vaccine work'), null);
+  const m = mk();
+  m.edit({ op: 'addDomain', domain: 'health', level: 'expert' });
+  assert.match(m.select({ question: 'how a vaccine works in simple plain english' }).lines[0], /level=learning/);
+  assert.match(m.select({ question: 'vaccines like im 5' }).lines[0], /level=new/);
+  assert.match(m.select({ question: 'how a vaccine works' }).lines[0], /level=expert/, 'stored level unchanged');
+  // Never raises: a "new" learner asking "simply" stays new.
+  m.edit({ op: 'addDomain', domain: 'health', level: 'new' });
+  assert.match(m.select({ question: 'explain vaccines simply' }).lines[0], /level=new/);
 });
 
 fs.rmSync(dir, { recursive: true, force: true });

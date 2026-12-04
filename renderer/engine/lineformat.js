@@ -19,7 +19,7 @@ const POSITIONAL = {
   highlight: ['target'], circle: ['target'], cross: ['target'], measure: ['from', 'to'], arrow: ['from', 'to'],
   wait: ['ms'], shake: ['ms'], draw: ['id'], title: ['text'], send: ['item', 'to'], zoom: ['target'],
   table: ['id', 'rows'], lookup: ['who', 'in', 'key'], closeup: ['target'], mood: ['who', 'mood'],
-  row: ['id', 'items'], links: ['from', 'to'], bars: ['id', 'items'], grid: ['id', 'values'], vector: ['id', 'values'],
+  row: ['id', 'items'], links: ['from', 'to'], bars: ['id', 'items'], grid: ['id', 'values'], vector: ['id', 'values'], scan: ['id', 'grid', 'with'], reduce: ['id', 'grid'], swap: ['a', 'b'], compare: ['a', 'b'],
   group: ['id', 'n'], attack: ['who', 'at'], act: ['who', 'how', 'on'],
   // reader verbs (reader/readerrunner.js)
   page: ['n'], scroll: ['quote'], underline: ['quote'], note: ['quote', 'text'], pluck: ['quote', 'id'],

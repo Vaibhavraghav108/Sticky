@@ -39,13 +39,14 @@ class Voice {
   }
 
   // Audio for one sentence: { sr, pcm: Float32Array } or null (off, cancelled, failed).
-  say(text, voice) {
+  // speed: Kokoro's speaking rate (renderer/voice.js picks it from the stickman's mood).
+  say(text, voice, speed = 1) {
     text = cleanForSpeech(text);
     if (!this.worker || !text) return Promise.resolve(null);
     const id = this.nextId++;
     return new Promise((resolve) => {
       this.pending.set(id, { resolve });
-      this.worker.postMessage({ type: 'say', id, text, voice: /^[a-z]{2}_[a-z]+$/.test(voice) ? voice : 'af_heart' });
+      this.worker.postMessage({ type: 'say', id, text, voice: /^[a-z]{2}_[a-z]+$/.test(voice) ? voice : 'af_heart', speed: Math.min(1.3, Math.max(0.75, Number(speed) || 1)) });
     });
   }
 

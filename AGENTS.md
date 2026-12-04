@@ -27,8 +27,8 @@ Legacy section references in code comments (such as §3.8ad) refer to the old gu
 - Explain visually with short speech bubbles. Quick answers may use a few short note-card lines; code cards are supported. Avoid paragraph-heavy lessons.
 - Keep the character original. Alan Becker inspires the genre, not copied characters, colors, designs, or scenes.
 - Build general animation verbs and reusable data/recipes, not topic-specific engine code. The sandboxed drawing-function escape hatch remains planned.
-- The app currently uses only the user's Claude CLI for AI requests. This does not restrict development agents or tools.
-- Circle it sends only the selected region to Claude. Full-screen capture may occur locally before cropping; do not send the full screen.
+- The app uses the user's installed Claude Code or Codex CLI for AI requests. This does not restrict development agents or tools.
+- Circle it sends only the selected region to the chosen provider. Full-screen capture may occur locally before cropping. Never send the full screen.
 - The app currently does not provide general control of other apps. App control is a future capability whose scope and permissions must be designed before implementation. Existing selection-reading and window-position integration are described in the architecture.
 - Keep running to/from lessons and explicit camera close-ups. Do not restore automatic camera following, mouse fighting, ragdolls, or other rejected features without an explicit request; consult history first.
 

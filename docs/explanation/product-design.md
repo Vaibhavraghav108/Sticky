@@ -14,11 +14,13 @@ Desktop conversations keep concise summaries so follow-ups know earlier content.
 
 The ask box has a **Whiteboard** toggle and a **model slider** (Low/Medium/High = Haiku/Sonnet/Opus; with Codex, reasoning effort). The slider's model is used for everything.
 
-- **Whiteboard off (default):** bubbles and note cards near the stickman. When drawing helps, Claude still draws: the drawing area opens bare (no paper, screen dimmed behind) where the board would be.
+- **Whiteboard off (default):** nothing opens: bubbles, moods and note cards near the stickman, and in Circle the animation goes on the page itself. No generated pictures (D-016).
 - **Whiteboard on:** numbered scenes on the paper board with labeled objects, motion, and a recap. Only the toggle turns it on (not Go deeper or words like "visualize").
 - **Board placement:** while a board is up, a grip pill moves it and corner grips resize it (fixed 1000x600 shape); ↺ resets. Saved in the `board` setting.
 - **Own SVG pictures** follow the slider: Low none, Medium one picture of the main idea, High one per scene.
-- **Circle:** explanations next to the selected region, with marks and pointers. Clicking the dimmed screen lifts the dim while the lesson continues. Drawing actions can open a board.
+- **Circle:** explanations on the page itself, next to and over the selected region: numbered marks, arrows between marks, drawn paths and outlines, flows (arrowheads gliding along the real vessel, wire or line) and pulsing parts. A board, and generated pictures, only when the Whiteboard switch is on (D-015, D-016). Clicking the dimmed screen lifts the dim while the lesson continues.
+
+In whiteboard lessons the stickman is a character, not a narrator: its face changes with the feeling (curious, surprised, aha, happy), it plays a part (carries the thing through the system), and it says the learner's likely doubt aloud before answering it. Explanations use plain words by default; learners should not need to ask for "clearly".
 
 Notes are short lists; code has a dedicated card with Copy and line emphasis. Code cards can remain after playback. Lessons should pair each sentence with a visible action; a highlight fallback does not guarantee pedagogical quality (I-40).
 

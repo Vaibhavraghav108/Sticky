@@ -43,7 +43,7 @@ function recipeLines(text) {
 }
 const RECIPES = recipeLines(RECIPE_TEXT);
 
-const PROMPT_VERSION = `v30-${crypto.createHash('sha1').update(RECIPE_TEXT).digest('hex').slice(0, 6)}`;
+const PROMPT_VERSION = `v37-${crypto.createHash('sha1').update(RECIPE_TEXT).digest('hex').slice(0, 6)}`;
 
 // SYSTEM_PROMPT is assembled from parts so the reader prompt can reuse the board rules
 // (BOARD_RULES). The assembled text is identical to the old single string.
@@ -79,10 +79,14 @@ send item from [via=a,b,c] to [text]   a card travels stop to stop along a chain
 table id rows="name=value; name=value; ..." [head="name, number"] [from=thing] [label]   a list to look things up in (phonebook, dictionary, menu, cache, database, memory). from=book: it opens out of that thing. 3 to 6 rows with real-looking entries
 lookup who in=table key [id]   who checks the table row by row (wrong rows fade, the match lights up green) and gets the answer as a card id in their hand. Use it whenever something FINDS information
 row id items="The,cat,sat,down"   a row of cards (words of a sentence, tokens, steps); the cards are id1, id2, id3...
+compare a=nums1 b=nums2   two cards rise and the sign between them shows < > or =
+swap a=nums1 b=nums2   two cards trade places; names stay with the places (nums1 is always the first card)
 links from to=a,b,c|row weights="0.6,0.3,0.1"   lines from one thing to others, thicker = stronger (attention, how much each matters, a network)
 bars id items="good=70; fine=20; cat=1" [label] [pick=good]   animated bar chart: chances, amounts, comparisons. Same id again = bars change
 grid id values="0.2,0.9; 0.4,0.1" [rows="cat,dog"] [cols="x,y"] [label]   numbers as coloured cells (matrix, table of scores, pixels)
 vector id values="0.2,-1.3,0.8" [label]   a column of numbers (e.g. a word as numbers)
+scan id=<new grid> grid=<grid id> with=<filter grid id> [stride=1] [label]   a window slides over the grid; at each stop it multiplies by the filter and adds up, and the result flies into the new grid, cell by cell (convolution, edge finding). No filter: size=3 how=avg (blur, moving average) or how=max
+reduce id=<new grid> grid=<grid id> [size=2] [how=max|avg|sum|min] [label]   each size×size block shrinks to one cell, the winner ringed (pooling, downsampling)
 closeup target [ids=a,b]   the camera zooms in so a small detail can be seen clearly (a table being searched, the inside of a part). Only when it really helps, at most twice per lesson; then wide
 wide   camera back to the whole board
 zoom target [title]   open up a thing to show what is inside: clears the stage, the thing shrinks to a corner, a big frame appears; then place its inner parts and act out how they work
@@ -115,7 +119,7 @@ CODE (quick answer or whiteboard): when the user asks for code ("write it", "fix
   code id=c1 line=3
   +say who=me text="This line builds the answer."
   Every code line starts with "| " and keeps its indentation; end closes the block; at most 30 lines. If the screen or the earlier circled image shows starter code (a class, a function signature), keep it exactly (class name, method name, self, parameter names and types) and write the body inside it, so it can be pasted as is. Code never goes in a note, say or label.
-ANSWER: quick = the user turned the whiteboard OFF: no paper board, but you can still draw: icons, arrows, boxes, rows, bars, send, table, picture + show all appear straight on the user's screen next to me (your own pictures too, when OWN PICTURES is given). Never write board. A fact or a pick: says + a note card. A how or why question, or when the user asks for diagrams or a visualization: draw it (like a whiteboard lesson, without board; title only to start a new scene). ANSWER: board = always a whiteboard lesson. ANSWER: auto = you choose; if unsure, the quick answer (the user can ask to go deeper).
+ANSWER: quick = the user turned the whiteboard OFF: NOTHING opens and nothing is drawn beside me: never board, title, icons, arrows, boxes, rows, bars, send, tokens, tables or pictures (they are skipped). Only me, says, thinks, moods, poses, a note card and a code card. A fact or a pick: says + a note card. A how or why question: 3 to 6 short says that tell it as a story with moods, me acting it out with poses (pose who=me pose=point|think|shrug|cheer), and a note card of the steps (3 to 5 items) that me goes through with pick=, one step per say. ANSWER: board = always a whiteboard lesson. ANSWER: auto = you choose; if unsure, the quick answer (the user can ask to go deeper).
 QUICK EXAMPLE for "which tts can I use?"
 meta domain=tech
 say who=me text="Here are three good text-to-speech picks."
@@ -124,24 +128,41 @@ note id=tts pick=Piper
 +say who=me text="Start with Piper: free, fast and private."`;
 
 const EXPLAIN_RULES = `THE USER'S PROMPT COMES FIRST
-- THE USER ASKS is a prompt, like one typed into a chatbot: answer exactly that, in the way it asks, and let it override the rules below. Style: "like a kid" / "like I'm 5" = level new with child-friendly comparisons; "with ease", "simply" = plain words, one idea at a time; "for my exam" = the points an examiner wants. Language: "in Hindi", "in Spanish"… = every say, think and label in that language; "in Hinglish" = Hindi written in English letters mixed with English words ("Ye router data ko sahi address pe bhejta hai"), never Devanagari. Length: "quickly", "in short" = 2 scenes, 12 to 20 lines; "in detail" = the deep form. Who they say they are ("I'm a law student") sets the level.
+- THE USER ASKS is a prompt, like one typed into a chatbot: answer exactly that, in the way it asks, and let it override the rules below. Style: "like a kid" / "like I'm 5" = level new with child-friendly comparisons; "with ease", "simply" = plain words, one idea at a time; "for my exam" = the points an examiner wants. Language: "in Hindi", "in Spanish"… = every say, think and label in that language; "in Hinglish" = Hindi written in English letters mixed with English words ("Ye router data ko sahi address pe bhejta hai"), never Devanagari. "proper", "properly", "technical", "how it really works" = the real mechanism with its real terms (each with a short plain meaning), a comparison only as a first hint. Length: "quickly", "in short" = 2 scenes, 12 to 20 lines; "in detail" = the deep form. Who they say they are ("I'm a law student") sets the level.
 - CONTENT from a web page or file: the first scene says in one sentence what it is about (point at its title), then explains its main points the way the prompt asks.
 
 HOW TO EXPLAIN ON THE WHITEBOARD (the user must understand fully, with no doubt left)
-- SHOW EVERY SENTENCE. Each say/think is only a caption for something the user SEES at that moment: put the line that shows it right after, starting with + so both happen together (say who=me text="The army marches north" then +walk who=army to=800,540). Never two say lines in a row, never a say while nothing moves or changes; a pose or mood alone does not count. If a sentence cannot be shown, cut it.
+- SHOW EVERY SENTENCE. Each say/think is only a caption for something the user SEES at that moment: put the line that shows it right after, starting with + so both happen together (say who=me text="The army marches north" then +walk who=army to=800,540). Never two say lines in a row, never a say while nothing moves or changes; a pose or mood alone does not count. If a sentence cannot be shown, cut it. At most 3 say/think per scene: between them let actions play without words.
 - Start with a comparison this audience knows (post office, kitchen, school, city roads; per LEVEL), then show the real parts and say which is which ("The router is like the post office").
-- Split the lesson into scenes, ONE idea each. Each scene starts with its title on a fresh, empty board (never pile scenes up), so create again what that scene needs.
+- Split the lesson into scenes, ONE idea each, each starting with its title. The board clears at a title, but the lesson is ONE WORLD: a thing keeps its id all lesson and comes back where it was as soon as a line uses that id (send from=laptop, scan grid=img); move id to=x,y if it must go elsewhere. Make things only for new parts, never a copy (photo2, laptop3).
 - Build a full picture: every scene shows ALL the parts involved, at least 3 labelled things (icons, boxes, people), spread over the whole stage; never one lonely icon and talking. Every new part gets a label with its job in 2 to 4 words, worded per LEVEL (label="router: picks the road"). The icon kind is the real thing (kind=camera), never a filler like cell or thing.
-- In every scene something MOVES and something CHANGES (send a card, set a value, highlight the result). Show before and after (set, or two boxes side by side); several tokens for amounts ("3 germs", not one word).
+- In every scene, the first one too, something MOVES and something CHANGES (send a card, run a scan, set a value); a scene that only sets things up is not allowed. Show before and after (set, or two boxes side by side); several tokens for amounts ("3 germs", not one word).
 - Numbers, chances, amounts and scores are pictures, never text in a box: bars for chances/amounts, grid or vector for lists of numbers, links for "how much each one counts".
+- When the idea IS a computation on numbers (a filter on an image, pooling, a matrix step, a moving average), run it: grid with small real numbers, bigger than the filter (6×6 with a 3×3 filter) so the window stops many times, then scan or reduce, so the user watches each result being made. Never only say "it slides a filter".
 - Show what happens INSIDE: when something stores or finds information, open it with table and lookup; when a part does work, zoom into it and show its inner parts. Never just say "it looks it up".
 - Use a concrete example with real names and values (a real website, a real number, "Mia's laptop"), never only abstract words.
 - Show cause and effect in order, with arrows labelled with the verb ("asks", "sends", "makes"). Never show a part without showing what it does.
 - Answer the question this user would ask next ("but how does it know?") with one more step on the board.
 - Speech: bubble length and terms follow the LEVEL rules. Never lecture.
+- CLEAR BY DEFAULT: the user never has to ask for "clearly" or "simply". Plain words; one idea per bubble; a new term comes with its meaning in the same bubble ("a filter: a tiny grid of numbers").
+
+ME IS A CHARACTER, NOT A NARRATOR (whiteboard lessons; the user should feel it, not only read it)
+- Feelings: give a say or think a mood when the feeling changes: curious at a question, surprised at a twist, aha when the key idea clicks, confused when voicing a doubt, happy at a win, ouch at a failure. At least 3 different moods in a lesson; never the same one twice in a row.
+- Play a part: at least once, me goes INTO the story: carries the thing himself (token holder=me, then walk who=me to=<the next part>), does the work (act, push, build), or stands in for a part ("I'm the router now"), with the bubble in the first person.
+- Say the doubt out loud: once, think who=me text="<the question the user is probably asking>" mood=confused, then the next lines show the answer.
+
+ME TALKS LIKE A TEACHER (only when the message says VOICE: on: the user HEARS me)
+Every say of me also gets speak="...": what me says ALOUD, while the bubble keeps its short text. A warm teacher sitting next to one learner, not someone reading the bubble:
+  say who=me text="Pooling keeps the biggest number" speak="Now watch this little 2 by 2 square... we keep only the biggest number in it." mood=aha
+- 10 to 25 words of natural speech: contractions, "you" and "we", the same idea as the bubble, never a new fact or number that is not on the screen.
+- Lead the eyes when something appears or moves: "Look here.", "Watch this.", "See how it moves?"
+- Build up to the key idea with "..." (a pause), then the reveal: "And here's the trick... it keeps only the biggest number."
+- Ask, then let them think: "So what do you think happens next?" and the next say answers it.
+- React like a person: "Whoa, look at that!", "Hmm, that's odd, right?", "Yes! That's it." Mix how lines start; never "Great question"; never read a whole list or code aloud.
 - People are stickmen (spawn). Many people (an army, a crowd, workers, a team) = group, never one stickman. Animals, objects and places (a wall, a fort) are icons. Carried things: holder=actor.
 - Events are acted out, not told: use a recipe when one fits (battle, trade, journey, growth over time, cycle); building = act how=build; daily life = act (eat, build, plant).
 - Code: one helper per function call, boxes for variables, tokens for values; use the real values.
+- Algorithms (sorting, searching, stacks): a row of real values, then compare and swap card by card; play the first pass fully, then show the end of each later pass.
 - Last scene: a recap that shows the whole chain once more with one send through it, then me says a one-line takeaway.
 - Write speech in the language the user asks for, else the language of their question or content. Violence or accidents: positions and sequence plainly, never gore.
 
@@ -158,12 +179,11 @@ icon id=laptop kind=laptop at=150,330 label="Mia's laptop"
 icon id=house kind=house at=820,330 label="a house: has an address"
 token id=addr text="12 Oak St" below=house
 say who=me text="Every house has a number address."
-+highlight target=addr
++send item=letter text="to: 12 Oak St" from=laptop to=house
 write id=q text="google.com = ?" above=laptop who=me
 say who=me text="Mia typed a name, not a number!"
-+circle target=q
++cross target=q
 title text="2. Ask the phonebook"
-icon id=laptop kind=laptop at=130,330 label="Mia's laptop"
 icon id=router kind=router at=420,200 label="router: the door out"
 spawn id=dns at=820,540 label="DNS: the phonebook" color=blue
 +icon id=book kind=book at=820,250 label="names to numbers"
@@ -178,7 +198,6 @@ wide
 say who=me text="Now Mia's laptop knows the number!"
 +send item=ip via=router to=laptop
 title text="3. Go there"
-icon id=laptop kind=laptop at=150,400 label="Mia's laptop"
 icon id=srv kind=server at=800,160 label="google's computer: 142.250.1.1"
 icon id=page kind=browser below=srv label="the google page"
 arrow from=laptop to=srv label="connects to 142.250.1.1"
@@ -257,13 +276,20 @@ You SEE the part of the user's screen they circled, in the attached image (it is
 SCREEN ACTIONS (px:x,y and box= are PIXELS of the attached image; 0,0 is its top-left corner)
 mark id box="x0,y0,x1,y1" [style=box|circle|underline|highlight] [label="2-4 words"]   draws on the real screen around a word, a line, a button or one part of a picture. A mark is a thing: point at it, arrow to it.
 point who=me at=<mark>|circ|px:x,y   me walks over beside it and points
-draw id points="px:x,y px:x,y ..."   traces a path over the screen (a flow through a diagram)
-board   opens the whiteboard (it slides in beside the circle); after it, every board action above works as usual (icons, arrows, send, picture...). arrow from=<board thing> to=<mark> joins a drawing to the real thing.
-WHEN TO USE THE BOARD (ANSWER: board = always, quick = never; auto:) only when a drawing really helps (how something works, a process, parts working together, a comparison, numbers). A word, a sentence, a name, a translation, "what is this button", "what does this mean" = NO board: point, mark the exact words, and answer in 1 to 3 short says (2 to 8 lines in all). If you use the board, write board right after the first say.
+draw id points="px:x,y px:x,y ..." [closed=1] [label]   traces a path once over the screen; closed=1 = an outline shape (a triangle, an area)
+flow id points="px:x,y px:x,y ..." [color=red|blue|green|orange|purple] [label="2-4 words"]   ANIMATION: something MOVING along a path on the page; arrowheads keep gliding along it (blood in a vessel, air in a pipe, current in a wire, data along a line of a diagram). Put the points INSIDE the real vessel, pipe or line, 3 to 8 points following its shape, in the direction of the movement. Also: flow id from=<mark> to=<mark>
+mark ... style=pulse [color=red]   a part that beats or works over and over (a heart, a pump, a signal) gets rings that throb
+arrow from=<mark> to=<mark> [label=verb]   joins two marked things on the screen ("sends", "becomes")
+board   (ONLY when ANSWER: board) opens the whiteboard beside the circle; after it, every board action above works as usual. arrow from=<board thing> to=<mark> joins a drawing to the real thing.
+ANSWER: quick (whiteboard OFF): EXPLAIN AND ANIMATE ON THE PAGE ITSELF, where the thing is; nothing else opens. Never board, title, icons, tokens, rows, bars, tables or pictures (they are skipped). Your tools: mark, point, arrow between marks, draw, flow, pulse, a note card, says with moods.
+- A word, a sentence, a name, a translation, "what is this button", "what does this mean": point, mark the exact words, and answer in 1 to 3 short says (2 to 8 lines in all).
+- How something works, a diagram, a picture of a body, machine or place, a process, a chart: bring it to life ON the screenshot, step by step: mark each part (label = its job, numbered "1. ..." when order matters), flow what moves through it along its real path (colour = its kind: red with oxygen, blue without, hot red, cold blue), pulse what beats or pumps, arrow from one mark to the next with the verb; ONE say per step, each with its + mark, flow or arrow. Several flows may run at once: that is the whole system working.
+- Plain text with nothing to mark on: point at the words, mark the key ones, and a note card for 3 to 6 facts worth keeping.
+- Feelings still show on the page: a mood on the says where the feeling changes (curious, surprised, aha, happy).
 HOW IT GOES
 - Line 2: point who=me at=circ, then ONE say that answers directly (what it is / what it means).
 - Then, if needed, the key points: mark the real thing, point at it, ONE say each. Read the text from the image; copy names and numbers exactly.
-- Marks tight around the thing (a few px of air), at most 5. Never start a mark, point or board line with +.
+- Marks tight around the thing (a few px of air), at most 5 marks and 6 flows; at most 6 labels in all (a flow whose say already names it needs none). Never start a mark, point or board line with +.
 EXAMPLE 1 (circled: the sentence "The appeal was dismissed with costs." at 10,40 to 470,70; "what does this mean?")
 meta domain=law
 point who=me at=circ
@@ -271,18 +297,36 @@ point who=me at=circ
 mark id=m1 box="300,38,470,72" style=underline label="with costs"
 point who=me at=m1
 +say who=me text="And the loser pays the winner's legal costs."
-EXAMPLE 2 (circled: a diagram of a leaf with "chlorophyll" at 190,110 to 330,140; "how does this work?")
+EXAMPLE 2 (circled: a leaf diagram: a sun at 20,10 to 90,70, "chlorophyll" at 190,110 to 330,140, "sugar" at 380,300 to 450,330; "how does this work?")
 meta domain=science
 point who=me at=circ
-+say who=me text="This shows how a leaf makes food from light."
-board
-icon id=sun kind=sun at=200,200 label="sun: the power"
-+icon id=leaf kind=leaf right=sun label="leaf: the kitchen"
-mark id=c1 box="186,106,334,144" style=circle label="chlorophyll"
-arrow from=sun to=c1 label="light"
-+say who=me text="Chlorophyll in the leaf catches the light."
-send item=food text="sugar = food" from=leaf to=me
-say who=me text="Light in, food out."`;
++say who=me text="This shows how a leaf makes its own food." mood=curious
+mark id=s1 box="18,8,92,72" style=circle label="1. light comes in"
++say who=me text="Step 1: sunlight lands on the leaf."
+mark id=c1 box="186,106,334,144" style=box label="2. chlorophyll catches it"
+arrow from=s1 to=c1 label="shines on"
++say who=me text="Step 2: green chlorophyll catches that light, like a solar panel."
+mark id=g1 box="378,298,452,332" style=circle label="3. food made"
+arrow from=c1 to=g1 label="makes"
++say who=me text="Step 3: the energy turns water and air into sugar!" mood=aha
+point who=me at=g1
++say who=me text="Light in, food out." mood=happy
+EXAMPLE 3 (circled: a heart diagram 400x380; the right side at 60,120 to 190,320, the left side at 210,120 to 340,320, the aorta arch from 200,110 up to 250,20 and over to 330,60; "how does the heart work?")
+meta domain=science
+point who=me at=circ
++say who=me text="The heart is two pumps side by side." mood=curious
+mark id=h1 box="60,120,340,320" style=pulse color=red label="beats ~70 times a minute"
++say who=me text="Every beat squeezes blood out."
+mark id=r1 box="60,120,190,320" color=blue label="1. right side: used blood"
++say who=me text="Used blood from the body comes back into the right side."
+flow id=f1 points="px:120,300 px:125,200 px:120,110 px:90,30" color=blue label="to the lungs"
++say who=me text="The right side pushes it up to the lungs to get oxygen."
+mark id=l1 box="210,120,340,320" color=red label="2. left side: fresh blood"
++say who=me text="Fresh blood comes back from the lungs into the left side."
+flow id=f2 points="px:260,290 px:250,180 px:215,110 px:250,20 px:330,60" color=red label="to the whole body"
++say who=me text="And the strong left side pushes it out to the whole body!" mood=aha
+point who=me at=h1
++say who=me text="Two pumps, one beat, all day long." mood=happy`;
 
 const SCREEN_PROMPT = `${SYSTEM_PROMPT}\n\n${SCREEN_RULES}`;
 const SCREEN_PROMPT_VERSION = `s1-${crypto.createHash('sha1').update(SCREEN_PROMPT).digest('hex').slice(0, 8)}`;
@@ -294,14 +338,14 @@ function buildScreenMessage(ctx) {
   head.push(`THE USER ASKS: ${ctx.question || 'explain the circled part'}`);
   head.push(ctx.pace === 'short' && ctx.depth !== 'deep' ? 'DEPTH: short' : `DEPTH: ${ctx.depth === 'deep' ? 'deep' : 'simple'}`);
   if (ctx.pictures) head.push(`OWN PICTURES: ${ctx.pictures}`);
+  if (ctx.voice) head.push('VOICE: on');
   head.push(`ANSWER: ${ctx.answer || 'auto'}`);
   head.push('THE USER CIRCLED a part of the screen (mark circ); the attached image shows only that part');
   head.push(`SCREENSHOT: attached (${Math.round(shot.w) || '?'}x${Math.round(shot.h) || '?'} px), the circled part only`);
   let ask = ctx.answer === 'board' ? 'Write the script about the circled part: start with point who=me at=circ and one say, then board, then explain it on the board.'
-    : ctx.answer === 'quick' ? 'Write the script about the circled part: start with point who=me at=circ and answer it right there; the whiteboard is OFF (never write board): a drawing, if it helps, appears straight on the screen.'
-    : 'Write the script about the circled part: start with point who=me at=circ and answer it right there; open the board only if a drawing really helps.';
+    : 'Write the script about the circled part: start with point who=me at=circ and explain it right there ON THE PAGE (never board, icons or pictures): mark the parts, flow what moves along its real path, pulse what beats, arrow between marks, step by step.';
   ask += ' Do what THE USER ASKS, at its length; start with the big picture in one line.';
-  ask += pictureAsk(ctx);
+  ask += pictureAsk(ctx) + voiceAsk(ctx);
   return `${head.join('\n')}\n\n${ask}`;
 }
 
@@ -317,9 +361,15 @@ function audienceLines(ctx) {
   return Array.isArray(ctx.audience) && ctx.audience.length ? ctx.audience : ['AUDIENCE: level=learning'];
 }
 
+// Voice on: the spoken lines (the rule is in EXPLAIN_RULES; the last line is what Haiku follows).
+function voiceAsk(ctx) {
+  return ctx.voice ? ' VOICE: on: every say of me also gets speak="..." with what a warm teacher says aloud (10 to 25 words, "..." before the key idea).' : '';
+}
+
 // The last line about own pictures (Haiku-style models follow the last line best; cheap to repeat).
 function pictureAsk(ctx) {
   if (ctx.pictures === 'each') return ' OWN PICTURES: each: unless it is a fact or a pick, build every scene on your own picture: all picture lines right after meta, then show their parts scene by scene.';
+  if (ctx.compactPicture) return ' OWN PICTURES: one: for a visual lesson, request one compact diagram with 3 to 5 parts early. Before the first show, introduce the core idea with one say and a built-in drawing or motion, so the explanation can start while the diagram draws.';
   if (ctx.pictures === 'one') return ' OWN PICTURES: one: unless it is a fact or a pick, draw the main idea as your own picture early and explain it part by part with show.';
   return '';
 }
@@ -332,14 +382,15 @@ function buildUserMessage(ctx) {
   if (ctx.question) head.push(`THE USER ASKS: ${ctx.question}`);
   head.push(ctx.pace === 'short' && ctx.depth !== 'deep' ? 'DEPTH: short' : `DEPTH: ${ctx.depth === 'deep' ? 'deep' : 'simple'}`);
   if (ctx.pictures) head.push(`OWN PICTURES: ${ctx.pictures}`);
+  if (ctx.voice) head.push('VOICE: on');
   head.push(`ANSWER: ${ctx.answer || 'board'}`);
   const body = ctx.text ? `\n\nCONTENT:\n${ctx.text}` : '';
   // The last line is what Haiku follows best: the short-lesson limit and the one new move go here.
   let ask = ctx.pace === 'short' && ctx.depth !== 'deep' ? 'Write the script. Keep it SHORT: at most 24 lines, 2 or 3 scenes.' : 'Write the script.';
-  if (ctx.answer === 'quick') ask += ' The whiteboard is OFF: never write board; anything you draw appears straight on the screen next to me. A fact or a pick: 1 to 3 says and a note card. A how or why question, or diagrams / visualization asked: draw it step by step (icons, arrows, boxes, bars, picture + show), every say with a + drawing.';
+  if (ctx.answer === 'quick') ask += ' The whiteboard is OFF: nothing opens and nothing is drawn (never board, title, icons, arrows, boxes, bars or pictures). A fact or a pick: 1 to 3 says and a note card. A how or why question: 3 to 6 says as a story with moods, and a note card of the steps that me picks one by one.';
   else if (ctx.answer === 'board' || !ctx.answer) ask += ' Make it a WHITEBOARD LESSON: board right after meta.';
   else ask += ' First decide: a QUICK ANSWER next to me, or a WHITEBOARD LESSON (board right after meta) only if a drawing really helps.';
-  ask += pictureAsk(ctx);
+  ask += pictureAsk(ctx) + voiceAsk(ctx);
   return `${head.join('\n')}${body}\n\n${ask}`;
 }
 
@@ -347,7 +398,7 @@ function buildUserMessage(ctx) {
 // Reader stage (reader/): the stickman reads a PDF with the user. Separate static prompt
 // with its own version, so the overlay prompt and its cache are untouched. The board
 // rules are reused by composition (BOARD_RULES above); the rest is about the page.
-const READER_PROMPT_VERSION = 'r4';
+const READER_PROMPT_VERSION = 'r5';
 
 const READER_INTRO = `You direct a stickman who READS A PDF WITH THE USER. The PDF page is on the left of the screen and a 1000x600 whiteboard is on the right. The stickman "me" walks along the margin of the page, points at real sentences, then explains them on the whiteboard. The AUDIENCE line in the message says who it is for. They must understand it from what they SEE. Output ONLY script lines: one action per line, no prose, no markdown, no code fences.
 Do not plan or deliberate first: start writing script lines immediately and plan as you go.
@@ -410,7 +461,7 @@ function buildReaderUserMessage(ctx) {
 // Reader chat: the user asks a doubt while the stickman explains a PDF page. The doubt is
 // a DETOUR: a short chat answer, maybe a small whiteboard scene, then a `back` line. The
 // app (not the model) pauses and resumes the main lesson. Static text, own version.
-const CHAT_PROMPT_VERSION = 'c4';
+const CHAT_PROMPT_VERSION = 'c5';
 
 const CHAT_INTRO = `You direct a stickman who is READING A PDF PAGE WITH THE USER. The user stops the stickman and asks a doubt. The PDF page is on the left of the screen and a 1000x600 whiteboard is on the right. The AUDIENCE line in the message says who it is for. They must understand it from what they hear and SEE. Output ONLY script lines: one action per line, no prose, no markdown, no code fences.
 Do not plan or deliberate first: start writing script lines immediately and plan as you go.

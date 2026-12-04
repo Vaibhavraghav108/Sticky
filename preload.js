@@ -18,6 +18,10 @@ contextBridge.exposeInMainWorld('overlay', {
   // How a Claude lesson ended (growth: watched to the end, or stopped and how far).
   lessonOutcome: (o) => ipcRenderer.send('lesson-outcome', o),
   onBrain: (fn) => ipcRenderer.on('brain', (_e, ev) => fn(ev)),
+  // One part of the board explained again (I-74): its own brain, so the lesson keeps going.
+  explainPart: (req) => ipcRenderer.send('explain-part', req),
+  cancelPart: () => ipcRenderer.send('cancel-part'),
+  onBrainPart: (fn) => ipcRenderer.on('brain-part', (_e, ev) => fn(ev)),
   onCursor: (fn) => ipcRenderer.on('cursor', (_e, p) => fn(p)),
   pathForFile: (file) => webUtils.getPathForFile(file),
   reportMissing: (type, name) => ipcRenderer.send('missing', { type, name }),
@@ -51,7 +55,7 @@ contextBridge.exposeInMainWorld('overlay', {
   threadSelect: (id) => ipcRenderer.invoke('threads:select', String(id)),
   copyText: (text) => ipcRenderer.send('copy-text', String(text || '').slice(0, 20000)), // code card Copy
   // The stickman's voice (Kokoro, local): audio for one sentence → { sr, pcm } or null.
-  voiceSay: (text, voice) => ipcRenderer.invoke('voice:say', String(text || '').slice(0, 400), String(voice || '')),
+  voiceSay: (text, voice, speed = 1) => ipcRenderer.invoke('voice:say', String(text || '').slice(0, 400), String(voice || ''), Number(speed) || 1),
   voiceCancel: () => ipcRenderer.send('voice:cancel'),
   onVoiceStatus: (fn) => ipcRenderer.on('voice-status', (_e, s) => fn(s)),
   onSettings: (fn) => ipcRenderer.on('settings-changed', (_e, s) => fn(s)),

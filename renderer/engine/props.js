@@ -308,12 +308,33 @@ export class Grid extends Prop {
     this.lw = this.rowLabels ? Math.max(...this.rowLabels.map((l) => measure(l, 15))) + 12 : 0;
     this.lh = this.colLabels ? 20 : 0;
     this.progress = 0;
+    // scan / reduce (runner do_scan): cells not computed yet stay blank, a sliding window
+    // frames the cells being worked on (with the filter's numbers in their corners), and
+    // marked cells (the max of a pool) get a green ring.
+    this.hidden = new Set(spec.hidden || []); // "r,c"
+    this.win = null;  // { r, c, h, w, kernel?: rows of strings }
+    this.marks = [];  // [[r, c]]
+  }
+  // Centre of cell (r, c) in stage coordinates.
+  cellCenter(r, c) {
+    const lx = -this.w / 2 + this.lw + (c + 0.5) * this.cw, ly = -this.h / 2 + this.lh + (r + 0.5) * CELL_H;
+    return [this.x + lx * this.scale, this.y + ly * this.scale];
+  }
+  // Centre of a block of cells (the window) in stage coordinates.
+  blockCenter(r, c, h, w) {
+    const [x0, y0] = this.cellCenter(r, c), [x1, y1] = this.cellCenter(r + h - 1, c + w - 1);
+    return [(x0 + x1) / 2, (y0 + y1) / 2];
   }
   get w() { return this.lw + this.cols * this.cw; }
   get h() { return this.lh + this.cells.length * CELL_H; }
   bounds() {
     const b = super.bounds();
-    if (this.label) { b.y -= 22; b.h += 22; }
+    if (this.label) {
+      b.y -= 22; b.h += 22;
+      // A label wider than the cells sticks out on both sides: count it, so nothing is placed under it.
+      const lw = measure(this.label, 18) * this.scale;
+      if (lw > b.w) { b.x -= (lw - b.w) / 2; b.w = lw; }
+    }
     return b;
   }
   cellColor(v) {
@@ -335,7 +356,7 @@ export class Grid extends Prop {
       if (this.rowLabels?.[r] != null && this.progress > 0.1) drawText(ctx, this.rowLabels[r], x0 - 6, y0 + (r + 0.5) * CELL_H, { size: 15, color: SUBTLE, align: 'right' });
       for (let c = 0; c < this.cols; c++, idx++) {
         if (idx / total > this.progress) continue;
-        const v = row[c] ?? '';
+        const v = this.hidden.has(`${r},${c}`) ? '' : row[c] ?? '';
         const x = x0 + c * this.cw, y = y0 + r * CELL_H;
         ctx.fillStyle = this.cellColor(v);
         ctx.fillRect(x, y, this.cw, CELL_H);
@@ -345,6 +366,34 @@ export class Grid extends Prop {
         drawText(ctx, String(v), x + this.cw / 2, y + CELL_H / 2, { size: 14, color: this.color });
       }
     });
+    for (const [r, c] of this.marks) {
+      ctx.save();
+      ctx.strokeStyle = '#1a7f37';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.ellipse(x0 + (c + 0.5) * this.cw, y0 + (r + 0.5) * CELL_H, this.cw * 0.42, CELL_H * 0.46, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+    const wn = this.win;
+    if (wn) {
+      const x = x0 + wn.c * this.cw, y = y0 + wn.r * CELL_H;
+      ctx.save();
+      ctx.fillStyle = 'rgba(224, 102, 42, 0.12)';
+      ctx.fillRect(x, y, wn.w * this.cw, wn.h * CELL_H);
+      ctx.strokeStyle = '#e0662a';
+      ctx.lineWidth = 3.5;
+      ctx.strokeRect(x - 1, y - 1, wn.w * this.cw + 2, wn.h * CELL_H + 2);
+      ctx.restore();
+      // The filter's numbers in the corner of each cell it covers: "this pixel × that".
+      if (wn.kernel) {
+        for (let i = 0; i < wn.h; i++) for (let j = 0; j < wn.w; j++) {
+          const k = wn.kernel[i]?.[j];
+          if (k == null) continue;
+          drawText(ctx, `×${k}`, x + (j + 1) * this.cw - 3, y + i * CELL_H + 7, { size: 10, color: '#c2410c', align: 'right' });
+        }
+      }
+    }
     if (this.colLabels && this.progress > 0.1) this.colLabels.forEach((l, c) => drawText(ctx, l, x0 + (c + 0.5) * this.cw, y0 - 10, { size: 14, color: SUBTLE }));
     if (this.label) drawText(ctx, this.label, 0, -this.h / 2 - 12, { size: 18, color: SUBTLE });
   }

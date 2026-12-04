@@ -24,6 +24,7 @@ import { throwMe, releaseVelocity, isFlying, THROW_SPEED } from './throw.js';
 import { createFriends } from './friends.js';
 import { startOverlapCheck } from './overlapcheck.js';
 import { createBoardHandles } from './boardhandles.js';
+import { createPartMenu } from './partmenu.js';
 
 const overlay = window.overlay || {
   setHitRects() {}, setInteractive() {}, showMenu() {}, onCommand() {}, explain() {}, cancel() {}, onBrain() {},
@@ -40,7 +41,7 @@ stage.clock.speed = Number(params.get('speed')) || 1;
 const [hx, hy] = stage.homePoint();
 const me = stage.addActor(new Stickman({ id: 'me', x: hx, y: hy, main: true }));
 // Test hook (tools/test-mac-selection.js): lets the e2e test find the stickman on screen.
-if (params.get('debug') === '1') window.__sticky = { me, stage, closeAsk: () => closeAsk(), state: () => ({ askOpen, askPending, askSource, askSelection, askTimes, chip: askChipText.textContent || '' }) };
+if (params.get('debug') === '1') window.__sticky = { me, stage, get runner() { return runner; }, closeAsk: () => closeAsk(), state: () => ({ askOpen, askPending, askSource, askSelection, askTimes, chip: askChipText.textContent || '' }) };
 me.facing = me.facingVis = -1;
 // Pictures Claude draws itself live in a DOM layer over the canvas (renderer/screen.js).
 const picStyle = document.createElement('style');
@@ -49,8 +50,15 @@ document.head.appendChild(picStyle);
 const picLayer = document.createElement('div');
 picLayer.id = 'pics';
 document.body.appendChild(picLayer);
+// Pictures go UNDER the canvas (I-76): notes, arrows, mark labels and speech bubbles must never
+// hide behind a picture. The stage cuts a window in the dim and the board paper where a
+// picture is (Stage.picWindows). Code cards stay above, in #pics: they have buttons.
+const picUnder = document.createElement('div');
+picUnder.id = 'pics-under';
+document.body.appendChild(picUnder);
+stage.picsUnder = true;
 // The board runner plus screen mode (marks on the real screen) and Claude's own pictures.
-const runner = new ScreenRunner(stage, { picLayer });
+const runner = new ScreenRunner(stage, { picLayer, picUnder });
 stage.onReplay = () => runner.prepareReplay();
 runner.onCopy = (text) => overlay.copyText?.(text); // a code card's Copy button
 // The stickman's voice (setting `voice`, §3.8ad): each say/think line's audio is asked for
@@ -187,6 +195,7 @@ overlay.onBrain((ev) => {
     queue?.end();
     queue = new StepQueue();
     runner.nextLive = true; // picture parts may stream in for this lesson
+    runner.newPictureStream();
     runner.nextAnswer = ev.answer || 'board'; // quick answer next to the stickman, or the whiteboard
     lessonControls.playStream(queue, { feedback: true });
     return;
@@ -217,6 +226,47 @@ function explainSelection() {
   overlay.explain({ source: 'selection' });
 }
 
+// --- one part of the board (I-74) ----------------------------------------------------
+// A tap on a thing on the board during a lesson pauses it and offers "Show me again" (its
+// steps replay slower, no AI call) or "Explain this part" (a short explanation of that part
+// only, from a separate brain in main.js so the lesson's own stream is not cancelled). Both
+// play as a detour (ScreenRunner.requestPart) and the lesson goes on after.
+let partQueue = null;
+const partMenu = createPartMenu({ onPick: (kind, thing) => startPart(kind, thing) });
+function partLabel(t) { return String(t.label || t.text || t.value || t.id || '').replace(/\s+/g, ' ').trim().slice(0, 60); }
+function openPartMenu(thing, x, y) {
+  stage.clock.paused = true;
+  partMenu.open(thing, x, y, partLabel(thing));
+}
+function closePartMenu() {
+  if (!partMenu.isOpen()) return;
+  partMenu.close();
+  if (!pausedForAsk) stage.clock.paused = false;
+}
+function startPart(kind, thing) {
+  if (!pausedForAsk) stage.clock.paused = false;
+  if (!runner.playing || !thing?.id) return;
+  if (kind === 'again') { runner.requestPart('again', thing.id); return; }
+  const steps = runner.partSteps(thing.id) || [];
+  const lines = steps.map((st) => runner.constructor.stepToLine(st)).filter(Boolean).slice(-30);
+  const titles = (runner.played || []).filter((st) => st.do === 'title' && st.text).map((st) => String(st.text));
+  partQueue?.end();
+  partQueue = new StepQueue();
+  overlay.explainPart?.({ label: partLabel(thing), id: String(thing.id), scene: titles[titles.length - 1] || '', titles: titles.slice(-6), lines });
+  runner.requestPart('explain', thing.id, partQueue);
+}
+overlay.onBrainPart?.((ev) => {
+  if (!partQueue) return;
+  if (ev.type === 'line') { const item = parseLine(ev.line); if (item) partQueue.push(item); }
+  else if (ev.type === 'end') partQueue.end();
+  else if (ev.type === 'error') partQueue.end(ev.message || 'Something went wrong.');
+});
+// Test hook (SHOT_PART="again:fmap@9000"): pick a part at that time, as if tapped.
+if (params.get('part')) {
+  const m = params.get('part').match(/^(again|explain):([\w-]+)@(\d+)$/);
+  if (m) setTimeout(() => { const t = stage.get(m[2]); console.log(`[part] ${m[1]} ${m[2]} ${t ? 'found' : 'missing'}`); if (t) startPart(m[1], t); }, Number(m[3]));
+}
+
 // Esc stops the lesson (main.js holds Esc as a global key only while one plays).
 // Growth (brain/growth.js): tell the main process how each Claude lesson ended (watched to
 // the end, or stopped and how far), so it can learn from it. Demos are not reported.
@@ -236,10 +286,15 @@ runner.onPlaying = (on) => {
   idle.poke();
 };
 window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && partMenu.isOpen()) { e.preventDefault(); closePartMenu(); return; }
   if (e.key === 'Escape' && runner.playing && !askOpen) { e.preventDefault(); stopEverything(); }
 });
 
 async function stopEverything() {
+  partMenu.close();
+  partQueue?.end();
+  partQueue = null;
+  overlay.cancelPart?.();
   lessonControls.cancel();
   overlay.cancel();
   queue?.end();
@@ -262,6 +317,12 @@ canvas.addEventListener('pointerdown', (e) => {
   // Circle it: the screen is dimmed (on Linux the overlay takes all clicks then). A click on the
   // dimmed screen lifts the dim and the lesson goes on (owner, 2026-12-01: it used to stop the
   // lesson); after that, clicks reach the apps underneath. Esc or a tap on the stickman stops.
+  // A tap on a board thing during a lesson: "show me again" / "explain this part" (I-74).
+  if (partMenu.isOpen()) { closePartMenu(); return; }
+  if (runner.playing && !askOpen && !runner.inPart && !stage.hitActor(me, e.clientX, e.clientY)) {
+    const t = runner.thingAt(e.clientX, e.clientY);
+    if (t) { openPartMenu(t, e.clientX, e.clientY); return; }
+  }
   if (stage.dim > 0.005 && runner.playing && !stage.hitActor(me, e.clientX, e.clientY)) { runner.liftDim(); return; }
   if (!stage.hitActor(me, e.clientX, e.clientY)) return;
   press = { x: e.clientX, y: e.clientY };
@@ -651,7 +712,7 @@ window.addEventListener('focus', () => { if (askOpen && !askReading) setTimeout(
 askEl.addEventListener('pointermove', () => { if (askOpen) resetAskIdle(); });
 stage.extraScreenRects = () => {
   if (circling) return [{ x: 0, y: 0, width: innerWidth, height: innerHeight }];
-  const out = [...lessonControls.rects(), ...settingsPanel.rects(), ...lessonsPanel.rects(), ...memChipRects(), ...runner.pinnedRects(), ...boardHandles.rects()]; // settings panel + memory chips are clickable too
+  const out = [...partMenu.rects(), ...lessonControls.rects(), ...settingsPanel.rects(), ...lessonsPanel.rects(), ...memChipRects(), ...runner.pinnedRects(), ...boardHandles.rects()]; // settings panel + memory chips are clickable too
   if (askClosing) return [...out, askClosing.rect];
   if (!askOpen) return out;
   const r = askEl.getBoundingClientRect();
@@ -978,6 +1039,8 @@ function isInteractive(x, y) {
   if (stage.dim > 0.005 && runner.playing) return true; // dimmed: a click lifts the dim
   if (press) return true; // mid-press/drag: keep getting mouse events, or the release is lost
   if (lessonControls.contains(x, y)) return true;
+  if (partMenu.contains(x, y)) return true;
+  if (runner.playing && !runner.inPart && runner.thingAt(x, y)) return true; // board things can be tapped (I-74)
   if (boardHandles.contains(x, y)) return true;
   if (runner.pinnedContains(x, y)) return true; // code cards: Copy, ×
   if (lessonsPanel.contains(x, y)) return true;
