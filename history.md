@@ -4,6 +4,15 @@ This file records why major choices were made. Current behavior lives in [docs](
 
 Historical entries below were extracted from the former AGENTS.md. Their dates are known; exact times were not recorded. Full original notes are recoverable with `git show 37bb0fa:AGENTS.md`. Historical measurements are observations from those runs, not current price or performance guarantees.
 
+## D-022 — Conversation history in SQLite, saved when asked
+
+Date: 2026-12-06. Status: accepted; user-verified 2026-12-06.
+Context: a turn was written to `threads.json` only after its answer and pictures finished, so stopped or failed questions vanished; text was clipped when stored; saving a late answer made its thread current again (I-108). The owner asked to save the entire thread.
+Decision: keep threads in `<userData>/history/history.sqlite` through Node's built-in `node:sqlite`, no new dependency. Save the question at Ask, record its ending once, store the whole answer script, and clip only when building the request. Only Ask, + New and picking a thread change the current one. Import `threads.json` once and leave it.
+Alternatives: keep one JSON file (rewritten whole on every save, no search); one append-only JSON-lines file per thread, as in the Pi agent (simple, but searching across threads and deleting derived data would be our own code). SQLite also carries the full-text search planned for stored source text.
+Consequences: more of each conversation stays on disk. The database is synchronous in the main process. Going back to an older build shows only what was in `threads.json` at import.
+References: [threads.js](brain/threads.js), [build plan](docs/working/memory-build-plan.md), I-106, I-108.
+
 ## D-021 — 3D models float on the screen, and the learner's zoom stays
 
 Date: 2026-12-05. Status: implemented, awaiting user verification (I-103). Supersedes the "3D card is a paper card" part of D-017 and the "lit backdrop" of D-019; the three.js renderer, the sandbox rule and the card's lesson verbs are unchanged.

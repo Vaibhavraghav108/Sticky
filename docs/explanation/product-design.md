@@ -8,7 +8,7 @@ Tap the stickman to open the ask box. Type a question, attach content, use fresh
 
 During a lesson, tapping pauses playback and opens a follow-up. Closing the ask box resumes; submitting a new question replaces the lesson. Esc outside that box stops the lesson. Pause, speed, stop, replay, and feedback are available through the lesson controls; quick answers expose relevant actions through the menu. The controls bar sits above the board's drawing area; when that spot is off the screen, on the drawing area or on a circled part, it goes below the board or to the board's right edge instead (I-96).
 
-Desktop conversations keep concise summaries so follow-ups know earlier content. A new thread starts after 30 minutes of inactivity or explicit New. Earlier threads can be selected. A circled image can be reused for ten minutes, which may force the Smart tier even for a short follow-up (I-36).
+Desktop conversations are saved locally: each question as soon as it is asked, and its answer, also when it is stopped or fails. Follow-ups receive concise summaries of earlier turns. A new thread starts after 30 minutes of inactivity or explicit New. Earlier threads can be selected. A circled image can be reused for ten minutes, which may force the Smart tier even for a short follow-up (I-36).
 
 ## Choosing a presentation
 

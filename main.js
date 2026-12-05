@@ -1103,13 +1103,15 @@ function initMemory() {
     if (!process.env.SHOT_GROWTH) { try { fs.rmSync(gfile, { force: true }); } catch { /* a leftover test file: nothing to clean */ } }
   }
   try { growth = new Growth(gfile); growth.tidy(); } catch (err) { console.warn('[growth] disabled:', err?.message || err); growth = null; }
-  // Threads: same rule (SHOT_THREADS=<path> to keep one across test runs).
-  let tfile = path.join(app.getPath('userData'), 'threads.json');
+  // Threads: same rule (SHOT_THREADS=<path.sqlite> to keep one across test runs).
+  let tfile = path.join(app.getPath('userData'), 'history', 'history.sqlite');
+  let legacy = path.join(app.getPath('userData'), 'threads.json'); // earlier versions: imported once
   if (SHOT_MODE || READER_SHOT) {
-    tfile = process.env.SHOT_THREADS || path.join(os.tmpdir(), `sticky-shot-threads-${process.pid}.json`);
+    tfile = process.env.SHOT_THREADS || path.join(os.tmpdir(), `sticky-shot-history-${process.pid}.sqlite`);
+    legacy = null;
     if (!process.env.SHOT_THREADS) { try { fs.rmSync(tfile, { force: true }); } catch { /* a leftover test file: nothing to clean */ } }
   }
-  try { threads = new Threads(tfile); } catch (err) { console.warn('[threads] disabled:', err?.message || err); threads = null; }
+  try { threads = new Threads(tfile, { legacy }); } catch (err) { console.warn('[threads] disabled:', err?.message || err); threads = null; }
 }
 
 // First-launch onboarding: not in frame captures unless SHOT_ONBOARD=1.

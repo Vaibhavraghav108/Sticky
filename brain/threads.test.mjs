@@ -1,4 +1,4 @@
-// node brain/threads.test.mjs: threads (brain/threads.js) and code blocks (brain/codeblock.js).
+// node brain/threads.test.mjs: threads (brain/threads.js, SQLite) and code blocks (brain/codeblock.js).
 import { createRequire } from 'module';
 import fs from 'fs';
 import os from 'os';
@@ -10,7 +10,7 @@ const { makeCodeCollector } = require('./codeblock.js');
 let n = 0, failed = 0;
 const ok = (cond, name) => { n++; if (!cond) { failed++; console.log('FAIL', name); } };
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'threads-test-'));
-const file = path.join(dir, 'threads.json');
+const file = path.join(dir, 'history', 'history.sqlite');
 let now = 1_000_000;
 const t = new Threads(file, { now: () => now });
 
@@ -39,7 +39,69 @@ const lines = t.prepare().lines;
 const size = lines.join('\n').length;
 ok(size < 5600, `context within budget (${size})`);
 ok(lines.some((l) => /question 39/.test(l)) && lines.join('\n').includes('x'.repeat(400)), 'newest turns kept in full');
-ok(new Threads(file, { now: () => now }).data.threads.length >= 2, 'saved and loaded');
+ok(t.get(d.id).turns.length === 40, 'every turn is kept');
+const long = 'z'.repeat(900);
+t.addTurn(d.id, { q: 'long one', said: long, script: ['say text="hi"', long] });
+const kept = t.get(d.id).turns.at(-1);
+ok(kept.said === long && kept.script[1] === long && !t.prepare().lines.join('\n').includes(long), 'stored whole, sent clipped');
+const re = new Threads(file, { now: () => now });
+ok(re.current().id === d.id && re.current().turns.length === 41 && re.list().length === 2, 'saved and loaded');
+if (process.platform !== 'win32') ok((fs.statSync(file).mode & 0o777) === 0o600 && (fs.statSync(path.dirname(file)).mode & 0o777) === 0o700, 'private file and folder');
+
+// A turn exists from the moment it is asked, and ends once.
+re.startNew();
+const e = re.prepare();
+const t1 = re.begin(e.id, { q: 'how does a vaccine work?' });
+ok(re.get(e.id).turns[0].status === 'asked' && re.info().n === 1 && /vaccine/.test(re.info().title), 'saved at ask, titled by the question');
+re.finish(t1, { status: 'stopped', said: 'A vaccine shows your body' });
+ok(re.finish(t1, { status: 'answered', said: 'later' }) === null && re.get(e.id).turns[0].said === 'A vaccine shows your body', 'a turn ends only once');
+ok(re.prepare().lines.some((l) => /stopped before the answer finished/.test(l) && /vaccine work/.test(l)), 'the next question hears it was stopped');
+const t2 = re.begin(e.id, { q: 'again' });
+re.finish(t2, { status: 'failed', error: 'no network' });
+ok(re.prepare().lines.some((l) => /the answer failed/.test(l)), 'a failed turn is marked');
+
+// I-108: finishing never changes the current thread.
+const t3 = re.begin(e.id, { q: 'slow one' });
+re.startNew();
+re.finish(t3, { said: 'done late' });
+ok(re.current() === null, '+ New stays after a late answer');
+const f = re.prepare();
+const t4 = re.begin(e.id, { q: 'another slow one' });
+re.select(a.id);
+re.finish(t4, { said: 'done late' });
+ok(re.current().id === a.id && f.id !== e.id, 'a picked thread stays after a late answer');
+
+// An empty question is forgotten; a quit mid-answer is 'stopped' at the next start.
+const g = re.begin(a.id, { q: '' });
+re.drop(g);
+ok(re.get(a.id).turns.length === 2, 'dropped');
+re.begin(a.id, { q: 'then the app quit' });
+const after = new Threads(file, { now: () => now });
+ok(after.get(a.id).turns.at(-1).status === 'stopped', 'unfinished turn marked stopped on start');
+after.remove(a.id);
+ok(!after.get(a.id) && after.current() === null && after.db.prepare('SELECT COUNT(*) AS n FROM turns WHERE thread_id = ?').get(a.id).n === 0, 'removing a thread removes its turns');
+
+// Keep at most 30 threads.
+for (let i = 0; i < 35; i++) { now += 1000; after.startNew(); const x = after.prepare(); after.addTurn(x.id, { q: `t${i}` }); }
+ok(after.db.prepare('SELECT COUNT(*) AS n FROM threads').get().n === 30, '30 threads kept');
+
+// Import of the earlier threads.json: once, ids and current kept, the old file untouched.
+const old = path.join(dir, 'threads.json');
+const oldText = JSON.stringify({ v: 1, current: 'aaaaaaaaaaaa', threads: [
+  { id: 'aaaaaaaaaaaa', title: 'DNS', created: now, updated: now, turns: [{ at: now, q: 'what is DNS?', kind: 'question', memo: 'DNS page', said: 'Names to addresses.', cards: '', board: true }, { at: now, q: 'why?', said: 'Because.' }] },
+  { id: 'bbbbbbbbbbbb', title: 'empty', created: now, updated: now, turns: [] },
+] });
+fs.writeFileSync(old, oldText);
+const m = new Threads(path.join(dir, 'm.sqlite'), { now: () => now, legacy: old });
+ok(m.current().id === 'aaaaaaaaaaaa' && m.current().turns.length === 2 && m.current().turns[0].legacy && m.current().turns[0].board, 'imported with ids, order and current');
+ok(m.prepare().lines.some((l) => /DNS page/.test(l)) && m.list().length === 1, 'imported context');
+m.remove('aaaaaaaaaaaa'); m.close();
+const m2 = new Threads(path.join(dir, 'm.sqlite'), { now: () => now, legacy: old });
+ok(m2.list().length === 0 && fs.readFileSync(old, 'utf8') === oldText, 'imported only once; old file untouched');
+fs.writeFileSync(path.join(dir, 'bad.json'), '{ not json');
+ok(new Threads(path.join(dir, 'n.sqlite'), { legacy: path.join(dir, 'bad.json') }).list().length === 0, 'unreadable old file: start fresh');
+fs.writeFileSync(path.join(dir, 'broken.sqlite'), 'this is not a database, '.repeat(20));
+ok(new Threads(path.join(dir, 'broken.sqlite'), { now: () => 7 }).list().length === 0 && fs.existsSync(path.join(dir, 'broken.sqlite.damaged-7')), 'damaged database set aside, not deleted');
 
 // summarizeScript
 const s = summarizeScript(['meta domain=tech', 'memo text="CodeDojo 27: Number to Roman"', 'say who=me text="Biggest value first."', '+note id=n1 title="Steps" items="List: pairs; Loop: subtract"', '{"do":"code","id":"c1","lang":"python","title":"Solution","code":"class Solution:\\n    pass"}', 'board']);

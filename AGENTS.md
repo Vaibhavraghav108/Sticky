@@ -12,6 +12,7 @@ Read this file, then the documents relevant to the task. Consult relevant entrie
 | Find modules and data flow | [Architecture](docs/explanation/architecture.md) |
 | Change user interactions | [Product design](docs/explanation/product-design.md) |
 | Change prompts, scripts, or animation | [Script reference](docs/reference/scripts.md) |
+| Work on conversation (short-term) memory, threads, or follow-ups | [Short-term memory tracker](docs/working/short-term-memory.md) |
 | Change settings or stored data | [Settings and data](docs/reference/settings-and-data.md) |
 | Verify or debug behavior | [Testing](docs/how-to/testing.md) |
 | Write or update documentation | [Documentation rules](docs/how-to/documentation.md) |
@@ -50,6 +51,7 @@ Legacy section references in code comments (such as §3.8ad) refer to the old gu
 ## Documentation contract
 
 - Use concise plain English, descriptive headings, exact commands, and repository-relative links. Use [Diátaxis](https://diataxis.fr/) to distinguish how-to, reference, explanation, and tutorials when needed.
+- `docs/working/` holds trackers for work in progress: decisions, build status, tests run, and ideas. Read the relevant tracker before that work and update it in the same task. For conversation memory these are the tracker [short-term-memory.md](docs/working/short-term-memory.md) and the [build plan](docs/working/memory-build-plan.md).
 - One authoritative home per fact. Current designs live in `docs/`; major decision reasoning lives in `history.md`; every task producing a lasting result belongs in `changelog.md`. Major decisions also get a changelog summary linked to history.
 - Changelog entries include an ISO 8601 timestamp with timezone, result, verification, and commit/PR reference when available. Skip routine Q&A and status checks. Clearly label incomplete work.
 - History entries include date, context, decision, consequences, alternatives, and supersession when relevant. Routine fixes do not need history entries.

@@ -2,6 +2,26 @@
 
 Every task producing a lasting result belongs here: code, docs, or useful investigation findings. Skip routine Q&A/status checks. Major decisions get a summary here and full reasoning in [history.md](history.md). New entries use timestamps with timezone; historical imports retain only known dates.
 
+## 2026-12-06T00:30:00+05:30 — Memory M1: conversations saved in SQLite from the moment of asking (user-verified)
+
+- Changed: threads moved from `threads.json` to `history/history.sqlite`; each question is saved when asked and marked answered, stopped or failed; whole answer script kept; no 40-turn cap; stopped and failed turns are labelled in the next request; a late answer no longer switches threads (I-108); one-time import of old conversations. Decision [D-022](history.md#d-022--conversation-history-in-sqlite-saved-when-asked); [build plan](docs/working/memory-build-plan.md) for M1 to M5.
+- Verification (macOS 26.6, 2026-12-06, agent checks only): `threads.test.mjs` 35/35 and `history-wiring.test.mjs` 7/7 on system and Electron Node; all `node --test` files 80/80; memory, growth, quote, prompt, wiring and moves scripts and the desktop harness pass; import of a copy of real history identical (4 threads, 12 turns); app in `--shot` mode saved one live Low answer; live stop-then-continue passed; live recall 2/2 (by chance of the memo, not due to this change). Not done: real clicks by the agent, Linux, Windows.
+- User verification: the owner confirmed M1 ("verified") on 2026-12-06; which manual steps were run was not recorded.
+- Reference: commit `feat(memory): save conversations in SQLite as soon as a question is asked`; the two entries below are in the same commit.
+
+## 2026-12-06T00:20:00+05:30 — Memory plan for short and long term (research; awaiting owner approval)
+
+- Result: recommended design, open-source verdicts, milestones M1 to M5 and open decisions recorded in the [memory tracker](docs/working/short-term-memory.md); finding I-109. No app behavior changed.
+- Verification (macOS, 2026-12-06): FTS5 probe in Electron 45.5.0 passed; I-109 checked by reading code. Local embedding trial reported by the research model, not repeated. Web sources not re-opened.
+- Reference: pending (not committed).
+
+## 2026-12-06T00:15:00+05:30 — Short-term memory: baseline recall test and tracker (investigation; awaiting user verification)
+
+- Result: no app behavior changed. New [tracker](docs/working/short-term-memory.md) (decisions, proposed storage design, plan, test log), linked from the agent guide; new `tools/test-memory-recall.js`; findings I-106 to I-108.
+- Verification (macOS 26.6, 2026-12-06, agent run): `node brain/threads.test.mjs` 17/17; live recall test on Haiku, 11 calls, about $0.011, temporary data: one exact detail recalled, one lost and wrongly reported as absent from the page.
+- Follow-up: read the Pi, Gemini CLI and Aider compaction source (not run); Pi mapping added to the tracker.
+- Reference: pending (not committed).
+
 ## 2026-12-05T22:45:35+05:30 — Whole-branch check before pushing lesson-quality
 
 - Result: no blocking problems found in the uncommitted lesson-quality work (3D cards and models, real pictures, usage, cleanup). Removed a trailing blank line in `renderer/demos.js`. The entries below stay marked as awaiting user verification.
