@@ -1,0 +1,125 @@
+// node --test brain/photo.test.mjs   (no network, no AI: fetch and the model are stand-ins)
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import zlib from 'node:zlib';
+const { parsePhotoLine, photoFits, rankCandidates, parseVision, partSvg, imageSize, findPhoto } = createRequire(import.meta.url)('./photo.js');
+
+// A real (tiny) PNG of w x h, so imageSize reads a true header.
+function png(w, h) {
+  const crc = (b) => { let c = ~0; for (const x of b) { c ^= x; for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (0xedb88320 & -(c & 1)); } return ~c >>> 0; };
+  const chunk = (type, data) => { const t = Buffer.from(type); const len = Buffer.alloc(4); len.writeUInt32BE(data.length); const c = Buffer.alloc(4); c.writeUInt32BE(crc(Buffer.concat([t, data]))); return Buffer.concat([len, t, data, c]); };
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 2;
+  const raw = Buffer.alloc((w * 3 + 1) * h);
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+}
+
+test('a photo line gives id, search words, part names and their labels', () => {
+  const s = parsePhotoLine('+photo id=ph1 of="human heart diagram" parts="Right atrium, aorta,aorta" title="The heart"');
+  assert.equal(s.id, 'ph1');
+  assert.equal(s.query, 'human heart diagram');
+  assert.deepEqual(s.parts, ['right_atrium', 'aorta']);
+  assert.equal(s.labels.right_atrium, 'Right atrium');
+  assert.equal(parsePhotoLine('photo id=x'), null, 'no search words');
+  assert.equal(parsePhotoLine('picture id=p about="x"'), null);
+});
+
+test('ranking skips other-language copies, logos and odd shapes', () => {
+  const c = (index, title, w = 900, h = 700, mime = 'image/svg+xml') => ({ index, title, w, h, mime, url: 'https://upload.wikimedia.org/x.png' });
+  const r = rankCandidates([c(1, 'File:Heart diagram-fa.svg'), c(2, 'File:Heart diagram-en.svg'), c(3, 'File:Heart logo.png'), c(4, 'File:Heart strip.png', 900, 100), c(5, 'File:Heart.jpg', 900, 700, 'image/jpeg')]);
+  assert.deepEqual(r.map((x) => x.title), ['File:Heart diagram-en.svg', 'File:Heart.jpg', 'File:Heart diagram-fa.svg']);
+});
+
+test('the vision reply: NO is a miss; boxes are matched to parts and kept inside the picture', () => {
+  assert.equal(parseVision('NO it is a map', ['a'], 100, 100).ok, false);
+  const v = parseVision('YES\n- Aorta: 10,20,60,80\nleft ventricle 50, 50, 400, 90\nseptum 1,2,3,4\nnonsense', ['aorta', 'left_ventricle', 'septum'], 300, 200);
+  assert.ok(v.ok);
+  assert.deepEqual(v.boxes.aorta, [10, 20, 60, 80]);
+  assert.deepEqual(v.boxes.left_ventricle, [50, 50, 300, 90], 'clamped to the width');
+  assert.equal(v.boxes.septum, undefined, 'too small to ring');
+});
+
+test('a part is a ring path and an escaped label inside the picture', () => {
+  const svg = partSvg('aorta', 'A<b>"x"', [0, 0, 40, 30], 400, 300);
+  assert.match(svg, /^<g id="aorta"><path d="M/);
+  assert.match(svg, /A&lt;b&gt;&quot;x&quot;/);
+  const x = Number(svg.match(/<text x="(\d+)"/)[1]);
+  assert.ok(x >= 0 && x <= 400);
+});
+
+test('image size comes from the file header (PNG and JPEG)', () => {
+  assert.deepEqual(imageSize(png(37, 21)), { w: 37, h: 21 });
+  const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 4, 0, 0, 0xff, 0xc0, 0, 11, 8, 0, 50, 0, 80, 3, 0, 0, 0, 0]);
+  assert.deepEqual(imageSize(jpeg), { w: 80, h: 50 });
+  assert.equal(imageSize(Buffer.from('not an image at all, really')), null);
+});
+
+// A stand-in for Commons: one search answer and its images.
+function fakeFetch(files) {
+  const calls = [];
+  const fn = async (url) => {
+    calls.push(url);
+    if (url.startsWith('https://commons.wikimedia.org/w/api.php')) {
+      const pages = Object.fromEntries(files.map((f, i) => [i, { index: i + 1, title: f.title, imageinfo: [{ mime: 'image/png', thumburl: f.url, thumbwidth: 900, thumbheight: 600, descriptionurl: `https://commons.wikimedia.org/wiki/${f.title}`, extmetadata: { LicenseShortName: { value: 'CC BY-SA 4.0' }, Artist: { value: '<a href="x">Some One</a>' } } }] }]));
+      return { ok: true, json: async () => ({ query: { pages } }) };
+    }
+    const b = png(960, 640);
+    return { ok: true, headers: { get: () => 'image/png' }, arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.length) };
+  };
+  fn.calls = calls;
+  return fn;
+}
+const fakeModel = (replies) => {
+  const seen = [];
+  const fn = ({ user, images, onText }) => { seen.push({ user, images }); const t = replies.shift(); return { cancel() {}, done: Promise.resolve().then(() => { onText(t); return { ok: true, costUsd: 0.001 }; }) }; };
+  fn.seen = seen;
+  return fn;
+};
+
+test('findPhoto: a wrong first picture gets one more try; the found one becomes picture events', async () => {
+  const fetchImpl = fakeFetch([{ title: 'File:Cat.png', url: 'https://upload.wikimedia.org/a.png' }, { title: 'File:Heart diagram-en.png', url: 'https://upload.wikimedia.org/b.png' }]);
+  const modelImpl = fakeModel(['YES\naorta 100,100,300,300', 'NO a cat']);
+  const evs = [];
+  const spec = parsePhotoLine('photo id=ph9 of="heart diagram zz" parts="aorta,valve"');
+  const r = await findPhoto(spec, { emit: (e) => evs.push(e), fetchImpl, modelImpl }).done;
+  assert.ok(r.ok);
+  assert.equal(r.tries, 1, 'the -en diagram ranks first and is right');
+  assert.match(modelImpl.seen[0].user, /960 x 640 pixels/, 'the real size from the file, not the API\'s');
+  assert.deepEqual(r.parts, ['aorta'], 'a part not found is left out');
+  const head = evs.find((e) => e.head);
+  assert.match(head.head, /viewBox="0 0 960 640"/);
+  const ph = evs.find((e) => e.photo);
+  assert.match(ph.photo, /^data:image\/png;base64,/);
+  assert.equal(ph.credit, 'Some One · CC BY-SA 4.0 · Wikimedia Commons');
+  assert.ok(evs.some((e) => e.part === 'aorta' && /<g id="aorta">/.test(e.svg)));
+  assert.ok(evs.every((e) => e.type === 'pic' && e.pic === 'ph9'));
+});
+
+test('findPhoto: nothing fitting means no events and a reason', async () => {
+  const fetchImpl = fakeFetch([{ title: 'File:A.png', url: 'https://upload.wikimedia.org/a.png' }, { title: 'File:B.png', url: 'https://upload.wikimedia.org/b.png' }]);
+  const evs = [];
+  const r = await findPhoto(parsePhotoLine('photo id=p of="nothing like it qq" parts="x"'), { emit: (e) => evs.push(e), fetchImpl, modelImpl: fakeModel(['NO', 'NO a chart']) }).done;
+  assert.equal(r.ok, false);
+  assert.equal(r.tries, 2);
+  assert.match(r.why, /not it/);
+  assert.equal(evs.length, 0);
+});
+
+test('only Wikimedia image hosts are downloaded', async () => {
+  const fetchImpl = fakeFetch([{ title: 'File:A.png', url: 'https://evil.example/a.png' }]);
+  const r = await findPhoto(parsePhotoLine('photo id=p of="anything here ww"'), { emit() {}, fetchImpl, modelImpl: fakeModel(['YES']) }).done;
+  assert.equal(r.ok, false);
+  assert.match(r.why, /not a Commons image/);
+  assert.equal(fetchImpl.calls.filter((u) => u.includes('evil')).length, 0);
+});
+
+// I-86: Haiku copied the prompt's heart-photo example into a binary-search lesson.
+test('a photo must be about the lesson: shared words, and never for ideas-only fields', () => {
+  const heart = parsePhotoLine('photo id=ph1 of="human heart diagram" parts="right_atrium,aorta"');
+  assert.equal(photoFits(heart, { domain: 'science', context: 'How does a binary search work? title text="4. A real example: a dictionary"' }).ok, false);
+  assert.equal(photoFits(heart, { domain: 'health', context: 'Explain how the heart pumps blood' }).ok, true);
+  assert.equal(photoFits(heart, { domain: 'tech', context: 'the heart of the algorithm' }).ok, false);
+  assert.equal(photoFits(parsePhotoLine('photo id=ph1 of="plant cell diagram"'), { domain: 'science', context: 'how do cells divide?' }).ok, true);
+  // Only generic words: nothing to judge by, so it is allowed.
+  assert.equal(photoFits(parsePhotoLine('photo id=ph1 of="labelled diagram"'), { domain: 'science', context: 'volcanoes' }).ok, true);
+});

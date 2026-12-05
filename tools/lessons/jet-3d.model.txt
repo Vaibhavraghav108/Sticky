@@ -1,0 +1,34 @@
+@common
+const ex = 0.35, ey = -0.26, ez = 0.78;
+const metal = H.mat(0xadb5bd, { metalness: 0.6, roughness: 0.3 });
+const blades = (n, r, len, color) => H.around(H.box(0.012, len, 0.035, color, { at: [0, r + len / 2, 0], rot: [0, 0.5, 0] }), n, 'x');
+const nacelle = (z) => H.group(H.lathe([[0.115, -0.28], [0.135, -0.16], [0.13, 0.12], [0.1, 0.28]], 0xe9ecef, { axis: 'x', at: [ex, ey, z], segments: 40 }), H.box(0.22, 0.12, 0.03, 0xced4da, { at: [ex - 0.08, ey + 0.13, z] }));
+@part fuselage | the body | skin
+return H.lathe([[0, -2], [0.06, -1.97], [0.15, -1.75], [0.22, -1.4], [0.22, 1.15], [0.18, 1.6], [0.1, 1.92], [0, 2.05]], 0xf8f9fa, { axis: 'x', segments: 48 });
+@part wing | wings |
+const w = H.extrude([[0.55, 0.2], [-0.35, 1.9], [-0.58, 1.9], [-0.28, 0.2]], 0.04, 0xdee2e6, { rot: [Math.PI / 2, 0, 0], at: [0, -0.08, 0] });
+return H.mirror(w, 'z');
+@part engine | engine casing | skin
+return nacelle(ez);
+@part fan | fan |spin=x
+return H.at(H.group(blades(18, 0.03, 0.085, 0x74c0fc), H.lathe([[0, 0.06], [0.03, 0.03], [0.035, -0.01]], 0x495057, { axis: 'x' })), ex + 0.22, ey, ez);
+@part core | compressor, burner, turbine |
+const stage = (x, n, len, c) => H.at(H.group(blades(n, 0.025, len, c), H.cyl(0.028, 0.028, 0.03, metal, { axis: 'x' })), x, ey, ez);
+const comp = [0.13, 0.1, 0.07, 0.05].map((x, i) => stage(ex + x, 16, 0.075 - i * 0.008, 0xffd43b));
+const burner = H.torus(0.055, 0.018, 0xff922b, { axis: 'x', at: [ex - 0.02, ey, ez] });
+const turb = [-0.09, -0.12].map((x) => stage(ex + x, 14, 0.06, 0xfab005));
+const shaft = H.cyl(0.012, 0.012, 0.42, metal, { axis: 'x', at: [ex, ey, ez] });
+const nozzle = H.lathe([[0.09, 0.15], [0.065, -0.05]], 0x868e96, { axis: 'x', at: [ex - 0.34, ey, ez] });
+return H.group(...comp, burner, ...turb, shaft, nozzle);
+@part cabin | passenger seats |
+const seat = H.box(0.07, 0.09, 0.06, 0x4dabf7, { at: [-1.15, -0.06, 0] });
+const cols = [-0.14, -0.07, 0.07, 0.14].map((z) => { const s = seat.clone(); s.position.z = z; return H.row(s, 15, [0.145, 0, 0]); });
+return H.group(H.box(2.5, 0.02, 0.36, 0xced4da, { at: [-0.1, -0.11, 0] }), ...cols);
+@part tail | tail fins |
+const fin = H.extrude([[-1.45, 0.18], [-1.92, 0.85], [-2.08, 0.85], [-1.95, 0.12]], 0.03, 0x4dabf7);
+const stab = H.extrude([[-1.6, 0.05], [-1.95, 0.6], [-2.07, 0.6], [-1.98, 0.05]], 0.03, 0xdee2e6, { rot: [Math.PI / 2, 0, 0], at: [0, 0.04, 0] });
+return H.group(fin, H.mirror(stab, 'z'));
+@part engine2 | other engine | skin
+return H.group(nacelle(-ez), H.at(blades(18, 0.03, 0.085, 0x74c0fc), ex + 0.22, ey, -ez));
+@path air
+return [[ex + 0.75, ey, ez], [ex + 0.3, ey, ez], [ex + 0.12, ey, ez], [ex - 0.02, ey, ez], [ex - 0.12, ey, ez], [ex - 0.3, ey, ez], [ex - 0.9, ey + 0.02, ez]];

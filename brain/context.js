@@ -145,7 +145,7 @@ async function htmlToArticle(html) {
       const all = whole();
       return { title: article.title || title, text: all.length < text.length * 2 && all.length < 12000 ? all : text };
     }
-  } catch {}
+  } catch { /* Readability failed: fall back to the whole page text below */ }
   return { title, text: whole() };
 }
 
@@ -155,7 +155,7 @@ async function pdfToText(data, { maxPages = 40 } = {}) {
   const pdfjs = await pdfjsPromise;
   const doc = await pdfjs.getDocument({ data: new Uint8Array(data), isEvalSupported: false, useSystemFonts: false }).promise;
   let title = '';
-  try { title = (await doc.getMetadata())?.info?.Title || ''; } catch {}
+  try { title = (await doc.getMetadata())?.info?.Title || ''; } catch { /* no metadata: the title stays empty */ }
   const pages = [];
   const n = Math.min(doc.numPages, maxPages);
   for (let i = 1; i <= n; i++) {
@@ -259,4 +259,4 @@ async function buildContext(input) {
   return { kind: doc.kind, title: doc.title || '', focus: question ? '' : focus, question, text };
 }
 
-module.exports = { buildContext, trimToBudget, looksLikeCode, approxTokens, pdfToText, htmlToArticle };
+module.exports = { buildContext, trimToBudget, approxTokens };

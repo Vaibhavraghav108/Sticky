@@ -106,10 +106,5 @@ button:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px
 #ask-submit:hover { background: #ffdc66; }
 #ask-submit:disabled { background: #f6f1d9; border-color: #d9d4b5; color: #8c959f; opacity: 1; }
 #ask .chip { margin-top: 6px; }
-.ask-mode { margin-top: 10px; padding: 3px; background: #f3f1e6; border-radius: 999px; gap: 2px; }
-.ask-mode span { margin: 0 6px 0 8px; color: #8c959f; }
-.ask-mode button { flex: 1; border-color: transparent; background: transparent; padding: 4px 8px; }
-.ask-mode button:hover { background: #fff8d6; }
-.ask-mode button[aria-checked="true"] { background: #fffdf6; border-color: #1f2328; font-weight: 600; box-shadow: 0 1px 0 #1f2328; }
 #ask .hint { margin-top: 8px; text-align: center; }
 .ask-thread { margin: 0 0 10px; }

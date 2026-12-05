@@ -29,6 +29,7 @@ Legacy section references in code comments (such as §3.8ad) refer to the old gu
 - Build general animation verbs and reusable data/recipes, not topic-specific engine code. The sandboxed drawing-function escape hatch remains planned.
 - The app uses the user's installed Claude Code or Codex CLI for AI requests. This does not restrict development agents or tools.
 - Circle it sends only the selected region to the chosen provider. Full-screen capture may occur locally before cropping. Never send the full screen.
+- Real pictures send only search words to Wikimedia Commons, never screen content or user details, and can be turned off in Settings.
 - The app currently does not provide general control of other apps. App control is a future capability whose scope and permissions must be designed before implementation. Existing selection-reading and window-position integration are described in the architecture.
 - Keep running to/from lessons and explicit camera close-ups. Do not restore automatic camera following, mouse fighting, ragdolls, or other rejected features without an explicit request; consult history first.
 
@@ -40,7 +41,7 @@ Legacy section references in code comments (such as §3.8ad) refer to the old gu
 4. Never credit an AI agent as author in commits or PRs: no AI `Co-Authored-By`, generated-by text, or agent/model authorship trailers. A conversation `Thread:` identifier is allowed.
 5. Track bugs and unfinished work in [issues.md](issues.md). Add findings promptly, assign the next unused `I-<n>` ID, and never reuse or delete IDs. Mark implemented fixes awaiting user verification; move to Fixed after user verification and add the commit reference when available. Preserve historical fixed entries and their evidence without inventing approval.
 6. Keep Python tooling in `myenv/` and Node dependencies in local `node_modules/`. Both are ignored by Git. System-wide tooling installs are permitted when needed.
-7. Keep browser code as plain ES modules, with no framework or bundler unless a change is agreed. Keep the engine dependency-free. Explain non-obvious reasons in comments.
+7. Keep browser code as plain ES modules, with no framework or bundler unless a change is agreed. Keep the engine dependency-free; the one exception is three.js, used only inside 3D cards and loaded on first use ([D-017](history.md#d-017--threejs-for-3d-cards-inside-the-2d-lesson-one-general-card-and-a-building-kit)). AI-written model code runs only in the 3D sandbox, never in the overlay or Node ([D-019](history.md#d-019--the-ai-writes-3d-models-as-threejs-code-run-in-a-sandbox)). Explain non-obvious reasons in comments.
 8. Preserve forgiving script handling: unknown actions and missing objects should warn/skip rather than crash playback. Bump relevant prompt versions when changing prompt contracts; recipe content is hashed automatically.
 9. Run checks appropriate to the changed behavior. Keep test state isolated. Real Claude calls consume the user's allowance; prefer canned scripts for rendering regressions. Follow the screen-awake and real-input cautions in the testing guide.
 10. Check paths before recursive deletion. Never run unchecked `rm -rf` with interpolated directories.

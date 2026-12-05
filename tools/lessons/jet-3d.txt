@@ -1,0 +1,32 @@
+meta domain=science
+board
+title text="1. A jet airliner, inside and out"
+model3d id=jet make="a twin-engine jet airliner, cut away to show the cabin and one turbofan engine" parts="fuselage,wing,engine,fan,core,cabin,tail" label="jet airliner"
+say who=me text="Here is a jet airliner, built in 3D."
+show jet fuselage
++say who=me text="The long body carries everyone inside."
+show jet wing
++say who=me text="The wings lift it into the air."
+show jet engine
++say who=me text="Under each wing hangs an engine."
+show jet fan
++say who=me text="A giant fan at the front pulls air in."
+show jet core
++say who=me text="Inside, air is squeezed, burned and pushed out."
+show jet cabin
++say who=me text="And here are the seats."
+show jet tail
++say who=me text="The tail keeps it steady."
+title text="2. How it works"
+model3d id=jet cut=on
+say who=me text="Let's cut it open and look inside."
+model3d id=jet run=on colors=lightblue,orange,red
++say who=me text="Air rushes through, gets burned, and blasts out the back!" mood=aha
+glow target=jet.core
+say who=me text="The hot core spins the fan."
+model3d id=jet view=side
+wait ms=1500
+model3d id=jet explode=on
+say who=me text="Pulled apart, you can see every piece."
+model3d id=jet explode=off
+say who=me text="Drag it round and look for yourself." mood=happy

@@ -472,7 +472,20 @@ export class Stage {
 
     // free: drawn on the real screen outside the board (screen marks, lines reaching them).
     const loose = [...this.props.values()].filter((p) => !p.holder && !p.free);
-    const free = [...this.props.values()].filter((p) => !p.holder && p.free);
+    const free = [...this.props.values()].filter((p) => !p.holder && p.free && p.kind !== 'card3d');
+    // A floating 3D model off the board (D-021) goes under me and my bubbles: zoomed in, it can
+    // reach them, and a speech bubble must stay readable.
+    const free3d = [...this.props.values()].filter((p) => !p.holder && p.free && p.kind === 'card3d');
+    // A 3D model's part names and their leader lines go round the stickmen and the speech
+    // bubbles (card3d.js drawLabels): a zoomed model's "fan" line ran through me and its name
+    // hid under my bubble. Stage units, like the cards.
+    const cards = [...this.props.values()].filter((p) => p.kind === 'card3d' && p.labels);
+    if (cards.length) {
+      const keep = [];
+      for (const a of this.actors.values()) if (a.alpha > 0.05 && a.scale > 0.05) keep.push(a.bounds());
+      for (const b of this.bubbles) if (b.alpha > 0.05) keep.push(b.bounds());
+      for (const c of cards) c.keepClear = keep;
+    }
     // Safety net: props never draw outside the whiteboard, whatever the script says.
     ctx.save();
     if (this.backdrop.alpha > 0) {
@@ -483,6 +496,7 @@ export class Stage {
     for (const p of loose) if (p.kind === 'mark' && p.style === 'highlight') p.draw(ctx);
     for (const p of loose) if (!(p.kind === 'mark' && p.style === 'highlight') && p.kind !== 'title') p.draw(ctx);
     ctx.restore();
+    for (const p of free3d) p.draw(ctx);
     for (const a of this.actors.values()) a.draw(ctx);
     for (const a of this.actors.values()) if (a.held) a.held.draw(ctx);
     for (const e of this.effects) e.draw(ctx);
@@ -501,7 +515,8 @@ export class Stage {
     if (this.backdrop.alpha > 0.01) list.push({ x: -40, y: -40, w: 1080, h: 680 });
     for (const a of this.actors.values()) list.push(a.bounds());
     for (const b of this.bubbles) list.push(b.bounds());
-    for (const p of this.props.values()) if (!p.free) list.push(p.bounds());
+    // A floating 3D model (D-021) gives what it drew: its empty layout box must not catch clicks.
+    for (const p of this.props.values()) if (!p.free) list.push(p.drawnBounds ? p.drawnBounds() : p.bounds());
     for (const e of this.effects) list.push(e.bounds());
     return list;
   }
@@ -550,7 +565,7 @@ export class Stage {
       else if (p.kind === 'arrow' && p.pts) {
         // A long line: small boxes along it, not its whole bounding box.
         for (let i = 0; i < p.pts.length; i += 2) { const [x, y] = p.pts[i]; out.push(this.toScreenRect({ x: x - 10, y: y - 10, w: 20, h: 20 }, 2)); }
-      } else out.push(this.toScreenRect(p.bounds(), 6));
+      } else out.push(this.toScreenRect(p.drawnBounds ? p.drawnBounds() : p.bounds(), 6));
     }
     return out;
   }

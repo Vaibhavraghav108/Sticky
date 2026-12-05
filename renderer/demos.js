@@ -110,5 +110,3 @@ arrow from=c to=a label="C sees A?" dashed=1
 think who=c text="Did I see the gun, or only hear it?"
 say who=me text="Key question: what could Witness C actually see?"`,
 };
-
-export const DEMO_ORDER = ['dns', 'recursion'];

@@ -14,9 +14,11 @@
 
 import { Runner } from './engine/runner.js';
 import { Arrow, Doodle, Bubble } from './engine/props.js';
-import { setLayoutBounds, obstacles, bubbleOffset } from './engine/layout.js';
+import { setLayoutBounds, obstacles, bubbleOffset, readPlacement, overlapArea } from './engine/layout.js';
 import { sketchPath, drawPaths, drawText, circlePoints, rectPoints, measure, hashSeed, INK } from './engine/sketch.js';
 import { ease } from './engine/clock.js';
+import { Card3D } from './engine/card3d.js';
+import { buildInSandbox, CAPS as SANDBOX_CAPS } from './engine/sandbox3d.js';
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const MARK_COLOR = '#e8590c';
@@ -175,8 +177,27 @@ export class ScreenMark {
 // a pipe, data along a line of a diagram. It is a screen mark (kind screenmark): it stays across
 // scenes, me can point at it, its label is a tag beside it, and clicks still reach the app.
 const FLOW_GAP = 34, FLOW_SPEED = 70; // screen px between arrowheads, px per second
+// A path through points as a smooth curve (Catmull-Rom, sampled about every 6 px): a flow
+// bends round its corners instead of turning sharply (owner 2026-12-05: "flow animation smoother").
+function smoothPts(pts) {
+  if (pts.length < 3) return pts;
+  const P = (i) => pts[Math.max(0, Math.min(pts.length - 1, i))];
+  const out = [];
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = P(i - 1), p1 = P(i), p2 = P(i + 1), p3 = P(i + 2);
+    const steps = Math.max(2, Math.min(40, Math.round(Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) / 6)));
+    for (let k = 0; k < steps; k++) {
+      const t = k / steps, t2 = t * t, t3 = t2 * t;
+      out.push([0, 1].map((c) => 0.5 * (2 * p1[c] + (-p0[c] + p2[c]) * t + (2 * p0[c] - 5 * p1[c] + 4 * p2[c] - p3[c]) * t2 + (-p0[c] + 3 * p1[c] - 3 * p2[c] + p3[c]) * t3)));
+    }
+  }
+  out.push([...pts[pts.length - 1]]);
+  return out;
+}
+
 export class ScreenFlow extends ScreenMark {
-  constructor({ id, stage, pts, color = MARK_COLOR, label = '' }) {
+  constructor({ id, stage, pts: rawPts, color = MARK_COLOR, label = '' }) {
+    const pts = smoothPts(rawPts);
     const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
     const x0 = Math.min(...xs), y0 = Math.min(...ys);
     super({ id, stage, rect: { x: x0, y: y0, w: Math.max(6, Math.max(...xs) - x0), h: Math.max(6, Math.max(...ys) - y0) }, style: 'flow', label, color });
@@ -219,14 +240,23 @@ export class ScreenFlow extends ScreenMark {
       ctx.strokeStyle = this.color; ctx.globalAlpha = this.alpha * a; ctx.lineWidth = w / s;
       ctx.beginPath(); st.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.stroke();
     }
-    // The arrowheads glide along (only on the part already drawn).
+    // The arrowheads glide along (only on the part already drawn), each with a soft glowing tail.
     ctx.globalAlpha = this.alpha;
-    ctx.fillStyle = this.color; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.4 / s;
+    ctx.lineWidth = 1.4 / s;
     const off = (performance.now() / 1000 * FLOW_SPEED) % FLOW_GAP;
     for (let d = off; d < upto - 4; d += FLOW_GAP) {
       const p = this.at(d), [x, y] = this.toStage(p.x, p.y), r = 8.5 / s;
       // Fade in at the start and out at the end, so they seem to come from and go somewhere.
-      ctx.globalAlpha = this.alpha * Math.min(1, d / 20, (this.len - d) / 20);
+      const fade = Math.min(1, d / 20, (this.len - d) / 20);
+      ctx.fillStyle = this.color;
+      for (let j = 1; j <= 3; j++) {
+        if (d - j * 5 < 0) break;
+        const q = this.at(d - j * 5), [tx, ty] = this.toStage(q.x, q.y);
+        ctx.globalAlpha = this.alpha * fade * (0.42 - j * 0.11);
+        ctx.beginPath(); ctx.arc(tx, ty, (5.5 - j) / s, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.fillStyle = this.color; ctx.strokeStyle = '#fff';
+      ctx.globalAlpha = this.alpha * fade;
       ctx.beginPath();
       ctx.moveTo(x + Math.cos(p.ang) * r, y + Math.sin(p.ang) * r);
       ctx.lineTo(x + Math.cos(p.ang + 2.4) * r, y + Math.sin(p.ang + 2.4) * r);
@@ -333,7 +363,18 @@ export class NoteCard {
     if (Number.isInteger(n) && n >= 1 && n <= this.entries.length && String(v).trim() === String(n)) return n - 1;
     const s = String(v).toLowerCase().trim();
     let i = this.entries.findIndex((it) => it.name.toLowerCase() === s);
-    if (i < 0) i = this.entries.findIndex((it) => it.name.toLowerCase().startsWith(s) || s.startsWith(it.name.toLowerCase()));
+    // Several names start alike ("Left atrium", "Left ventricle"): the one sharing the most
+    // letters with pick= wins, not the first (I-90).
+    if (i < 0) {
+      const common = (a, b) => { let k = 0; while (k < a.length && a[k] === b[k]) k++; return k; };
+      let best = 0;
+      this.entries.forEach((it, j) => {
+        const n = it.name.toLowerCase();
+        if (!(n.startsWith(s) || s.startsWith(n))) return;
+        const c = common(n, s);
+        if (c > best) { best = c; i = j; }
+      });
+    }
     if (i < 0) i = this.entries.findIndex((it) => `${it.name} ${it.rest}`.toLowerCase().includes(s));
     return i;
   }
@@ -544,7 +585,7 @@ export function mergeCodeBlocks(lines) {
 // A picture Claude drew (SVG, streamed part by part). A DOM card over the canvas, glued to a
 // spot on the board (stage units), scaled with the board. Parts stay hidden until `show`.
 const SVGNS = 'http://www.w3.org/2000/svg';
-const TITLE_H = 34, PAD = 10;
+const TITLE_H = 34, PAD = 10, CREDIT_H = 18;
 const DRAWN = 'path,line,polyline,polygon,rect,circle,ellipse';
 
 function sanitize(node) {
@@ -569,6 +610,52 @@ function parsePiece(svgText) {
   if (doc.querySelector('parsererror')) return null;
   return sanitize(doc.documentElement);
 }
+
+// A smooth SVG path through points (Catmull-Rom as cubic Béziers).
+function smoothD(pts) {
+  const P = (i) => pts[Math.max(0, Math.min(pts.length - 1, i))];
+  let d = `M${pts[0][0].toFixed(1)},${pts[0][1].toFixed(1)}`;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = P(i - 1), p1 = P(i), p2 = P(i + 1), p3 = P(i + 2);
+    const c1 = [p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6], c2 = [p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6];
+    d += ` C${c1[0].toFixed(1)},${c1[1].toFixed(1)} ${c2[0].toFixed(1)},${c2[1].toFixed(1)} ${p2[0].toFixed(1)},${p2[1].toFixed(1)}`;
+  }
+  return d;
+}
+// A photo's edges as dark pencil lines on a clear background (a data URL), for the sketch-in.
+let sketchSeq = 0;
+function edgeImage(img) {
+  const W = Math.min(960, img.naturalWidth), H = Math.round((W * img.naturalHeight) / img.naturalWidth);
+  if (!W || !H) return null;
+  const cv = document.createElement('canvas');
+  cv.width = W; cv.height = H;
+  const cx = cv.getContext('2d', { willReadFrequently: true });
+  cx.fillStyle = '#fff'; cx.fillRect(0, 0, W, H); // see-through diagrams: their lines on white
+  cx.drawImage(img, 0, 0, W, H);
+  const src = cx.getImageData(0, 0, W, H).data;
+  const g = new Float32Array(W * H);
+  for (let i = 0; i < W * H; i++) g[i] = 0.299 * src[i * 4] + 0.587 * src[i * 4 + 1] + 0.114 * src[i * 4 + 2];
+  const mag = new Float32Array(W * H);
+  let sum = 0, sum2 = 0;
+  for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
+    const i = y * W + x;
+    const gx = g[i - W + 1] + 2 * g[i + 1] + g[i + W + 1] - g[i - W - 1] - 2 * g[i - 1] - g[i + W - 1];
+    const gy = g[i + W - 1] + 2 * g[i + W] + g[i + W + 1] - g[i - W - 1] - 2 * g[i - W] - g[i - W + 1];
+    const m = Math.hypot(gx, gy);
+    mag[i] = m; sum += m; sum2 += m * m;
+  }
+  const n = W * H, mean = sum / n, sd = Math.sqrt(Math.max(0, sum2 / n - mean * mean));
+  const t = mean + sd * 0.9;
+  const out = cx.createImageData(W, H), o = out.data;
+  for (let i = 0; i < n; i++) {
+    const a = Math.max(0, Math.min(1, (mag[i] - t) / (t * 1.2 + 1)));
+    o[i * 4] = 43; o[i * 4 + 1] = 43; o[i * 4 + 2] = 43; o[i * 4 + 3] = Math.round(a * 235);
+  }
+  cx.putImageData(out, 0, 0);
+  return cv.toDataURL('image/png');
+}
+
+const madeName = (s) => String(s || '').trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 30);
 
 export class BoardPicture {
   constructor({ id, stage, layer, title, widthU = 470 }) {
@@ -599,7 +686,7 @@ export class BoardPicture {
     this.sizeCard();
   }
   get w() { return this.widthU + PAD * 2; }
-  get h() { return this.widthU * (this.vb[3] / this.vb[2]) + TITLE_H + PAD; }
+  get h() { return this.widthU * (this.vb[3] / this.vb[2]) + TITLE_H + PAD + (this.credit ? CREDIT_H : 0); }
   sizeCard() {
     const dh = this.widthU * (this.vb[3] / this.vb[2]);
     Object.assign(this.svg.style, { width: `${this.widthU}px`, height: `${dh}px` });
@@ -635,7 +722,213 @@ export class BoardPicture {
     this.el.querySelector('.pic-wait')?.remove();
     this.wake();
   }
+  // A real picture (brain/photo.js): the image under the parts, and who made it (its licence asks
+  // for the credit). Only a data: image URL is taken, built here, never from SVG text.
+  setPhoto(url, credit) {
+    if (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(String(url || ''))) return;
+    this.photo?.remove();
+    const im = document.createElementNS(SVGNS, 'image');
+    im.setAttribute('href', url);
+    im.setAttribute('x', String(this.vb[0])); im.setAttribute('y', String(this.vb[1]));
+    im.setAttribute('width', String(this.vb[2])); im.setAttribute('height', String(this.vb[3]));
+    this.svg.insertBefore(im, this.svg.firstChild);
+    this.photo = im;
+    // It draws itself in like a sketch (owner 2026-12-05: "lines making drawing sketches"): its
+    // edges first, traced by pencil strokes sweeping across, then the colours wash in.
+    im.style.opacity = '0';
+    this.sketchIn(url);
+    // A tall picture would run off the board: narrower, so it is at most ~430 units high.
+    this.widthU = Math.min(this.widthU, Math.round(430 * this.vb[2] / this.vb[3]));
+    this.credit = String(credit || '').slice(0, 120);
+    if (this.credit) {
+      const c = document.createElement('div');
+      c.className = 'pic-credit';
+      c.textContent = this.credit;
+      this.el.appendChild(c);
+    }
+    this.sizeCard();
+    this.el.querySelector('.pic-wait')?.remove();
+    this.wake();
+  }
+  sketchIn(url) {
+    const img = new Image();
+    const plain = () => { if (this.photo) this.photo.style.opacity = '1'; };
+    img.onerror = plain;
+    img.onload = () => {
+      let edges = null;
+      try { edges = edgeImage(img); } catch (e) { console.warn('photo: no sketch', e); }
+      if (!edges || !this.photo) { plain(); return; }
+      const [x0, y0, w, h] = this.vb;
+      const id = `pic-sketch-${++sketchSeq}`;
+      const mask = document.createElementNS(SVGNS, 'mask');
+      mask.setAttribute('id', id);
+      mask.setAttribute('maskUnits', 'userSpaceOnUse');
+      // Rows of strokes, back and forth, like shading with a pencil.
+      const rows = 7, rh = h / rows;
+      let d = '';
+      for (let r = 0; r < rows; r++) {
+        const y = y0 + (r + 0.5) * rh, a = r % 2 ? x0 + w + rh : x0 - rh, b = r % 2 ? x0 - rh : x0 + w + rh;
+        d += `${r ? 'L' : 'M'}${a.toFixed(0)},${(y - rh * 0.3).toFixed(0)} L${b.toFixed(0)},${(y + rh * 0.3).toFixed(0)} `;
+      }
+      const stroke = document.createElementNS(SVGNS, 'path');
+      stroke.setAttribute('d', d);
+      stroke.setAttribute('pathLength', '1');
+      Object.entries({ fill: 'none', stroke: '#fff', 'stroke-width': (rh * 1.8).toFixed(0), 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'stroke-dasharray': '1 1', 'stroke-dashoffset': '1' }).forEach(([k, v]) => stroke.setAttribute(k, v));
+      mask.appendChild(stroke);
+      const lines = document.createElementNS(SVGNS, 'image');
+      lines.setAttribute('href', edges);
+      Object.entries({ x: x0, y: y0, width: w, height: h, mask: `url(#${id})` }).forEach(([k, v]) => lines.setAttribute(k, String(v)));
+      lines.style.pointerEvents = 'none';
+      this.svg.insertBefore(mask, this.photo);
+      this.svg.insertBefore(lines, this.photo.nextSibling);
+      const t0 = performance.now(), T = 2600;
+      const step = () => {
+        const k = Math.min(1, (performance.now() - t0) / T);
+        stroke.setAttribute('stroke-dashoffset', String(1 - Math.min(1, k / 0.6)));
+        if (this.photo) this.photo.style.opacity = String(Math.max(0, Math.min(1, (k - 0.45) / 0.45)));
+        lines.style.opacity = String(1 - Math.max(0, Math.min(1, (k - 0.7) / 0.3)));
+        if (k < 1 && this.el.isConnected) requestAnimationFrame(step);
+        else { lines.remove(); mask.remove(); plain(); }
+      };
+      requestAnimationFrame(step);
+    };
+    img.src = url;
+  }
   finish() { this.done = true; this.el.querySelector('.pic-wait')?.remove(); this.wake(); }
+
+  // ---- flows on the picture (owner 2026-12-05: "show how things work in the images")
+  // Something moving through the picture from part to part (blood through the heart, water up a
+  // plant): a smooth line draws itself through the parts' middles, then glowing beads with
+  // short tails glide along it for the rest of the lesson.
+  partCenter(name) {
+    const g = this.parts.get(name);
+    if (!g) return null;
+    // A part already shown: the browser measures it. One not shown yet (not in the picture, so
+    // it has no size): from its shapes' own coordinates. A photo's part is its ring (a path)
+    // and its name: the ring's middle is the part's.
+    const shape = this.photo ? g.querySelector('path') : null;
+    if (g.isConnected) {
+      try { const b = (shape || g).getBBox(); if (b.width || b.height) return [b.x + b.width / 2, b.y + b.height / 2]; } catch { /* not rendered yet: no box, use the fallback below */ }
+    }
+    const xs = [], ys = [];
+    const pair = (x, y) => { if (Number.isFinite(x) && Number.isFinite(y)) { xs.push(x); ys.push(y); } };
+    for (const el of shape ? [shape] : g.querySelectorAll(DRAWN)) {
+      if (el.localName === 'path') {
+        // Every "x,y" or "x y" pair of plain numbers (M, L, C… coordinates; arcs come out roughly right).
+        const nums = (el.getAttribute('d') || '').match(/-?\d*\.?\d+(?:e-?\d+)?/gi)?.map(Number) || [];
+        if (/[a-z]/.test((el.getAttribute('d') || '').replace(/e-?\d/gi, '').replace(/[MLCSQTZHV]/g, ''))) continue; // relative commands: skip
+        for (let i = 0; i + 1 < nums.length; i += 2) pair(nums[i], nums[i + 1]);
+      } else if (el.localName === 'circle' || el.localName === 'ellipse') {
+        const cx = +el.getAttribute('cx'), cy = +el.getAttribute('cy'), rx = +(el.getAttribute('r') ?? el.getAttribute('rx')), ry = +(el.getAttribute('r') ?? el.getAttribute('ry'));
+        pair(cx - rx, cy - ry); pair(cx + rx, cy + ry);
+      } else if (el.localName === 'rect') {
+        const x = +el.getAttribute('x') || 0, y = +el.getAttribute('y') || 0;
+        pair(x, y); pair(x + (+el.getAttribute('width') || 0), y + (+el.getAttribute('height') || 0));
+      } else {
+        const nums = (el.getAttribute('points') || `${el.getAttribute('x1')},${el.getAttribute('y1')} ${el.getAttribute('x2')},${el.getAttribute('y2')}`).match(/-?\d*\.?\d+/g)?.map(Number) || [];
+        for (let i = 0; i + 1 < nums.length; i += 2) pair(nums[i], nums[i + 1]);
+      }
+    }
+    if (!xs.length) return null;
+    return [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
+  }
+  async addFlow({ id, parts, color = '#e03131', label = '' }, clock) {
+    // A part the picture does not have (the lungs on a heart diagram) breaks the line there instead
+    // of joining its neighbours: right ventricle → [lungs] → left atrium drew a line straight
+    // across the heart's wall (live heart lesson, 2026-12-05, I-89). The beads jump the gap.
+    const runs = [[]];
+    for (const n of parts) {
+      const c = this.partCenter(this.resolvePart(n));
+      if (c) runs[runs.length - 1].push(c);
+      else if (runs[runs.length - 1].length) runs.push([]);
+    }
+    const lines = runs.filter((r) => r.length >= 2);
+    if (!lines.length) return false;
+    const pts = lines.reduce((a, r) => (r.length > a.length ? r : a)); // the label goes on the longest stretch
+    const old = this.flows?.get(id);
+    if (old) old.g.remove();
+    // Earlier flows keep running, a little paler, but only the newest keeps its label: four
+    // labelled flows on one heart photo put their words on top of each other (I-89).
+    for (const f of this.flows?.values() || []) {
+      if (f.id === id) continue;
+      if (f.text) f.text.style.opacity = '0';
+      f.g.style.opacity = '0.6';
+    }
+    const [, , w] = this.vb;
+    const g = document.createElementNS(SVGNS, 'g');
+    const d = lines.map((r) => smoothD(r)).join(' ');
+    const mk = (attrs) => { const e = document.createElementNS(SVGNS, 'path'); e.setAttribute('d', d); e.setAttribute('pathLength', '1'); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, String(v)); g.appendChild(e); return e; };
+    const band = mk({ fill: 'none', stroke: color, 'stroke-opacity': 0.3, 'stroke-width': (w / 24).toFixed(1), 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'stroke-dasharray': '1 1', 'stroke-dashoffset': 1 });
+    const core = mk({ fill: 'none', stroke: color, 'stroke-opacity': 0.9, 'stroke-width': (w / 150).toFixed(1), 'stroke-linecap': 'round', 'stroke-dasharray': '1 1', 'stroke-dashoffset': 1 });
+    const beads = document.createElementNS(SVGNS, 'g');
+    g.appendChild(beads);
+    let text = null;
+    if (label) {
+      text = document.createElementNS(SVGNS, 'text');
+      const mid = pts[Math.floor((pts.length - 1) / 2)], nxt = pts[Math.floor((pts.length - 1) / 2) + 1];
+      const fs = Math.round(Math.max(16, Math.min(30, w / 30)));
+      Object.entries({ x: ((mid[0] + nxt[0]) / 2).toFixed(0), y: ((mid[1] + nxt[1]) / 2 - fs * 0.8).toFixed(0), 'text-anchor': 'middle', 'font-family': 'Patrick Hand, Comic Sans MS, cursive', 'font-size': fs,
+        fill: color, stroke: '#fff', 'stroke-width': (fs / 4).toFixed(1), 'paint-order': 'stroke', 'stroke-linejoin': 'round' }).forEach(([k, v]) => text.setAttribute(k, String(v)));
+      text.textContent = String(label).slice(0, 30);
+      text.style.opacity = '0';
+      g.appendChild(text);
+    }
+    this.svg.appendChild(g);
+    const len = core.getTotalLength();
+    const flow = { id, g, core, beads, len, color, text, t0: performance.now(), n: Math.max(3, Math.round(len / (w / 8))), r: w / 70 };
+    (this.flows ||= new Map()).set(id, flow);
+    await clock.tween(Math.max(700, Math.min(1600, len * 2)), (k) => {
+      band.setAttribute('stroke-dashoffset', String(1 - k));
+      core.setAttribute('stroke-dashoffset', String(1 - k));
+      if (text) text.style.opacity = String(Math.max(0, (k - 0.6) / 0.4));
+    });
+    for (const e of [band, core]) { e.removeAttribute('stroke-dasharray'); e.removeAttribute('stroke-dashoffset'); }
+    this.startBeads();
+    return true;
+  }
+  startBeads() {
+    if (this.beading) return;
+    this.beading = true;
+    const tick = () => {
+      if (!this.el.isConnected || !this.flows?.size) { this.beading = false; return; }
+      const now = performance.now();
+      for (const f of this.flows.values()) {
+        if (!f.dots) {
+          f.dots = [];
+          for (let i = 0; i < f.n; i++) {
+            const one = [];
+            // A bead and its fading tail (3 smaller, paler circles behind it).
+            for (let j = 0; j < 4; j++) {
+              const c = document.createElementNS(SVGNS, 'circle');
+              c.setAttribute('r', (f.r * (1 - j * 0.2)).toFixed(1));
+              c.setAttribute('fill', j ? f.color : '#fff');
+              c.setAttribute('fill-opacity', j ? String(0.55 - j * 0.14) : '0.95');
+              if (!j) { c.setAttribute('stroke', f.color); c.setAttribute('stroke-width', (f.r * 0.55).toFixed(1)); }
+              one.push(c);
+            }
+            for (const c of one.slice().reverse()) f.beads.appendChild(c);
+            f.dots.push(one);
+          }
+        }
+        const speed = Math.max(60, f.len / 3.2); // units per second: about 3 s end to end
+        const gap = f.len / f.n;
+        f.dots.forEach((one, i) => {
+          const d0 = (((now - f.t0) / 1000) * speed + i * gap) % f.len;
+          one.forEach((c, j) => {
+            const d = d0 - j * f.r * 1.3;
+            if (d < 0) { c.setAttribute('visibility', 'hidden'); return; }
+            const p = f.core.getPointAtLength(d);
+            c.setAttribute('visibility', 'visible');
+            c.setAttribute('cx', p.x.toFixed(1)); c.setAttribute('cy', p.y.toFixed(1));
+            // Fade in at the start and out at the end: it comes from somewhere and goes on.
+            c.style.opacity = String(Math.min(1, d0 / (gap * 0.5), (f.len - d0) / (gap * 0.5)));
+          });
+        });
+      }
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }
   wake() { const w = this.waiters; this.waiters = []; w.forEach((f) => f()); }
   hasPart(name) { return this.parts.has(name); }
   waitFor(name, maxMs = 40000) {
@@ -662,7 +955,7 @@ export class BoardPicture {
     const info = [...g.querySelectorAll(DRAWN)].map((el) => {
       const cs = getComputedStyle(el);
       let len = 0;
-      try { len = el.getTotalLength(); } catch {}
+      try { len = el.getTotalLength(); } catch { /* not a path element: length stays 0 */ }
       const stroked = cs.stroke && cs.stroke !== 'none' && parseFloat(cs.strokeWidth) > 0;
       const filled = cs.fill && cs.fill !== 'none';
       if (!stroked && filled) { el.style.stroke = '#4a3a2a'; el.style.strokeWidth = '1.6'; }
@@ -686,6 +979,14 @@ export class BoardPicture {
       if (!it.stroked && it.filled) { it.el.style.removeProperty('stroke'); it.el.style.removeProperty('stroke-width'); }
     }
     for (const t of texts) t.style.removeProperty('opacity');
+  }
+  // Fades a shown part away (a photo's last ring); it can be shown again.
+  hide(name, clock) {
+    const g = this.parts.get(name);
+    if (!g || !this.shown.has(name)) return;
+    this.shown.delete(name);
+    this.glow(name, false);
+    clock.tween(350, (k) => { g.style.opacity = String(1 - k); }).then(() => { if (!this.shown.has(name)) { g.remove(); g.style.removeProperty('opacity'); } });
   }
   glow(name, on) {
     const g = this.parts.get(name);
@@ -712,6 +1013,8 @@ export const PICTURE_CSS = `
     font-family: 'Patrick Hand', 'Comic Sans MS', sans-serif; font-size: 21px; padding: 0 10px; }
   .pic-drawing { position: relative; }
   .pic-drawing svg { display: block; overflow: visible; }
+  .pic-credit { height: ${CREDIT_H}px; line-height: ${CREDIT_H}px; text-align: right; color: #8c959f; font: 11px system-ui, sans-serif;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .pic-wait { position: absolute; left: 0; right: 0; top: 40%; text-align: center; color: #8c959f;
     font-family: 'Patrick Hand', 'Comic Sans MS', sans-serif; font-size: 20px; animation: picwig 1s ease-in-out infinite; }
   @keyframes picwig { 50% { transform: rotate(-3deg) translateY(-3px); } }
@@ -732,8 +1035,11 @@ export const PICTURE_CSS = `
 // note card next to the stickman, where it stands; a whiteboard lesson starts with `board`.
 const OFF_BOARD_OK = new Set(['mark', 'point', 'say', 'think', 'pose', 'mood', 'wait', 'face', 'highlight', 'underline', 'circle', 'board', 'clear', 'remove', 'walk', 'run', 'nod', 'shrug', 'cheer', 'anim', 'dance', 'celebrate', 'jump', 'shock', 'meta', 'learn', 'note', 'code',
   // A picture is a card beside the stickman on the page, not a reason to open a board (I-76).
-  'picture', 'show', 'reveal', 'flow']);
+  'picture', 'photo', 'show', 'reveal', 'flow',
+  // So is a 3D card (D-019): "I saw a jet on a web page, show me it in 3D and inside".
+  'model3d', 'part3d', 'molecule', 'glow', 'cut', 'explode', 'spin', 'view', 'angle']);
 const BOARD_LIMITS = { x0: 12, y0: 66, x1: 988, y1: 588 };
+const WHILE_RUNNING = new Set(['board', 'title', 'say', 'think', 'mood', 'meta', 'learn', 'memo', 'picture', 'photo', 'wait']);
 export class ScreenRunner extends Runner {
   constructor(stage, { picLayer, picUnder } = {}) {
     super(stage);
@@ -752,6 +1058,8 @@ export class ScreenRunner extends Runner {
     this.quickSide = -1;            // quick answer: the note card and the lesson bar go on this side of "me"
     this.pinned = [];               // code cards left up after their lesson (until × or the next lesson)
     this.codeCards = new Set();     // every code card with a DOM element
+    this.made3d = new Map();        // 3D models the AI is building for this lesson (D-019), by id
+    this.skipped3d = new Set();     // made models a replay can't build: their lines are skipped
     const f = stage.onFrame;
     stage.onFrame = () => {
       f?.();
@@ -783,6 +1091,8 @@ export class ScreenRunner extends Runner {
     return id;
   }
   exec(step) {
+    // Steps that may play while the stickman still runs to the board (see openBoard).
+    if (this.boardRun && step && typeof step === 'object' && !WHILE_RUNNING.has(String(step.do))) { const run = this.boardRun; return run.then(() => this.exec(step)); }
     if (step && typeof step === 'object' && !step._sm) {
       step = { ...step, _sm: true };
       this.curStepText = [step.do, step.id ?? step.who ?? step.item ?? step.target ?? '', typeof step.text === 'string' ? `"${step.text.slice(0, 40)}"` : ''].filter(Boolean).join(' ');
@@ -860,13 +1170,13 @@ export class ScreenRunner extends Runner {
       const d0 = st.dim || 0;
       const bare = !this.boardAllowed;
       st.bare = bare;
-      await Promise.all([
-        bare ? (this.dimLifted ? null : this.clock.tween(350, (t) => { st.dim = Math.max(d0, t); }))
-          : this.clock.tween(350, (t) => { st.backdrop.alpha = t; st.dim = d0 * (1 - t); }),
-        this.walkTo(this.main, [90, 540], { run: true }),
-      ]);
-      this.main.face(this.main.x + 10);
-      this.main.setPose('stand');
+      // The stickman runs to the board's corner (~3 s across a wide screen) while the lesson
+      // goes on: the title types and the first sentence starts during the run (exec waits
+      // for it only before steps that move or pose the stickman). It used to wait, and the
+      // first sentence came ~7 s after the first line arrived (I-99).
+      this.runToBoard();
+      await (bare ? (this.dimLifted ? null : this.clock.tween(350, (t) => { st.dim = Math.max(d0, t); }))
+        : this.clock.tween(350, (t) => { st.backdrop.alpha = t; st.dim = d0 * (1 - t); }));
     })();
     return this.boardOpening;
   }
@@ -904,6 +1214,7 @@ export class ScreenRunner extends Runner {
   // ---- lesson
   async beginLesson() {
     this.dimLifted = false;
+    this.stage.barAvoid = null; // set again below for a Circle lesson
     for (const c of this.codeCards) c.remove();
     this.codeCards.clear();
     this.pinned = [];
@@ -924,6 +1235,8 @@ export class ScreenRunner extends Runner {
     this.boardOpening = null;
     for (const p of this.pictures.values()) p.remove();
     this.pictures.clear();
+    this.made3d.clear();
+    this.skipped3d.clear();
     let circ = this.stage.props.get('circ');
     // Replay / Go deeper of a circle lesson: the circle and its map come back.
     if (!circ && this.screenMap && this.lastScreen?.circ) circ = this.stage.addProp(new ScreenMark({ id: 'circ', stage: this.stage, ...this.lastScreen.circ, style: 'loop' }));
@@ -939,6 +1252,7 @@ export class ScreenRunner extends Runner {
       // The Pause/Stop bar goes under the circle (or above it), not on it.
       const cr = circ.rect;
       st.barSpot = (w, h) => (this.screenMap ? { x: cr.x, y: cr.y + cr.h + 14 + h <= st.H - 8 ? cr.y + cr.h + 14 : Math.max(8, cr.y - h - 14) } : null);
+      st.barAvoid = () => (this.screenMap ? [cr] : []); // and never on the circled part (lesson-controls.js)
       await Promise.all([
         this.clock.tween(400, (k) => { if (!this.dimLifted) st.dim = Math.max(st.dim || 0, k); }),
         this.walkTo(me, this.standBeside(circ.rect), { run: true }),
@@ -948,7 +1262,24 @@ export class ScreenRunner extends Runner {
       return;
     }
     if (mode !== 'board') return this.beginQuick();
-    return super.beginLesson();
+    // A board lesson: the same run as openBoard, not awaited (Runner.beginLesson awaits it, and
+    // the title only typed once the stickman had crossed the screen, I-99). Only the backdrop fade
+    // is waited for, so the first steps draw on a visible board.
+    this.sceneNo = 0; this.joyScene = null;
+    this.runToBoard();
+    await this.clock.tween(350, (t) => { this.stage.backdrop.alpha = t; });
+  }
+  // The stickman runs to the board's corner while the lesson goes on. exec() waits for the run
+  // only before steps outside WHILE_RUNNING (ones that move or pose the stickman).
+  runToBoard() {
+    const me = this.main;
+    const run = this.walkTo(me, [90, 540], { run: true }).then(() => {
+      if (this.boardRun === run) this.boardRun = null;
+      me.face(me.x + 10);
+      if (!me.bubble) me.setPose('stand');
+    });
+    this.boardRun = run;
+    return run;
   }
   // No board yet: the stickman stays where it is and answers right there. Its bubbles and the
   // note card may go anywhere on the screen; `board` (or any board thing) brings the board in.
@@ -1140,12 +1471,19 @@ export class ScreenRunner extends Runner {
     // Code cards stay up (the user types along): out of the stage, so they don't fade with it.
     for (const p of [...st.props.values()]) if (p.kind === 'code') { st.props.delete(p.id); this.pinned.push(p); }
     for (const c of [...this.codeCards]) if (!this.pinned.includes(c)) { c.remove(); this.codeCards.delete(c); }
+    // A 3D model the AI built stays up too, whole, where it is on the screen: the learner turns
+    // it, zooms and opens it after the lesson (owner 2026-12-05). × or the next lesson closes it.
+    const keep3d = [...st.props.values()].filter((p) => p.kind === 'card3d' && p.made && p.alpha > 0.3 && p.model.parts.length && !this.stopRequested)
+      .map((c) => { st.props.delete(c.id); c.revealAll(); return { c, at: [c.x * st.s + st.ox, c.y * st.s + st.oy], k: c.scale * st.s }; });
     const d0 = st.dim || 0;
     this.onScreen = false;
     await Promise.all([super.endLesson(), d0 > 0 ? this.clock.tween(500, (k) => { st.dim = d0 * (1 - k); }) : null]);
     st.dim = 0;
     st.bare = false;
     st.barSpot = null;
+    // The "Lesson finished" bar stays a while: off the part that was circled (I-96).
+    const cr = this.lastScreen?.circ?.rect;
+    st.barAvoid = cr ? () => [cr] : null;
     Bubble.limits = null;
     setLayoutBounds(BOARD_LIMITS);
     st.setBoardLeft(false);
@@ -1156,10 +1494,22 @@ export class ScreenRunner extends Runner {
     this.screenMap = null;
     this.picsLive = false;
     this.claimed?.clear(); // stop spots of cards a stopped lesson left half-way
+    for (const { c, at, k } of keep3d) {
+      [c.x, c.y] = st.toStage(...at);
+      c.scale = k / st.s;
+      c.pinned = true;
+      c.glow = new Set();
+      c.holder = null;
+      st.addProp(c);
+    }
   }
   // Screen marks and pictures stay across scenes (`title` clears only the board's drawings).
+  // A 3D model the AI built is the lesson's centrepiece (D-019): it stays across scenes too, so
+  // it never vanishes for a whole scene while its parts are being explained, and never comes
+  // back somewhere else on top of the next scene's things (I-87).
   clearBoard(opts = {}) {
-    const keep = [...(opts.keep || []), ...this.pictures.values(), ...[...this.stage.props.values()].filter((p) => p.kind === 'screenmark')];
+    const made = [...this.made3d.values()].filter((c) => this.stage.props.get(c.id) === c);
+    const keep = [...(opts.keep || []), ...this.pictures.values(), ...made, ...[...this.stage.props.values()].filter((p) => p.kind === 'screenmark')];
     return super.clearBoard({ ...opts, keep });
   }
 
@@ -1210,6 +1560,8 @@ export class ScreenRunner extends Runner {
       taken.push({ x: r.x - 300, y: r.y - 150, w: r.width + 600, h: 150 });
     }
     for (const b of st.bubbles) { const r = st.toScreenRect(b.bounds(), 6); taken.push({ x: r.x, y: r.y, w: r.width, h: r.height }); }
+    // Nor on a note, code or 3D card already up beside me (I-98).
+    for (const c of st.props.values()) if (['note', 'code', 'card3d', 'picture'].includes(c.kind) && c.alpha > 0.05) { const r = st.toScreenRect(c.bounds(), 6); taken.push({ x: r.x, y: r.y, w: r.width, h: r.height }); }
     const free = (r) => r.x >= 6 && r.x + r.w <= W - 6 && r.y >= 6 && r.y + r.h <= H - 6 && !taken.some((t) => r.x < t.x + t.w + 4 && r.x + r.w + 4 > t.x && r.y < t.y + t.h + 4 && r.y + r.h + 4 > t.y);
     // A flow's tag goes by the middle of its path (its box may be mostly empty page).
     const mr = m.pts ? ((p) => ({ x: p.x - 4, y: p.y - 4, w: 8, h: 8 }))(m.at(m.len / 2)) : m.rect;
@@ -1285,6 +1637,11 @@ export class ScreenRunner extends Runner {
   // gliding along it (blood in a vessel, current in a wire, data along a diagram's line).
   async do_flow(step) {
     const id = String(step.id || `f${this.autoId++}`);
+    const onPic = this.flowPicture(step);
+    if (onPic) return this.flowOnPicture(onPic.pic, onPic.parts, id, step);
+    // Through the parts of a 3D model (models write the picture form for models too).
+    const onCard = this.flowCard3d(step);
+    if (onCard) { await this.clock.wait(onCard.card.setOptions({ flow: onCard.parts.join(',') || 'on', colors: step.colors ?? step.color })); return; }
     const st = this.stage;
     const old = st.props.get(id);
     if (old?.pts) { if (step.color) old.color = colorOf(step.color); old.glow(2000); return; }
@@ -1302,6 +1659,38 @@ export class ScreenRunner extends Runner {
     if (f.label) this.placeMarkLabel(f);
     f.progress = 0;
     await this.clock.tween(clamp(f.len * 2.2, 500, 1600), (k) => { f.progress = k; }, ease.inOut);
+  }
+
+  // flow id on=<picture> path="a,b,c" | from=<pic>.<part> to=<pic>.<part> [via=part]: on a photo
+  // or drawn picture, through its parts. Returns { pic, parts } or null (a flow on the screen).
+  flowPicture(step) {
+    const named = step.on ?? step.in ?? step.picture ?? step.photo;
+    let pic = named != null ? this.pictures.get(String(named)) : null;
+    const ends = [step.from, step.via, step.to].filter((v) => v != null).map(String);
+    if (!pic) for (const e of ends) { const dot = e.indexOf('.'); if (dot > 0 && this.pictures.has(e.slice(0, dot))) { pic = this.pictures.get(e.slice(0, dot)); break; } }
+    if (!pic) return null;
+    const strip = (t) => (t.startsWith(`${pic.id}.`) ? t.slice(pic.id.length + 1) : t);
+    const list = step.path ?? step.through ?? step.parts;
+    const parts = (typeof list === 'string' ? list.split(/[\s,;>]+|->|→/) : ends).map((t) => strip(String(t).trim())).filter(Boolean);
+    return { pic, parts };
+  }
+  flowCard3d(step) {
+    const list = step.path ?? step.through ?? step.parts;
+    const names = (typeof list === 'string' ? list.split(/[\s,;>]+|->|→/) : [step.from, step.via, step.to].filter((v) => v != null).map(String)).map((t) => t.trim()).filter(Boolean);
+    const named = step.on ?? step.in ?? step.card ?? step.model;
+    const cards = [...this.stage.props.values()].filter((p) => p.kind === 'card3d' && p.alpha > 0.3);
+    let card = named != null ? cards.find((c) => c.id === String(named)) : null;
+    const strip = (c) => names.map((t) => (t.startsWith(`${c.id}.`) ? t.slice(c.id.length + 1) : t));
+    // No card named (or a name that isn't one): the 3D card whose parts the path names.
+    card ||= cards.find((c) => { const ps = strip(c); return ps.length >= 2 && ps.every((t) => c.partsFor(t).length); });
+    if (!card && names.some((t) => t.includes('.'))) card = cards.find((c) => names.some((t) => t.startsWith(`${c.id}.`)));
+    return card ? { card, parts: strip(card).map((t) => card.partsFor(t)[0]?.id).filter(Boolean) } : null;
+  }
+  async flowOnPicture(pic, parts, id, step) {
+    if (pic.waiting) await this.bringPicture(pic);
+    if (!pic.photo && !pic.parts.size && parts[0]) await pic.waitFor(pic.resolvePart(parts[0]), 20000);
+    const ok = await pic.addFlow({ id, parts, color: colorOf(step.color || 'red'), label: step.label || '' }, this.clock);
+    if (!ok) console.warn('flow: needs two parts of the picture', pic.id, parts);
   }
 
   // ---- code cards
@@ -1342,7 +1731,7 @@ export class ScreenRunner extends Runner {
     card.remove();
   }
   // Pinned code cards are clickable (Copy, ×): the click region needs them (Linux).
-  pinnedRects() { return this.pinned.map((c) => c.screenRect()); }
+  pinnedRects() { return [...this.pinned.map((c) => c.screenRect()), ...[...this.stage.props.values()].filter((c) => c.kind === 'card3d' && c.pinned).map((c) => this.stage.toScreenRect(c.drawnBounds(), 4))]; }
   pinnedContains(x, y) { return [...this.pinned, ...[...this.stage.props.values()].filter((p) => p.kind === 'code')].some((c) => { const r = c.screenRect(); return x >= r.x && x <= r.x + r.width && y >= r.y && y <= r.y + r.height; }); }
 
   // ---- note cards (quick answers)
@@ -1411,6 +1800,12 @@ export class ScreenRunner extends Runner {
     for (const p of st.props.values()) {
       if (p === n || p.alpha <= 0.05 || p.hidden) continue;
       if (p.kind === 'screenmark') blockers.push({ r: p.bounds(), k: p.id === 'circ' ? 1 : 4 });
+      // Its label tag too (screen px, often out in the margin beside the circle): a note card
+      // landed on "3. left atrium: receives…" and cut it short (I-98).
+      if (p.kind === 'screenmark' && p.label && p.labelRect) {
+        const L = p.labelRect, [x0, y0] = st.toStage(L.x, L.y), [x1, y1] = st.toStage(L.x + L.w, L.y + L.h);
+        blockers.push({ r: { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, k: 4 });
+      }
       else if (p.kind === 'note' || p.kind === 'code' || p.kind === 'picture') blockers.push({ r: p.bounds(), k: p.free || p.kind === 'picture' || !this.onScreen ? 4 : 1 });
     }
     for (const c of this.pinned) blockers.push({ r: c.bounds(), k: 4 });
@@ -1442,13 +1837,140 @@ export class ScreenRunner extends Runner {
     return t?.kind === 'note' || t?.kind === 'picture' || t?.pts ? null : t;
   }
 
+  // ---- 3D models the AI built (D-019; brain/model3d.js writes the code, the sandbox runs it)
+  // model3d id make="what to build" parts="a,b,c" [label] [view=…]: a card that fills in as the
+  // parts are built; `show id part` reveals one part (it waits while that part is still being
+  // built), glows it and points at it. Then the usual card options: cut, explode, spin, flow,
+  // glow, view, and run=on (spinning parts spin and the first flow route runs).
+  async do_model3d(step) {
+    const id = String(step.id || '');
+    const make = step.make ?? step.of ?? step.about;
+    if (this.skipped3d.has(id)) return;
+    if (make == null || !id || this.thing(id)) return super.do_model3d(step);
+    // A replay with no saved model (My lessons): nothing could fill the card.
+    if (!this.picsLive && !this.earlyPics[id]) { this.skipped3d.add(id); console.warn('model3d: no model saved for this replay', id); return; }
+    // On the board, with no place given: the right side, like a picture (I-91). The default
+    // spot (top left, then the nearest free place) put the 600x400 card over me at 90,540
+    // and under my bubbles; the prompt keeps the left side for the lesson's own things.
+    const size = Math.max(0.6, Math.min(1.6, Number.parseFloat(step.size) || 1));
+    const where = this.onScreen || readPlacement(step).rel || step.at != null ? step : { ...step, at: [988 - 8 - 300 * size, 70 + 8 + 200 * size] };
+    const card = await this.makeCard3d(id, where, { kind3d: 'made', model: { layout: 'free', parts: [] }, label: step.label || step.title || '' }, 450);
+    card.stream = this.picStream;
+    card.order = String(step.parts || '').split(/[,;|]/).map(madeName).filter(Boolean);
+    card.common = '';
+    card.jobs = Promise.resolve();
+    card.verts = 0;
+    card.wanted = new Set();
+    this.made3d.set(id, card);
+    for (const ev of this.earlyPics[id] || []) this.applyModel3d(card, ev);
+    delete this.earlyPics[id];
+    const opts = { ...step };
+    delete opts.flow; // no route yet
+    await this.clock.wait(card.setOptions(opts));
+  }
+  // `show jet fan`, `show id=jet part=fan` or `show jet.fan`: which made card and part, or null.
+  madeTarget(step) {
+    const ref = String(step.id ?? step.target ?? step.picture ?? '');
+    let part = step.part ?? step.what ?? step.text ?? null;
+    let card = this.made3d.get(ref);
+    if (!card && ref.includes('.')) { card = this.made3d.get(ref.slice(0, ref.lastIndexOf('.'))); part = part ?? ref.slice(ref.lastIndexOf('.') + 1); }
+    return card ? { card, part: part == null ? null : String(part) } : null;
+  }
+  applyModel3d(card, ev) {
+    if (ev.head) {
+      if (Array.isArray(ev.parts) && ev.parts.length && !card.order.length) card.order = ev.parts.map(madeName).filter(Boolean);
+      if (ev.title && !card.label) card.label = String(ev.title).slice(0, 60);
+      return;
+    }
+    if (typeof ev.common === 'string') { card.common = ev.common; return; }
+    if (ev.part && typeof ev.code === 'string') { card.jobs = card.jobs.then(() => this.buildMadePart(card, ev)); return; }
+    if (ev.path && typeof ev.code === 'string') {
+      card.jobs = card.jobs.then(async () => {
+        const r = await buildInSandbox('path', card.common, ev.code);
+        if (r.ok) card.addMadePath(madeName(ev.path), r.points); else console.warn('model3d: path failed', ev.path, r.error);
+      });
+      return;
+    }
+    if (ev.done) {
+      card.jobs = card.jobs.then(() => {
+        card.done = true;
+        if (!card.model.parts.length) card.status = 'could not build this model';
+        card.wake();
+      });
+    }
+  }
+  async buildMadePart(card, ev) {
+    const name = madeName(ev.part);
+    const r = await buildInSandbox('part', card.common, ev.code);
+    if (!r.ok || card.verts + r.part.verts > SANDBOX_CAPS.vertsTotal) {
+      console.warn('model3d: part not built', name, r.ok ? 'model too detailed' : r.error);
+      // While its lesson is still live, the brain may ask the modeller for this part once more
+      // (I-88); the fixed part arrives as another part event with the same name.
+      if (!r.ok && !ev.repair && this.picsLive && card.stream === this.picStream) window.overlay?.modelPartFailed?.(card.id, name, r.error);
+      card.failed.add(name);
+      card.wake();
+      return;
+    }
+    card.failed.delete(name);
+    card.verts += r.part.verts;
+    card.addMadePart(name, r.part, { label: ev.label, skin: !!ev.skin, spin: ev.spin });
+    // Shown before it was built, an extra part after the first show, or the whole card already
+    // shown (it is working, or the lesson is over).
+    const shownAll = card.model.parts.length > 1 && card.model.parts.every((p) => p.id === name || p.bornAt !== Infinity);
+    if (card.wanted.has(name) || (card.firstShown && !card.order.includes(name)) || shownAll) card.reveal(name);
+    card.wake();
+  }
+  async showMade(card, part) {
+    // Cleared by `clear` or a zoom: `show` brings it back like any other use of its id (I-87).
+    if (this.stage.props.get(card.id) !== card && !this.thing(card.id)) return;
+    if (!card.firstShown) {
+      card.firstShown = true;
+      for (const p of card.model.parts) if (!card.order.includes(p.id)) card.reveal(p.id); // extras: the stand, the tail…
+    }
+    const name = part || card.order.find((n) => card.hasPart(n) && !card.shownPart(n));
+    if (!name) return;
+    const p = card.reveal(name);
+    if (!p) { card.wanted.add(madeName(name)); return; }
+    card.glow = new Set([p]);
+    await this.clock.wait(450);
+    const me = this.main, at = card.partPoint(p.id);
+    if (me && at) await super.do_pose({ who: 'me', pose: 'point', at, ms: 1 });
+  }
+  // Off the board (Circle, quick answers) a 3D card is a card beside the stickman, like a note.
+  async makeCard3d(id, step, spec, ms) {
+    if (!this.onScreen) return super.makeCard3d(id, step, spec, ms);
+    const size = Math.max(0.6, Math.min(1.6, Number.parseFloat(step.size) || 1));
+    const card = new Card3D({ id, ...spec, size });
+    card.free = true;
+    this.placeCard(card);
+    this.stage.addProp(card);
+    this.lastPlaced = card;
+    this.bubblesOff(card);
+    card.progress = 0;
+    await this.clock.tween(ms, (k) => { card.progress = k; }, ease.linear);
+    return card;
+  }
+  // A 3D card left up after its lesson: its × closes it (app.js).
+  closePinned3d(sx, sy) {
+    const [x, y] = this.stage.toStage(sx, sy);
+    for (const c of [...this.stage.props.values()]) {
+      if (c.kind !== 'card3d' || !c.pinned) continue;
+      const r = c.closeRect();
+      if (x >= r.x - 4 && x <= r.x + r.w + 4 && y >= r.y - 4 && y <= r.y + r.h + 4) { this.fadeRemove(c, 250); return true; }
+    }
+    return false;
+  }
+
   // ---- pictures (brain/picture.js)
+  // A real picture from Wikimedia Commons (brain/photo.js): the same card, filled by the brain.
+  async do_photo(step) { return this.do_picture({ ...step, photo: true }); }
   async do_picture(step) {
     const id = String(step.id || `pic${this.autoId++}`);
     if (this.pictures.has(id) || !this.picLayer) return;
     // Only while a Claude stream can still send its parts (a replay of My lessons can't).
     if (!this.picsLive && !this.earlyPics[id]) return;
     const pic = new BoardPicture({ id, stage: this.stage, layer: this.picUnder, title: step.title || step.label || '' });
+    if (step.photo) { const w = pic.el.querySelector('.pic-wait'); if (w) w.textContent = '🔎 finding a picture…'; }
     pic.stream = this.picStream;
     for (const ev of this.earlyPics[id] || []) this.applyPic(pic, ev);
     delete this.earlyPics[id];
@@ -1458,9 +1980,11 @@ export class ScreenRunner extends Runner {
     // On the real screen (no board): beside me, clear of the circle, marks and cards, and
     // smaller, so it doesn't cover the page being explained (I-76).
     if (this.onScreen) { pic.widthU = 340; pic.sizeCard(); this.placeCard(pic); pic.x -= pic.w / 2; pic.y -= pic.h / 2; }
-    // One picture per scene (High model: all picture lines come first): a later picture waits
-    // off stage until its first `show`, then replaces the one before.
-    if ([...this.pictures.values()].some((p) => p !== pic && this.stage.props.get(p.id) === p)) { pic.waiting = true; return; }
+    // On the board a picture waits off stage until its first `show` (or flow), then replaces
+    // the one before (High model: all picture lines come first). Models write picture lines
+    // early so the drawing starts in time, often scenes before its first show: an empty card
+    // titled "drawing…" then sat on half the board for a minute (I-92).
+    if (!this.onScreen || [...this.pictures.values()].some((p) => p !== pic && this.stage.props.get(p.id) === p)) { pic.waiting = true; return; }
     return this.bringPicture(pic);
   }
   async bringPicture(pic) {
@@ -1468,9 +1992,34 @@ export class ScreenRunner extends Runner {
     for (const p of this.pictures.values()) {
       if (p !== pic && this.stage.props.get(p.id) === p) this.clock.tween(300, (k) => { p.alpha = 1 - k; }).then(() => { if (this.stage.props.get(p.id) === p) this.stage.props.delete(p.id); p.sync?.(); });
     }
+    if (!this.onScreen) this.makeRoomForPicture(pic);
     this.stage.addProp(pic);
     pic.scale = 0.6; pic.alpha = 0;
     await this.clock.tween(380, (k) => { pic.scale = 0.6 + 0.4 * k; pic.alpha = k; }, ease.backOut);
+  }
+  // The picture (a DOM card under the canvas) takes the right side of the board. A 3D card
+  // there would hide it (the canvas draws over it), so the 3D card moves to the left side and
+  // shrinks to fit beside it, above me (I-91).
+  // A picture or photo on the board is a tall block too (it fills the right half): rows grow beside it.
+  tallBlocks() {
+    const out = super.tallBlocks();
+    for (const p of this.pictures.values()) if (!p.waiting && this.stage.props.get(p.id) === p) out.push(p.bounds());
+    return out;
+  }
+  makeRoomForPicture(pic) {
+    const r = pic.bounds();
+    for (const c of this.stage.props.values()) {
+      if (c.kind !== 'card3d' || c.alpha <= 0.05 || overlapArea(c.bounds(), r) <= 0) continue;
+      const roomW = r.x - 12 - 16, roomH = 440 - 70; // me stands at the bottom left (head ~y 440)
+      const k = Math.max(0.45, Math.min(c.scale, roomW / c.w, roomH / c.h));
+      const to = [12 + 8 + (c.w * k) / 2, 70 + (c.h * k) / 2];
+      // At once, not tweened: a + line playing alongside (an icon) is placed against where the
+      // card WILL be; a sliding card was still on the right then and later covered the icon.
+      [c.x, c.y] = to;
+      c.scale = k;
+      c.alpha = 0.2;
+      this.clock.tween(350, (t) => { c.alpha = 0.2 + 0.8 * t; });
+    }
   }
   // A new lesson stream starts (app.js, brain 'start'): its picture parts must not go to the
   // last lesson's picture of the same id (models nearly always say p1).
@@ -1479,6 +2028,12 @@ export class ScreenRunner extends Runner {
     this.picStream = (this.picStream || 0) + 1;
   }
   onPicture(ev) {
+    if (ev.m3d || this.made3d.has(ev.pic)) {
+      const card = this.made3d.get(ev.pic);
+      if (!card || card.stream !== this.picStream) { (this.earlyPics[ev.pic] = this.earlyPics[ev.pic] || []).push(ev); return; }
+      this.applyModel3d(card, ev);
+      return;
+    }
     let pic = this.pictures.get(ev.pic);
     if (pic && pic.stream !== this.picStream) pic = null;
     if (!pic) { (this.earlyPics[ev.pic] = this.earlyPics[ev.pic] || []).push(ev); return; }
@@ -1486,39 +2041,67 @@ export class ScreenRunner extends Runner {
   }
   applyPic(pic, ev) {
     if (ev.head) pic.setHead(ev.head, ev.parts, ev.title);
+    else if (ev.photo) pic.setPhoto(ev.photo, ev.credit);
     else if (ev.base) pic.addBase(ev.base);
     else if (ev.part) pic.addPart(ev.part, ev.svg);
-    else if (ev.done) pic.finish();
+    else if (ev.done) {
+      pic.finish();
+      // Nothing came (no picture found, or the drawing failed): the empty card goes.
+      if (!pic.photo && !pic.parts.size) this.dropPicture(pic);
+    }
+  }
+  dropPicture(pic) {
+    this.pictures.delete(pic.id);
+    if (this.stage.props.get(pic.id) !== pic) { pic.remove(); return; }
+    this.clock.tween(300, (k) => { pic.alpha = 1 - k; }).then(() => { if (this.stage.props.get(pic.id) === pic) this.stage.props.delete(pic.id); pic.sync(); pic.remove(); });
   }
   async waitForPart(step) {
     if (step?.do !== 'show' && step?.do !== 'reveal') return;
+    const made = this.madeTarget(step);
+    if (made) {
+      const { card, part } = made;
+      if (!part || card.hasPart(part) || card.done) return;
+      return this.waitWhile(() => card.hasPart(part), card.waitFor(part), 'Let me build it for you…');
+    }
     const pic = this.pictures.get(String(step.id ?? step.picture ?? step.target ?? ''));
     if (!pic) return;
     const part = pic.resolvePart(step.part ?? step.what ?? step.text);
     if (pic.hasPart(part) || pic.done) return;
+    return this.waitWhile(() => pic.hasPart(part), pic.waitFor(part), 'Let me draw it for you…');
+  }
+  // The stickman writes and thinks while a part is still coming; after 1.5 s it says so.
+  async waitWhile(ready, until, words) {
     const me = this.main;
     me.setPose('write');
     me.setMood('think', 30);
     let b = null;
     const t = setTimeout(() => {
-      if (pic.hasPart(part) || this.stopRequested) return;
-      b = this.do_say({ who: 'me', text: 'Let me draw it for you…', mood: 'think' });
+      if (ready() || this.stopRequested) return;
+      b = this.do_say({ who: 'me', text: words, mood: 'think' });
     }, 1500);
-    await pic.waitFor(part);
+    await until;
     clearTimeout(t);
     await b;
     me.setMood(null);
     if (me.pose === 'write') me.setPose('stand');
   }
   async do_show(step) {
+    const made = this.madeTarget(step);
+    if (made) return this.showMade(made.card, made.part);
     const pic = this.pictures.get(String(step.id ?? step.picture ?? step.target ?? ''));
     if (!pic) return;
     if (pic.waiting) await this.bringPicture(pic);
     let part = step.part ?? step.what ?? step.text;
     part = part ? pic.resolvePart(part) : pic.nextHidden();
     if (!part || !pic.hasPart(part)) return;
-    for (const p of pic.order) { if (p === part) break; if (pic.hasPart(p) && !pic.shown.has(p)) await pic.reveal(p, this.clock, 500); }
-    await pic.reveal(part, this.clock, step.ms ?? 1500);
+    if (pic.photo) {
+      // A photo: only the part being talked about is ringed (in any order, again later too).
+      for (const p of [...pic.shown]) if (p !== part) pic.hide(p, this.clock);
+    } else {
+      // A drawing builds up in order: the parts before it draw first.
+      for (const p of pic.order) { if (p === part) break; if (pic.hasPart(p) && !pic.shown.has(p)) await pic.reveal(p, this.clock, 500); }
+    }
+    await pic.reveal(part, this.clock, step.ms ?? (pic.photo ? 900 : 1500));
     for (const p of pic.shown) pic.glow(p, false);
     pic.glow(part, true);
     const me = this.main;

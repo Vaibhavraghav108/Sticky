@@ -19,10 +19,12 @@ const isMemo = (line) => /^\+?\s*memo\b/i.test(String(line).trim());
 const { runModel, startModel, getProvider } = require('./ai');
 const { parseBlock } = require('./growth');
 const { drawPicture, parsePictureLine, COMPACT_PICTURE_VERSION } = require('./picture');
+const { findPhoto, parsePhotoLine, photoFits } = require('./photo');
+const { buildModel, repairPart, parseModelLine, modelTier, MODEL3D_VERSION } = require('./model3d');
 let parseMemoryLine;
 try { ({ parseMemoryLine } = require('./memory')); } catch { parseMemoryLine = (raw) => (/^\+?\s*(meta|learn)\b/.test(raw) ? { do: 'ignored' } : null); }
 const { snapLine, validPixels } = require('./snap');
-const { BOARD_WORDS, QUICK_WORDS, DRAW_WORDS, SCREEN_PROMPT, SCREEN_PROMPT_VERSION, buildScreenMessage, MOVE_PROMPT, buildMoveMessage, SYSTEM_PROMPT, PROMPT_VERSION, buildUserMessage, READER_PROMPT, READER_PROMPT_VERSION, buildReaderUserMessage, CHAT_PROMPT, CHAT_PROMPT_VERSION, buildChatUserMessage } = require('./prompt');
+const { BOARD_WORDS, QUICK_WORDS, DRAW_WORDS, systemFor, buildScreenMessage, MOVE_PROMPT, buildMoveMessage, buildUserMessage, READER_PROMPT, READER_PROMPT_VERSION, buildReaderUserMessage, CHAT_PROMPT, CHAT_PROMPT_VERSION, buildChatUserMessage } = require('./prompt');
 
 const CACHE_MAX_FILES = 400;
 // A pre-started Claude process waits at most this long for a question, then it is
@@ -69,9 +71,11 @@ class Brain {
 
   // Start the provider when the ask box opens so CLI startup overlaps typing.
   // Prewarming does not submit a model request.
-  prewarm(tier = 'fast', kind = '') {
+  // opts = { answer, photos, voice } from Settings: the same system prompt the question will use.
+  prewarm(tier = 'fast', kind = '', opts = {}) {
     // A circle question uses the circle prompt (on the user's model, Haiku too: owner 2026-12-02).
-    const system = kind === 'screen' ? SCREEN_PROMPT : SYSTEM_PROMPT;
+    const answer = ['quick', 'board', 'auto'].includes(opts.answer) ? opts.answer : 'quick';
+    const system = overlaySystem({ answer, screen: kind === 'screen', tier, photos: opts.photos !== false, voice: !!opts.voice }).text;
     const w = this.warm;
     if (w && w.alive() && w.tier === tier && w.system === system && Date.now() - w.at < WARM_MAX_MS - 10000) return;
     this.dropWarm();
@@ -103,7 +107,7 @@ class Brain {
     this.dropWarm();
     const dir = this.workDir;
     if (path.dirname(dir) === os.tmpdir() && /^sticky-[A-Za-z0-9]+$/.test(path.basename(dir))) {
-      try { fs.rmSync(dir, { recursive: true, force: true }); } catch {}
+      try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* best effort: the OS clears its temp folder too */ }
     }
   }
 
@@ -113,6 +117,7 @@ class Brain {
       this.current.run?.cancel();
       this.current.warm?.kill();
       for (const p of this.current.pics || []) p.run.cancel();
+      for (const r of this.current.repairRuns || []) r.cancel();
       this.current = null;
     }
   }
@@ -144,7 +149,9 @@ class Brain {
     const ctxImage = !shot && curThread && lc && lc.threadId === curThread.id && Date.now() - lc.at < 10 * 60 * 1000 ? lc : null;
     // Screenshots used to be forced onto Sonnet (Haiku marked little on them, 2026-11-30). Owner,
     // 2026-12-02: the model slider decides for everything, Low = Haiku also for Circle it.
-    const earlySystem = input?.chat ? CHAT_PROMPT : input?.reader ? READER_PROMPT : shot ? SCREEN_PROMPT : SYSTEM_PROMPT;
+    // Desktop and Circle: one system prompt per answer form and settings (brain/prompt.js systemFor).
+    const overlay = input?.chat || input?.reader ? null : overlaySystem({ answer, screen: !!shot, tier, photos: !!input?.photos, voice: !!input?.voice });
+    const earlySystem = input?.chat ? CHAT_PROMPT : input?.reader ? READER_PROMPT : overlay.text;
     const taken = this.takeWarm(tier);
     if (taken && taken.system !== earlySystem) taken.kill();
     req.warm = (taken && taken.system === earlySystem ? taken : null) || startModel({ system: earlySystem, tier, cwd: this.workDir });
@@ -171,6 +178,9 @@ class Brain {
     // Own pictures by the model slider (owner 2026-12-02): Medium one, High one per scene, Low none.
     // Whiteboard off: never (owner 2026-12-04: "teach on the website itself, not with images").
     if (!isReader && !isChat) ctx.pictures = answer === 'quick' ? null : tier === 'best' ? 'each' : tier === 'smart' ? 'one' : null;
+    // Real pictures from Wikimedia Commons (brain/photo.js): any model, whiteboard lessons only,
+    // unless Settings → Lessons → Real pictures is off.
+    if (!isReader && !isChat && answer !== 'quick' && input?.photos) ctx.photos = true;
     const compactPicture = ctx.pictures === 'one' && getProvider() === 'codex';
     ctx.compactPicture = compactPicture;
     if (answer) ctx.answer = answer;
@@ -236,6 +246,7 @@ class Brain {
     const takeMemoryLine = (line, cached) => {
       const step = parseMemoryLine(line);
       if (!step) return false;
+      if (step.do === 'meta' && step.domain) req.domain = step.domain; // photoFits
       if (step.do === 'meta' && step.domain && this.lastAudience && step.domain !== this.lastAudience.domain) this.lastAudience.domain = step.domain;
       if (step.do === 'meta' && step.domain && lessonId) growth?.setDomain(lessonId, step.domain);
       if (memory && step.do !== 'ignored') {
@@ -245,9 +256,11 @@ class Brain {
       }
       return true;
     };
-    const system = isChat ? CHAT_PROMPT : isReader ? READER_PROMPT : isScreen ? SCREEN_PROMPT : SYSTEM_PROMPT;
-    const promptVersion = isChat ? CHAT_PROMPT_VERSION : isReader ? READER_PROMPT_VERSION : isScreen ? SCREEN_PROMPT_VERSION : PROMPT_VERSION;
-    const version = compactPicture ? `${promptVersion}-${COMPACT_PICTURE_VERSION}` : promptVersion;
+    const system = isChat ? CHAT_PROMPT : isReader ? READER_PROMPT : overlay.text;
+    const promptVersion = isChat ? CHAT_PROMPT_VERSION : isReader ? READER_PROMPT_VERSION : overlay.version;
+    // The 3D modeller's prompt is part of a lesson's cache key: a cached lesson replays its model.
+    const baseVersion = isReader || isChat ? promptVersion : `${promptVersion}-${MODEL3D_VERSION}`;
+    const version = compactPicture ? `${baseVersion}-${COMPACT_PICTURE_VERSION}` : baseVersion;
     const user = isChat ? buildChatUserMessage(ctx) : isReader ? buildReaderUserMessage(ctx) : isScreen ? buildScreenMessage(ctx) : buildUserMessage(ctx);
     // Reader: version, file, page, question, depth and tier are all in the key (the user
     // message repeats most of them, along with the page text). Chat: the user message already
@@ -271,10 +284,12 @@ class Brain {
           this.emit({ type: 'line', id: req.id, line });
         }
         // Pictures Claude drew for this lesson come back from the cache too (free).
+        // A 3D model the AI built (brain/model3d.js) is cached the same way (m3d: its code).
         for (const p of pics || []) {
-          this.emit({ type: 'pic', id: req.id, pic: p.pic, head: p.head, parts: p.parts, title: p.title });
-          for (const piece of p.pieces) this.emit({ type: 'pic', id: req.id, pic: p.pic, ...piece });
-          this.emit({ type: 'pic', id: req.id, pic: p.pic, done: true, ok: true });
+          const m3d = p.m3d ? { m3d: true } : {};
+          this.emit({ type: 'pic', id: req.id, pic: p.pic, ...m3d, head: p.head, parts: p.parts, title: p.title });
+          for (const piece of p.pieces) this.emit({ type: 'pic', id: req.id, pic: p.pic, ...m3d, ...piece });
+          this.emit({ type: 'pic', id: req.id, pic: p.pic, ...m3d, done: true, ok: true });
         }
         this.emit({ type: 'end', id: req.id, cached: true });
         recordTurn(lines);
@@ -283,7 +298,7 @@ class Brain {
         this.logUsage({ ...log, cached: true, ms: Date.now() - t0 });
         this.current = null;
         return;
-      } catch {}
+      } catch (e) { console.warn('[brain] cached lesson unreadable, asking the AI instead:', e?.message || e); }
     }
 
     // 2) Ask the provider and forward each complete line the moment it arrives.
@@ -295,13 +310,71 @@ class Brain {
     let scriptLines = 0;
     // A `picture` line starts the illustrator at once, in parallel with the rest of the script.
     req.pics = [];
+    req.models = new Map();   // made 3D models by id: { spec, run, tier, tried } (repairModelPart)
+    req.repairs = [];         // follow-up calls fixing a part that did not build (I-88)
+    req.repairRuns = [];
+    // Each picture or model is logged as soon as its own call ends, so a lesson that is stopped
+    // or replaced early still records what its pictures and models cost.
+    const logPic = (kind, spec, t) => (r) => {
+      this.logUsage({ at: new Date().toISOString(), kind, tier: t, ok: r.ok, error: r.error, ...(req.cancelled ? { cancelled: true } : {}), what: spec.id, ...(spec.make ? { make: String(spec.make).slice(0, 120) } : {}), model: r.model, parts: spec.parts.length, pieces: r.pieces?.length || 0, firstPartMs: r.firstPartMs, ms: r.ms, usage: r.usage, costUsd: r.costUsd });
+      return r;
+    };
     const startPicture = (line) => {
       if (isReader || isChat) return false;
       const spec = parsePictureLine(line);
       const max = ctx.pictures === 'each' ? 4 : ctx.pictures === 'one' ? 1 : 0;
-      if (!spec || req.pics.length >= max || req.pics.some((p) => p.spec.id === spec.id)) return false;
+      if (!spec || req.pics.filter((p) => p.kind === 'picture').length >= max || req.pics.some((p) => p.spec.id === spec.id)) return false;
+      // The one picture of a lesson that already builds a 3D model would draw the same thing
+      // again (~$0.03 to $0.04 of a ~$0.09 Smart lesson; tester 2026-12-05, I-94): the model is
+      // the picture. On High (a picture per scene) the other scenes still get theirs.
+      if (ctx.pictures === 'one' && req.pics.some((p) => p.kind === 'model3d')) { console.log('[brain] picture skipped: the lesson has a 3D model', spec.id); return false; }
       const run = drawPicture(spec, { tier, cwd: this.workDir, compact: compactPicture, emit: (ev) => this.emit({ ...ev, id: req.id }), isCancelled: () => req.cancelled });
-      req.pics.push({ spec, run });
+      run.done = run.done.then(logPic('picture', spec, tier));
+      req.pics.push({ spec, run, kind: 'picture' });
+      return true;
+    };
+    // A `photo` line looks for a real picture at once (2 a lesson at most). None found: the
+    // illustrator draws it instead if this model draws pictures, else the card goes away.
+    const startPhoto = (line) => {
+      if (isReader || isChat || !ctx.photos) return false;
+      const spec = parsePhotoLine(line);
+      if (!spec || req.pics.filter((p) => p.kind === 'photo').length >= 2 || req.pics.some((p) => p.spec.id === spec.id)) return false;
+      // Not with a 3D model of the lesson (I-93), and only of what the lesson is about (I-86).
+      if (req.pics.some((p) => p.kind === 'model3d')) { console.log('[brain] photo skipped: the lesson has a 3D model', spec.id); return false; }
+      const said = lines.map((l) => (/^\+?\s*(title|say|think|icon|label|write|text|memo)\b/.test(l) ? l : '')).join(' ');
+      const fit = photoFits(spec, { domain: req.domain, context: `${ctx.question || ''} ${ctx.title || ''} ${String(ctx.text || '').slice(0, 4000)} ${said}` });
+      if (!fit.ok) { console.log('[brain] photo skipped:', fit.why); return false; }
+      const emit = (ev) => this.emit({ ...ev, id: req.id });
+      const isCancelled = () => req.cancelled;
+      const find = findPhoto(spec, { tier, cwd: this.workDir, emit, isCancelled });
+      let draw = null;
+      const done = find.done.then(async (r) => {
+        this.logUsage({ at: new Date().toISOString(), kind: 'photo', tier, ok: r.ok, why: r.why, tries: r.tries, source: r.source, model: r.model, parts: spec.parts.length, found: r.parts?.length || 0, ms: r.ms, costUsd: r.costUsd });
+        if (r.ok) { emit({ type: 'pic', pic: spec.id, done: true, ok: true }); return r; }
+        const max = ctx.pictures === 'each' ? 4 : ctx.pictures === 'one' ? 1 : 0;
+        if (!req.cancelled && req.pics.filter((p) => p.kind === 'picture').length < max) {
+          const about = `${spec.query}${spec.parts.length ? ` (show: ${spec.parts.map((p) => spec.labels[p] || p).join(', ')})` : ''}`;
+          draw = drawPicture({ id: spec.id, about, parts: spec.parts, title: spec.title }, { tier, cwd: this.workDir, compact: compactPicture, emit, isCancelled });
+          return { ...logPic('picture', spec, tier)(await draw.done), drawn: true };
+        }
+        emit({ type: 'pic', pic: spec.id, done: true, ok: false });
+        return r;
+      });
+      req.pics.push({ spec, kind: 'photo', run: { cancel: () => { find.cancel(); draw?.cancel(); }, done } });
+      return true;
+    };
+    // A `model3d … make="…"` line starts the modeller at once (brain/model3d.js, D-019), in
+    // parallel with the rest of the script: 2 models a lesson at most.
+    const startModel3d = (line) => {
+      if (isReader || isChat) return false;
+      const spec = parseModelLine(line);
+      if (!spec) return true; // a kit or option line (cut=on, layout=axis): not built by the AI
+      if (req.pics.filter((p) => p.kind === 'model3d').length >= 2 || req.pics.some((p) => p.spec.id === spec.id)) return false;
+      const mt = modelTier(tier);
+      const run = buildModel(spec, { tier: mt, cwd: this.workDir, emit: (ev) => this.emit({ ...ev, id: req.id }), isCancelled: () => req.cancelled });
+      run.done = run.done.then(logPic('model3d', spec, mt));
+      req.pics.push({ spec, run, kind: 'model3d', tier: mt });
+      req.models.set(spec.id, { spec, run, tier: mt, tried: new Set() });
       return true;
     };
     const flush = (final) => {
@@ -323,6 +396,8 @@ class Brain {
       // A picture the illustrator won't draw (Low model, or over the limit) never reaches the
       // renderer: an empty card would wait for parts that never come. Its show lines do nothing.
       if (/^\+?\s*(picture|illustration)\b/i.test(line) && !startPicture(line)) return;
+      if (/^\+?\s*photo\b/i.test(line) && !startPhoto(line)) return;
+      if (/^\+?\s*model3d\b/i.test(line) && !startModel3d(line)) return;
       if (lessonId) growth.noteLine(lessonId, line);
       scriptLines++;
       if (firstLineMs === null) firstLineMs = Date.now() - t0;
@@ -344,12 +419,11 @@ class Brain {
     if (req.cancelled) return;
     flush(true);
     // The script is done; its pictures may still be drawing. 'end' waits for them.
-    const picResults = await Promise.all(req.pics.map(async (p) => ({ spec: p.spec, r: await p.run.done })));
+    const picResults = await Promise.all(req.pics.map(async (p) => ({ spec: p.spec, kind: p.kind, ptier: p.tier, r: await p.run.done })));
+    // A part being fixed (repairModelPart) goes into the cached model too.
+    for (let n = 0; n < req.repairs.length; n = req.repairs.length) await Promise.all(req.repairs.slice(n));
     if (req.cancelled) return;
-    for (const { spec, r } of picResults) {
-      this.logUsage({ at: new Date().toISOString(), kind: 'picture', tier, ok: r.ok, error: r.error, model: r.model, parts: spec.parts.length, pieces: r.pieces.length, firstPartMs: r.firstPartMs, ms: r.ms, usage: r.usage, costUsd: r.costUsd });
-    }
-    const pics = picResults.filter(({ r }) => r.ok && r.head).map(({ spec, r }) => ({ pic: spec.id, head: r.head, parts: spec.parts, title: spec.title, pieces: r.pieces }));
+    const pics = picResults.filter(({ r }) => r.ok && r.head).map(({ spec, r }) => ({ pic: spec.id, ...(r.m3d ? { m3d: true } : {}), head: r.head, parts: r.parts || spec.parts, title: spec.title, pieces: r.pieces }));
 
     if (!res.ok) {
       this.emit({ type: 'error', id: req.id, message: friendlyError(res.error) });
@@ -358,7 +432,9 @@ class Brain {
       recordTurn(lines);
       // Desktop lessons keep what was asked, for "My lessons" (listLessons): local only.
       const meta = isReader || isChat || isScreen ? {} : { q: String(ctx.question || ctx.title || ctx.text || '').replace(/\s+/g, ' ').trim().slice(0, 90), kind: ctx.kind, depth: ctx.depth, tier, at: Date.now() };
-      if (scriptLines >= 3) this.saveCache(cacheFile, lines, version, { ...meta, ...(pics.length ? { pics } : {}) });
+      // A picture or photo that never came is left out of the replay (its card would wait empty).
+      const gotPic = (l) => { const s = parsePhotoLine(l) || parsePictureLine(l) || parseModelLine(l); return !s || pics.some((p) => p.pic === s.id); };
+      if (scriptLines >= 3) this.saveCache(cacheFile, lines.filter(gotPic), version, { ...meta, ...(pics.length ? { pics } : {}) });
       if (lessonId) this.lessonLines = { lines, cached: false };
     }
     this.logUsage({
@@ -385,6 +461,29 @@ class Brain {
     if (this.current === req) this.current = null;
   }
 
+  // The page's sandbox could not build one part of a made 3D model (renderer: buildMadePart).
+  // At most 2 parts a model are asked for again, once each, and only while that lesson's request
+  // is still the current one (never for replays: no request, so no call and no cost).
+  repairModelPart({ pic, part, error } = {}) {
+    const req = this.current;
+    const m = req && !req.cancelled ? req.models?.get(String(pic)) : null;
+    const name = String(part || '');
+    if (!m || m.tried.has(name) || m.tried.size >= 2) return false;
+    const piece = m.run.pieces.find((p) => p.part === name);
+    if (!piece) return false;
+    m.tried.add(name);
+    const common = m.run.pieces.find((p) => typeof p.common === 'string')?.common || '';
+    const run = repairPart(m.spec, { common, piece, error: String(error || '').slice(0, 200) }, { tier: m.tier, cwd: this.workDir, emit: (ev) => this.emit({ ...ev, id: req.id }), isCancelled: () => req.cancelled });
+    req.repairRuns.push(run);
+    req.repairs.push(run.done.then((r) => {
+      this.logUsage({ at: new Date().toISOString(), kind: 'model3d-fix', tier: m.tier, ok: r.ok, error: r.error, ...(req.cancelled ? { cancelled: true } : {}), what: `${m.spec.id}.${name}`, model: r.model, ms: r.ms, usage: r.usage, costUsd: r.costUsd });
+      // The cache keeps the fixed code in place of the broken one, so a replay builds it.
+      if (r.ok) { const i = m.run.pieces.indexOf(piece); if (i >= 0) m.run.pieces[i] = r.piece; }
+      return r;
+    }));
+    return true;
+  }
+
   // Learn one reusable move from a batch of watched lessons (brain/growth.js queueForMove):
   // one small Haiku call for 3 lessons instead of one per lesson. Returns the reply text
   // (`from N` + the recipe block) or null.
@@ -404,7 +503,7 @@ class Brain {
     return blocks.length ? blocks[blocks.length - 1].trim() : null;
   }
 
-  saveCache(file, lines, version = PROMPT_VERSION, meta = {}) {
+  saveCache(file, lines, version, meta = {}) {
     try {
       fs.writeFileSync(file, JSON.stringify({ v: version, lines, ...meta }));
       const files = fs.readdirSync(this.cacheDir).map((f) => path.join(this.cacheDir, f));
@@ -415,7 +514,7 @@ class Brain {
           .slice(0, files.length - CACHE_MAX_FILES)
           .forEach(({ f }) => fs.rmSync(f, { force: true }));
       }
-    } catch {}
+    } catch (e) { console.warn('[brain] lesson not cached:', e?.message || e); }
   }
 
   // "My lessons": the saved desktop lessons, newest watched first. Replaying one is free (no
@@ -459,8 +558,19 @@ class Brain {
 
   logUsage(entry) {
     console.log('[brain]', JSON.stringify(entry));
-    try { fs.appendFileSync(this.usageLog, JSON.stringify(entry) + '\n'); } catch {}
+    if (entry.kind === 'model3d' || entry.kind === 'model3d-fix') { // a readable line too: these are the costly calls
+      const u = entry.usage || {};
+      console.log(`[cost] 3D model "${entry.what}": ${entry.ok ? 'built' : `failed${entry.cancelled ? ' (lesson stopped)' : ''}`} · ${u.output ?? '?'} output tokens, ${u.input ?? 0} in + ${u.cacheWrite ?? 0} cache write + ${u.cacheRead ?? 0} cache read · $${(Number(entry.costUsd) || 0).toFixed(4)} · ${Math.round((entry.ms || 0) / 1000)} s`);
+    }
+    try { fs.appendFileSync(this.usageLog, JSON.stringify(entry) + '\n'); } catch (e) { console.warn('[brain] usage not logged:', e?.message || e); }
   }
+}
+
+// The overlay's system prompt for this answer form and settings: own pictures come with Medium
+// and High (not for quick answers), real photos with whiteboard lessons when Settings allow them.
+function overlaySystem({ answer, screen, tier, photos, voice }) {
+  const board = answer !== 'quick';
+  return systemFor({ answer, screen, pictures: board && (tier === 'smart' || tier === 'best'), photos: board && !!photos, voice });
 }
 
 // The reader sends { file, page, pageText, question? }; trim the page like any other content.
