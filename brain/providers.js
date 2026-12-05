@@ -48,7 +48,7 @@ function findBin(name) {
   const names = IS_WIN ? [`${name}.exe`, `${name}.cmd`] : [name];
   for (const d of searchDirs()) for (const n of names) {
     const f = path.join(d, n);
-    try { if (fs.statSync(f).isFile()) return f; } catch {}
+    try { if (fs.statSync(f).isFile()) return f; } catch { /* not in this folder */ }
   }
   return null;
 }
@@ -93,7 +93,7 @@ function findNpm() {
   const names = IS_WIN ? ['npm.cmd'] : ['npm'];
   for (const d of searchDirs()) for (const n of names) {
     const f = path.join(d, n);
-    try { if (fs.statSync(f).isFile()) return f; } catch {}
+    try { if (fs.statSync(f).isFile()) return f; } catch { /* not in this folder */ }
   }
   return null;
 }
@@ -143,6 +143,6 @@ function login(id, onLog = () => {}) {
 }
 
 // Quit: stop installs/logins still running.
-function stopAll() { for (const c of running.values()) try { c.kill('SIGTERM'); } catch {}; running.clear(); }
+function stopAll() { for (const c of running.values()) try { c.kill('SIGTERM'); } catch { /* already exited */ }; running.clear(); }
 
 module.exports = { PROVIDERS, ids, findBin, status, describeInstall, install, login, stopAll };

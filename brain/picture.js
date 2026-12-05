@@ -36,6 +36,7 @@ function parsePictureLine(line) {
   parts = [...new Set(parts)].slice(0, 10);
   return { id, about, parts, title: String(kv.title || kv.label || '').slice(0, 80) };
 }
+// A part's id as every picture, photo and 3D model names it (photo.js and model3d.js use this one).
 const partName = (s) => String(s || '').trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 30);
 
 // Splits the streaming SVG into its <svg ...> head, <defs> and top-level parts.
@@ -119,4 +120,4 @@ The learner will see each part appear one at a time while it is explained, so ea
   return { cancel: () => run.cancel(), done };
 }
 
-module.exports = { drawPicture, parsePictureLine, SvgSplitter, PICTURE_SYSTEM, COMPACT_PICTURE_VERSION };
+module.exports = { drawPicture, parsePictureLine, partName, COMPACT_PICTURE_VERSION };

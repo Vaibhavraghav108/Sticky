@@ -15,6 +15,7 @@ const { Threads } = require('./brain/threads');
 const { captureScreen, prepareShot } = require('./brain/screenshot');
 const { Voice, voiceFiles } = require('./brain/voice');
 const providers = require('./brain/providers');
+const { summarizeUsage } = require('./brain/usage');
 const { setProvider } = require('./brain/ai');
 
 // Linux: transparent windows need this; we run through XWayland (see package.json)
@@ -44,7 +45,7 @@ const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
 // answer: the ask box's Whiteboard banner: 'quick' = off, the stickman explains on the screen only;
 // 'board' = a whiteboard lesson. Owner 2026-12-02: the board comes only when it is on ('auto',
 // where Claude picked, is gone; an old saved 'auto' becomes 'quick'). Tests may still use SHOT_ANSWER=auto.
-let settings = { tier: 'fast', depth: 'simple', speed: 1, pictures: false, idle: 'lively', size: 1,
+let settings = { tier: 'fast', depth: 'simple', speed: 1, pictures: false, photos: true, idle: 'lively', size: 1,
   color: '#1f2328', friends: 0, climb: true, answer: 'quick', voice: false, voiceName: 'af_heart', board: null };
 // voice: the stickman speaks its bubbles (Kokoro, local, 0 tokens; AGENTS.md §3.8ad).
 // macOS window climbing (setting `climb`): where the other apps' windows are, so the stickman
@@ -91,19 +92,19 @@ function startWindowWatch() {
         // Front to back, in the overlay window's own coordinates.
         const list = JSON.parse(line).map(([id, x, y, w, h]) => ({ id, x: x - (wa?.x || 0), y: y - (wa?.y || 0), w, h }));
         win?.webContents.send('windows', list);
-      } catch {}
+      } catch { /* a partial or malformed line from the window watcher: skip it */ }
     }
   });
   p.on('exit', () => { if (windowProc === p) { windowProc = null; if (windowTimer) setTimeout(() => updateWindowWatch(), 3000); } });
   clearInterval(windowTimer);
-  windowTimer = setInterval(() => { try { windowProc?.kill(); } catch {} }, 5 * 60 * 1000); // restarts (see above)
+  windowTimer = setInterval(() => { try { windowProc?.kill(); } catch { /* the watcher already exited */ } }, 5 * 60 * 1000); // restarts (see above)
 }
 function updateWindowWatch() {
   const want = IS_MAC && settings.climb && !SHOT_MODE;
   if (want) startWindowWatch();
   else if (windowProc || windowTimer) { // was watching: stop, and the stickman forgets the windows
     clearInterval(windowTimer); windowTimer = null;
-    if (windowProc) { try { windowProc.kill(); } catch {} windowProc = null; }
+    if (windowProc) { try { windowProc.kill(); } catch { /* the watcher already exited */ } windowProc = null; }
     win?.webContents.send('windows', []);
   }
 }
@@ -121,6 +122,7 @@ const SETTING_OK = {
   speed: (v) => SPEEDS.includes(v),
   size: (v) => SIZES.includes(v),
   pictures: (v) => typeof v === 'boolean',
+  photos: (v) => typeof v === 'boolean', // real pictures from Wikimedia Commons in whiteboard lessons
   idle: (v) => ['lively', 'calm', 'still'].includes(v), // idle life (renderer/idle.js)
   color: (v) => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v),
   friends: (v) => v === 0 || v === 1,
@@ -165,32 +167,15 @@ function setSetting(key, value) {
 // Sonnet is an estimate at about half of Opus (never measured here).
 const TIER_COST = { fast: 0.001, smart: 0.02, best: 0.04 };
 function usageSummary() {
-  const out = { today: { lessons: 0, cost: 0 }, total: { lessons: 0, cost: 0 }, perLesson: { ...TIER_COST }, measured: {} };
   let rows = [];
   try {
     rows = fs.readFileSync(path.join(app.getPath('userData'), 'usage.jsonl'), 'utf8').split('\n')
       .filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
-  } catch {}
-  const day = new Date().toDateString();
-  const byTier = {};
-  for (const r of rows) {
-    const cost = Number(r.costUsd) || 0;
-    out.total.cost += cost;
-    const today = new Date(r.at).toDateString() === day;
-    if (today) out.today.cost += cost;
-    if ((r.ok || r.cached) && r.kind !== 'move') { out.total.lessons++; if (today) out.today.lessons++; } // failed runs aren't lessons
-    if (!r.cached && r.ok && cost > 0 && r.tier) (byTier[r.tier] ||= []).push(cost);
-  }
-  for (const [tier, costs] of Object.entries(byTier)) {
-    if (costs.length < 3 || !(tier in TIER_COST)) continue;
-    const last = costs.slice(-20);
-    out.perLesson[tier] = last.reduce((a, b) => a + b, 0) / last.length;
-    out.measured[tier] = true;
-  }
-  return out;
+  } catch (e) { if (e?.code !== 'ENOENT') console.warn('[usage] cannot read usage.jsonl:', e?.message || e); }
+  return summarizeUsage(rows, { tierCost: TIER_COST }); // brain/usage.js
 }
 function loadSettings() {
-  try { settings = { ...settings, ...JSON.parse(fs.readFileSync(settingsFile(), 'utf8')) }; } catch {}
+  try { settings = { ...settings, ...JSON.parse(fs.readFileSync(settingsFile(), 'utf8')) }; } catch (e) { if (e?.code !== 'ENOENT') console.warn('[settings] cannot read settings, using defaults:', e?.message || e); }
   if (!SETTING_OK.answer(settings.answer)) settings.answer = 'quick';
   if (SHOT_MODE && ['auto', 'quick', 'board'].includes(process.env.SHOT_ANSWER)) settings.answer = process.env.SHOT_ANSWER; // tests: SHOT_ANSWER=auto|quick|board
   if (SHOT_MODE && ['fast', 'smart', 'best'].includes(process.env.SHOT_TIER)) settings.tier = process.env.SHOT_TIER; // tests: the model slider
@@ -203,7 +188,7 @@ function saveSettings() {
   // Test runs (npm run shot) never change the user's saved settings: a capture's lesson bar
   // once got a stray mouse-wheel and saved speed=Quick.
   if (SHOT_MODE) return;
-  try { fs.writeFileSync(settingsFile(), JSON.stringify(settings, null, 2)); } catch {}
+  try { fs.writeFileSync(settingsFile(), JSON.stringify(settings, null, 2)); } catch (e) { console.warn('[settings] not saved:', e?.message || e); }
 }
 
 function createWindow() {
@@ -274,6 +259,13 @@ function createWindow() {
       if (win && !win.isDestroyed()) win.webContents.send('command', 'wave');
       openProfile('onboarding');
     }, 1200);
+  });
+
+  // Dev: SHOT_PICS=<json file of 'pic' events> (saved from brain/photo.js or picture.js) with
+  // SHOT_SCRIPT: the canned lesson gets its picture without a Claude or network call.
+  if (SHOT_MODE && process.env.SHOT_PICS) win.webContents.once('did-finish-load', () => {
+    const evs = JSON.parse(fs.readFileSync(process.env.SHOT_PICS, 'utf8'));
+    for (const ev of evs) win.webContents.send('brain', { ...ev, type: 'pic', shot: true });
   });
 
   if (SHOT_MODE) startShots();
@@ -491,7 +483,7 @@ function readAhead() {
 async function copyFallback(pid) {
   if (clipBusy) return '';
   let formats = [];
-  try { formats = clipboard.availableFormats(); } catch {}
+  try { formats = clipboard.availableFormats(); } catch { /* some platforms cannot list clipboard formats: treat as plain text */ }
   if (formats.some((f) => /^image\/|uri-list|file/i.test(f))) return '';
   clipBusy = true;
   let prev = null; // only set once the user's clipboard is safely captured; restore only then
@@ -513,7 +505,7 @@ async function copyFallback(pid) {
       if (t !== sentinel) {
         // Files/images copied (e.g. in Finder) are not "selected text".
         let f = [];
-        try { f = clipboard.availableFormats(); } catch {}
+        try { f = clipboard.availableFormats(); } catch { /* as above: treat as plain text */ }
         return f.some((x) => /^image\/|uri-list|file/i.test(x)) ? '' : norm(t);
       }
     }
@@ -527,7 +519,7 @@ async function copyFallback(pid) {
         // Plain text only: Electron 45's clipboard.write takes ClipboardItems, and
         // the per-format writers each replace the others, so rich formats are not restored.
         if (prev.text) clipboard.writeText(prev.text); else clipboard.clear();
-      } catch {}
+      } catch (err) { console.warn('[selection] could not restore the clipboard:', err?.message || err); }
       known.copied.text = norm(prev.text); // our own change: not a new "copy"
     }
     clipBusy = false;
@@ -601,7 +593,8 @@ function explain(input, { depth, deeper = false } = {}) {
   // px:x,y can be drawn back on the real screen. Sent just before the brain's 'start'.
   if (input?.screenMap) win?.webContents.send('brain', { type: 'screenmap', map: input.screenMap });
   // voice: Claude also writes what the stickman SAYS aloud (speak=), only when it will be heard.
-  brain.explain({ ...input, answer: settings.answer, voice: !!settings.voice, ...(deeper ? { deeper: true } : {}) }, { tier: settings.tier, depth: depth || settings.depth });
+  // photos: real pictures from Wikimedia Commons may be fetched (brain/photo.js; on unless turned off).
+  brain.explain({ ...input, answer: settings.answer, voice: !!settings.voice, photos: settings.photos !== false, ...(deeper ? { deeper: true } : {}) }, { tier: settings.tier, depth: depth || settings.depth });
 }
 
 async function explainPicked() {
@@ -629,7 +622,7 @@ ipcMain.handle('screen:capture', async (e, fixture) => {
     lastShot = fixtureShot(fixture || process.env.SHOT_SCREENSHOT) || await captureScreen();
     lastShot.at = Date.now();
     // Test runs keep each screen (screen-N.png + when), so frames can be laid over it later.
-    if (SHOT_MODE) { try { const n = ++shotCount; fs.mkdirSync(SHOT_DIR, { recursive: true }); fs.writeFileSync(path.join(SHOT_DIR, `screen-${n}.png`), lastShot.img.toPNG()); fs.writeFileSync(path.join(SHOT_DIR, 'screen.png'), lastShot.img.toPNG()); fs.writeFileSync(path.join(SHOT_DIR, 'screen.json'), JSON.stringify({ bounds: lastShot.bounds, workArea: lastShot.workArea })); console.log(`[screen-file] ${JSON.stringify({ n, at: Date.now() })}`); } catch {} }
+    if (SHOT_MODE) { try { const n = ++shotCount; fs.mkdirSync(SHOT_DIR, { recursive: true }); fs.writeFileSync(path.join(SHOT_DIR, `screen-${n}.png`), lastShot.img.toPNG()); fs.writeFileSync(path.join(SHOT_DIR, 'screen.png'), lastShot.img.toPNG()); fs.writeFileSync(path.join(SHOT_DIR, 'screen.json'), JSON.stringify({ bounds: lastShot.bounds, workArea: lastShot.workArea })); console.log(`[screen-file] ${JSON.stringify({ n, at: Date.now() })}`); } catch (err) { console.warn('[screen] test copy of the screenshot not saved:', err?.message || err); } }
     console.log(`[screen] screenshot ${lastShot.img.getSize().width}x${lastShot.img.getSize().height} via ${lastShot.via} in ${lastShot.ms} ms`);
     return { ok: true };
   } catch (err) {
@@ -662,6 +655,8 @@ ipcMain.on('explain', async (e, input) => {
   else explain(input || {});
 });
 ipcMain.on('cancel', () => brain?.cancel());
+// A part of a made 3D model did not build in the sandbox (I-88): one follow-up call may fix it.
+ipcMain.on('model3d:failed', (e, m) => { if (fromOverlay(e) && m && typeof m === 'object') brain?.repairModelPart({ pic: String(m.pic || ''), part: String(m.part || ''), error: String(m.error || '') }); });
 // One part of the board explained again (I-74): the user tapped a thing during a lesson and
 // asked "Explain this part". A separate brain, so the lesson's own stream is not cancelled. The
 // renderer is not trusted: every field is clipped, and only short script lines go to the model.
@@ -729,7 +724,7 @@ ipcMain.on('lesson-playing', (_e, on) => {
 });
 // The ask box opened: start Claude now so its ~1 s start-up overlaps the typing.
 // kind 'screen': a circle question (Sonnet + the circle prompt) is coming.
-ipcMain.on('prewarm', (_e, kind) => { if (!SHOT_MODE || process.env.SHOT_ASK) brain?.prewarm(settings.tier, kind === 'screen' ? 'screen' : ''); });
+ipcMain.on('prewarm', (_e, kind) => { if (!SHOT_MODE || process.env.SHOT_ASK) brain?.prewarm(settings.tier, kind === 'screen' ? 'screen' : '', { answer: settings.answer, photos: settings.photos !== false, voice: !!settings.voice }); });
 // Settings panel.
 ipcMain.handle('get-settings', async () => ({
   providers: await Promise.all(providers.ids().map((id) => providers.status(id).then((st) => ({ ...st, install: providers.describeInstall(id) })))),
@@ -745,9 +740,8 @@ ipcMain.handle('voice:say', (e, text, who, speed) => (fromOverlay(e) && voice ? 
 ipcMain.on('voice:cancel', (e) => { if (fromOverlay(e)) voice?.cancel(); });
 ipcMain.handle('set-setting', (_e, key, value) => setSetting(String(key), value));
 ipcMain.on('clear-cache', () => brain?.clearCache());
-// AI providers (Settings → AI): install the CLI, log in, re-check. Progress lines go to the overlay.
-// Only the overlay can start these; each press is one explicit user action.
-ipcMain.handle('provider:status', async (e, id) => (fromOverlay(e) && providers.PROVIDERS[id] ? { ...(await providers.status(id)), install: providers.describeInstall(id) } : null));
+// AI providers (Settings → AI): install the CLI or log in; each answer carries the fresh status.
+// Progress lines go to the overlay. Only the overlay can start these; each press is one explicit user action.
 for (const kind of ['install', 'login']) {
   ipcMain.handle(`provider:${kind}`, async (e, id) => {
     if (!fromOverlay(e) || !providers.PROVIDERS[id]) return { ok: false, error: 'Not allowed.' };
@@ -766,6 +760,19 @@ ipcMain.on('copy-text', (e, text) => { if (fromOverlay(e) && typeof text === 'st
 // "My lessons" panel: saved lessons, replayed for free.
 ipcMain.handle('lessons:list', (e) => (fromOverlay(e) ? brain?.listLessons() || [] : []));
 ipcMain.handle('lessons:get', (e, id) => (fromOverlay(e) ? brain?.getLesson(id) || null : null));
+// The 3D model sandbox (renderer/sandbox3d.html, D-019) runs at an opaque origin, which cannot
+// load the app's files: the overlay passes it three.js and the builder as text, read here once.
+let sandboxSources = null;
+ipcMain.handle('sandbox-sources', (e) => {
+  if (!fromOverlay(e)) return null;
+  try {
+    sandboxSources ||= {
+      three: fs.readFileSync(path.join(__dirname, 'node_modules', 'three', 'build', 'three.core.js'), 'utf8'),
+      builder: fs.readFileSync(path.join(__dirname, 'renderer', 'engine', 'model3d-build.js'), 'utf8'),
+    };
+  } catch (err) { console.log('[sandbox] sources unreadable', err.message); return null; }
+  return sandboxSources;
+});
 // The ask box needs keyboard focus, and shows what text can be attached.
 ipcMain.handle('peek-selection', async () => {
   return pickText();
@@ -796,7 +803,7 @@ ipcMain.on('blur-window', () => { if (!IS_MAC) win?.blur(); });
 ipcMain.on('missing', (_e, m) => {
   const entry = { at: new Date().toISOString(), type: String(m?.type).slice(0, 20), name: String(m?.name).slice(0, 60) };
   console.log('[missing]', JSON.stringify(entry));
-  try { fs.appendFileSync(path.join(app.getPath('userData'), 'missing.jsonl'), JSON.stringify(entry) + '\n'); } catch {}
+  try { fs.appendFileSync(path.join(app.getPath('userData'), 'missing.jsonl'), JSON.stringify(entry) + '\n'); } catch (e) { console.warn('[missing] not logged:', e?.message || e); }
 });
 
 async function chooseFile() {
@@ -1086,21 +1093,21 @@ function initMemory() {
   let file = path.join(app.getPath('userData'), 'memory.json');
   if (SHOT_MODE || READER_SHOT) {
     file = process.env.SHOT_MEMORY || path.join(os.tmpdir(), `sticky-shot-memory-${process.pid}.json`);
-    if (!process.env.SHOT_MEMORY) { try { fs.rmSync(file, { force: true }); } catch {} }
+    if (!process.env.SHOT_MEMORY) { try { fs.rmSync(file, { force: true }); } catch { /* a leftover test file: nothing to clean */ } }
   }
   try { memory = new Memory(file); } catch (err) { console.warn('[memory] disabled:', err?.message || err); memory = null; }
   // Growth: same rule, captures never touch the real file (SHOT_GROWTH=<path> to keep one).
   let gfile = path.join(app.getPath('userData'), 'growth.json');
   if (SHOT_MODE || READER_SHOT) {
     gfile = process.env.SHOT_GROWTH || path.join(os.tmpdir(), `sticky-shot-growth-${process.pid}.json`);
-    if (!process.env.SHOT_GROWTH) { try { fs.rmSync(gfile, { force: true }); } catch {} }
+    if (!process.env.SHOT_GROWTH) { try { fs.rmSync(gfile, { force: true }); } catch { /* a leftover test file: nothing to clean */ } }
   }
   try { growth = new Growth(gfile); growth.tidy(); } catch (err) { console.warn('[growth] disabled:', err?.message || err); growth = null; }
   // Threads: same rule (SHOT_THREADS=<path> to keep one across test runs).
   let tfile = path.join(app.getPath('userData'), 'threads.json');
   if (SHOT_MODE || READER_SHOT) {
     tfile = process.env.SHOT_THREADS || path.join(os.tmpdir(), `sticky-shot-threads-${process.pid}.json`);
-    if (!process.env.SHOT_THREADS) { try { fs.rmSync(tfile, { force: true }); } catch {} }
+    if (!process.env.SHOT_THREADS) { try { fs.rmSync(tfile, { force: true }); } catch { /* a leftover test file: nothing to clean */ } }
   }
   try { threads = new Threads(tfile); } catch (err) { console.warn('[threads] disabled:', err?.message || err); threads = null; }
 }
@@ -1255,7 +1262,7 @@ app.whenReady().then(() => {
   globalShortcut.register('CommandOrControl+Alt+C', () => { showStickman(); win?.webContents.send('command', 'circle'); });
 });
 
-app.on('will-quit', () => { clearInterval(windowTimer); windowTimer = null; try { windowProc?.kill(); } catch {} });
+app.on('will-quit', () => { clearInterval(windowTimer); windowTimer = null; try { windowProc?.kill(); } catch { /* the watcher already exited */ } });
 app.on('will-quit', () => {
   globalShortcut.unregisterAll();
   brain?.dispose();

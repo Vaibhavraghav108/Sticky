@@ -1,0 +1,106 @@
+[
+ {
+  "pic": "jet",
+  "m3d": true,
+  "head": "m3d",
+  "parts": [
+   "fuselage",
+   "wing",
+   "engine",
+   "fan",
+   "core",
+   "cabin",
+   "tail"
+  ],
+  "title": "jet airliner"
+ },
+ {
+  "pic": "jet",
+  "m3d": true,
+  "common": "const ex = 0.35, ey = -0.26, ez = 0.78;\nconst metal = H.mat(0xadb5bd, { metalness: 0.6, roughness: 0.3 });\nconst blades = (n, r, len, color) => H.around(H.box(0.012, len, 0.035, color, { at: [0, r + len / 2, 0], rot: [0, 0.5, 0] }), n, 'x');\nconst nacelle = (z) => H.group(H.lathe([[0.115, -0.28], [0.135, -0.16], [0.13, 0.12], [0.1, 0.28]], 0xe9ecef, { axis: 'x', at: [ex, ey, z], segments: 40 }), H.box(0.22, 0.12, 0.03, 0xced4da, { at: [ex - 0.08, ey + 0.13, z] }));"
+ },
+ {
+  "pic": "jet",
+  "m3d": true,
+  "part": "fuselage",
+  "label": "the body",
+  "skin": true,
+  "spin": null,
+  "code": "return H.lathe([[0, -2], [0.06, -1.97], [0.15, -1.75], [0.22, -1.4], [0.22, 1.15], [0.18, 1.6], [0.1, 1.92], [0, 2.05]], 0xf8f9fa, { axis: 'x', segments: 48 });"
+ },
+ {
+  "pic": "jet",
+  "m3d": true,
+  "part": "wing",
+  "label": "wings",
+  "skin": false,
+  "spin": null,
+  "code": "const w = H.extrude([[0.55, 0.2], [-0.35, 1.9], [-0.58, 1.9], [-0.28, 0.2]], 0.04, 0xdee2e6, { rot: [Math.PI / 2, 0, 0], at: [0, -0.08, 0] });\nreturn H.mirror(w, 'z');"
+ },
+ {
+  "pic": "jet",
+  "m3d": true,
+  "part": "engine",
+  "label": "engine casing",
+  "skin": true,
+  "spin": null,
+  "code": "return nacelle(ez);"
+ },
+ {
+  "pic": "jet",
+  "m3d": true,
+  "part": "fan",
+  "label": "fan",
+  "skin": false,
+  "spin": "x",
+  "code": "return H.at(H.group(blades(18, 0.03, 0.085, 0x74c0fc), H.lathe([[0, 0.06], [0.03, 0.03], [0.035, -0.01]], 0x495057, { axis: 'x' })), ex + 0.22, ey, ez);"
+ },
+ {
+  "pic": "jet",
+  "m3d": true,
+  "part": "core",
+  "label": "compressor, burner, turbine",
+  "skin": false,
+  "spin": null,
+  "code": "const stage = (x, n, len, c) => H.at(H.group(blades(n, 0.025, len, c), H.cyl(0.028, 0.028, 0.03, metal, { axis: 'x' })), x, ey, ez);\nconst comp = [0.13, 0.1, 0.07, 0.05].map((x, i) => stage(ex + x, 16, 0.075 - i * 0.008, 0xffd43b));\nconst burner = H.torus(0.055, 0.018, 0xff922b, { axis: 'x', at: [ex - 0.02, ey, ez] });\nconst turb = [-0.09, -0.12].map((x) => stage(ex + x, 14, 0.06, 0xfab005));\nconst shaft = H.cyl(0.012, 0.012, 0.42, metal, { axis: 'x', at: [ex, ey, ez] });\nconst nozzle = H.lathe([[0.09, 0.15], [0.065, -0.05]], 0x868e96, { axis: 'x', at: [ex - 0.34, ey, ez] });\nreturn H.group(...comp, burner, ...turb, shaft, nozzle);"
+ },
+ {
+  "pic": "jet",
+  "m3d": true,
+  "part": "cabin",
+  "label": "passenger seats",
+  "skin": false,
+  "spin": null,
+  "code": "const seat = H.box(0.07, 0.09, 0.06, 0x4dabf7, { at: [-1.15, -0.06, 0] });\nconst cols = [-0.14, -0.07, 0.07, 0.14].map((z) => { const s = seat.clone(); s.position.z = z; return H.row(s, 15, [0.145, 0, 0]); });\nreturn H.group(H.box(2.5, 0.02, 0.36, 0xced4da, { at: [-0.1, -0.11, 0] }), ...cols);"
+ },
+ {
+  "pic": "jet",
+  "m3d": true,
+  "part": "tail",
+  "label": "tail fins",
+  "skin": false,
+  "spin": null,
+  "code": "const fin = H.extrude([[-1.45, 0.18], [-1.92, 0.85], [-2.08, 0.85], [-1.95, 0.12]], 0.03, 0x4dabf7);\nconst stab = H.extrude([[-1.6, 0.05], [-1.95, 0.6], [-2.07, 0.6], [-1.98, 0.05]], 0.03, 0xdee2e6, { rot: [Math.PI / 2, 0, 0], at: [0, 0.04, 0] });\nreturn H.group(fin, H.mirror(stab, 'z'));"
+ },
+ {
+  "pic": "jet",
+  "m3d": true,
+  "part": "engine2",
+  "label": "other engine",
+  "skin": true,
+  "spin": null,
+  "code": "return H.group(nacelle(-ez), H.at(blades(18, 0.03, 0.085, 0x74c0fc), ex + 0.22, ey, -ez));"
+ },
+ {
+  "pic": "jet",
+  "m3d": true,
+  "path": "air",
+  "code": "return [[ex + 0.75, ey, ez], [ex + 0.3, ey, ez], [ex + 0.12, ey, ez], [ex - 0.02, ey, ez], [ex - 0.12, ey, ez], [ex - 0.3, ey, ez], [ex - 0.9, ey + 0.02, ez]];"
+ },
+ {
+  "pic": "jet",
+  "m3d": true,
+  "done": true,
+  "ok": true
+ }
+]

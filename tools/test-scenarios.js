@@ -74,8 +74,8 @@ function report(sc, dir, log, ms) {
   try {
     const since = Date.now() - ms - 2000;
     const files = fs.readdirSync(cacheDir).map((f) => ({ f, t: fs.statSync(path.join(cacheDir, f)).mtimeMs })).filter((x) => x.t >= since).sort((a, b) => a.t - b.t);
-    for (const { f } of files) { try { scripts.push(JSON.parse(fs.readFileSync(path.join(cacheDir, f), 'utf8')).lines); } catch {} }
-  } catch {}
+    for (const { f } of files) { try { scripts.push(JSON.parse(fs.readFileSync(path.join(cacheDir, f), 'utf8')).lines); } catch { /* unreadable cache entry: skipped */ } }
+  } catch { /* no cache folder yet */ }
   const sheet = makeSheet(dir);
   const r = {
     name: sc.name, about: sc.about || '', seconds: Math.round(ms / 1000),
@@ -123,8 +123,8 @@ function keepAwake() {
   try {
     const p = spawn('gnome-session-inhibit', ['--inhibit', 'idle', '--reason', 'stickman scenario tests', 'sleep', '86400'], { stdio: 'ignore' });
     p.on('error', () => {});
-    process.on('exit', () => { try { p.kill(); } catch {} });
-  } catch {}
+    process.on('exit', () => { try { p.kill(); } catch { /* already exited */ } });
+  } catch { /* gnome-session-inhibit missing: the screen may blank (see the testing guide) */ }
 }
 
 (async () => {

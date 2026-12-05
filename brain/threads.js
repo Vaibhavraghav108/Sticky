@@ -27,7 +27,7 @@ class Threads {
     try {
       const d = JSON.parse(fs.readFileSync(file, 'utf8'));
       if (d && Array.isArray(d.threads)) this.data = { v: 1, current: d.current || null, threads: d.threads };
-    } catch {}
+    } catch (e) { if (e?.code !== 'ENOENT') console.warn('[threads] cannot read threads.json, starting fresh:', e?.message || e); }
   }
   save() {
     try {
@@ -89,7 +89,6 @@ class Threads {
     return this.data.threads.filter((t) => t.turns.length).slice(0, 20).map((t) => ({ id: t.id, title: t.title, n: t.turns.length, updated: t.updated, current: t.id === this.data.current && !!this.current() }));
   }
   remove(id) { this.data.threads = this.data.threads.filter((t) => t.id !== id); if (this.data.current === id) this.data.current = null; this.save(); }
-  forgetAll() { this.data = { v: 1, current: null, threads: [] }; this.save(); }
 
   // THREAD SO FAR, oldest first. Newer turns keep everything; when the budget runs out, older
   // turns keep only the question and what the content showed (memo).
@@ -127,7 +126,7 @@ function summarizeScript(lines) {
     const line = String(raw).trim().replace(/^\+\s*/, '');
     const act = (line.match(/^(\w+)/) || [])[1]?.toLowerCase();
     if (line.startsWith('{')) {
-      try { const s = JSON.parse(line); if (s.do === 'code') cards.push(`code ${s.title || s.lang || ''}: ${String(s.code || '').split('\n').slice(0, 8).join(' ⏎ ')}`); } catch {}
+      try { const s = JSON.parse(line); if (s.do === 'code') cards.push(`code ${s.title || s.lang || ''}: ${String(s.code || '').split('\n').slice(0, 8).join(' ⏎ ')}`); } catch { /* not a JSON line: nothing to summarise */ }
       continue;
     }
     if (act === 'say' || act === 'think') said.push(q(line, 'text'));
@@ -139,4 +138,4 @@ function summarizeScript(lines) {
   return { said: said.filter(Boolean).join(' / '), cards: cards.join(' | '), memo, board };
 }
 
-module.exports = { Threads, summarizeScript, IDLE_MS };
+module.exports = { Threads, summarizeScript };

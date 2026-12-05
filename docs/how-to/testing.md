@@ -21,6 +21,7 @@ Inspect a test's prerequisites before running it. Listing these commands is not 
 
 ```bash
 env -u ELECTRON_RUN_AS_NODE npx electron tools/test-desktop-design.js
+env -u ELECTRON_RUN_AS_NODE npx electron tools/shot-profile.js   # profile window with fake data → shots/profile-onboarding.png, profile-panel.png
 node tools/test-ui-scenarios.js all
 node tools/test-mac-selection.js all
 ```
@@ -34,12 +35,20 @@ On Ubuntu, an agent shell may report `No usable sandbox` because of user-namespa
 ```bash
 node --test brain/lessoncheck.test.mjs
 node --test brain/snap.test.mjs                     # Circle snapping on made-up images
+node --test renderer/engine/molecule-shape.test.mjs # 3D molecule shapes: textbook angles, flat rings
+node --test renderer/engine/kit3d.test.mjs          # 3D kit: layouts, spans, explode, pipes, flows
+node --test brain/photo.test.mjs                    # real pictures: parsing, ranking, boxes, sizes (no network, no AI)
+node --test renderer/engine/model3d-build.test.mjs  # 3D builder: helpers, mirror/instances, failures, paths, checks
+node --test brain/model3d.test.mjs                  # 3D modeller: line parsing, streamed sections, its prompt example builds, part repair
+node --test brain/prompt.test.mjs                   # per-form system prompts: quick prompt has no board rules, versions differ, language line
+node --test renderer/engine/lineformat.test.mjs     # script line parser: unquoted multi-word values, bare [mood], junk lines
+node --test brain/usage.test.mjs                    # Settings usage: pictures, photos and 3D models are parts of a lesson, not lessons
 node tools/lesson-bench.js cache                    # score lessons in the app's cache (free)
 node tools/lesson-bench.js script tools/lessons/alexnet-scan.txt
 node tools/lesson-bench.js live --tier fast --limit 5   # real AI calls: costs usage
 ```
 
-[lessoncheck.js](../../brain/lessoncheck.js) is a heuristic: it counts whether scenes show changes or only talk, and flags still scenes, objects rebuilt per scene, and picture-heavy lessons. It does not judge correctness. It also reports `moods` (different feelings the stickman shows) and `meActs` (lines where the stickman takes part in the story); these are measured, not scored. `live` runs [lesson-bench.json](../../tools/lesson-bench.json) (30 questions over ten explanation shapes) through the real brain in a temporary data folder, then writes `shots/bench/<time>/report.md` and a replayable `<name>.txt` per question. Compare runs with the same provider, tier and depth.
+[lessoncheck.js](../../brain/lessoncheck.js) is a heuristic: it counts whether scenes show changes or only talk, and flags still scenes, objects rebuilt per scene, and picture-heavy lessons. It does not judge correctness. It also reports `moods` (different feelings the stickman shows) and `meActs` (lines where the stickman takes part in the story); these are measured, not scored. `live` runs [lesson-bench.json](../../tools/lesson-bench.json) (30 questions over ten explanation shapes) through the real brain in a temporary data folder, then writes `shots/bench/<time>/report.md`, a replayable `<name>.txt` per question and, when it had pictures or photos, `<name>.pics.json`. Real pictures are on (`--no-photos` turns them off); in plain Node the vision call sees see-through diagrams on black, so its rings can be worse than in the app. Compare runs with the same provider, tier and depth.
 
 For a live Circle check without touching the app's real cache, usage log or settings, point the config folder at a temporary directory and use a fixture image (never a capture of a real desktop): `XDG_CONFIG_HOME=$(mktemp -d) SHOT_TIER=smart SHOT_SCREENSHOT=<name in shots/fixtures> SHOT_SCREEN="how does this work?" SHOT_CIRCLE="x,y,w,h" npm run shot` (Linux; costs usage). Composite the frames over `screen.png` in the shot folder to see the result. Without an AI call, replay a hand-written Circle script with `SHOT_CIRCLE="x,y,w,h" SHOT_SCRIPT=/absolute/path/to/lesson.txt npm run shot` (pixel coordinates are relative to the circle; the Whiteboard is off by default in a fresh config, so board lines log `whiteboard off: skipped`), and composite the frames over the fixture yourself.
 
@@ -52,14 +61,22 @@ SHOT_SCRIPT=/absolute/path/to/lesson.txt npm run shot
 SHOT_SETTINGS=1 npm run shot
 SHOT_MOVES='backflip;wave' npm run shot
 SHOT_DRAG=throw npm run shot
+SHOT_DRAG=turn3d SHOT_SCRIPT=/absolute/path/to/3d-lesson.txt npm run shot   # drags the first 3D card after 9 s; logs [turn3d] yaw before -> after
+SHOT_DRAG=zoom3d SHOT_ANSWER=quick SHOT_TOTAL=95000 SHOT_PICS=$PWD/tools/lessons/jet-3d.pics.json SHOT_SCRIPT=$PWD/tools/lessons/jet-3d.txt npm run shot   # 8 wheel notches in over the model after 9 s, its zoom logged every 4 s through the lesson, after it, then 8 notches out
+SHOT_PICS=/absolute/path/to/name.pics.json SHOT_SCRIPT=/absolute/path/to/name.txt npm run shot   # a lesson with its saved pictures or photos, no calls
 SHOT_LESSONS=play npm run shot
+SHOT_ANSWER=board SHOT_PICS=$PWD/tools/lessons/jet-3d.pics.json SHOT_SCRIPT=$PWD/tools/lessons/jet-3d.txt npm run shot   # a made 3D jet through the real sandbox, no calls
 ```
 
-Default captures go to ignored `shots/`. Override `SHOT_DIR`, `SHOT_TOTAL` (milliseconds), and `SHOT_EVERY` (milliseconds). For a user's bad lesson, find the relevant JSON in their `cache/`, extract its script lines into a text file, then use `SHOT_SCRIPT`. Plain replay does not regenerate streamed SVG pictures.
+`SHOT_DRAG=zoom3d` proves the 3D zoom persists (D-021): every `[zoom3d]` line shows `mag` (1 = as the lesson framed it), the grown view, the camera pan, and lesson state (`cut`, `explode`, `flow`, `pinned`, `playing`). The `zoomed in`, every `during lesson` and the `after lesson` line must show the same `mag` while `cut`, `explode` and `flow` change; `zoomed out` must show `mag 1.00`, `off 0,0`, `pan 0.00,0.00`. Give `SHOT_TOTAL` enough time for the lesson to end (the jet replay takes about 75 s quick, longer on the board). The events are synthetic; a real mouse wheel and touchpad need a hand check.
+
+`tools/lessons/jet-3d.pics.json` is built from the hand-written model code in `tools/lessons/jet-3d.model.txt`; rebuild it after editing that file (see the `jet-3d` entry in the changelog). `SHOT_ANSWER=quick` replays the same lesson with the whiteboard off.
+
+Default captures go to ignored `shots/`. Override `SHOT_DIR`, `SHOT_TOTAL` (milliseconds), and `SHOT_EVERY` (milliseconds). For a user's bad lesson, find the relevant JSON in their `cache/`, extract its script lines into a text file, then use `SHOT_SCRIPT`. Plain replay does not regenerate streamed SVG pictures or photos; pass their saved events with `SHOT_PICS` (the live bench writes `<name>.pics.json`). Environment values must not contain spaces: link a folder with a space to a path without one.
 
 Keep the screen awake: GNOME idle blanking previously reduced rendering to about 1 fps and invalidated timing and overlap conclusions. Real mouse input can change or stop an overlay capture (I-21). Run these when nobody uses the desktop. `--shot` isolates some state, not every cache/log write; see [data reference](../reference/settings-and-data.md#test-isolation).
 
-Useful modes: `SHOT_IDLE=1`, `SHOT_HOUR=8`, `SHOT_IDLE_MODE=lively`, `SHOT_SIZE=1.35`, `SHOT_SETTINGS=voice`, `SHOT_SETTINGS=fun`, `SHOT_DRAG=place`, `SHOT_DRAG=high`, `SHOT_TIER=fast|smart|best` (model slider), `SHOT_ANSWER=quick|board|auto`, `SHOT_DEMO=dns SHOT_BOARD_MOVE=1` (drag, resize and reset the whiteboard). Friend-game checks must use Lively mode to exercise interruption behavior; Still mode previously hid a real bug.
+Useful modes: `SHOT_IDLE=1`, `SHOT_HOUR=8`, `SHOT_IDLE_MODE=lively`, `SHOT_SIZE=1.35`, `SHOT_SETTINGS=voice`, `SHOT_SETTINGS=fun`, `SHOT_SETTINGS=gear` (opens the ask box and clicks its ⚙ button), `SHOT_DRAG=place`, `SHOT_DRAG=high`, `SHOT_TIER=fast|smart|best` (model slider), `SHOT_ANSWER=quick|board|auto`, `SHOT_DEMO=dns SHOT_BOARD_MOVE=1` (drag, resize and reset the whiteboard). Friend-game checks must use Lively mode to exercise interruption behavior; Still mode previously hid a real bug.
 
 ## Live AI checks
 
