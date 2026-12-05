@@ -114,6 +114,7 @@ class Brain {
   cancel() {
     if (this.current) {
       this.current.cancelled = true;
+      this.current.settle?.('stopped'); // keep the question and what was written by now
       this.current.run?.cancel();
       this.current.warm?.kill();
       for (const p of this.current.pics || []) p.run.cancel();
@@ -147,6 +148,22 @@ class Brain {
     const curThread = useThread ? this.threads.current() : null;
     const lc = this.lastCircle;
     const ctxImage = !shot && curThread && lc && lc.threadId === curThread.id && Date.now() - lc.at < 10 * 60 * 1000 ? lc : null;
+    // The question is saved now, before anything can fail or be stopped. settle() records how it
+    // ended, once: here, in cancel(), or when the script is complete.
+    const thread = useThread ? this.threads.prepare() : null;
+    const turnId = thread ? this.threads.begin(thread.id, { q: input?.question, kind: shot ? 'screen' : 'question' }) : null;
+    let ctx;
+    let script = []; // the answer's lines so far
+    if (turnId != null) {
+      req.settle = (status, error = '') => {
+        req.settle = null;
+        const c = makeCodeCollector();
+        const sum = summarizeScript([...script.flatMap((l) => c.push(l)), ...c.finish()]);
+        this.threads.finish(turnId, { status, error, q: ctx?.question, kind: ctx?.kind, title: ctx?.title, script, ...sum });
+        this.emit({ type: 'thread', id: req.id, thread: this.threads.info() });
+      };
+      this.emit({ type: 'thread', id: req.id, thread: this.threads.info() });
+    }
     // Screenshots used to be forced onto Sonnet (Haiku marked little on them, 2026-11-30). Owner,
     // 2026-12-02: the model slider decides for everything, Low = Haiku also for Circle it.
     // Desktop and Circle: one system prompt per answer form and settings (brain/prompt.js systemFor).
@@ -157,13 +174,13 @@ class Brain {
     req.warm = (taken && taken.system === earlySystem ? taken : null) || startModel({ system: earlySystem, tier, cwd: this.workDir });
     const dropReqWarm = () => { req.warm?.kill(); req.warm = null; };
 
-    let ctx;
     try {
       ctx = input?.chat ? chatContext(input.chat) : input?.reader ? readerContext(input.reader) : shot ? screenContext(input, shot) : await buildContext(input);
     } catch (err) {
       dropReqWarm();
       if (req.cancelled) return;
       const nothing = err.message === 'nothing to explain';
+      if (nothing) { this.threads?.drop(turnId); req.settle = null; } else req.settle?.('failed', err.message);
       this.emit({ type: nothing ? 'empty' : 'error', id: req.id, message: nothing ? '' : err.message });
       this.current = null;
       return;
@@ -186,18 +203,9 @@ class Brain {
     if (answer) ctx.answer = answer;
     // Voice on: Claude also writes the spoken lines (speak=); off, it writes none (no tokens spent).
     if (!isReader && !isChat && input?.voice) ctx.voice = true;
-    const thread = useThread ? this.threads.prepare() : null;
     if (thread) ctx.thread = thread.lines;
     if (ctxImage) ctx.contextImage = { w: ctxImage.w, h: ctxImage.h };
     if (shot && thread) this.lastCircle = { data: shot.data, mediaType: shot.mediaType, w: shot.w, h: shot.h, at: Date.now(), threadId: thread.id };
-    // After the answer: its turn in the thread (question + what was said and shown).
-    const recordTurn = (lines) => {
-      if (!thread || req.cancelled) return;
-      const c = makeCodeCollector();
-      const sum = summarizeScript([...lines.flatMap((l) => c.push(l)), ...c.finish()]);
-      const info = this.threads.addTurn(thread.id, { q: ctx.question || '', kind: ctx.kind, ...sum, title: ctx.title });
-      if (info) this.emit({ type: 'thread', id: req.id, thread: info });
-    };
     const memory = this.memory;
     const docKey = docKeyFor(ctx, input);
     const userAsked = isChat || !!ctx.question;
@@ -292,7 +300,8 @@ class Brain {
           this.emit({ type: 'pic', id: req.id, pic: p.pic, ...m3d, done: true, ok: true });
         }
         this.emit({ type: 'end', id: req.id, cached: true });
-        recordTurn(lines);
+        script = lines;
+        req.settle?.('answered');
         if (lessonId) this.lessonLines = { lines, cached: true };
         dropReqWarm();
         this.logUsage({ ...log, cached: true, ms: Date.now() - t0 });
@@ -306,6 +315,7 @@ class Brain {
     const snapPx = shot ? validPixels(shot.pixels) : null;
     let pending = '';
     const lines = [];
+    script = lines;
     let firstLineMs = null;
     let scriptLines = 0;
     // A `picture` line starts the illustrator at once, in parallel with the rest of the script.
@@ -418,6 +428,8 @@ class Brain {
     const res = await req.run.done;
     if (req.cancelled) return;
     flush(true);
+    // The turn is complete once the script is: pictures may take much longer, or be stopped.
+    req.settle?.(res.ok ? 'answered' : 'failed', res.ok ? '' : res.error);
     // The script is done; its pictures may still be drawing. 'end' waits for them.
     const picResults = await Promise.all(req.pics.map(async (p) => ({ spec: p.spec, kind: p.kind, ptier: p.tier, r: await p.run.done })));
     // A part being fixed (repairModelPart) goes into the cached model too.
@@ -429,7 +441,6 @@ class Brain {
       this.emit({ type: 'error', id: req.id, message: friendlyError(res.error) });
     } else {
       this.emit({ type: 'end', id: req.id, cached: false });
-      recordTurn(lines);
       // Desktop lessons keep what was asked, for "My lessons" (listLessons): local only.
       const meta = isReader || isChat || isScreen ? {} : { q: String(ctx.question || ctx.title || ctx.text || '').replace(/\s+/g, ' ').trim().slice(0, 90), kind: ctx.kind, depth: ctx.depth, tier, at: Date.now() };
       // A picture or photo that never came is left out of the replay (its card would wait empty).

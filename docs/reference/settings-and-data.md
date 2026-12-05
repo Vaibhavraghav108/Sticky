@@ -37,12 +37,13 @@ Default user-data roots: `~/.config/stickman-tutor` on Linux and `~/Library/Appl
 | `missing.jsonl` | Unknown actions/icons/quotes encountered during playback |
 | `memory.json` | Structured learner profile, domains, topics, terms, notes, Undo log |
 | `growth.json` | Bounded lesson outcome journal, reusable moves, pace and depth preferences |
-| `threads.json` | Up to 30 desktop threads, 40 turns each; questions and concise answer/content summaries |
+| `history/history.sqlite` | Up to 30 desktop threads. Every question from the moment it is asked, its status (answered, stopped, failed), the whole answer script and short summaries. No screenshots; selected or file text is not saved. A damaged file is renamed `.damaged-<time>`, not deleted |
+| `threads.json` | Written by earlier versions; imported into the history database once and left in place |
 | `voice/` | Downloaded Kokoro model cache |
 
 Memory, growth, and threads are local files, but selected audience facts and thread summaries are included in relevant Claude requests. Local storage does not mean no content is sent to Claude. Cached scripts and conversation summaries may contain user-provided content.
 
-Thread context targets roughly 5,000 characters. The circled image reused for follow-ups lives in memory for up to ten minutes, not in `threads.json`. A full captured desktop image is dropped after cropping. Learned-move batch scripts are held in memory until a batch is processed.
+Thread context targets roughly 5,000 characters. The circled image reused for follow-ups lives in memory for up to ten minutes, not in the history database. A full captured desktop image is dropped after cropping. Learned-move batch scripts are held in memory until a batch is processed.
 
 Memory uses per-domain levels with scores and explicit overrides. Model `learn` updates require a user question, are capped, and cannot be learned from cached replay. Inspect [memory.js](../../brain/memory.js) before changing persistence or learning rules; [growth.js](../../brain/growth.js) and [threads.js](../../brain/threads.js) own their separate schemas.
 
@@ -50,4 +51,4 @@ The overlay's resting spot is not persisted across restarts. Reader split/zoom p
 
 ## Test isolation
 
-`--shot` prevents settings saves and uses temporary memory, growth, and thread files unless explicit `SHOT_MEMORY`, `SHOT_GROWTH`, or `SHOT_THREADS` paths are supplied. It can still read existing settings, use the cache, and write logs. For fully isolated renderer captures use [capture-docs.js](../../tools/capture-docs.js), which stubs IPC and never starts the brain.
+`--shot` prevents settings saves and uses temporary memory, growth, and history files unless explicit `SHOT_MEMORY`, `SHOT_GROWTH`, or `SHOT_THREADS` paths are supplied. It can still read existing settings, use the cache, and write logs. For fully isolated renderer captures use [capture-docs.js](../../tools/capture-docs.js), which stubs IPC and never starts the brain.
