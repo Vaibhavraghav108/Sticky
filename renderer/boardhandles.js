@@ -24,7 +24,7 @@ export function createBoardHandles({ stage, runner, overlay }) {
     if (e.button !== 0 || e.target.closest('.g-reset')) return;
     const r = stage.boardRect();
     drag = { kind: 'move', x: e.clientX, y: e.clientY, r, s: stage.bs };
-    try { grip.setPointerCapture(e.pointerId); } catch {}
+    try { grip.setPointerCapture(e.pointerId); } catch { /* synthetic test events have no real pointer */ }
     grip.classList.add('dragging');
     e.preventDefault();
   });
@@ -34,7 +34,7 @@ export function createBoardHandles({ stage, runner, overlay }) {
       const r = stage.boardRect();
       // The opposite corner stays put.
       drag = { kind: name, r, ax: name === 'se' ? r.x : r.x + r.w, ay: name === 'se' ? r.y : r.y + r.h };
-      try { el.setPointerCapture(e.pointerId); } catch {}
+      try { el.setPointerCapture(e.pointerId); } catch { /* synthetic test events have no real pointer */ }
       e.preventDefault();
     });
   }

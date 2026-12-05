@@ -44,8 +44,7 @@ contextBridge.exposeInMainWorld('overlay', {
   getSettings: () => ipcRenderer.invoke('get-settings'),
   setSetting: (key, value) => ipcRenderer.invoke('set-setting', key, value),
   clearCache: () => ipcRenderer.send('clear-cache'),
-  // AI providers: status, install the CLI, browser login. Progress lines arrive via onProviderProgress.
-  providerStatus: (id) => ipcRenderer.invoke('provider:status', String(id)),
+  // AI providers: install the CLI, browser login (each returns the new status). Progress lines arrive via onProviderProgress.
   providerInstall: (id) => ipcRenderer.invoke('provider:install', String(id)),
   providerLogin: (id) => ipcRenderer.invoke('provider:login', String(id)),
   onProviderProgress: (fn) => ipcRenderer.on('provider-progress', (_e, p) => fn(p)),
@@ -53,6 +52,10 @@ contextBridge.exposeInMainWorld('overlay', {
   threadList: () => ipcRenderer.invoke('threads:list'),
   threadNew: () => ipcRenderer.invoke('threads:new'),
   threadSelect: (id) => ipcRenderer.invoke('threads:select', String(id)),
+  // 3D model sandbox (D-019): three.js and the builder as text, for renderer/engine/sandbox3d.js.
+  sandboxSources: () => ipcRenderer.invoke('sandbox-sources'),
+  // A made model's part did not build in the sandbox: the brain may ask the modeller for it again.
+  modelPartFailed: (pic, part, error) => ipcRenderer.send('model3d:failed', { pic: String(pic || '').slice(0, 40), part: String(part || '').slice(0, 40), error: String(error || '').slice(0, 200) }),
   copyText: (text) => ipcRenderer.send('copy-text', String(text || '').slice(0, 20000)), // code card Copy
   // The stickman's voice (Kokoro, local): audio for one sentence → { sr, pcm } or null.
   voiceSay: (text, voice, speed = 1) => ipcRenderer.invoke('voice:say', String(text || '').slice(0, 400), String(voice || ''), Number(speed) || 1),

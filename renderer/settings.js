@@ -49,6 +49,11 @@ const FUN_SWITCHES = [
 
 const TABS = [['ai', '✦', 'AI'], ['lessons', '✎', 'Lessons'], ['look', '☺', 'Stickman'], ['voice', '♪', 'Voice'], ['about', 'ⓘ', 'Usage']];
 const perLesson = (v) => (v < 0.001 ? 'under $0.001' : v < 0.01 ? `~$${v.toFixed(3)}` : `~$${v.toFixed(2)}`);
+// 3D models (already inside the totals above): how many, what they cost, their output tokens.
+const models = (u) => {
+  const line = (when, m) => `<br>3D models ${when}: <b>${m.n} · ${money(m.cost)} · ${m.output.toLocaleString()} output tokens</b>`;
+  return u.total.models?.n ? `${line('today', u.today.models)}${line('all time', u.total.models)}` : '';
+};
 const money = (v) => (!v ? '$0' : v < 0.001 ? '<$0.001' : v < 1 ? `$${v.toFixed(3)}` : `$${v.toFixed(2)}`);
 
 export function createSettings({ overlay, stage, me, voice = null, isBusy = () => false }) {
@@ -134,7 +139,8 @@ export function createSettings({ overlay, stage, me, voice = null, isBusy = () =
         ${card('Model', group('tier', TIERS, (t) => `<b>${t.name}</b><small>${(provInfo(s.provider)?.tierLabels || {})[t.id] || t.model}</small>${s.provider === 'codex' ? '' : `<small class="cost">${perLesson(u.perLesson[t.id])} a lesson</small>`}`), s.provider === 'codex' ? 'Higher quality thinks longer, so the first step comes later.' : 'Used for everything, also Circle it. Low is fine for most things; High draws clearer lessons but costs ~40x more.', 'wide')}
         ${card('Answers', group('answer', ANSWERS, (d) => `<b>${d.name}</b><small>${d.sub}</small>`), 'The whiteboard comes only when you turn it on (here or in the ask box).', 'wide')}
         ${card('Lesson depth', group('depth', DEPTHS, (d) => `<b>${d.name}</b><small>${d.sub}</small>`), 'Your level is set in your <button class="link" data-act="profile">Learning profile</button>.')}
-        ${card('Speed', `<div class="opts small">${SPEEDS.map((v) => opt('speed', v, `<b>${v.name}</b>`)).join('')}</div>`)}`,
+        ${card('Speed', `<div class="opts small">${SPEEDS.map((v) => opt('speed', v, `<b>${v.name}</b>`)).join('')}</div>`)}
+        ${sw('photos', 'Real pictures', 'whiteboard lessons may show a real photo or diagram from Wikimedia Commons; only the topic words are sent there')}`,
       look: `
         ${card('Size', `<div class="opts small">${SIZES.map((v) => opt('size', v, `<b>${v.name}</b>`)).join('')}</div>`, 'On the board during a lesson it is always the normal size.')}
         ${card("When I'm not busy", `<div class="opts small">${IDLES.map((v) => opt('idle', v, `<b>${v.name}</b>`)).join('')}</div>`, 'Lively: little acts and naps. Still: just breathes.')}
@@ -146,7 +152,7 @@ export function createSettings({ overlay, stage, me, voice = null, isBusy = () =
           <div class="txt">Read aloud<small>${voiceNote(state.voiceStatus, s.voice)}</small></div><div class="switch" aria-hidden="true"></div></div>${voiceFilesBlock()}`, '', 'wide')}
         ${s.voice ? card('', voicePicker(s.voiceName, opt), '', 'wide') : ''}`,
       about: `
-        ${card('Usage', `<div class="usage">Today: <b>${u.today.lessons} ${u.today.lessons === 1 ? 'lesson' : 'lessons'} · ${money(u.today.cost)}</b><br>All time: <b>${u.total.lessons} ${u.total.lessons === 1 ? 'lesson' : 'lessons'} · ${money(u.total.cost)}</b></div>`, 'Prices are what Claude Code reports. Repeats are free: they replay from memory.')}
+        ${card('Usage', `<div class="usage">Today: <b>${u.today.lessons} ${u.today.lessons === 1 ? 'lesson' : 'lessons'} · ${money(u.today.cost)}</b><br>All time: <b>${u.total.lessons} ${u.total.lessons === 1 ? 'lesson' : 'lessons'} · ${money(u.total.cost)}</b>${models(u)}</div>`, 'Prices are what Claude Code reports. Repeats are free: they replay from memory.')}
         ${card('Storage', `<div class="foot"><button class="link" data-act="clear">Forget saved explanations</button><span class="done" role="status"></span></div>`)}
         ${card('Shortcuts', `<div class="keys">${keys(mod)}</div>`, '', 'wide')}`,
     };
@@ -202,7 +208,7 @@ export function createSettings({ overlay, stage, me, voice = null, isBusy = () =
 
   async function refresh() {
     try { state = await overlay.getSettings?.(); } catch { state = null; }
-    if (!state) state = { settings: { tier: 'fast', depth: 'simple', answer: 'quick', speed: 1, pictures: false, idle: 'lively' }, usage: { today: { lessons: 0, cost: 0 }, total: { lessons: 0, cost: 0 }, perLesson: { fast: 0.001, smart: 0.02, best: 0.04 } }, mod: 'ctrl' };
+    if (!state) state = { settings: { tier: 'fast', depth: 'simple', answer: 'quick', speed: 1, pictures: false, photos: true, idle: 'lively' }, usage: { today: { lessons: 0, cost: 0 }, total: { lessons: 0, cost: 0 }, perLesson: { fast: 0.001, smart: 0.02, best: 0.04 } }, mod: 'ctrl' };
     render();
   }
 
@@ -270,6 +276,7 @@ export function createSettings({ overlay, stage, me, voice = null, isBusy = () =
   async function open() {
     if (isOpen) return;
     isOpen = true;
+    openedAt = performance.now();
     closing = null;
     cleared = false;
     await refresh();
@@ -310,7 +317,10 @@ export function createSettings({ overlay, stage, me, voice = null, isBusy = () =
 
   document.addEventListener('keydown', (e) => { if (isOpen && e.key === 'Escape') { e.preventDefault(); close(); } });
   // Clicking another app closes it (Linux: clicks outside the shape go there and we blur).
-  window.addEventListener('blur', () => { if (isOpen) close(); });
+  // A blur right after opening is the hand-over from the ask box (or the tray menu) settling,
+  // not the user leaving: ignoring it keeps the panel from closing before it appears.
+  let openedAt = 0;
+  window.addEventListener('blur', () => { if (isOpen && performance.now() - openedAt > 600) close(); });
 
   return {
     open,

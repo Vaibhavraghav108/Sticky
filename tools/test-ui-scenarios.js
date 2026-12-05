@@ -94,7 +94,7 @@ const textEdit = { text: '', open: false };
 const chromeIds = new Set();
 
 function dismissOpenPanel() { // TextEdit with no document shows an Open panel; Cancel it
-  try { osa('tell application "System Events" to tell process "TextEdit" to if exists (button "Cancel" of window 1) then click button "Cancel" of window 1'); } catch {}
+  try { osa('tell application "System Events" to tell process "TextEdit" to if exists (button "Cancel" of window 1) then click button "Cancel" of window 1'); } catch { /* no dialog open */ }
 }
 // The document is made first, then TextEdit is activated and given a known window rectangle.
 function openTextEdit(text, bounds = [60, 120, 560, 460]) {
@@ -132,7 +132,7 @@ function openChrome(text) {
   return id;
 }
 function closeChrome(id) {
-  try { osa(`tell application "Google Chrome" to close window id ${id}`); } catch {}
+  try { osa(`tell application "Google Chrome" to close window id ${id}`); } catch { /* window already closed */ }
   chromeIds.delete(id);
 }
 function cleanupApps() {
@@ -490,14 +490,14 @@ async function main() {
         const got = textEditText();
         rows.push(['SANITY', got === 'abc' ? 'PASS' : 'FAIL', `System Events keystrokes into TextEdit -> ${JSON.stringify(got)}`]);
       } catch (e) { rows.push(['SANITY', 'FAIL', String(e.message)]); }
-      finally { try { closeTextEdit(); } catch {} await sleep(2000); } // macOS re-activates another app after the last window closes
+      finally { try { closeTextEdit(); } catch { /* best-effort cleanup */ } await sleep(2000); } // macOS re-activates another app after the last window closes
     }
 
     for (const name of names) {
       let fails = 0, last = null, firstFail = null;
       const maxRuns = 3;
       for (let attempt = 1; attempt <= maxRuns; attempt++) {
-        try { cleanupApps(); } catch {}
+        try { cleanupApps(); } catch { /* best-effort cleanup */ }
         await reset();
         let res;
         try { res = await SCEN[name](); } catch (e) { res = { checks: [['scenario threw', false, String(e.stack || e).split('\n').slice(0, 3).join(' ')]], facts: {} }; }
@@ -515,13 +515,13 @@ async function main() {
     }
   } finally {
     try { cleanupApps(); } catch (e) { console.error('cleanup:', e.message); }
-    try { c?.close(); } catch {}
-    try { app.kill(); } catch {}
+    try { c?.close(); } catch { /* already closed */ }
+    try { app.kill(); } catch { /* already exited */ }
     console.log('\nRESULTS');
     for (const r of rows) console.log(`${r[0]} | ${r[1]} | ${r[2]}`);
     console.log(`\nruntime ${Math.round((Date.now() - t0) / 1000)} s`);
-    try { console.log('TextEdit docs left:', osa('tell application "TextEdit" to get count of documents')); } catch {}
-    try { console.log('Chrome test windows left:', chromeIds.size); } catch {}
+    try { console.log('TextEdit docs left:', osa('tell application "TextEdit" to get count of documents')); } catch { /* TextEdit not running */ }
+    try { console.log('Chrome test windows left:', chromeIds.size); } catch { /* report only */ }
     process.exitCode = rows.every((r) => r[1] === 'PASS') ? 0 : 1;
   }
 }

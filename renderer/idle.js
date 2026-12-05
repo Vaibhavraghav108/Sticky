@@ -24,7 +24,6 @@ const MODES = {
   calm: { first: 45, rest: [35, 70], medium: 150, sleep: 420, nightSleep: 240 },
   still: null,
 };
-export const IDLE_MODES = Object.keys(MODES);
 
 const ABORT = Symbol('idle-abort');
 const rand = (a, b) => a + Math.random() * (b - a);

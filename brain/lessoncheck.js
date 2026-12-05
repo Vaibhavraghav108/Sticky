@@ -16,7 +16,7 @@ const TALK = new Set(['say', 'think', 'write', 'text']);
 const CHANGE = new Set([
   'walk', 'run', 'jump', 'move', 'fly', 'send', 'throw', 'pickup', 'hold', 'drop', 'lookup', 'set',
   'bars', 'links', 'scan', 'reduce', 'swap', 'compare', 'attack', 'act', 'fall', 'rise', 'shock', 'zoom', 'closeup',
-  'battle', 'trade', 'journey', 'growth', 'cycle', 'shoot', 'flow',
+  'battle', 'trade', 'journey', 'growth', 'cycle', 'shoot', 'flow', 'molecule', 'model3d', 'part3d', 'glow', 'angle', 'cut', 'explode', 'spin', 'view',
 ]);
 // `set` only rewrites a value in place: the eye barely notices, so it counts a quarter.
 const WEAK = { set: 0.25 };
@@ -127,4 +127,4 @@ function checkSummary(lines, opts) {
   return { score: c.score, scenes: c.scenes, talk: c.talk, change: c.change, reveals: c.reveals, rebuilt: c.rebuilt, moods: c.moods, meActs: c.meActs, flags: c.flags.length };
 }
 
-module.exports = { checkLesson, checkSummary, readLine };
+module.exports = { checkLesson, checkSummary };

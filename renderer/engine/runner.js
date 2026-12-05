@@ -9,9 +9,11 @@ import { Stickman, POSES, MOODS } from './stickman.js';
 import { Dust, Sparkle, SpeedTrail, Scuffle, Bars, Links, Grid, Label, Title, Table, Box, Icon, Arrow, Mark, Bubble, Poof, Measure, Doodle, Flash, Projectile, Burst, Exclaim, ICON_KINDS } from './props.js';
 import { findIcon, specificKind, iconPolylines, loadPicture, FLAPPERS, FACES_LEFT } from './iconlib.js';
 import { ACCENTS, measure } from './sketch.js';
-import { obstacles, findSpot, besidePoint, readPlacement, bubbleOffset, polyRects, cost } from './layout.js';
+import { obstacles, findSpot, besidePoint, readPlacement, bubbleOffset, polyRects, cost, overlapArea } from './layout.js';
 import { parseRecipes, expandRecipe } from './recipes.js';
 import { loadMoves, findMove, playMove } from './moves.js';
+import { Card3D } from './card3d.js';
+import { findMolecule, parseTopology, moleculeModel } from './molecule-shape.js';
 
 const NAMED_COLORS = {
   blue: ACCENTS[0], orange: ACCENTS[1], green: ACCENTS[2], purple: ACCENTS[3], red: ACCENTS[4], teal: ACCENTS[5],
@@ -374,10 +376,22 @@ export class Runner {
     for (const p of props) {
       if (!p.id || p.noBlock || p.alpha < 0.3 || p.pending || String(p.id).includes('__')) continue;
       if (['title', 'arrow', 'links', 'zoomframe'].includes(p.kind)) continue;
-      const b = p.bounds();
+      const b = p.drawnBounds ? p.drawnBounds() : p.bounds(); // a floating 3D model: where it is drawn
       if (x >= b.x - 4 && x <= b.x + b.w + 4 && y >= b.y - 4 && y <= b.y + b.h + 4) return p;
     }
     for (const a of this.stage.actors.values()) if (a !== this.main && a.alpha > 0.3 && this.stage.hitActor(a, sx, sy)) return a;
+    return null;
+  }
+
+  // A 3D model at a screen point, or null: it can be dragged round and zoomed at any time. Only
+  // where it was drawn (D-021: it floats, so the rest of its layout box is the page underneath).
+  card3dAt(sx, sy) {
+    const [x, y] = this.stage.toStage(sx, sy);
+    for (const p of [...this.stage.props.values()].reverse()) {
+      if (p.kind !== 'card3d' || p.alpha < 0.3) continue;
+      const b = p.drawnBounds ? p.drawnBounds() : p.bounds();
+      if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) return p;
+    }
     return null;
   }
 
@@ -408,7 +422,7 @@ export class Runner {
     const body = played.slice(start, last + 1).filter((st) => st.do !== 'board');
     // Things those steps use that were made in an earlier scene (scan grid=img, img from scene 1):
     // their making lines go first, so the replay has them too.
-    const MAKERS = new Set(['icon', 'grid', 'vector', 'row', 'box', 'spawn', 'table', 'bars', 'token', 'group', 'text', 'write']);
+    const MAKERS = new Set(['icon', 'grid', 'vector', 'row', 'box', 'spawn', 'table', 'bars', 'token', 'group', 'text', 'write', 'molecule', 'model3d']);
     const madeAt = new Map();
     played.forEach((st, i) => { if (MAKERS.has(st.do) && st.id && i < start) madeAt.set(String(st.id), i); });
     const need = new Set();
@@ -473,7 +487,7 @@ export class Runner {
     const actors = [...this.stage.actors.values()].filter((a) => a !== me && !keepSet.has(a));
     for (const p of props) {
       // Grids, bar charts and tables too (I-72): a later scene can scan the same grid again.
-      if (['icon', 'box', 'label', 'grid', 'bars', 'table'].includes(p.kind) && !p.noBlock && p.id) this.offstage.set(p.id, p);
+      if (['icon', 'box', 'label', 'grid', 'bars', 'table', 'card3d'].includes(p.kind) && !p.noBlock && p.id) this.offstage.set(p.id, p);
     }
     for (const a of actors) this.offstage.set(a.id, a);
     await Promise.all([
@@ -490,11 +504,26 @@ export class Runner {
   point(ref) {
     if (Array.isArray(ref)) return this.clampPt(ref);
     const t = this.thing(ref);
+    // One part of a 3D card (jet.fan; water.O1, or water.O for the first oxygen): where it is drawn now.
+    if (!t && typeof ref === 'string' && ref.includes('.')) {
+      const cut = ref.lastIndexOf('.');
+      const card = this.thing(ref.slice(0, cut));
+      const pt = card?.kind === 'card3d' ? card.partPoint(ref.slice(cut + 1)) : null;
+      if (pt) return pt;
+    }
     if (!t) {
       // A row of cards (row id=fr) is a place too: its middle (send from=fr, arrow to=fr).
       const ids = this.rowIds?.get(ref);
       const cards = ids?.map((i) => this.thing(i)).filter(Boolean);
       if (cards?.length) return [cards.reduce((s, c) => s + c.x, 0) / cards.length, cards.reduce((s, c) => s + c.y, 0) / cards.length];
+      // Last: a part of a 3D card named on its own (send from=turbine to=nozzle; arrow from=mantle).
+      if (typeof ref === 'string') {
+        for (const c of [...this.stage.props.values()].reverse()) {
+          if (c.kind !== 'card3d' || c.alpha < 0.3) continue;
+          const pt = c.partPoint(ref);
+          if (pt) return pt;
+        }
+      }
       return null;
     }
     if (t.kind === 'actor') return [t.x, t.y - 58];
@@ -772,6 +801,7 @@ export class Runner {
   async beginLesson() {
     const { stage } = this;
     const me = this.main;
+    this.sceneNo = 0; this.joyScene = null; // per lesson: the first title has no pause (do_title)
     await Promise.all([
       this.clock.tween(350, (t) => { stage.backdrop.alpha = t; }),
       this.walkTo(me, LESSON_START, { run: true }),
@@ -979,6 +1009,25 @@ export class Runner {
   async do_say({ who, text, ms, pose, mood, speak }) {
     const a = this.speaker(who);
     if (!a || !text) return;
+    // One speaker says one thing at a time (I-85): `say A` then `+say B` (or `+think`) by the
+    // same actor start together, and B used to delete A's bubble at once, so A was never seen
+    // (and with voice on both were spoken over each other). B now waits for A to finish.
+    // clock.abort() on Stop resolves every tween, so a waiting sentence never hangs.
+    const before = a.sayChain;
+    let release;
+    const mine = new Promise((r) => { release = r; });
+    a.sayChain = mine;
+    try {
+      if (before) await before;
+      if (this.stopRequested && this.playing) return;
+      await this.sayNow(a, { text, ms, pose, mood, speak });
+    } finally {
+      release();
+      if (a.sayChain === mine) a.sayChain = null;
+    }
+  }
+
+  async sayNow(a, { text, ms, pose, mood, speak }) {
     const P = { hold: 1100, perChar: 55, type: 30, ...this.pace };
     this.showSentence(a, String(text), (ms ?? P.hold + String(text).length * P.perChar) + String(text).length * P.type);
     // The face matches the sentence: given mood=, or guessed from the punctuation.
@@ -1033,12 +1082,13 @@ export class Runner {
         this.reachTo(a, [sk.shoulder[0] + (dx / d) * 34, sk.shoulder[1] + (dy / d) * 34], 260, ease.softBack);
       }
       this.pulse(t);
-      const m = this.stage.addProp(new Mark({ id: `auto${this.autoId++}`, target: b, style: 'highlight' }));
-      m.progress = 0;
-      await this.clock.tween(400, (k) => { m.progress = k; }, ease.out);
+      // No highlighter bar under a floating 3D model (D-021): with no card behind it the bar
+      // showed as a yellow stripe across the model's box. It is pointed at, that is all.
+      const m = t.kind === 'card3d' ? null : this.stage.addProp(new Mark({ id: `auto${this.autoId++}`, target: b, style: 'highlight' }));
+      if (m) { m.progress = 0; await this.clock.tween(400, (k) => { m.progress = k; }, ease.out); }
       await this.clock.wait(Math.max(600, sayMs - 1200));
       if (a.reach.a && !a.held) this.clearReach(a);
-      await this.fadeRemove(m, 300);
+      if (m) await this.fadeRemove(m, 300);
     }, 350); // give a streamed "+" line a moment to arrive first
   }
 
@@ -1285,9 +1335,20 @@ export class Runner {
   // Magically move any prop.
   async do_move({ id, to, ms }) {
     const t = this.thing(id);
-    const p = this.point(to);
+    let p = this.point(to);
     if (!t || !p || t.kind === 'actor') return;
     const [x0, y0] = [t.x, t.y];
+    // Never onto a 3D model: the script's coordinates are a guess, and a thing moved onto a model
+    // hid it (tester T7: `move id=plane to=900,110` landed on the jet). Only then is the spot moved,
+    // to the nearest free place; any other move goes exactly where the script says.
+    if (t.kind !== 'card3d') {
+      const b0 = t.bounds(), b = { ...b0, x: b0.x + p[0] - x0, y: b0.y + p[1] - y0 };
+      const on3d = [...this.stage.props.values()].some((c) => c.kind === 'card3d' && c !== t && !c.holder && c.alpha > 0.2 && overlapArea(b, c.drawnBounds()) > 0);
+      if (on3d) {
+        const c = findSpot([b.x + b.w / 2, b.y + b.h / 2], b.w, b.h, obstacles(this.stage, { exclude: [t, t.id], bubbles: true }), { maxR: 400 });
+        p = [p[0] + c[0] - (b.x + b.w / 2), p[1] + c[1] - (b.y + b.h / 2)];
+      }
+    }
     // Things glide on a small arc (lift, travel, set down) with a soft landing.
     const d = Math.hypot(p[0] - x0, p[1] - y0);
     const lift = Math.min(36, d * 0.12);
@@ -1638,7 +1699,8 @@ export class Runner {
     const len = t.text.length;
     await this.clock.tween(250 + len * 28, (k) => { t.shown = k * len; }, ease.linear);
     await this.clock.tween(300, (k) => { t.underT = k; }, ease.out);
-    await this.clock.wait(TITLE_PAUSE);
+    // The first title needs no pause before the lesson starts (I-99): the learner has waited.
+    if (this.sceneNo > 1) await this.clock.wait(TITLE_PAUSE);
   }
 
   // Camera: only when the script asks for it (owner: no automatic zooming).
@@ -1662,16 +1724,40 @@ export class Runner {
 
   // row id items="The,cat,sat" [at | below=… ] [label]: a row of cards; card i is id+i
   // (s1, s2, …). Words of a sentence, tokens, steps in order.
+  // How wide a row may grow: about two thirds of the board, or the widest free stretch beside
+  // tall cards that stay up (a made 3D model stays all lesson, I-87; a live jet lesson's grown row
+  // ran under the model, 2026-12-05).
+  rowRoom() {
+    const cuts = this.tallBlocks().map((b) => [b.x - 20, b.x + b.w + 20]).sort((p, q) => p[0] - q[0]);
+    let best = 0, x = 12;
+    for (const [a, b] of cuts) { best = Math.max(best, a - x); x = Math.max(x, b); }
+    return Math.min(640, Math.max(best, 988 - x));
+  }
+  tallBlocks() {
+    const out = [];
+    for (const p of this.stage.props.values()) {
+      if (p.kind !== 'card3d' || !(p.alpha > 0.05) || typeof p.bounds !== 'function') continue;
+      const b = p.bounds();
+      if (b && b.h > 200) out.push(b);
+    }
+    return out;
+  }
   async do_row(step) {
     const id = step.id || `r${this.autoId++}`;
     const items = splitList(step.items ?? step.text ?? step.words).slice(0, 10);
     if (!items.length) return;
-    const gap = 14;
-    const cards = items.map((t, i) => new Label({ id: `${id}${i + 1}`, text: t, chip: true, size: 22 }));
+    // A short row (ten numbers to search or sort) is the scene's main thing: its cards grow to
+    // fill about two thirds of the board instead of a thin strip of ~20 px cards (I-100).
+    const make = (size) => items.map((t, i) => new Label({ id: `${id}${i + 1}`, text: t, chip: true, size }));
+    const span = (cs, g) => cs.reduce((a, c) => a + c.w, 0) + g * (cs.length - 1);
+    let size = 22, cards = make(size);
+    const fit = this.rowRoom() / span(cards, 14);
+    if (fit > 1.15) { size = Math.min(36, Math.round(22 * fit)); cards = make(size); }
+    const gap = Math.round(14 * size / 22);
     const widths = cards.map((c) => c.w);
-    const total = widths.reduce((a, b) => a + b, 0) + gap * (cards.length - 1);
+    const total = span(cards, gap);
     // Reserve the whole row's spot with one stand-in card, then lay the cards out in it.
-    const probe = new Label({ id: `${id}__probe`, text: 'x'.repeat(Math.ceil(total / 12)), chip: true, size: 22 });
+    const probe = new Label({ id: `${id}__probe`, text: 'x'.repeat(Math.ceil(total / 12)), chip: true, size });
     while (probe.w < total) probe.text += 'x';
     const [cx, cy] = this.place(probe, step);
     this.rowIds = this.rowIds || new Map();
@@ -1769,6 +1855,102 @@ export class Runner {
   async do_vector(step) {
     const vals = splitList(step.values ?? step.text);
     return this.do_grid({ ...step, values: vals.map((v) => [v]), rows: undefined, cols: undefined });
+  }
+
+  // ---- 3D cards (D-017): renderer/engine/card3d.js shows them; the kit (kit3d.js) and the
+  // molecule helper (molecule-shape.js) say what is in them. Claude never writes 3D coordinates.
+
+  // molecule id name=water | atoms="C O O" bonds="1=2 1=3"  [at] [size] [label], then the card
+  // options below. The shape comes from textbook bond angles.
+  async do_molecule(step) {
+    const id = step.id || `mol${this.autoId++}`;
+    let card = this.thing(id);
+    if (card && card.kind !== 'card3d') { console.warn('molecule: id in use by another thing', id); return; }
+    if (!card) {
+      const lib = findMolecule(step.name ?? step.of ?? step.formula ?? (step.atoms ? null : step.text));
+      const topo = step.atoms ? parseTopology(step.atoms, step.bonds) : lib ? parseTopology(lib.atoms, lib.bonds) : null;
+      if (!topo) { console.warn('molecule: unknown molecule or bad atoms/bonds', step.name ?? step.atoms); return; }
+      const m = moleculeModel(topo, step.atoms ? (step.name || '') : lib?.name || '');
+      card = await this.makeCard3d(id, step, { kind3d: 'molecule', model: m, label: step.label || m.label, key: m.key }, 500 + topo.atoms.length * 70);
+      // For `angle id=water` with no atoms named: the first atom with two bonds (not a hydrogen).
+      const nb = topo.atoms.map(() => []);
+      for (const b of topo.bonds) { nb[b.a].push(b.b); nb[b.b].push(b.a); }
+      const c = nb.findIndex((n, i) => n.length >= 2 && topo.atoms[i].el !== 'H');
+      card.defaultAngle = c >= 0 ? [nb[c][0], c, nb[c][1]].map((i) => topo.atoms[i].id).join(',') : null;
+    }
+    await this.clock.wait(card.setOptions(step));
+  }
+
+  // model3d id [layout=axis|row|nest|ring|free] [label] [size] [at]: an empty 3D card that parts
+  // are added to (part3d). Again with the same id: view, spin, glow, cut, explode, flow, labels,
+  // angle (see card3d.js).
+  async do_model3d(step) {
+    const id = step.id || `m3d${this.autoId++}`;
+    let card = this.thing(id);
+    if (card && card.kind !== 'card3d') { console.warn('model3d: id in use by another thing', id); return; }
+    if (!card) {
+      // Only options for a card that isn't there (its model was not built, or a replay without
+      // it): nothing to make an empty card for.
+      const OPTS = ['cut', 'spin', 'view', 'glow', 'explode', 'flow', 'labels', 'angle', 'run', 'colors', 'stop'];
+      if (step.layout == null && step.label == null && Object.keys(step).some((k) => OPTS.includes(k)) && Object.keys(step).every((k) => OPTS.includes(k) || ['do', 'id', 'at', 'size', 'ms'].includes(k))) {
+        console.warn('model3d: no such 3D card', id);
+        return;
+      }
+      const layout = ['axis', 'row', 'nest', 'ring', 'free'].includes(String(step.layout)) ? String(step.layout) : 'axis';
+      if (step.layout != null && layout !== step.layout) console.warn('model3d: unknown layout, using axis', step.layout);
+      card = await this.makeCard3d(id, step, { kind3d: 'kit', model: { layout, parts: [] }, label: step.label || '' }, 450);
+    }
+    await this.clock.wait(card.setOptions(step));
+  }
+
+  // part3d <card> <name> kind=fan|tube|cone|ring|… [r len stages blades color label inside from to at]:
+  // one part, placed by the card's layout; it pops in and the model re-centres. A missing card is
+  // made (axis layout) rather than dropping the part.
+  async do_part3d(step) {
+    const cardId = step.in ?? step.model ?? step.card ?? step.of;
+    let card = cardId != null ? this.thing(String(cardId)) : null;
+    if (!card && cardId != null) { await this.do_model3d({ id: String(cardId) }); card = this.thing(String(cardId)); }
+    if (card?.kind !== 'card3d') { console.warn('part3d: no such 3D card', cardId); return; }
+    const part = card.addPart(step);
+    // On a part line, spin= and glow= are about that part.
+    const yes = (v) => v != null && !/^(off|no|false|0)$/i.test(String(v));
+    if (yes(step.spin)) card.spinning.add(part);
+    if (yes(step.glow)) card.glow.add(part);
+    await this.clock.wait(450);
+  }
+
+  // Card options written as their own line (`glow target=h2o`, `angle id=water`, `cut jet`,
+  // `spin jet.fan`, `view jet side`): passed to the 3D card when the target is one. A glow on
+  // anything else is a highlight.
+  async card3dVerb(verb, step) {
+    const ref = String(step.id ?? step.target ?? step.on ?? step.of ?? step.in ?? step.card ?? '');
+    let card = this.thing(ref), part = null;
+    const dot = ref.lastIndexOf('.');
+    if (!card && dot > 0) { card = this.thing(ref.slice(0, dot)); part = ref.slice(dot + 1); }
+    if (card?.kind !== 'card3d') {
+      if (verb === 'glow' && ref) return this.do_highlight({ ...step, target: ref });
+      console.warn(`${verb}: no 3D card`, ref);
+      return;
+    }
+    const value = step[verb] ?? step.value ?? step.parts ?? step.part ?? step.atoms ?? part ?? (verb === 'angle' ? card.defaultAngle : 'on');
+    if (value == null) { console.warn(`${verb}: nothing to show on`, ref); return; }
+    await this.clock.wait(card.setOptions({ [verb]: value }));
+  }
+  async do_glow(step) { return this.card3dVerb('glow', step); }
+  async do_angle(step) { return this.card3dVerb('angle', step); }
+  async do_cut(step) { return this.card3dVerb('cut', step); }
+  async do_explode(step) { return this.card3dVerb('explode', step); }
+  async do_spin(step) { return this.card3dVerb('spin', step); }
+  async do_view(step) { return this.card3dVerb('view', step); }
+
+  async makeCard3d(id, step, spec, ms) {
+    const size = Math.max(0.6, Math.min(1.6, Number.parseFloat(step.size) || 1));
+    const card = new Card3D({ id, ...spec, size });
+    this.place(card, step);
+    this.stage.addProp(card);
+    card.progress = 0;
+    await this.clock.tween(ms, (k) => { card.progress = k; }, ease.linear);
+    return card;
   }
 
   // ---- operations on grids (I-72): show a computation happening, not just its result ----

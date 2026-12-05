@@ -28,5 +28,8 @@
   { "name": "electric-circuit", "shape": "forces", "q": "How does electricity flow in a circuit?" },
   { "name": "sound-waves", "shape": "forces", "q": "How does sound travel?" },
   { "name": "photosynthesis", "shape": "pipeline", "q": "How does photosynthesis work?" },
-  { "name": "vaccine", "shape": "cause-effect", "q": "How does a vaccine work?" }
+  { "name": "vaccine", "shape": "cause-effect", "q": "How does a vaccine work?" },
+  { "name": "water-shape", "shape": "3d-shape", "q": "Why is a water molecule bent and not straight?" },
+  { "name": "jet-engine", "shape": "3d-machine", "q": "How does a jet engine work?" },
+  { "name": "earth-layers", "shape": "3d-layers", "q": "What is inside the Earth?" }
 ]

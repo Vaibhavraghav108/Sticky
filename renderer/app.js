@@ -124,9 +124,9 @@ function resize(z) {
 }
 function setSize(z) { if (z > 0) { userSize = z; if (!runner.playing) resize(z); } }
 
-// Fun extras (settings panel → "Just for fun"): our colour, a friend, mouse play. All local, 0 tokens.
+// Fun extras (settings panel → "Just for fun"): our colour, a friend, window climbing. All local, 0 tokens.
 let fun = {};
-try { fun = JSON.parse(params.get('fun') || '{}'); } catch {}
+try { fun = JSON.parse(params.get('fun') || '{}'); } catch { /* no or bad test value: defaults */ }
 // When the user last used the stickman (tap, drag, ask box, lesson): a friend only visits ours
 // when it has been alone a while, and runs off when the user is back (renderer/friends.js).
 let lastUser = performance.now();
@@ -200,6 +200,8 @@ overlay.onBrain((ev) => {
     lessonControls.playStream(queue, { feedback: true });
     return;
   }
+  // Dev (SHOT_PICS): pre-made picture events for the canned lesson about to play.
+  if (ev.type === 'pic' && SHOT_MODE && ev.shot) { runner.nextLive = true; runner.onPicture(ev); return; }
   if (ev.type === 'pic') { if (ev.id === activeId) runner.onPicture(ev); return; }
   if (ev.id !== activeId || !queue) return;
   if (ev.type === 'recipes') { runner.addRecipes(ev.text); return; } // learned / just-defined moves
@@ -221,10 +223,6 @@ overlay.onBrain((ev) => {
     ));
   }
 });
-
-function explainSelection() {
-  overlay.explain({ source: 'selection' });
-}
 
 // --- one part of the board (I-74) ----------------------------------------------------
 // A tap on a thing on the board during a lesson pauses it and offers "Show me again" (its
@@ -319,6 +317,16 @@ canvas.addEventListener('pointerdown', (e) => {
   // lesson); after that, clicks reach the apps underneath. Esc or a tap on the stickman stops.
   // A tap on a board thing during a lesson: "show me again" / "explain this part" (I-74).
   if (partMenu.isOpen()) { closePartMenu(); return; }
+  // A 3D card (a molecule): a drag turns it, during a lesson or after; a tap without moving is a
+  // tap on a board thing as usual (part menu).
+  if (runner.closePinned3d(e.clientX, e.clientY)) return; // × on a 3D model left up after its lesson
+  const card3d = !stage.hitActor(me, e.clientX, e.clientY) && runner.card3dAt(e.clientX, e.clientY);
+  if (card3d) {
+    turning = { card: card3d, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY };
+    card3d.dragging = true;
+    try { canvas.setPointerCapture(e.pointerId); } catch { /* synthetic test events have no real pointer */ }
+    return;
+  }
   if (runner.playing && !askOpen && !runner.inPart && !stage.hitActor(me, e.clientX, e.clientY)) {
     const t = runner.thingAt(e.clientX, e.clientY);
     if (t) { openPartMenu(t, e.clientX, e.clientY); return; }
@@ -400,6 +408,54 @@ function endPress() {
   return wasDrag;
 }
 canvas.addEventListener('pointercancel', endPress);
+// Turning a 3D card (see pointerdown).
+let turning = null;
+// A double tap opens the model (cuts its skin away, or pulls it apart); a single tap during a
+// lesson is a tap on a board thing (part menu), so it waits a moment to see if a second comes.
+let lastCardTap = null;
+function endTurning(e) {
+  if (!turning) return;
+  const { card, x0, y0 } = turning;
+  turning = null;
+  card.dragging = false;
+  const tap = e && Math.hypot(e.clientX - x0, e.clientY - y0) < 5;
+  if (!tap) return;
+  const now = performance.now();
+  if (lastCardTap && lastCardTap.card === card && now - lastCardTap.at < 330) {
+    clearTimeout(lastCardTap.timer);
+    lastCardTap = null;
+    card.toggleOpen?.();
+    return;
+  }
+  const at = { x: e.clientX, y: e.clientY };
+  const timer = setTimeout(() => {
+    lastCardTap = null;
+    if (runner.playing && !askOpen && !runner.inPart) openPartMenu(card, at.x, at.y);
+  }, 330);
+  lastCardTap = { card, at: now, timer };
+}
+// Scroll on a 3D model zooms in or out, toward the point under the cursor, and it stays zoomed
+// until the learner zooms back out (D-021). Only over the model itself: it is the click region
+// on Linux, so a wheel beside it scrolls the app underneath.
+function wheelOn3d(e) {
+  const card = runner.card3dAt(e.clientX, e.clientY);
+  if (!card?.zoomAt) return false;
+  const dy = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
+  card.zoomAt(dy, stage.toStage(e.clientX, e.clientY), () => {
+    const [x0, y0] = stage.toStage(0, 0), [x1, y1] = stage.toStage(innerWidth, innerHeight);
+    return { x0, y0, x1, y1 };
+  });
+  return card;
+}
+canvas.addEventListener('wheel', (e) => { if (wheelOn3d(e)) e.preventDefault(); }, { passive: false });
+canvas.addEventListener('pointermove', (e) => {
+  if (!turning) return;
+  if (!(e.buttons & 1)) { endTurning(); return; }
+  turning.card.turnBy(e.clientX - turning.x, e.clientY - turning.y);
+  turning.x = e.clientX; turning.y = e.clientY;
+}, true);
+canvas.addEventListener('pointerup', endTurning);
+canvas.addEventListener('pointercancel', () => endTurning());
 canvas.addEventListener('lostpointercapture', () => { if (press) endPress(); });
 // Moving with no button held while a press is still recorded = the release was lost.
 canvas.addEventListener('pointermove', (e) => { if (press && !(e.buttons & 1)) endPress(); }, true);
@@ -604,7 +660,9 @@ askAllow.addEventListener('click', (e) => {
 });
 
 // Closing: the box shrinks and flies into the stickman's head, which gives a little nod.
-function closeAsk() {
+// keepFocus: handing over to another panel (Settings) that needs the window focused; blurring
+// here made the window's blur event close that panel while it was still opening.
+function closeAsk({ keepFocus = false } = {}) {
   if (!askOpen) {
     if (askPending) { // tapped again before the box appeared: cancel quietly
       askPending = false;
@@ -647,7 +705,7 @@ function closeAsk() {
       stage.clock.tween(220, (k) => { me.yOff = -5 * Math.sin(k * Math.PI); }).then(() => { me.yOff = 0; });
     }
   }, 380);
-  overlay.blurWindow?.();
+  if (!keepFocus) overlay.blurWindow?.();
 }
 
 function submitAsk() {
@@ -743,7 +801,7 @@ function submitCircled(question) {
   overlay.explain({ question, screen: { area } });
 }
 document.getElementById('ask-circle').addEventListener('click', () => startCircle());
-document.getElementById('ask-gear').addEventListener('click', () => { closeAsk(); settingsPanel.toggle(); }); // same as menu → Settings…
+document.getElementById('ask-gear').addEventListener('click', () => { closeAsk({ keepFocus: true }); settingsPanel.toggle(); }); // same as menu → Settings…
 
 // Threads (brain/threads.js): the ask box shows which conversation the question joins. Follow-ups
 // ("help me write the code") are answered with everything said in it so far; + New starts over,
@@ -900,7 +958,7 @@ async function circleNow() {
   const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(false); } };
   window.addEventListener('keydown', onKey, true);
   let down = false;
-  layer.addEventListener('pointerdown', (e) => { if (e.button !== 0) return; down = true; circling.pts = [[e.clientX, e.clientY]]; try { layer.setPointerCapture(e.pointerId); } catch {} });
+  layer.addEventListener('pointerdown', (e) => { if (e.button !== 0) return; down = true; circling.pts = [[e.clientX, e.clientY]]; try { layer.setPointerCapture(e.pointerId); } catch { /* synthetic test events have no real pointer */ } });
   layer.addEventListener('pointermove', (e) => {
     if (!down || !circling) return;
     const last = circling.pts[circling.pts.length - 1];
@@ -1038,6 +1096,7 @@ function isInteractive(x, y) {
   if (circling) return true;
   if (stage.dim > 0.005 && runner.playing) return true; // dimmed: a click lifts the dim
   if (press) return true; // mid-press/drag: keep getting mouse events, or the release is lost
+  if (turning || runner.card3dAt(x, y)) return true; // 3D cards can be dragged round, lesson or not
   if (lessonControls.contains(x, y)) return true;
   if (partMenu.contains(x, y)) return true;
   if (runner.playing && !runner.inPart && runner.thingAt(x, y)) return true; // board things can be tapped (I-74)
@@ -1075,7 +1134,7 @@ overlay.onCommand(async (cmd) => {
     me.setMood('aha', 1.8);
     hop();
   } else if (cmd.startsWith('speed:')) stage.clock.speed = Number(cmd.slice(6)) || 1;
-  else if (cmd === 'settings') { closeAsk(); settingsPanel.toggle(); }
+  else if (cmd === 'settings') { closeAsk({ keepFocus: true }); settingsPanel.toggle(); }
   else if (cmd.startsWith('pictures:')) setPictures(cmd === 'pictures:on');
   else if (cmd.startsWith('voice:')) voice.setOn(cmd === 'voice:on');
   else if (cmd.startsWith('voicename:')) voice.setMe(cmd.slice(10));
@@ -1162,7 +1221,8 @@ if (SHOT_MODE && params.get('seq')) setTimeout(() => {
 }, 1500);
 
 // Dev: SHOT_SETTINGS=1 npm run shot → opens the settings panel (for frame captures).
-if (SHOT_MODE && params.get('settings')) setTimeout(async () => { await settingsPanel.open(); if (params.get('settings') === 'fun') document.querySelector('#settings details.fun')?.setAttribute('open', ''); if (params.get('settings').startsWith('tab:')) document.querySelector(`#settings [data-tab="${params.get('settings').slice(4)}"]`)?.click(); if (params.get('settings') === 'voice') setTimeout(() => document.querySelector('#settings [data-val="am_puck"]')?.click(), 2500); }, 700); // SHOT_SETTINGS=1|fun|voice (voice: clicks Puck, hear the sample)
+if (SHOT_MODE && params.get('settings') === 'gear') setTimeout(async () => { await openAsk(); setTimeout(() => document.getElementById('ask-gear').click(), 900); }, 700); // SHOT_SETTINGS=gear: the real ⚙ click from the ask box
+else if (SHOT_MODE && params.get('settings')) setTimeout(async () => { await settingsPanel.open(); if (params.get('settings') === 'fun') document.querySelector('#settings details.fun')?.setAttribute('open', ''); if (params.get('settings').startsWith('tab:')) document.querySelector(`#settings [data-tab="${params.get('settings').slice(4)}"]`)?.click(); if (params.get('settings') === 'voice') setTimeout(() => document.querySelector('#settings [data-val="am_puck"]')?.click(), 2500); }, 700); // SHOT_SETTINGS=1|fun|voice (voice: clicks Puck, hear the sample)
 // SHOT_BOARD_MOVE=1: 9 s into the lesson, drag the board's handle up-left, then its bottom-right
 // corner smaller, then press ↺ at 21 s (real pointer events on the handles).
 if (SHOT_MODE && params.get('boardmove')) {
@@ -1284,9 +1344,49 @@ if (SHOT_MODE && params.get('script')) setTimeout(() => {
   window.playText(params.get('script'));
 }, 600);
 
+// Dev: SHOT_DRAG=turn3d with SHOT_SCRIPT (a lesson with a molecule): 9 s in, drag the first 3D card
+// to the left and down, as a learner would to look at it from another side.
+if (SHOT_MODE && params.get('drag') === 'turn3d') setTimeout(async () => {
+  const card = [...stage.props.values()].find((p) => p.kind === 'card3d');
+  if (!card) { console.warn('turn3d: no 3D card'); return; }
+  const b = card.bounds();
+  let x = (b.x + b.w / 2) * stage.s + stage.ox, y = (b.y + b.h / 2) * stage.s + stage.oy;
+  const ev = (type) => canvas.dispatchEvent(new PointerEvent(type, { clientX: x, clientY: y, button: 0, buttons: type === 'pointerup' ? 0 : 1, pointerId: 1, bubbles: true }));
+  const before = card.yaw;
+  ev('pointerdown');
+  for (let i = 0; i < 30; i++) { x -= 6; y += 2; ev('pointermove'); await sleep(30); }
+  ev('pointerup');
+  console.log(`[turn3d] yaw ${before.toFixed(2)} -> ${card.yaw.toFixed(2)}, spin ${card.spin}, dragging ${card.dragging}`);
+}, 9000);
+
+// Dev: SHOT_DRAG=zoom3d with SHOT_SCRIPT (a lesson with a 3D model): 9 s in, eight wheel notches
+// in over the first 3D model, a little right of and above its middle (as a learner zooming
+// toward a part); then its zoom is logged every 4 s while the lesson goes on (shows, cut, run,
+// view, explode, titles must not change it); after the lesson (the model left up) it is logged
+// again, then eight notches out bring it back to 1. Lines: [zoom3d] … (D-021).
+if (SHOT_MODE && params.get('drag') === 'zoom3d') setTimeout(async () => {
+  const card = [...stage.props.values()].find((p) => p.kind === 'card3d');
+  if (!card) { console.warn('zoom3d: no 3D card'); return; }
+  const state = (tag) => console.log(`[zoom3d] ${tag}: mag ${card.mag.toFixed(2)} (to ${card.magTo.toFixed(2)}), view ${Math.round(card.vw)}x${Math.round(card.vh)} off ${card.viewOff.map((v) => Math.round(v)).join(',')}, pan ${card.pan.map((v) => v.toFixed(2)).join(',')}, cut ${card.cut}, explode ${card.explodeTo}, flow ${!!card.flow}, yaw ${card.yaw.toFixed(2)}, pinned ${card.pinned}, playing ${runner.playing}`);
+  const wheel = async (dy) => {
+    const b = card.drawnBounds();
+    const x = (b.x + b.w * 0.62) * stage.s + stage.ox, y = (b.y + b.h * 0.42) * stage.s + stage.oy;
+    for (let i = 0; i < 8; i++) { canvas.dispatchEvent(new WheelEvent('wheel', { clientX: x, clientY: y, deltaY: dy, deltaMode: 0, bubbles: true, cancelable: true })); await sleep(70); }
+    await sleep(1200);
+  };
+  state('before');
+  await wheel(-100);
+  state('zoomed in');
+  while (runner.playing) { await sleep(4000); state('during lesson'); }
+  await sleep(3000);
+  state('after lesson');
+  await wheel(100);
+  state('zoomed out');
+}, 9000);
+
 // Dev: SHOT_DRAG=1 npm run shot → drags the stickman, drops it, plays the DNS demo
 // (it runs onto the board and back to the corner).
-if (SHOT_MODE && params.get('drag')) {
+if (SHOT_MODE && params.get('drag') && !['turn3d', 'zoom3d'].includes(params.get('drag'))) {
   // SHOT_DRAG=ask: open the ask box first, drag (the box must follow), then leave it
   // empty so it vanishes into the stickman after ASK_IDLE_MS. No demo.
   const withAsk = params.get('drag') === 'ask';
@@ -1303,7 +1403,7 @@ if (SHOT_MODE && params.get('drag')) {
     for (let i = 0; i < 50; i++) { x -= 10; y += dy; ev('pointermove'); await sleep(40); }
     ev('pointerup');
     for (let i = 0; i < 20; i++) { window.lookAtScreen(x + Math.sin(i) * 3, y + 30); await sleep(100); } // cursor rests on it
-    console.log('[place] dropped at', Math.round(me.x), Math.round(me.y), '- busy with:', idle.acting || 'nothing'); // 'friend' = a game or a mouse fight
+    console.log('[place] dropped at', Math.round(me.x), Math.round(me.y), '- busy with:', idle.acting || 'nothing'); // 'friend' = a game with the friend
     await sleep(1500);
     idle.interrupt();
     console.log('[place] game:', await friends.play('swords') ? 'played' : 'NOT played');

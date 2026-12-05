@@ -85,7 +85,7 @@ class Growth {
     try {
       const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
       if (raw && raw.v === 1) this.s = { ...this.s, ...raw, prefs: { ...this.s.prefs, ...raw.prefs }, overrides: { ...this.s.overrides, ...raw.overrides } };
-    } catch {}
+    } catch (e) { if (e?.code !== 'ENOENT') console.warn('[growth] cannot read growth.json, starting fresh:', e?.message || e); }
     this.open = new Map(); // lessonId → { pending: [recipe], used: Set } while a lesson plays
     this.seq = 0;
     // Watched lessons waiting for the move call (memory only: lesson text is never saved).
@@ -340,4 +340,4 @@ class Growth {
   }
 }
 
-module.exports = { Growth, parseBlock, similar, words, RESERVED };
+module.exports = { Growth, parseBlock, similar, words };

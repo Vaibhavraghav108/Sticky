@@ -133,9 +133,3 @@ export function expandRecipe(recipe, step, uid = 0) {
   }
   return out;
 }
-
-// The lines the prompt shows Claude: "battle a b [alabel] [n=5] ...   description".
-export function recipeSignature(r) {
-  const ps = r.params.map((p) => (p.def == null ? p.names[0] : p.def && !p.def.includes('{') ? `[${p.names[0]}=${p.def}]` : `[${p.names[0]}]`));
-  return `${r.name} ${ps.join(' ')}   ${r.desc}`.trim();
-}

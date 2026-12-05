@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<!--
+  The 3D model sandbox (D-019). The overlay loads this page in an <iframe sandbox="allow-scripts">
+  (no allow-same-origin), so it has an opaque origin: no app bridge (preload), no access to the
+  overlay page, no cookies or storage. This policy forbids every network request; the worker
+  that runs the AI-written model code inherits it. The code runs in that worker, never in this
+  page and never in the overlay: a slow or stuck part is stopped by terminating the worker.
+  The overlay sends the three.js and builder sources as text (it reads them through the main
+  process, because an opaque origin cannot load the app's files) and gets back plain arrays.
+-->
+<html>
+<head>
+<meta charset="utf-8" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob: data:; worker-src data:" />
+</head>
+<body>
+<script>
+'use strict';
+const PART_MS = 5000;      // one part's code
+const START_MS = 8000;     // loading three.js into a fresh worker
+const WORKER = `
+let B = null;
+onmessage = async (e) => {
+  const m = e.data || {};
+  if (m.op === 'init') {
+    try {
+      // The worker makes its own module URLs from the sources (a blob from the page that made
+      // the worker is another origin to it).
+      const url = (src) => URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
+      const T = await import(url(m.three));
+      const mod = await import(url(m.builder));
+      B = mod.makeBuilder(T);
+      postMessage({ op: 'ready' });
+    } catch (err) { postMessage({ op: 'ready', error: String(err && err.message || err) }); }
+    return;
+  }
+  if (!B) { postMessage({ op: 'done', id: m.id, ok: false, error: 'builder not ready' }); return; }
+  try {
+    const r = m.op === 'path' ? B.buildPath(m) : B.buildPart(m);
+    const transfer = [];
+    for (const x of r.meshes || []) for (const k of ['pos', 'nor', 'idx', 'col']) if (x[k]) transfer.push(x[k].buffer);
+    postMessage({ op: 'done', id: m.id, ok: true, result: r }, transfer);
+  } catch (err) {
+    postMessage({ op: 'done', id: m.id, ok: false, error: String(err && err.message || err).slice(0, 240) });
+  }
+};`;
+
+let sources = null;
+let worker = null, ready = null;
+const queue = [];
+let busy = false;
+
+function startWorker() {
+  // A data: URL worker (an opaque origin of its own, under this page's policy): Chromium refuses
+  // a blob: worker from a sandboxed file:// frame.
+  worker = new Worker(`data:text/javascript;charset=utf-8,${encodeURIComponent(WORKER)}`, { type: 'module' });
+  ready = new Promise((resolve) => {
+    const t = setTimeout(() => resolve('three.js did not load in time'), START_MS);
+    worker.onmessage = (e) => { if (e.data?.op === 'ready') { clearTimeout(t); resolve(e.data.error || null); } };
+  });
+  worker.postMessage({ op: 'init', three: sources.three, builder: sources.builder });
+}
+function stopWorker() { try { worker?.terminate(); } catch { /* already stopped */ } worker = null; ready = null; }
+
+function reply(msg, transfer) { parent.postMessage(msg, '*', transfer || []); }
+
+async function next() {
+  if (busy || !queue.length) return;
+  busy = true;
+  const job = queue.shift();
+  try {
+    if (!sources) { reply({ op: 'done', id: job.id, ok: false, error: 'sandbox not started' }); return; }
+    if (!worker) startWorker();
+    const startErr = await ready;
+    if (startErr) { stopWorker(); reply({ op: 'done', id: job.id, ok: false, error: startErr }); return; }
+    const out = await new Promise((resolve) => {
+      const t = setTimeout(() => { stopWorker(); resolve({ op: 'done', id: job.id, ok: false, error: 'the part took too long' }); }, PART_MS);
+      worker.onmessage = (e) => { if (e.data?.op === 'done' && e.data.id === job.id) { clearTimeout(t); resolve(e.data); } };
+      worker.onerror = (e) => { clearTimeout(t); stopWorker(); resolve({ op: 'done', id: job.id, ok: false, error: String(e.message || 'worker error').slice(0, 240) }); };
+      worker.postMessage(job);
+    });
+    const transfer = [];
+    for (const x of out.result?.meshes || []) for (const k of ['pos', 'nor', 'idx', 'col']) if (x[k]) transfer.push(x[k].buffer);
+    reply(out, transfer);
+  } finally {
+    busy = false;
+    next();
+  }
+}
+
+window.addEventListener('message', (e) => {
+  if (e.source !== parent) return;
+  const m = e.data || {};
+  if (m.op === 'init' && typeof m.three === 'string' && typeof m.builder === 'string' && !sources) {
+    sources = { three: m.three, builder: m.builder };
+    reply({ op: 'started' });
+    return;
+  }
+  if ((m.op === 'part' || m.op === 'path') && typeof m.id === 'number') {
+    queue.push({ op: m.op, id: m.id, common: String(m.common || ''), code: String(m.code || '') });
+    next();
+  }
+});
+reply({ op: 'loaded' });
+</script>
+</body>
+</html>

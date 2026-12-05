@@ -148,4 +148,4 @@ function runClaude({ system, user, tier = 'fast', cwd, onText, warm, images }) {
   return { cancel: () => child.kill('SIGTERM'), done };
 }
 
-module.exports = { runClaude, startClaude, findClaude, TIERS };
+module.exports = { runClaude, startClaude, TIERS };
