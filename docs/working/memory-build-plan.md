@@ -47,7 +47,7 @@ Done when (offline): after eight follow-ups both 4.7 and 3,200 are in the assemb
 
 Risks: word matching misses synonyms and cross-language questions (measured in M5); more of the user's reading is stored and sent.
 
-## M3: context budget and recap (2–3 days)
+## M3: context budget and recap (2–3 days) — done 2026-12-06, accepted by owner
 
 Goal: recent turns in full, older turns as key facts, within a fixed budget.
 
@@ -60,6 +60,8 @@ Goal: recent turns in full, older turns as key facts, within a fixed budget.
 | Circle crop resent only on "Use previous crop" (I-36) |
 
 Done when: a 20-turn, multi-page fixture recap still includes the first topic; identical input gives an identical request; oversized code is labelled as an excerpt.
+
+Built differently: no checkpoint table (derived from saved turns on each question), and unused space is not given to passages. Details in the [tracker](short-term-memory.md).
 
 ## M4: long-term memory and control (3–5 days)
 

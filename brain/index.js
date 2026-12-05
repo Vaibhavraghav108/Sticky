@@ -13,7 +13,7 @@ const path = require('path');
 const { buildContext, approxTokens, trimToBudget } = require('./context');
 const { makeCodeCollector } = require('./codeblock');
 const { summarizeScript } = require('./threads');
-const { recallBlock } = require('./retrieval');
+const { recallBlock, wantsShorter } = require('./retrieval');
 const { checkSummary } = require('./lessoncheck');
 // `memo text="…"`: what the content showed, for the thread (brain/threads.js); never drawn.
 const isMemo = (line) => /^\+?\s*memo\b/i.test(String(line).trim());
@@ -53,7 +53,7 @@ class Brain {
     this.emit = emit;
     this.memory = memory || null;
     this.threads = threads || null; // brain/threads.js: this conversation so far (overlay only)
-    this.lastCircle = null;         // the last circled image, reused by follow-ups for 10 minutes
+    this.lastCircle = null;         // the last circled image, for "Previous circle" (memory only)
     this.growth = growth || null; // brain/growth.js: journal, learned recipes, pace (overlay lessons)
     this.lessonId = null;         // growth id of the lesson playing now (finished by main.js)
     this.lastAudience = null; // { domain, topics, docKey } of the last request, for Too simple/hard
@@ -112,6 +112,10 @@ class Brain {
     }
   }
 
+  // Is the circled image of this conversation still held? (The ask box then offers it.)
+  hasCrop(threadId) { return !!threadId && this.lastCircle?.threadId === threadId; }
+  forgetCrop(threadId) { if (this.hasCrop(threadId)) this.lastCircle = null; }
+
   cancel() {
     if (this.current) {
       this.current.cancelled = true;
@@ -143,15 +147,15 @@ class Brain {
     // Reader and chat use their own system prompt; a warm process with another prompt is useless.
     // input.screenshot = { data, mediaType, w, h, area } (main.js prepareShot): screen mode.
     const shot = input?.screenshot && typeof input.screenshot.data === 'string' && input.screenshot.data.length < 4_000_000 ? input.screenshot : null;
-    // Threads (desktop only): a follow-up in the same conversation as a circle, within 10 minutes,
-    // sees that circled image again (it holds the details: names, code, numbers).
+    // Threads (desktop only): the last circled image of a conversation is held in memory, never on
+    // disk, and sent again only when the user switches on "Previous circle" (I-36, D-024).
     const useThread = !!this.threads && !input?.reader && !input?.chat;
     const curThread = useThread ? this.threads.current() : null;
-    const lc = this.lastCircle;
-    const ctxImage = !shot && curThread && lc && lc.threadId === curThread.id && Date.now() - lc.at < 10 * 60 * 1000 ? lc : null;
+    const held = !shot && curThread && this.hasCrop(curThread.id) ? this.lastCircle : null;
+    const ctxImage = input?.usePrevious ? held : null;
     // The question is saved now, before anything can fail or be stopped. settle() records how it
     // ended, once: here, in cancel(), or when the script is complete.
-    const thread = useThread ? this.threads.prepare() : null;
+    const thread = useThread ? this.threads.prepare(String(input?.question || '')) : null;
     const turnId = thread ? this.threads.begin(thread.id, { q: input?.question, kind: shot ? 'screen' : 'question' }) : null;
     let ctx;
     let script = []; // the answer's lines so far
@@ -216,7 +220,9 @@ class Brain {
       }
     }
     if (ctxImage) ctx.contextImage = { w: ctxImage.w, h: ctxImage.h };
-    if (shot && thread) this.lastCircle = { data: shot.data, mediaType: shot.mediaType, w: shot.w, h: shot.h, at: Date.now(), threadId: thread.id };
+    else if (held) ctx.circleHeld = true;
+    if (thread && curThread?.turns.length && !ctx.text && wantsShorter(ctx.question)) ctx.shorter = true;
+    if (shot && thread) this.lastCircle = { data: shot.data, mediaType: shot.mediaType, w: shot.w, h: shot.h, threadId: thread.id };
     const memory = this.memory;
     const docKey = docKeyFor(ctx, input);
     const userAsked = isChat || !!ctx.question;

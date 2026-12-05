@@ -9,9 +9,13 @@ node --test brain/codex.test.mjs
 node brain/memory.test.mjs
 node brain/growth.test.mjs
 node brain/threads.test.mjs
+node --test brain/note.test.mjs           # the thread note and its budget
 node brain/history-wiring.test.mjs        # saving questions and answers, fake provider
 node tools/test-memory-recall.js --live   # real AI calls: see docs/working/short-term-memory.md
 node tools/test-memory-recall.js --live --long   # 4 real calls: numbers buried in a long document
+node tools/test-memory-recall.js --live --recap   # 12 real calls: five pages, then a recap
+node tools/test-memory-recall.js --live --circle   # 4 real calls; first run tools/render-fixtures.js in Electron
+node tools/test-memory-recall.js --live --shorter   # 6 real calls: is "shorter" shorter?
 node reader/quote.test.mjs
 node tools/test-memory-prompt.js
 node tools/test-memory-wiring.js

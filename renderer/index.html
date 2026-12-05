@@ -86,6 +86,7 @@
       <textarea id="ask-input" rows="2" maxlength="500" placeholder="Ask anything, or paste a link…"></textarea>
       <div class="chip" id="ask-chip"><button id="ask-chip-text" aria-expanded="false" aria-controls="ask-preview"></button><button id="ask-chip-x" title="Don't use the selected text">×</button></div>
       <div id="ask-preview" hidden></div>
+      <button id="ask-prev" class="ask-prev" aria-pressed="false" title="Send the part you circled earlier with this question" hidden>✎ Previous circle</button>
       <div class="ask-actions"><span class="tools"><button id="ask-attach" title="Attach a file"><i>📎</i><b>File</b></button><button id="ask-circle" title="Circle a part of your screen to ask about it"><i>✎</i><b>Circle</b></button></span><button id="ask-submit">Ask <i>↵</i></button></div>
     </div>
     <div class="ask-opts"><button id="ask-board" class="board-toggle" aria-pressed="false" title="Off: I explain right here on your screen. On: a full lesson on the whiteboard."><span class="b-ico">🧑‍🏫</span><span class="b-txt">Whiteboard</span><span class="b-sw" aria-hidden="true"></span></button><div class="ask-model" title="Which Claude model answers (Settings shows the cost)"><div class="m-head"><b id="ask-model-level">Low</b><span id="ask-model-name">Haiku</span></div><input type="range" id="ask-model" min="0" max="2" step="1" value="0" aria-label="Model: Low = Haiku, Medium = Sonnet, High = Opus"><div class="m-dots" aria-hidden="true"><i></i><i></i><i></i></div></div></div>

@@ -4,6 +4,15 @@ This file records why major choices were made. Current behavior lives in [docs](
 
 Historical entries below were extracted from the former AGENTS.md. Their dates are known; exact times were not recorded. Full original notes are recoverable with `git show 37bb0fa:AGENTS.md`. Historical measurements are observations from those runs, not current price or performance guarantees.
 
+## D-024 — A fixed thread budget, and the circled picture only on request
+
+Date: 2026-12-06. Status: implemented, accepted by the owner 2026-12-06. Supersedes the automatic reuse of a circled image for ten minutes (owner, 2026-12-01).
+Context: the note grew to a character limit and then dropped whole old turns; repeated memos filled it (I-107); every follow-up within ten minutes of a circle resent the picture (I-36).
+Decision: hold the note near 1,250 estimated tokens. The newest turns go in full; older ones become one line each plus the exact figures they carried, derived from the saved turns without an AI call. The last circled image stays in memory and is sent only when the user switches on "Previous circle"; otherwise the model is told it is not attached.
+Alternatives: summarising old turns with a model call (spends the user's allowance, and tests did not show a need); a stored checkpoint table (a second copy to keep in step); guessing from the wording when to resend the picture.
+Consequences: a follow-up that needs a detail only the picture shows needs one extra tap. Older turns are shortened by length, so nuance in them is lost to the note, though saved source text can still be recalled.
+References: [note.js](brain/note.js), [tracker](docs/working/short-term-memory.md).
+
 ## D-023 — Source text is saved, and follow-ups get matching parts
 
 Date: 2026-12-06. Status: implemented, user-verified 2026-12-06.

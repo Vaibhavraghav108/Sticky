@@ -6,6 +6,12 @@
 // stops the first answer after its first spoken line, then asks "continue".
 //   node tools/test-memory-recall.js --live --long   (test T8, 4 calls)
 // buries the page deep in a long made-up document, so the first answer cannot see all of it.
+//   node tools/test-memory-recall.js --live --recap   (test T3, 12 calls)
+// five made-up pages with a follow-up each, then "summarise everything we studied".
+//   node tools/test-memory-recall.js --live --circle   (test T4, 4 calls)
+// asks about a made-up screen fixture (first run: npx electron tools/render-fixtures.js), then
+// follows up without and with "Previous circle", then "shorter".
+//   node tools/test-memory-recall.js --live --shorter   (test T9, 6 calls)
 // REAL AI calls (11, Low tier) on the signed-in CLI. All state goes to a new temp folder:
 // no real threads, memory, cache or usage files are touched.
 
@@ -39,6 +45,76 @@ const ASKS = [
 ];
 const EXPECT = { 9: /4\.7/, 10: /3,?200/ };
 const FACTS = { '4.7 s wait': /4\.7/, '3,200 entries': /3,?200/, '6 attempts': /\b6 attempts|six attempts/i, '45 s failure memory': /\b45\b/ };
+
+function tempBrain() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sticky-recall-'));
+  const threads = new Threads(path.join(dir, 'history.sqlite'));
+  const lines = [];
+  const brain = new Brain(dir, (ev) => { if (ev.type === 'line') lines.push(ev.line); if (ev.type === 'error') lines.push(`ERROR ${ev.message}`); }, { threads });
+  const ask = async (input) => {
+    lines.length = 0;
+    await brain.explain({ answer: 'quick', ...input }, { tier: 'fast' });
+    const answer = lines.join('\n');
+    console.log(`\n> ${input.question}${input.usePrevious ? ' [previous circle]' : ''}\n${answer}`);
+    if (/^ERROR/m.test(answer)) throw new Error(answer);
+    return answer;
+  };
+  const done = (results) => {
+    const usage = fs.readFileSync(path.join(dir, 'usage.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    for (const [name, ok] of results) console.log(`${ok ? 'PASS' : 'FAIL'} ${name}`);
+    console.log(`calls: ${usage.length}, estimated cost: $${usage.reduce((a, u) => a + (u.costUsd || 0), 0).toFixed(4)}\nreport folder: ${dir}`);
+    brain.dispose();
+  };
+  return { ask, done, threads };
+}
+
+// T3: after several pages, does a recap still know the first one?
+async function recap() {
+  const pages = [
+    ['The Kessa lighthouse', 'Its lamp turns once every 14 seconds and can be seen 31 kilometres out. A keeper winds the clockwork each evening.'],
+    ['The Orvan beehive', 'One Orvan hive holds about 52000 bees. Scouts dance to show where flowers are, and guards check every bee at the door.'],
+    ['The Telm water mill', 'The wheel at Telm grinds 90 kilograms of wheat an hour. A wooden gate raises or lowers the stream to set the speed.'],
+    ['The Brisk postal tube', 'Capsules in the Brisk tube travel at 11 metres a second, pushed by air. A switch box sends each one down the right branch.'],
+    ['The Nalo seed vault', 'The Nalo vault keeps seeds at minus 18 degrees. Each box is opened and tested every 7 years.'],
+  ];
+  const b = tempBrain();
+  for (const [title, text] of pages) {
+    await b.ask({ question: 'explain this', text: `${title}\n\n${text}` });
+    await b.ask({ question: 'give me a real life comparison for it' });
+  }
+  const all = await b.ask({ question: 'summarise everything we studied in a short note' });
+  const first = await b.ask({ question: 'on the very first page, how often does the lamp turn?' });
+  const note = b.threads.contextLines(b.threads.current()).join('\n');
+  console.log(`\n${note}\n`);
+  const named = [/kessa|lighthouse/i, /orvan|bee/i, /telm|mill/i, /brisk|tube|capsule/i, /nalo|seed/i].filter((re) => re.test(all)).length;
+  b.done([[`recap names ${named} of 5 pages`, named === 5], ['first page exact value', /\b14\b/.test(first)], ['older turns were shortened', /EARLIER, IN SHORT/.test(note)]]);
+}
+
+// T4: a circle, then follow-ups without and with its picture.
+async function circled() {
+  const png = fs.readFileSync(path.join(__dirname, '..', 'shots', 'fixtures', 'coding-problem.png'));
+  const screenshot = { data: png.toString('base64'), mediaType: 'image/png', w: png.readUInt32BE(16), h: png.readUInt32BE(20), area: true };
+  const b = tempBrain();
+  const first = await b.ask({ question: 'what is this problem asking?', screenshot });
+  const without = await b.ask({ question: 'write the code for it in Python' });
+  const withIt = await b.ask({ question: 'what example inputs are shown on it?', usePrevious: true });
+  const short = await b.ask({ question: 'shorter' });
+  b.done([['circle answered', !!first], ['code written from the note alone', /def |class |"do": ?"code"/.test(without)], ['previous circle answered', !!withIt], [`shorter is shorter (${short.length} < ${withIt.length})`, short.length < withIt.length * 0.8]]);
+}
+
+// T9: is "shorter" really shorter? Words shown on screen, for two how questions.
+async function shorter() {
+  const words = (a) => (a.match(/(?:text|items)="[^"]*"/g) || []).join(' ').split(/\s+/).length;
+  const results = [];
+  for (const question of ['how does the resolver find an address?', 'what could go wrong with the local table?']) {
+    const b = tempBrain();
+    await b.ask({ question: 'explain this', text: PAGE });
+    const long = words(await b.ask({ question }));
+    const short = words(await b.ask({ question: 'shorter' }));
+    results.push([`shorter: ${long} -> ${short} words`, short < long * 0.7]);
+    b.done([results.at(-1)]);
+  }
+}
 
 // T2: is a stopped answer remembered?
 async function interrupt() {
@@ -80,6 +156,9 @@ function longRun() {
 if (process.argv.includes('--long')) longRun();
 
 if (process.argv.includes('--interrupt')) interrupt();
+else if (process.argv.includes('--recap')) recap();
+else if (process.argv.includes('--circle')) circled();
+else if (process.argv.includes('--shorter')) shorter();
 else (async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sticky-recall-'));
   const threads = new Threads(path.join(dir, 'history.sqlite'));

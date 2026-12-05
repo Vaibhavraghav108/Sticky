@@ -251,7 +251,8 @@ async function buildContext(input) {
     // Selected/copied text: it IS the focus. Short selections go as-is.
     const code = looksLikeCode(raw);
     const kind = code ? 'code' : 'selected text';
-    return { kind, title: '', focus: '', question, text: trimToBudget(raw, question, code ? 1400 : BUDGET_TOKENS), source: { kind, title: '', text: code ? String(input.text) : raw } };
+    const sent = trimToBudget(raw, question, code ? 1400 : BUDGET_TOKENS);
+    return { kind, title: '', focus: '', question, text: sent, excerpt: sent !== raw, source: { kind, title: '', text: code ? String(input.text) : raw } };
   } else {
     throw new Error('nothing to explain');
   }
@@ -261,7 +262,7 @@ async function buildContext(input) {
   const text = trimToBudget(doc.text, focus || doc.title || '', BUDGET_TOKENS);
   // source: everything that was read, for follow-ups (brain/threads.js). Code keeps its indentation.
   const source = { kind: doc.kind, title: doc.title || '', text: doc.original || doc.text, pages: doc.pageTexts, partial: !!doc.partial };
-  return { kind: doc.kind, title: doc.title || '', focus: question ? '' : focus, question, text, source };
+  return { kind: doc.kind, title: doc.title || '', focus: question ? '' : focus, question, text, excerpt: text !== doc.text || !!doc.partial, source };
 }
 
 module.exports = { buildContext, trimToBudget, approxTokens };

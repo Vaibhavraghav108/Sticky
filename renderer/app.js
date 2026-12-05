@@ -718,7 +718,7 @@ function submitAsk() {
     askEl.classList.add('shake');
     return;
   }
-  overlay.explain({ question, ...(askFile ? { file: askFile.path } : { text: askSelection || undefined }) });
+  overlay.explain({ question, ...(askFile ? { file: askFile.path } : { text: askSelection || undefined }), ...(usingPrevCircle() ? { usePrevious: true } : {}) });
   askFile = null;
   overlay.selectionUsed?.();
   askInput.value = '';
@@ -810,8 +810,23 @@ let threadInfo = null;
 let pausedForAsk = false;
 const threadRow = document.getElementById('ask-thread');
 const threadsList = document.getElementById('ask-threads');
+// "Previous circle" (I-36): the earlier circled picture goes along only when switched on, and
+// only for the next question.
+const askPrev = document.getElementById('ask-prev');
+function showPrevCircle() {
+  const can = !!threadInfo?.crop && !askArea;
+  askPrev.hidden = !can;
+  if (!can) askPrev.setAttribute('aria-pressed', 'false');
+}
+const usingPrevCircle = () => !askPrev.hidden && askPrev.getAttribute('aria-pressed') === 'true';
+askPrev.addEventListener('click', () => {
+  askPrev.setAttribute('aria-pressed', String(!usingPrevCircle()));
+  resetAskIdle();
+  askInput.focus();
+});
 function showThread() {
   const t = threadInfo;
+  showPrevCircle();
   threadRow.hidden = !t && !threadRow.dataset.fresh;
   threadRow.querySelector('.t-name').textContent = t ? `🧵 ${t.title} · ${t.n} ${t.n === 1 ? 'question' : 'questions'}` : '✨ New conversation';
   askInput.placeholder = t ? 'Ask a follow-up, or something new…' : 'e.g. how does a vaccine work?';
@@ -820,6 +835,7 @@ function showThread() {
 async function refreshThread() {
   try { threadInfo = await overlay.threadInfo?.() || null; } catch { threadInfo = null; }
   delete threadRow.dataset.fresh;
+  askPrev.setAttribute('aria-pressed', 'false');
   // With no current conversation the row still shows when there are earlier ones: it is the way
   // back to them (and to deleting them).
   if (!threadInfo) { try { if ((await overlay.threadList?.())?.length) threadRow.dataset.fresh = '1'; } catch { /* no list: the row stays hidden */ } }
@@ -882,7 +898,8 @@ threadsList.addEventListener('click', async (e) => {
   }
   const b = e.target.closest('button[data-id]');
   if (!b) return;
-  threadInfo = await overlay.threadSelect?.(b.dataset.id) || threadInfo;
+  await overlay.threadSelect?.(b.dataset.id);
+  try { threadInfo = await overlay.threadInfo?.() || null; } catch { threadInfo = null; }
   threadsList.hidden = true;
   showThread();
   askInput.focus();
