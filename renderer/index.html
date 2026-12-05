@@ -75,13 +75,15 @@
   <link rel="stylesheet" href="settings.css" />
   <link rel="stylesheet" href="lessons.css" />
   <link rel="stylesheet" href="desktop.css" />
+  <link rel="stylesheet" href="chat.css" />
 </head>
 <body>
   <canvas id="stage"></canvas>
   <div id="ask">
     <div class="ask-head"><label for="ask-input">How can I help?</label><button id="ask-gear" class="ask-gear" title="Settings" aria-label="Settings">⚙</button></div>
-    <div class="ask-thread" id="ask-thread" hidden><span class="t-name"></span><span><button data-t="new" title="Start a new conversation">+ New</button><button data-t="list" title="Earlier conversations" aria-expanded="false">▾</button></span></div>
+    <div class="ask-thread" id="ask-thread" hidden><span class="t-name"></span><span><button data-t="continue" class="t-continue" hidden></button><button data-t="history" aria-expanded="false">History</button><button data-t="new" title="Start a new conversation">+ New</button><button data-t="list" title="Earlier conversations" aria-expanded="false">▾</button></span></div>
     <div class="ask-threads" id="ask-threads" hidden></div>
+    <div id="ask-history" role="log" aria-label="This conversation" hidden></div>
     <div class="ask-field">
       <textarea id="ask-input" rows="2" maxlength="500" placeholder="Ask anything, or paste a link…"></textarea>
       <div class="chip" id="ask-chip"><button id="ask-chip-text" aria-expanded="false" aria-controls="ask-preview"></button><button id="ask-chip-x" title="Don't use the selected text">×</button></div>

@@ -36,6 +36,11 @@ Every task producing a lasting result belongs here: code, docs, or useful invest
 - Follow-up: read the Pi, Gemini CLI and Aider compaction source (not run); Pi mapping added to the tracker.
 - Reference: pending (not committed).
 
+## 2026-12-05T23:50:29+05:30 — Continuous chat UI (awaiting user verification)
+
+- Result: chat bar during answers with states, Retry and History; mid-lesson questions answered as a detour; ask box gains History, Continue and Previous circle; empty box now closes after 30 s ([D-025](history.md#d-025--a-chat-bar-that-stays-and-questions-as-detours)). Data layer: only a read of the current thread's turns; no `threads.json` format change. New hand-test window `tools/chat-playground.js`. Updated 2026-12-06 onto the SQLite history (M1): History now shows saved answers with stopped and failed marks.
+- Verification (2026-12-05, macOS): `node brain/threads.test.mjs`, `node tools/test-memory-wiring.js`, `node tools/test-memory-prompt.js`, `tools/test-desktop-design.js` passed; a scripted run of the playground (quick and board: thinking, pause on typing, detour and resume, History, Esc, stop and Retry) passed twice. No real AI call, no real overlay or real input run.
+
 ## 2026-12-05T22:45:35+05:30 — Whole-branch check before pushing lesson-quality
 
 - Result: no blocking problems found in the uncommitted lesson-quality work (3D cards and models, real pictures, usage, cleanup). Removed a trailing blank line in `renderer/demos.js`. The entries below stay marked as awaiting user verification.

@@ -4,6 +4,14 @@ This file records why major choices were made. Current behavior lives in [docs](
 
 Historical entries below were extracted from the former AGENTS.md. Their dates are known; exact times were not recorded. Full original notes are recoverable with `git show 37bb0fa:AGENTS.md`. Historical measurements are observations from those runs, not current price or performance guarantees.
 
+## D-025 — A chat bar that stays, and questions as detours
+
+Date: 2026-12-05. Status: implemented, awaiting user verification. Written as D-023 on the `chat-ui` branch; renumbered at the merge of 2026-12-06.
+Context: the ask box closed as soon as an answer started, so every follow-up began with another tap; a follow-up during a lesson replaced it (I-74); the conversation could not be seen.
+Decision: a slim bar stays during the answer; typing pauses the lesson and the answer plays as a detour; History shows the stored turn summaries as short cards. The previous circled image is sent only on request (I-34, I-36; the rules are in D-024).
+Alternatives: keeping the big box open over the stickman (covers the explanation); a full transcript window (paragraph wall, needs full turn records).
+Consequences: a follow-up that needs details from the circle needs the switch. Stored turns (D-022) hold the answer, so History shows it, but not the pictures or board.
+
 ## D-024 — A fixed thread budget, and the circled picture only on request
 
 Date: 2026-12-06. Status: implemented, accepted by the owner 2026-12-06. Supersedes the automatic reuse of a circled image for ten minutes (owner, 2026-12-01).
@@ -21,6 +29,7 @@ Decision: keep the extracted text before trimming, as passages with an FTS5 word
 Alternatives: resend the whole file every time (about 12,000 extra tokens for 20 pages, estimated); a local embedding model now (a 118 MB download without evidence it is needed; planned to be measured in M5); an AI call to choose passages (spends the user's allowance).
 Consequences: more of what the user reads stays on disk, unencrypted, and parts go to the provider again. Word matching can miss synonyms and cross-language wording.
 References: [retrieval.js](brain/retrieval.js), [tracker](docs/working/short-term-memory.md).
+
 
 ## D-022 — Conversation history in SQLite, saved when asked
 
