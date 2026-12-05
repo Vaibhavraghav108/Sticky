@@ -52,6 +52,7 @@ contextBridge.exposeInMainWorld('overlay', {
   threadList: () => ipcRenderer.invoke('threads:list'),
   threadNew: () => ipcRenderer.invoke('threads:new'),
   threadSelect: (id) => ipcRenderer.invoke('threads:select', String(id)),
+  threadRemove: (id) => ipcRenderer.invoke('threads:remove', String(id)),
   // 3D model sandbox (D-019): three.js and the builder as text, for renderer/engine/sandbox3d.js.
   sandboxSources: () => ipcRenderer.invoke('sandbox-sources'),
   // A made model's part did not build in the sandbox: the brain may ask the modeller for it again.

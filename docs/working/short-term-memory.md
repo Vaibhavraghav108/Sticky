@@ -2,14 +2,14 @@
 
 Live record of the work on conversation memory: what is decided, what is built, what is tested, what could come next. Update it in the same task as the work. Current shipped behavior stays in [product design](../explanation/product-design.md) and [settings and data](../reference/settings-and-data.md).
 
-Last updated: 2026-12-06. Branch: `t3/redesign-continuous-chat`. **M1 is built and owner-verified. M2 is next, waiting for approval to save source text.** Step details: [build plan](memory-build-plan.md).
+Last updated: 2026-12-06. Branch: `t3/redesign-continuous-chat`. **M1 is built and owner-verified. M2 is built and owner-verified. M3 is next.** Step details: [build plan](memory-build-plan.md).
 
 ## How it works today (this branch)
 
 - [brain/threads.js](../../brain/threads.js) stores threads in SQLite, `<userData>/history/history.sqlite`.
 - A question is saved when asked, then marked answered, stopped or failed. The whole answer script and its summaries are kept; turns are no longer capped at 40. Still at most 30 threads.
+- Text the user selected or attached is saved before trimming, split into passages. A follow-up that brings no text of its own gets what [brain/retrieval.js](../../brain/retrieval.js) picks, capped near 1,100 tokens (rules below).
 - The next question carries a "THREAD SO FAR" note of about 5,000 characters, clipped as before (question 200, memo 260, speech and cards 420 each). Stopped or failed turns are labelled.
-- Source text (selection, page, file) is **not** saved yet (M2).
 - A thread ends after 30 minutes without a question, or on **+ New**. Earlier threads can be picked again.
 - `threads.json` from earlier versions is imported once and left in place. Turns an older build adds to it afterwards are not imported.
 
@@ -19,6 +19,7 @@ Last updated: 2026-12-06. Branch: `t3/redesign-continuous-chat`. **M1 is built a
 |---|---|---|
 | 2026-12-06 | What to save | Save the entire thread |
 | 2026-12-06 | What to send | Recent turns in full, older turns as key facts. To implement |
+| 2026-12-06 | Source text | Save it on disk and send matching parts to the provider again; delete a conversation from the ask box ("yes, build M2") |
 | 2026-12-06 | Thread boundary | A question in the current chat continues that thread; after a chat ends, a new one starts |
 
 Assumed until the owner says otherwise: a chat "ends" on **+ New** or 30 minutes idle (today's rule); picking an earlier thread reopens it.
@@ -27,12 +28,11 @@ Assumed until the owner says otherwise: a chat "ends" on **+ New** or 30 minutes
 
 | Question | Proposal |
 |---|---|
-| How to save source passages | Design below; needs owner approval |
 | One-tap "Continue …" after a chat ended | Optional; the thread list already reopens it |
 | Circle follow-ups resend the crop (I-36) | Send only on "Use previous crop" |
 | Longer `memo` line | Superseded in part by saving source text; decide after M2 |
 
-## Target design (2026-12-06; only M1 is built)
+## Target design (2026-12-06; M1 and M2 are built)
 
 From a GPT 6.2 Astra research pass; replaces the earlier one-file-per-thread JSONL proposal.
 
@@ -68,10 +68,33 @@ question + scope -> find passages, turns, profile -> build request within budget
 |---|---|---|
 | M0 | Baseline recall test and script | Done (T1) |
 | M1 | Durable turns in SQLite, save at Ask, import, I-108 | **Done: owner-verified 2026-12-06** |
-| M2 | Source text and retrieval, delete a conversation (I-106) | Next, needs approval to save source text |
+| M2 | Source text and retrieval, delete a conversation (I-106) | **Done, owner-verified 2026-12-06** |
 | M3 | Context budget, older facts, recap (I-107, I-36) | Planned |
 | M4 | Long-term memory and controls | Planned |
 | M5 | Evaluation, then maybe a local model | Planned |
+
+### What a follow-up sends (M2)
+
+| The follow-up | Sent |
+|---|---|
+| Brings its own selection, file or link | That content, as before |
+| Rewording only ("shorter", "in Hindi", "like I am ten") | No saved text |
+| Saved text fits about 1,100 tokens | All of it |
+| "Summarise everything" | Short pieces spread over every source |
+| Words, numbers or "page N" match | Best passages and their neighbours, in reading order |
+| No match, short or pointing back ("why is that?") | Start of the latest source |
+| No match otherwise | No text; the model is told not to claim the page lacks it |
+
+### Built in M2
+
+| What | Where |
+|---|---|
+| Full extracted text kept (PDF page numbers, code indentation, partial flag) | `brain/context.js` |
+| Tables for sources and passages, word search (FTS5, Hindi marks, number spellings), schema 2 | `brain/threads.js` |
+| Choosing and quoting passages, no AI call | `brain/retrieval.js`, `brain/prompt.js`, `brain/index.js` |
+| Delete a conversation (two clicks); history reachable with no current chat | `renderer/app.js`, `renderer/desktop.css`, `main.js`, `preload.js` |
+
+Limits: 200,000 characters per source, 20 sources per thread. Known limits: word matching misses synonyms and cross-language wording; the rewording and "everything" rules are word lists (English and some Hinglish); deleting a conversation does **not** remove its cached lessons, memory or growth entries (I-110).
 
 ### Built in M1
 
@@ -105,6 +128,7 @@ node brain/threads.test.mjs                 # free, no AI calls
 node brain/history-wiring.test.mjs          # free, fake provider
 node tools/test-memory-recall.js --live     # T1: 11 real calls, Low tier, temporary data
 node tools/test-memory-recall.js --live --interrupt   # T2: 2 real calls
+node tools/test-memory-recall.js --live --long        # T8: 4 real calls
 ```
 
 ### Log
@@ -121,6 +145,12 @@ node tools/test-memory-recall.js --live --interrupt   # T2: 2 real calls
 | U7 | 2026-12-06, macOS | Real app in `--shot` mode, one live Low question, temporary history file | Turn saved as answered with its script |
 | T2 | 2026-12-06, macOS, Haiku, 2 calls | Stop after the first spoken line, then "continue" | Pass: turn kept as stopped; the follow-up stayed on the page |
 | T1b | 2026-12-06, macOS, Haiku, 11 calls, about $0.010 | T1 again after M1 | 2/2 pass, **but not because of M1**: this time the first memo happened to keep 3,200. M2 is still needed |
+| U8 | 2026-12-06, macOS 26.6 | M2: `threads.test.mjs` 45/45, `history-wiring.test.mjs` 12/12 (system and Electron Node); all `node --test` files 85/85; memory, growth, quote, prompt, wiring, moves; desktop harness with delete steps | All pass |
+| U9 | 2026-12-06, macOS | Gate (fake provider): after 8 follow-ups, 4.7 and 3,200 are in the request, on a short page and on a long one with distractor numbers | Pass |
+| U10 | 2026-12-06, macOS | A copy of the real history database upgraded from schema 1 to 2, counts only; app boot in `--shot` mode | 5 threads, 15 turns unchanged; no errors |
+| T1c | 2026-12-06, macOS, Haiku, 11 calls, about $0.011 | T1 after M2 | 2/2 pass with the page in the request; rewording turns sent no page |
+| T8 | 2026-12-06, macOS, Haiku, 4 calls, about $0.005 | Page buried in a 12,700-character document; the trimmed first content held neither number | 2/2 pass; follow-ups sent about 300 to 1,170 tokens of passages |
+| U11 | 2026-12-06, macOS, Haiku, 10 calls, about $0.011 | The owner's five checks, run by the agent in the real app with temporary data: long selected page, exact numbers after 4 follow-ups, "shorter", attached PDF and "page 3", delete a chat. Selected text and the file dialog were faked; clicks were scripted in the page | 8/8 checks pass; deleted page text absent from the database. "shorter" sent no saved text, but its answer was hardly shorter (I-111) |
 
 **T1 detail.** Page text went only with the first question (quick answers, no whiteboard).
 
@@ -142,7 +172,7 @@ node tools/test-memory-recall.js --live --interrupt   # T2: 2 real calls
 | T4 | Circle code, then "write that in Python", then "make it shorter" | Crop reuse |
 | T5 | By hand: **+ New** while a paused lesson is still generating, then ask | I-108 (unit-tested; not clicked in the app) |
 | T6 | T1 with Medium tier, and with Codex | Whether the result depends on the model |
-| T7 | Hinglish and synonym recall questions after M2 | Limits of word matching |
+| T7 | Live Hinglish and synonym recall questions | Limits of word matching |
 
 ## What else we could do
 

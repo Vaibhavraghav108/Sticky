@@ -71,6 +71,11 @@ button:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px
 .ask-threads button { text-align: left; border-radius: 8px; margin: 0; padding: 5px 9px; display: flex; justify-content: space-between; gap: 8px; }
 .ask-threads button small { color: #8c959f; white-space: nowrap; }
 .ask-threads button.on { background: #ffe887; border-color: #d1b956; }
+.ask-threads .t-row { display: flex; gap: 4px; flex: none; }
+.ask-threads .t-row button[data-id] { flex: 1; min-width: 0; }
+.ask-threads .t-row button[data-id] span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ask-threads button.t-del { flex: none; justify-content: center; align-items: center; }
+.ask-threads button.t-del.sure { background: #ffe3e3; border-color: #e03131; color: #a61e1e; font-weight: 600; }
 
 /* Whiteboard handles (renderer/boardhandles.js): move it, resize it, ↺ back to normal. */
 .board-grip { position: fixed; z-index: 3; display: flex; align-items: center; gap: 6px; padding: 3px 6px 3px 10px; background: #fffdf6; color: #30363d; border: 1px solid #a1a3a1; border-radius: 999px; box-shadow: 0 2px 8px #0002; font: 12px system-ui, sans-serif; cursor: grab; user-select: none; touch-action: none; }

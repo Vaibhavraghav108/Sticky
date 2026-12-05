@@ -5,22 +5,26 @@
 // a new one, or after 30 minutes without a question (it stays in the list and can be picked again).
 //
 // Stored locally in SQLite (<userData>/history/history.sqlite): every question the moment it is
-// asked, then its status, the whole answer script and short summaries (history.md D-022). Never
+// asked, then its status, the whole answer script and short summaries (history.md D-022), and the
+// text the user selected or attached, split into passages (brain/retrieval.js). Never
 // screenshots. The long-term user model is brain/memory.js; this is separate.
 //
-// node:sqlite is synchronous and runs in the main process: each call touches a few rows. Move it
-// to a worker if passage search (M2) makes it slow.
+// node:sqlite is synchronous and runs in the main process: saving one 40-page PDF and searching
+// it take milliseconds. Move it to a worker if that stops being true.
 
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { DatabaseSync } = require('node:sqlite');
+const { normalize, splitPassages, choose } = require('./retrieval');
 
 const IDLE_MS = 30 * 60 * 1000;   // no question for this long: the next one starts a new thread
 const MAX_THREADS = 30;
 const CONTEXT_CHARS = 5000;        // budget for the THREAD SO FAR lines (~1,200 tokens)
 const MAX_QUESTION = 4000;         // a typed question is at most 500; this only stops abuse
-const SCHEMA_VERSION = 1;
+const MAX_SOURCE_CHARS = 200000;   // one source (a 40-page PDF is about 120,000)
+const MAX_SOURCES = 20;            // per thread, the oldest goes first
+const SCHEMA_VERSION = 2;          // 2: saved source text
 
 const clip = (s, n) => { const t = String(s || '').replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
 
@@ -44,6 +48,35 @@ CREATE TABLE IF NOT EXISTS turns (
   legacy INTEGER NOT NULL DEFAULT 0          -- imported from threads.json: summaries only
 );
 CREATE INDEX IF NOT EXISTS turns_by_thread ON turns(thread_id, id);
+CREATE TABLE IF NOT EXISTS sources (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+  hash TEXT NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL DEFAULT '',
+  partial INTEGER NOT NULL DEFAULT 0,        -- only part of the original could be kept
+  created INTEGER NOT NULL,
+  UNIQUE (thread_id, hash)
+);
+CREATE TABLE IF NOT EXISTS turn_sources (
+  turn_id INTEGER NOT NULL REFERENCES turns(id) ON DELETE CASCADE,
+  source_id INTEGER NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
+  PRIMARY KEY (turn_id, source_id)
+);
+CREATE TABLE IF NOT EXISTS passages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  source_id INTEGER NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
+  ord INTEGER NOT NULL, page INTEGER, heading TEXT NOT NULL DEFAULT '', text TEXT NOT NULL,
+  search TEXT NOT NULL                       -- heading and text in one spelling (normalize)
+);
+CREATE INDEX IF NOT EXISTS passages_by_source ON passages(source_id, ord);
+-- Word search. The mark category keeps Hindi words whole (unicode61 alone splits them).
+CREATE VIRTUAL TABLE IF NOT EXISTS passages_fts USING fts5(search, content='passages', content_rowid='id', tokenize="porter unicode61 categories 'L* N* Co M*'");
+CREATE TRIGGER IF NOT EXISTS passages_added AFTER INSERT ON passages BEGIN
+  INSERT INTO passages_fts (rowid, search) VALUES (new.id, new.search);
+END;
+CREATE TRIGGER IF NOT EXISTS passages_removed AFTER DELETE ON passages BEGIN
+  INSERT INTO passages_fts (passages_fts, rowid, search) VALUES ('delete', old.id, old.search);
+END;
+INSERT INTO passages_fts (passages_fts, rank) VALUES ('secure-delete', 1);
 `;
 
 // Opens the database, private to this user. A file that is not a database is set aside (never
@@ -76,6 +109,7 @@ class Threads {
   /** file: the SQLite database. legacy: an old threads.json to import once. */
   constructor(file, { now = () => Date.now(), legacy = null } = {}) {
     this.now = now;
+    this.legacy = legacy;
     this.db = openDb(file, now);
     if (legacy) this.importJson(legacy);
     // A turn still 'asked' means the app quit or crashed while it was being answered.
@@ -221,11 +255,68 @@ class Threads {
     return this.db.prepare('SELECT id, updated FROM threads WHERE id IN (SELECT thread_id FROM turns) ORDER BY updated DESC, rowid DESC LIMIT 20').all()
       .map((t) => ({ ...this.summary(t.id), updated: t.updated, current: t.id === cur }));
   }
+  // The user deletes a conversation: its turns, source text and search words go, and so does the
+  // copy an earlier version left in threads.json. True = gone.
   remove(id) {
-    this.write(() => {
+    const ok = this.write(() => {
       this.db.prepare('DELETE FROM threads WHERE id = ?').run(id);
       if (this.meta('current') === id) this.setMeta('current', null);
+      return true;
     });
+    if (ok && this.legacy) this.removeFromJson(this.legacy, id);
+    return !!ok;
+  }
+  removeFromJson(file, id) {
+    try {
+      const d = JSON.parse(fs.readFileSync(file, 'utf8'));
+      if (!Array.isArray(d?.threads) || !d.threads.some((t) => t?.id === id)) return;
+      d.threads = d.threads.filter((t) => t?.id !== id);
+      if (d.current === id) d.current = null;
+      fs.writeFileSync(`${file}.tmp`, JSON.stringify(d), { mode: 0o600 });
+      fs.renameSync(`${file}.tmp`, file);
+    } catch (e) { if (e?.code !== 'ENOENT') console.warn('[threads] could not remove the conversation from the old threads.json:', e?.message || e); }
+  }
+
+  // The text a question came with, kept whole (before it is trimmed for the first answer).
+  // source = { kind, title, text, pages?, partial? }. The same text twice is stored once.
+  addSource(threadId, turnId, source) {
+    const full = String(source?.text || '');
+    if (full.trim().length < 2) return null;
+    return this.write(() => {
+      if (!this.row(threadId)) return null;
+      const hash = crypto.createHash('sha256').update(full).digest('hex');
+      let id = this.db.prepare('SELECT id FROM sources WHERE thread_id = ? AND hash = ?').get(threadId, hash)?.id;
+      if (!id) {
+        const tooBig = full.length > MAX_SOURCE_CHARS;
+        let room = MAX_SOURCE_CHARS;
+        const pages = source.pages?.map((p) => { const kept = String(p).slice(0, room); room -= kept.length; return kept; });
+        id = Number(this.db.prepare('INSERT INTO sources (thread_id, hash, kind, title, partial, created) VALUES (?, ?, ?, ?, ?, ?)')
+          .run(threadId, hash, clip(source.kind, 20), clip(source.title, 80), source.partial || tooBig ? 1 : 0, this.now()).lastInsertRowid);
+        const add = this.db.prepare('INSERT INTO passages (source_id, ord, page, heading, text, search) VALUES (?, ?, ?, ?, ?, ?)');
+        splitPassages({ kind: source.kind, text: full.slice(0, MAX_SOURCE_CHARS), pages }).forEach((p, i) => add.run(id, i, p.page, p.heading, p.text, normalize(`${p.heading}\n${p.text}`)));
+      }
+      if (turnId != null) this.db.prepare('INSERT OR IGNORE INTO turn_sources (turn_id, source_id) VALUES (?, ?)').run(turnId, id);
+      this.db.prepare('DELETE FROM sources WHERE thread_id = ? AND id NOT IN (SELECT id FROM sources WHERE thread_id = ? ORDER BY id DESC LIMIT ?)').run(threadId, threadId, MAX_SOURCES);
+      return Number(id);
+    });
+  }
+  // The thread's saved sources with their passages, the one asked about most recently last.
+  sources(threadId) {
+    const list = this.db.prepare('SELECT s.id, s.kind, s.title, s.partial, MAX(COALESCE(ts.turn_id, 0)) AS used FROM sources s LEFT JOIN turn_sources ts ON ts.source_id = s.id WHERE s.thread_id = ? GROUP BY s.id ORDER BY used, s.id').all(threadId);
+    const passages = this.db.prepare('SELECT id, ord, page, heading, text FROM passages WHERE source_id = ? ORDER BY ord');
+    return list.map((s) => ({ id: s.id, kind: s.kind, title: s.title, partial: !!s.partial, passages: passages.all(s.id) }));
+  }
+  // Passage ids of this thread matching any of the words, best first. Never another thread's.
+  search(threadId, terms) {
+    const match = terms.map((t) => `"${t.replace(/"/g, '')}"`).join(' OR ');
+    if (!match) return [];
+    return this.db.prepare('SELECT p.id FROM passages_fts JOIN passages p ON p.id = passages_fts.rowid JOIN sources s ON s.id = p.source_id WHERE passages_fts MATCH ? AND s.thread_id = ? ORDER BY bm25(passages_fts) LIMIT 20').all(match, threadId).map((r) => r.id);
+  }
+  // What goes with a follow-up that brought no text of its own (brain/retrieval.js choose).
+  recall(threadId, question) {
+    try {
+      return choose({ sources: this.sources(threadId), question, search: (terms) => this.search(threadId, terms) });
+    } catch (e) { console.warn('[threads] cannot search the saved text:', e?.message || e); return null; }
   }
 
   // THREAD SO FAR, oldest first. Newer turns keep everything; when the budget runs out, older

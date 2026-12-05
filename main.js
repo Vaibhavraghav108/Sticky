@@ -754,6 +754,7 @@ for (const kind of ['install', 'login']) {
 ipcMain.handle('threads:info', (e) => (fromOverlay(e) ? threads?.info() || null : null));
 ipcMain.handle('threads:list', (e) => (fromOverlay(e) ? threads?.list() || [] : []));
 ipcMain.handle('threads:new', (e) => { if (fromOverlay(e)) threads?.startNew(); return null; });
+ipcMain.handle('threads:remove', (e, id) => (fromOverlay(e) && /^[0-9a-f]{12}$/.test(String(id)) ? !!threads?.remove(String(id)) : false));
 ipcMain.handle('threads:select', (e, id) => (fromOverlay(e) && /^[0-9a-f]{12}$/.test(String(id)) ? threads?.select(String(id)) || null : null));
 // A code card's Copy button (overlay only).
 ipcMain.on('copy-text', (e, text) => { if (fromOverlay(e) && typeof text === 'string') clipboard.writeText(text.slice(0, 20000)); });

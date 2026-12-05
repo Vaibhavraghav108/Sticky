@@ -37,13 +37,13 @@ Default user-data roots: `~/.config/stickman-tutor` on Linux and `~/Library/Appl
 | `missing.jsonl` | Unknown actions/icons/quotes encountered during playback |
 | `memory.json` | Structured learner profile, domains, topics, terms, notes, Undo log |
 | `growth.json` | Bounded lesson outcome journal, reusable moves, pace and depth preferences |
-| `history/history.sqlite` | Up to 30 desktop threads. Every question from the moment it is asked, its status (answered, stopped, failed), the whole answer script and short summaries. No screenshots; selected or file text is not saved. A damaged file is renamed `.damaged-<time>`, not deleted |
+| `history/history.sqlite` | Up to 30 desktop threads. Every question from the moment it is asked, its status (answered, stopped, failed), the whole answer script and short summaries, and the text that was selected, attached or read from a link, split into passages (up to 200,000 characters per source, 20 sources per thread), unencrypted. No screenshots. The ask box's history list deletes a conversation with its text, also from an old `threads.json`; cached lessons, memory and growth entries stay (I-110). A damaged file is renamed `.damaged-<time>`, not deleted |
 | `threads.json` | Written by earlier versions; imported into the history database once and left in place |
 | `voice/` | Downloaded Kokoro model cache |
 
 Memory, growth, and threads are local files, but selected audience facts and thread summaries are included in relevant Claude requests. Local storage does not mean no content is sent to Claude. Cached scripts and conversation summaries may contain user-provided content.
 
-Thread context targets roughly 5,000 characters. The circled image reused for follow-ups lives in memory for up to ten minutes, not in the history database. A full captured desktop image is dropped after cropping. Learned-move batch scripts are held in memory until a batch is processed.
+A follow-up with no content of its own can also carry up to about 1,100 tokens of the saved text, chosen locally ([retrieval.js](../../brain/retrieval.js)); rewording requests carry none. Thread context targets roughly 5,000 characters. The circled image reused for follow-ups lives in memory for up to ten minutes, not in the history database. A full captured desktop image is dropped after cropping. Learned-move batch scripts are held in memory until a batch is processed.
 
 Memory uses per-domain levels with scores and explicit overrides. Model `learn` updates require a user question, are capped, and cannot be learned from cached replay. Inspect [memory.js](../../brain/memory.js) before changing persistence or learning rules; [growth.js](../../brain/growth.js) and [threads.js](../../brain/threads.js) own their separate schemas.
 

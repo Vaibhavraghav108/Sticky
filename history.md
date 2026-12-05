@@ -4,6 +4,15 @@ This file records why major choices were made. Current behavior lives in [docs](
 
 Historical entries below were extracted from the former AGENTS.md. Their dates are known; exact times were not recorded. Full original notes are recoverable with `git show 37bb0fa:AGENTS.md`. Historical measurements are observations from those runs, not current price or performance guarantees.
 
+## D-023 — Source text is saved, and follow-ups get matching parts
+
+Date: 2026-12-06. Status: implemented, user-verified 2026-12-06.
+Context: only a short memo of a page was kept, so an exact detail asked many turns later could be lost and the model then claimed the page did not contain it (I-106). The owner approved saving the text and sending matching parts again.
+Decision: keep the extracted text before trimming, as passages with an FTS5 word index, in the thread's database. A follow-up without content of its own gets nothing for pure rewording, everything if it fits about 1,100 tokens, otherwise a recap sample, the best word matches, the start of the latest source, or a note that nothing matched. Choosing is local. A conversation can be deleted with its text.
+Alternatives: resend the whole file every time (about 12,000 extra tokens for 20 pages, estimated); a local embedding model now (a 118 MB download without evidence it is needed; planned to be measured in M5); an AI call to choose passages (spends the user's allowance).
+Consequences: more of what the user reads stays on disk, unencrypted, and parts go to the provider again. Word matching can miss synonyms and cross-language wording.
+References: [retrieval.js](brain/retrieval.js), [tracker](docs/working/short-term-memory.md).
+
 ## D-022 — Conversation history in SQLite, saved when asked
 
 Date: 2026-12-06. Status: accepted; user-verified 2026-12-06.

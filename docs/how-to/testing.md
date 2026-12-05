@@ -11,6 +11,7 @@ node brain/growth.test.mjs
 node brain/threads.test.mjs
 node brain/history-wiring.test.mjs        # saving questions and answers, fake provider
 node tools/test-memory-recall.js --live   # real AI calls: see docs/working/short-term-memory.md
+node tools/test-memory-recall.js --live --long   # 4 real calls: numbers buried in a long document
 node reader/quote.test.mjs
 node tools/test-memory-prompt.js
 node tools/test-memory-wiring.js

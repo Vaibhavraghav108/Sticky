@@ -170,7 +170,8 @@ async function pdfToText(data, { maxPages = 40 } = {}) {
     if (line) lines.push(line);
     pages.push(lines.join('\n'));
   }
-  return { title, text: clean(pages.join('\n\n')), pages: doc.numPages };
+  // pageTexts: for the saved copy (page numbers); partial: pages beyond the limit were not read.
+  return { title, text: clean(pages.join('\n\n')), pages: doc.numPages, pageTexts: pages.map(clean), partial: doc.numPages > n };
 }
 
 // YouTube: read the caption track listed in the watch page. YouTube changes
@@ -213,13 +214,14 @@ async function fromFile(file) {
   if (ext === '.pdf') return { kind: 'pdf', ...(await pdfToText(data)), title: path.basename(file) };
   if (ext === '.html' || ext === '.htm') return { kind: 'web page', ...(await htmlToArticle(data.toString('utf8'))) };
   const text = clean(data.toString('utf8'));
-  return { kind: looksLikeCode(text) ? 'code' : 'text', title: path.basename(file), text };
+  const code = looksLikeCode(text);
+  return { kind: code ? 'code' : 'text', title: path.basename(file), text, ...(code ? { original: data.toString('utf8') } : {}) };
 }
 
 /**
  * Build the context for one request.
  * input: { text?, url?, file?, focus? }
- * returns { kind, title, text, focus } (text already trimmed), or throws.
+ * returns { kind, title, text, focus, source? } (text already trimmed, source not), or throws.
  */
 async function buildContext(input) {
   let doc;
@@ -248,7 +250,8 @@ async function buildContext(input) {
   else if (raw) {
     // Selected/copied text: it IS the focus. Short selections go as-is.
     const code = looksLikeCode(raw);
-    return { kind: code ? 'code' : 'selected text', title: '', focus: '', question, text: trimToBudget(raw, question, code ? 1400 : BUDGET_TOKENS) };
+    const kind = code ? 'code' : 'selected text';
+    return { kind, title: '', focus: '', question, text: trimToBudget(raw, question, code ? 1400 : BUDGET_TOKENS), source: { kind, title: '', text: code ? String(input.text) : raw } };
   } else {
     throw new Error('nothing to explain');
   }
@@ -256,7 +259,9 @@ async function buildContext(input) {
   if (!doc.text || doc.text.length < 20) throw new Error("I couldn't find readable text there");
   if (focus.length > FOCUS_MAX_CHARS) focus = focus.slice(0, FOCUS_MAX_CHARS) + '…';
   const text = trimToBudget(doc.text, focus || doc.title || '', BUDGET_TOKENS);
-  return { kind: doc.kind, title: doc.title || '', focus: question ? '' : focus, question, text };
+  // source: everything that was read, for follow-ups (brain/threads.js). Code keeps its indentation.
+  const source = { kind: doc.kind, title: doc.title || '', text: doc.original || doc.text, pages: doc.pageTexts, partial: !!doc.partial };
+  return { kind: doc.kind, title: doc.title || '', focus: question ? '' : focus, question, text, source };
 }
 
 module.exports = { buildContext, trimToBudget, approxTokens };

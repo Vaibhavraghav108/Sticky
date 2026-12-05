@@ -439,7 +439,7 @@ function buildScreenMessage(ctx) {
     : `Write the script about the circled part: start with point who=me at=circ and explain it right there ON THE PAGE (never board, icons or pictures${WANTS_3D.test(String(ctx.question || '')) ? '; a 3D model beside you is fine' : ''}): mark the parts, flow what moves along its real path, pulse what beats, arrow between marks, step by step.`;
   ask += ' Do what THE USER ASKS, at its length; start with the big picture in one line.';
   ask += pictureAsk(ctx) + photoAsk(ctx) + model3dAsk(ctx) + voiceAsk(ctx) + languageAsk(ctx);
-  return `${head.join('\n')}\n\n${ask}`;
+  return `${head.join('\n')}${savedText(ctx)}\n\n${ask}`;
 }
 
 // THREAD SO FAR (brain/threads.js) and, for a follow-up to a circle, the earlier image.
@@ -522,7 +522,13 @@ function buildUserMessage(ctx) {
   else if (ctx.answer === 'board' || !ctx.answer) ask += ' Make it a WHITEBOARD LESSON: board right after meta.';
   else ask += ' First decide: a QUICK ANSWER next to me, or a WHITEBOARD LESSON (board right after meta) only if a drawing really helps.';
   ask += pictureAsk(ctx) + photoAsk(ctx) + model3dAsk(ctx) + voiceAsk(ctx) + languageAsk(ctx);
-  return `${head.join('\n')}${body}\n\n${ask}`;
+  return `${head.join('\n')}${body}${savedText(ctx)}\n\n${ask}`;
+}
+
+// The parts of earlier source text a follow-up needs (brain/retrieval.js recallBlock, which
+// also carries the rule for using it: only messages with saved text pay for it).
+function savedText(ctx) {
+  return ctx.recall ? `\n\n${ctx.recall}` : '';
 }
 
 // ---------------------------------------------------------------------------------
