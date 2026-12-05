@@ -19,6 +19,15 @@
 #chat-dock .cd-row button { border-radius: 9px; height: 34px; }
 #chat-dock .cd-row [data-act="send"] { background: #ffd33d; border: 1.5px solid #1f2328; color: #1f2328; font-weight: 600; }
 
+/* What goes with the next question, and which conversation it joins. */
+.cd-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 6px; }
+#chat-dock .cd-tools button { border-color: transparent; background: none; padding: 2px 8px; color: #57606a; }
+#chat-dock .cd-tools button:hover { background: #f1efe4; color: #1f2328; }
+#chat-dock .cd-tools [data-act="prev"] { border: 1px dashed #b9b29a; color: #4d493a; }
+#chat-dock .cd-tools [data-act="prev"][aria-pressed="true"] { border: 1px solid #d4b94a; background: #fbe99a; }
+#chat-dock .cd-tools .cd-file { border-color: #d4b94a; background: #fff3bf; color: #1f2328; }
+.cd-thread { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; color: #656e77; padding-left: 6px; }
+
 /* History: short cards, newest at the bottom; open one for the rest. */
 .cd-log, #ask-history { display: flex; flex-direction: column; gap: 6px; max-height: min(320px, 45vh); overflow: auto; margin-bottom: 8px; padding-bottom: 2px; user-select: text; }
 #ask-history { max-height: min(220px, 30vh); }

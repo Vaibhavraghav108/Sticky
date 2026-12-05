@@ -11,6 +11,7 @@ Context: the ask box closed as soon as an answer started, so every follow-up beg
 Decision: a slim bar stays during the answer; typing pauses the lesson and the answer plays as a detour; History shows the stored turn summaries as short cards. The previous circled image is sent only on request (I-34, I-36; the rules are in D-024).
 Alternatives: keeping the big box open over the stickman (covers the explanation); a full transcript window (paragraph wall, needs full turn records).
 Consequences: a follow-up that needs details from the circle needs the switch. Stored turns (D-022) hold the answer, so History shows it, but not the pictures or board.
+Addition 2026-12-06 (verified by the owner the same day): the bar also carries File, Circle, Previous circle and + New. Without them the model asked for a switch that was not on screen, and attaching anything meant stopping the lesson to open the ask box. The mid-lesson brain is given the main brain's held circle (memory only) for each question.
 
 ## D-024 — A fixed thread budget, and the circled picture only on request
 

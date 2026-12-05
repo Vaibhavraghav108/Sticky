@@ -159,7 +159,13 @@ const lessonsPanel = createLessons({ overlay, stage, me, isBusy: () => runner.pl
 // The slim bar that stays while an answer plays (renderer/chat.js).
 const chat = createChat({
   overlay, runner, stage,
-  askDetour: (q) => askDetour(q),
+  askDetour: (q, extra) => askDetour(q, extra),
+  circle: (q) => startCircle(q),
+  newThread: async () => {
+    await stopEverything();
+    await overlay.threadNew?.();
+    openAsk();
+  },
   askNew: (data) => {
     // Drop a detour still waiting or streaming, or it would play inside the next lesson.
     partQueue?.end();
@@ -283,14 +289,14 @@ overlay.onBrainPart?.((ev) => {
   else if (ev.type === 'error') partQueue.end(ev.message || 'Something went wrong.');
 });
 // A question typed while a lesson plays: it detours at the next step, then the lesson goes on.
-function askDetour(question) {
+function askDetour(question, extra = {}) {
   closePartMenu();
   partQueue?.end();
   const q = new StepQueue();
   const next = q.next.bind(q);
   q.next = () => { chat.detourStarted(); return next().then((item) => { if (!item) chat.detourEnded(); return item; }); };
   partQueue = q;
-  overlay.explainAsk?.({ question, answer: runner.onScreen ? 'quick' : 'board' });
+  overlay.explainAsk?.({ question, answer: runner.onScreen ? 'quick' : 'board', ...extra });
   runner.requestPart('explain', 'ask', q);
 }
 // Every new question goes through here, so the chat bar knows what it is answering.
@@ -1022,13 +1028,13 @@ askModel.addEventListener('change', () => { overlay.setSetting?.('tier', tierNow
 // ✎ Circle it: the screen is taken first (frozen as it is now), then the user draws a loop
 // on a see-through layer over everything; that part of the screenshot goes with the question.
 let grabbing = false;
-async function startCircle() {
+async function startCircle(typed = '') {
   if (circling || grabbing) return;
   grabbing = true;
-  try { await circleNow(); } finally { grabbing = false; }
+  try { await circleNow(typed); } finally { grabbing = false; }
 }
-async function circleNow() {
-  const question = askOpen ? askInput.value : '';
+async function circleNow(typed) {
+  const question = typed || (askOpen ? askInput.value : '');
   if (runner.playing) await stopEverything();
   if (askOpen) { closeAsk(); await sleep(420); }
   const old = stage.props.get('circ');
@@ -1054,7 +1060,7 @@ async function circleNow() {
     window.removeEventListener('keydown', onKey, true);
     overlay.setInteractive(false);
     lastInteractive = false;
-    if (!ok) { overlay.dropScreen?.(); return; }
+    if (!ok) { overlay.dropScreen?.(); if (typed) chat.type(typed); return; }
     const xs = c.pts.map((p) => p[0]), ys = c.pts.map((p) => p[1]);
     const x0 = Math.max(0, Math.min(...xs) - 6), y0 = Math.max(0, Math.min(...ys) - 6);
     const rect = { x: x0, y: y0, w: Math.min(innerWidth, Math.max(...xs) + 6) - x0, h: Math.min(innerHeight, Math.max(...ys) + 6) - y0 };

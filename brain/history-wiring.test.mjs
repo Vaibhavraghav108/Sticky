@@ -228,8 +228,17 @@ test('the circled picture goes again only when asked for (I-36)', async () => {
   m.threads.startNew();
   const other = await answer(w, { question: 'what is a tide?', usePrevious: true });
   assert.doesNotMatch(other, /CIRCLED/);
+  // A mid-lesson question runs on a second Brain (main.js explain-ask).
+  m.threads.select(id);
+  const side = new B(m.dir, () => {}, { threads: m.threads });
+  side.shareCrop(brain);
+  assert.match(await answer({ ...m, brain: side }, { question: 'and the third line?', usePrevious: true }), /EARLIER CIRCLED PART: attached/);
+  assert.equal(images.at(-1), 1);
   brain.forgetCrop(id);
   assert.equal(brain.hasCrop(id), false);
+  side.shareCrop(brain);
+  assert.equal(side.hasCrop(id), false);
+  side.dispose();
   ai.runModel = run;
   brain.dispose();
   m.close();
