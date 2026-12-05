@@ -2,6 +2,17 @@
 
 Every task producing a lasting result belongs here: code, docs, or useful investigation findings. Skip routine Q&A/status checks. Major decisions get a summary here and full reasoning in [history.md](history.md). New entries use timestamps with timezone; historical imports retain only known dates.
 
+## 2026-12-06T02:56:41+05:30 — A more expressive stickman: voice-driven mouth, mood springs and postures, beats, stressed words, clearer faces (incomplete: awaiting user verification)
+
+- Context: step 4 of the plan from the research report (expressive quality, not more moods), all six parts.
+- Changed: a posture for each feeling on standing, explaining, nodding and pointing poses when no move plays (`POSTURE`): open and leaning back when happy or surprised, leaning in when curious, arms heavy when sad, head down when sleepy, forward when angry.
+- Changed: the idle head drift and talking sway use smooth noise (`noise1`, seeded per stickman) instead of looping sines; breathing stays a wave with a wandering depth. The constant talking bob is replaced by beats (`talkBeats`): a nod and a forearm flick on loud onsets in the voice, or every 0.5 to 1.2 s without audio.
+- Added: `*word*` in `speak=` stresses a word: a 0.18 s pause before it and its phrase at 0.92 of the mood's speed ([renderer/voice.js](renderer/voice.js) `phrases`); the bubble shows it without stars. `VOICE_RULES` asks for at most one per line, on reveals only; desktop prompt version `v44` (cached lessons from `v43` are asked again).
+- Changed: with the voice on, the stickman's mouth opens with the loudness of the audio it is playing ([renderer/voice.js](renderer/voice.js) `envelope`/`level`, `Stickman.voiceLevel`), so it shuts at pauses and between phrases; without audio it flaps as before.
+- Changed: standing joints move with the mood's springiness (`MOOD_SPRING` in [renderer/engine/stickman.js](renderer/engine/stickman.js)): happy bouncy, surprised and ouch fast, sad and sleepy slow with no bounce; walking, running and imported moves keep their springs. The spring step is now implicit, so stiff settings stay steady at the ~20 fps idle rate.
+- Changed: every feeling has brows (happy, aha, think and ouch gained them; curious lifts one), `aha` has a pulsing yellow sparkle by the head so it no longer looks like `surprised`, and a blink closes through half-shut.
+- Verification (Linux, 2026-12-06): `node --test brain/*.test.mjs renderer/engine/*.test.mjs renderer/*.test.mjs` passes 88 tests (new `renderer/voice.test.mjs`: the envelope opens on sound, shuts in a pause, and opens for a quiet voice; stressed words get their pause and slower phrase). Mood changes replayed without speech show each posture; a spoken line with a stressed word (`SHOT_VOICE=1`) plays as 6 phrases with the arm and head moving on beats. Canned mood script replayed and faces checked enlarged; a spoken line with Kokoro (`SHOT_VOICE=1`, frames every 150 ms) shows the mouth shut in the pauses between its four phrases; `SHOT_MOVES='backflip;wave'` plays without errors. Not yet seen by the user, and not checked on macOS or Windows.
+
 ## 2026-12-06T02:27:21+05:30 — 3D models: a model library, free checks, no flicker, new shapes (incomplete: awaiting user verification)
 
 - Context: step 3 of the plan from the research report (`reports/Sticky efficiency teaching and 3D models.md`, not committed). A model was rebuilt by the modeller (about $0.03 to $0.06 and 20 to 30 s) in every new lesson that asked for it.

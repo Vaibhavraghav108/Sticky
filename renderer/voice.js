@@ -73,32 +73,41 @@ function cutAt(words, want) {
   }
   return want;
 }
+// A *stressed* word (speak="…it keeps only the *biggest* number."): a short pause before it, and
+// its phrase is said a little slower (slow: true), the way a teacher leans on the key word.
+export const STRESS_GAP = 0.18, STRESS_SPEED = 0.92;
 export function phrases(text) {
   const words = String(text).trim().split(/\s+/).filter(Boolean);
-  const groups = [];
-  let cur = [];
-  for (const w of words) {
+  const groups = []; // { w: words, emph: starts at a stressed word }
+  let cur = [], emph = false;
+  for (const raw of words) {
+    const w = raw.replace(/\*/g, '');
+    if (!w) continue;
+    if (/^["'(]?\*/.test(raw) && /\w/.test(w)) { if (cur.length) groups.push({ w: cur, emph }); cur = []; emph = true; }
     cur.push(w);
-    if (/([.!?;:,—]|…)["')\]]*$/.test(w)) { groups.push(cur); cur = []; }
+    if (/([.!?;:,—]|…)["')\]]*$/.test(w)) { groups.push({ w: cur, emph }); cur = []; emph = false; }
   }
-  if (cur.length) groups.push(cur);
-  const out = []; // { text, gap (seconds of pause before it) }
+  if (cur.length) groups.push({ w: cur, emph });
+  const out = []; // { text, gap (seconds of pause before it), slow }
   let gap = 0;
-  for (let g of groups) {
+  for (const { w, emph: stressed } of groups) {
+    let g = w;
+    if (stressed) gap = Math.max(gap, STRESS_GAP);
     const end = g[g.length - 1];
     // "..." is a teacher's pause (let it sink in, then the reveal); a dash a short one.
     const after = /(\.\.\.|…)["')\]]*$/.test(end) ? 0.5 : /[.!?]["')\]]*$/.test(end) ? 0.22 : /—["')\]]*$/.test(end) ? 0.2 : /[,;:]["')\]]*$/.test(end) ? 0.12 : 0;
-    // A short last bit joins the phrase before it (one-word phrases sound clipped).
-    if (out.length && g.length < 2 && gap < 0.2) { out[out.length - 1].text += ' ' + g.join(' '); gap = after; continue; }
+    // A short last bit joins the phrase before it (one-word phrases sound clipped); never the
+    // stressed word, which is said on its own after its pause.
+    if (out.length && g.length < 2 && gap < 0.2 && !stressed) { out[out.length - 1].text += ' ' + g.join(' '); gap = after; continue; }
     for (;;) {
       const max = out.length ? MAX_WORDS : FIRST_WORDS;
       if (g.length <= max + 1) break;
       const i = cutAt(g, out.length ? Math.ceil(g.length / 2) : max - 1);
-      out.push({ text: g.slice(0, i).join(' '), gap });
+      out.push({ text: g.slice(0, i).join(' '), gap, ...(stressed ? { slow: true } : {}) });
       g = g.slice(i);
       gap = 0;
     }
-    out.push({ text: g.join(' '), gap });
+    out.push({ text: g.join(' '), gap, ...(stressed ? { slow: true } : {}) });
     gap = after;
   }
   return out;
@@ -112,6 +121,32 @@ function trim(pcm, sr) {
   return pcm.subarray(Math.max(0, a - keep), Math.min(pcm.length, b + keep + 1));
 }
 const later = (ms) => new Promise((r) => setTimeout(() => r(null), ms));
+
+// How loud the voice is, 60 times a second, 0 to 1: the stickman's mouth opens with it
+// (Stickman.drawFace, voiceLevel) instead of flapping at a fixed rate, so it closes at pauses
+// and between phrases (the volume method Live2D uses for lip sync on the web).
+export const ENV_RATE = 60;
+export function envelope(pcm, sr) {
+  const step = Math.max(1, Math.round(sr / ENV_RATE));
+  const n = Math.ceil(pcm.length / step);
+  const rms = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    let s = 0;
+    const a = i * step, b = Math.min(pcm.length, a + step);
+    for (let j = a; j < b; j++) s += pcm[j] * pcm[j];
+    rms[i] = Math.sqrt(s / Math.max(1, b - a));
+  }
+  // Scaled to the phrase's loud parts (90th percentile), so a quiet voice still opens the mouth.
+  const top = [...rms].sort((x, y) => x - y)[Math.floor(n * 0.9)] || 1e-6;
+  const out = new Float32Array(n);
+  let v = 0;
+  for (let i = 0; i < n; i++) {
+    const x = Math.min(1, Math.max(0, (rms[i] / top - 0.08) / 0.92));
+    v += (x - v) * (x > v ? 0.7 : 0.35); // opens fast, closes a little slower
+    out[i] = v;
+  }
+  return out;
+}
 
 export class Voice {
   constructor(overlay, clock) {
@@ -182,8 +217,9 @@ export class Voice {
 
   // The phrases of one bubble, each { gap, p: Promise<{ sr, pcm } | null> }, asked for in order.
   get(text, who, mood = null) {
-    const voice = this.voiceFor(who), speed = speedFor(mood);
-    return phrases(text).map(({ text: t, gap }) => {
+    const voice = this.voiceFor(who), base = speedFor(mood);
+    return phrases(text).map(({ text: t, gap, slow }) => {
+      const speed = slow ? Math.max(0.75, Math.round(base * STRESS_SPEED * 100) / 100) : base;
       const key = `${voice}|${speed}|${t}`;
       if (!this.cache.has(key)) {
         this.cache.set(key, this.overlay.voiceSay?.(t, voice, speed).catch(() => null) ?? Promise.resolve(null));
@@ -206,6 +242,7 @@ export class Voice {
     if (!this.on || this.clock.aborted) return null;
     const gen = this.gen;
     const t0 = performance.now();
+    this.track = []; // the last bubble's loudness is over (level: null until this one plays)
     const parts = this.get(text, who, mood);
     const first = await Promise.race([parts[0].p, later(MAX_WAIT)]);
     console.log(`[voice] ${first ? 'speaks' : 'silent (not ready)'} after ${Math.round(performance.now() - t0)} ms (${parts.length} phrase${parts.length > 1 ? 's' : ''}): ${String(text).slice(0, 40)}`);
@@ -226,6 +263,7 @@ export class Voice {
       const when = Math.max(this.ctx.currentTime, at + gap);
       src.start(when);
       at = when + buf.duration;
+      this.track.push({ start: when, end: at, env: envelope(pcm, a.sr) });
     };
     play(first, LEAD[mood] || 0);
     const end = (async () => {
@@ -240,8 +278,20 @@ export class Voice {
     return { end, ms: (at - this.ctx.currentTime) * 1000 };
   }
 
+  // How loud the bubble being spoken is right now (0 to 1), or null when no audio has played for
+  // it (not ready, voice off): the face then falls back to its plain talking flap.
+  level() {
+    if (!this.track?.length || !this.ctx) return null;
+    const t = this.ctx.currentTime;
+    for (const s of this.track) {
+      if (t >= s.start && t < s.end) return s.env[Math.min(s.env.length - 1, Math.floor((t - s.start) * ENV_RATE))] || 0;
+    }
+    return 0; // between phrases, or before the first starts: the mouth is shut
+  }
+
   // Stop talking now and drop sentences still being made (lesson stopped / new lesson).
   stop() {
+    this.track = [];
     // A new generation: speak() calls still running drop their remaining phrases and their
     // `end` resolves (even in a suspended context, which never fires onended).
     this.gen++;

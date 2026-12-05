@@ -11,7 +11,7 @@ The wire format is one action per line: `action key=value`. Quote multi-word val
 | Actors | `spawn id at label color`, `despawn id`, `group id n at label kind` |
 | Movement | `walk/run/jump who to`, `move id to ms`, `fly id path ms`, `fall who`, `rise who` |
 | Expression | `pose who pose`, `point/face who at`, `mood who mood`, `anim who what` |
-| Narration | `say/think who text`, optional `ms`, `mood`; `say … speak="…"` = what is said aloud when the voice is on (the bubble keeps `text`). One speaker says one thing at a time: a `+say` or `+think` by an actor who is still talking waits until the earlier sentence ends (I-85). A bare `[happy]` after a say or think is read as its mood |
+| Narration | `say/think who text`, optional `ms`, `mood`; `say … speak="…"` = what is said aloud when the voice is on (the bubble keeps `text`); `*word*` in it stresses that word (a short pause, said slower). One speaker says one thing at a time: a `+say` or `+think` by an actor who is still talking waits until the earlier sentence ends (I-85). A bare `[happy]` after a say or think is read as its mood |
 | Scene | `title text`, `clear`, `zoom target title`, `closeup target`, `wide` |
 | Labels and objects | `write/text id text`, `token id text holder/in`, `box id label value`, `icon id kind label holder` |
 | Relations | `arrow from to label`, `measure from to text`, `draw id points` (a `draw` with `kind`/`at` but no points is drawn as an icon), `highlight/cross/circle target` |
@@ -73,4 +73,4 @@ The brain intercepts `meta domain=`, `learn ...`, and `memo text=`; these are no
 
 [recipes.txt](../../data/recipes.txt) is the canonical recipe format and built-in library (`battle`, `trade`, `journey`, `growth`, `cycle`). Recipes expand into existing actions, can use parameters and guards, and may nest up to four levels. Recipe content contributes to the prompt version hash. Learned recipes are separate per-user data and cannot replace built-in names.
 
-Prompt versions on 2026-12-05: desktop `v43-<recipe hash>-<form letter><hash of the prompt text>` (one system prompt per answer form: `q` quick, `b` board, `a` auto; board prompts differ by own pictures, real photos and voice), Circle `s2-<hash>`, modeller `m3d-v3`, reader `r5`, chat `c5`, learned moves `m2`. See `systemFor` in `brain/prompt.js` (I-101). Check exports in `brain/prompt.js` when changing them; these values are not a substitute for the source.
+Prompt versions on 2026-12-06: desktop `v44-<recipe hash>-<form letter><hash of the prompt text>` (one system prompt per answer form: `q` quick, `b` board, `a` auto; board prompts differ by own pictures, real photos and voice), Circle `s2-<hash>`, modeller `m3d-v3`, reader `r5`, chat `c5`, learned moves `m2`. See `systemFor` in `brain/prompt.js` (I-101). Check exports in `brain/prompt.js` when changing them; these values are not a substitute for the source.
