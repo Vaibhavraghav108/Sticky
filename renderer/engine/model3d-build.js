@@ -88,6 +88,13 @@ export function makeBuilder(THREE) {
       // A mirrored copy (negative scale) turns its triangles inside out: flip them back.
       if (matrix.determinant() < 0) for (let i = 0; i + 2 < I.length; i += 3) { const t = I[i + 1]; I[i + 1] = I[i + 2]; I[i + 2] = t; }
       const mat = Array.isArray(material) ? material[0] : material;
+      // A thin piece (a blade, a fin, a membrane: its smallest side under 3% of its largest) is
+      // seen from both sides as the learner turns it; one-sided, half of it vanished whenever
+      // its faces pointed the wrong way (an outline drawn clockwise, a mirrored copy).
+      const bl = [Infinity, Infinity, Infinity], bh = [-Infinity, -Infinity, -Infinity];
+      for (let i = 0; i < n * 3; i++) { const k = i % 3; if (P[i] < bl[k]) bl[k] = P[i]; if (P[i] > bh[k]) bh[k] = P[i]; }
+      const ext = [0, 1, 2].map((k) => bh[k] - bl[k]);
+      const thin = Math.min(...ext) < Math.max(...ext) * 0.03;
       const col = g.getAttribute('color');
       let C = null;
       if (col && mat?.vertexColors) { C = new Float32Array(n * 3); for (let i = 0; i < n; i++) { C[i * 3] = col.getX(i); C[i * 3 + 1] = col.getY(i); C[i * 3 + 2] = col.getZ(i); } }
@@ -98,7 +105,7 @@ export function makeBuilder(THREE) {
         rough: Number.isFinite(mat?.roughness) ? mat.roughness : 0.55,
         metal: Number.isFinite(mat?.metalness) ? mat.metalness : 0.1,
         emissive: mat?.emissive?.isColor ? mat.emissive.getHex() : 0,
-        double: mat?.side === T.DoubleSide || mat?.side === T.BackSide,
+        double: mat?.side === T.DoubleSide || mat?.side === T.BackSide || thin,
         flat: !!mat?.flatShading,
       });
       g.dispose();
@@ -200,6 +207,45 @@ function helpers(T, D = { k: 1 }) {
       }
       g.computeVertexNormals();
       return mesh(g, c, o);
+    },
+    // A flat cross-section [[x, y], ...] carried along a smooth curve [[x, y, z], ...]: a hose, a
+    // rail, a rim, a curved rib, a blood vessel with an oval section.
+    sweep: (outline, points, c, o = {}) => {
+      const sh = new T.Shape(outline.map(([x, y]) => new T.Vector2(x, y)));
+      const curve = new T.CatmullRomCurve3(points.map(([x, y, z]) => new T.Vector3(x, y, z ?? 0)), !!o.closed);
+      return mesh(new T.ExtrudeGeometry(sh, { steps: seg(o.segments ?? Math.max(24, points.length * 10), 8), bevelEnabled: false, extrudePath: curve, curveSegments: seg(12, 4) }), c, { double: true, ...o });
+    },
+    // A hollow wall of real thickness spun like lathe ([[r, y], ...] the outside): a casing, a
+    // cup, a heart chamber, a pipe. Cut open, it shows a solid rim, not a paper-thin edge.
+    shell: (profile, thickness, c, o = {}) => {
+      const out = profile.map(([r, y]) => new T.Vector2(Math.max(0, r), y));
+      const inn = profile.map(([r, y]) => new T.Vector2(Math.max(0, r - thickness), y)).reverse();
+      const g = new T.LatheGeometry([...out, ...inn, out[0].clone()], seg(o.segments ?? 48, 8));
+      return mesh(onAxis(g, o.axis), c, { double: true, ...o });
+    },
+    // A box with rounded edges (radius r): a case, a battery, a phone, a brick of a building.
+    roundBox: (w, h, d, r, c, o = {}) => {
+      r = Math.max(0.001, Math.min(r, w / 2 - 0.001, h / 2 - 0.001, d / 2 - 0.001));
+      const iw = w / 2 - r, ih = h / 2 - r;
+      const sh = new T.Shape([new T.Vector2(-iw, -ih), new T.Vector2(iw, -ih), new T.Vector2(iw, ih), new T.Vector2(-iw, ih)]);
+      const g = new T.ExtrudeGeometry(sh, { depth: d - 2 * r, bevelEnabled: true, bevelThickness: r, bevelSize: r, bevelSegments: seg(4, 2), curveSegments: 4 });
+      g.translate(0, 0, -(d - 2 * r) / 2);
+      return mesh(g, c, o);
+    },
+    // n blades round an axis (default 'x'), from radius r0 to r1, each `width` wide and turned
+    // `twist` radians round its own length: a fan, a turbine stage, a propeller, a rotor.
+    bladeRing: (n, r0, r1, c, o = {}) => {
+      const axis = o.axis || 'x', width = o.width ?? (r1 - r0) * 0.3, thick = o.thick ?? width * 0.12;
+      const blade = mesh(new T.BoxGeometry(axis === 'y' ? thick : width, r1 - r0, axis === 'y' ? width : thick), c, { ...o, at: undefined, rot: undefined });
+      blade.position.y = (r0 + r1) / 2;
+      blade.rotation.y = o.twist ?? 0.5;
+      // round x and z the blades point along y; round y they must point along x
+      let one = blade;
+      if (axis === 'y') { one = new T.Group(); one.add(blade); one.rotation.z = -Math.PI / 2; }
+      const ring = H.around(one, n, axis);
+      if (o.at) ring.position.set(o.at[0] || 0, o.at[1] || 0, o.at[2] || 0);
+      if (o.rot) ring.rotation.set(o.rot[0] || 0, o.rot[1] || 0, o.rot[2] || 0);
+      return ring;
     },
     box: (w, h, d, c, o = {}) => mesh(new T.BoxGeometry(w, h, d), c, o),
     cyl: (rTop, rBottom, h, c, o = {}) => mesh(onAxis(new T.CylinderGeometry(rTop, rBottom, h, seg(o.segments ?? 40, 8), 1, !!o.open), o.axis), c, { double: !!o.open, ...o }),

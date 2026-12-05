@@ -663,7 +663,10 @@ export class Card3D {
           g.setIndex(new T.BufferAttribute(m.idx, 1));
           const see = m.opacity < 1;
           const mm = mat({ color: m.color, roughness: m.rough, metalness: m.metal, side: m.double || p.shell ? T.DoubleSide : T.FrontSide,
-            flatShading: m.flat, vertexColors: !!m.col, transparent: see, opacity: m.opacity, depthWrite: !see });
+            flatShading: m.flat, vertexColors: !!m.col, transparent: see, opacity: m.opacity, depthWrite: !see,
+            // A skin drawn a hair further back: where it lies on top of an inner part's surface
+            // (a casing round a motor of the same size), the inner part wins instead of flickering.
+            ...(p.shell ? { polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 2 } : {}) });
           if (m.emissive) { mm.emissive.setHex(m.emissive); mm.userData.base = 0.7; mm.emissiveIntensity = 0.7; }
           const mesh = new T.Mesh(g, mm);
           mesh.castShadow = mesh.receiveShadow = !see;
@@ -726,6 +729,16 @@ export class Card3D {
     const S = this.three;
     const [px, py] = this.neutral ? [0, 0] : this.pan;
     S.camera.position.set(px, py, dist);
+    // The depth range follows the model (it was 0.05 to 500 for a model ~4 units across): with a
+    // tight range the depth buffer can tell close surfaces apart, so a part sitting just inside
+    // another no longer flickers through it (z-fighting, 3JSBench's commonest fault). Zoomed in
+    // past the model's edge, the near plane stays a small step in front of the camera.
+    const R = Math.max(0.01, this.R || 1);
+    const near = Math.max(R * 0.01, (dist - R * 1.5) * 0.8), far = dist + R * 4;
+    if (Math.abs(S.camera.near - near) > near * 0.05 || Math.abs(S.camera.far - far) > far * 0.05) {
+      S.camera.near = near; S.camera.far = far;
+      S.camera.updateProjectionMatrix();
+    }
     S.camera.updateMatrixWorld();
   }
   // The room the model may fill (card-local half sizes), after the labels.

@@ -19,6 +19,7 @@ import { sketchPath, drawPaths, drawText, circlePoints, rectPoints, measure, has
 import { ease } from './engine/clock.js';
 import { Card3D } from './engine/card3d.js';
 import { buildInSandbox, CAPS as SANDBOX_CAPS } from './engine/sandbox3d.js';
+import { checkModel } from './engine/model3d-check.js';
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const MARK_COLOR = '#e8590c';
@@ -1896,6 +1897,7 @@ export class ScreenRunner extends Runner {
         card.done = true;
         if (!card.model.parts.length) card.status = 'could not build this model';
         card.wake();
+        this.reportModel(card);
       });
     }
   }
@@ -1914,11 +1916,21 @@ export class ScreenRunner extends Runner {
     card.failed.delete(name);
     card.verts += r.part.verts;
     card.addMadePart(name, r.part, { label: ev.label, skin: !!ev.skin, spin: ev.spin });
+    if (ev.repair && card.done) this.reportModel(card); // checked again with the fixed part
     // Shown before it was built, an extra part after the first show, or the whole card already
     // shown (it is working, or the lesson is over).
     const shownAll = card.model.parts.length > 1 && card.model.parts.every((p) => p.id === name || p.bornAt !== Infinity);
     if (card.wanted.has(name) || (card.firstShown && !card.order.includes(name)) || shownAll) card.reveal(name);
     card.wake();
+  }
+  // A finished model, checked for free (model3d-check.js): the brain asks the modeller to fix a
+  // flagged part once, and keeps a model with no problems in its library (brain/modellib.js).
+  // Only while its lesson is live: a replay has nothing to fix or keep.
+  reportModel(card) {
+    if (!this.picsLive || card.stream !== this.picStream || !card.model.parts.length) return;
+    const problems = [...card.failed].map((part) => ({ part, why: 'it did not build' }));
+    problems.push(...checkModel(card.model.parts.map((p) => ({ id: p.id, center: p.raw, size: p.size }))));
+    window.overlay?.modelReport?.(card.id, problems);
   }
   async showMade(card, part) {
     // Cleared by `clear` or a zoom: `show` brings it back like any other use of its id (I-87).

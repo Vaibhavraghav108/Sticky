@@ -21,6 +21,7 @@ const { parseBlock } = require('./growth');
 const { drawPicture, parsePictureLine, COMPACT_PICTURE_VERSION } = require('./picture');
 const { findPhoto, parsePhotoLine, photoFits } = require('./photo');
 const { buildModel, repairPart, parseModelLine, modelTier, MODEL3D_VERSION } = require('./model3d');
+const { ModelLibrary, replayModel } = require('./modellib');
 let parseMemoryLine;
 try { ({ parseMemoryLine } = require('./memory')); } catch { parseMemoryLine = (raw) => (/^\+?\s*(meta|learn)\b/.test(raw) ? { do: 'ignored' } : null); }
 const { snapLine, validPixels } = require('./snap');
@@ -58,6 +59,8 @@ class Brain {
     this.lastAudience = null; // { domain, topics, docKey } of the last request, for Too simple/hard
 
     this.cacheDir = path.join(dataDir, 'cache');
+    this.modelLib = new ModelLibrary(dataDir); // 3D models kept for later lessons (brain/modellib.js)
+    this.lastModels = new Map();               // the latest lesson's made models, for modelReport
     // Claude runs in an empty, private temp dir: no project files, and no username in
     // the path (the old <userData>/claude-workdir path contained it; an actor was once
     // named after the username). mkdtemp makes it 0700 with a random name.
@@ -312,12 +315,13 @@ class Brain {
     // A `picture` line starts the illustrator at once, in parallel with the rest of the script.
     req.pics = [];
     req.models = new Map();   // made 3D models by id: { spec, run, tier, tried } (repairModelPart)
+    this.lastModels = new Map();
     req.repairs = [];         // follow-up calls fixing a part that did not build (I-88)
     req.repairRuns = [];
     // Each picture or model is logged as soon as its own call ends, so a lesson that is stopped
     // or replaced early still records what its pictures and models cost.
     const logPic = (kind, spec, t) => (r) => {
-      this.logUsage({ at: new Date().toISOString(), kind, tier: t, ok: r.ok, error: r.error, ...(req.cancelled ? { cancelled: true } : {}), what: spec.id, ...(spec.make ? { make: String(spec.make).slice(0, 120) } : {}), model: r.model, parts: spec.parts.length, pieces: r.pieces?.length || 0, firstPartMs: r.firstPartMs, ms: r.ms, usage: r.usage, costUsd: r.costUsd });
+      this.logUsage({ at: new Date().toISOString(), kind, tier: t, ok: r.ok, error: r.error, ...(req.cancelled ? { cancelled: true } : {}), what: spec.id, ...(spec.make ? { make: String(spec.make).slice(0, 120) } : {}), model: r.model, parts: spec.parts.length, pieces: r.pieces?.length || 0, firstPartMs: r.firstPartMs, ms: r.ms, usage: r.usage, costUsd: r.costUsd, ...(r.fromLibrary ? { library: true } : {}), ...(r.adapted ? { adapted: r.adapted } : {}) });
       return r;
     };
     const startPicture = (line) => {
@@ -372,10 +376,18 @@ class Brain {
       if (!spec) return true; // a kit or option line (cut=on, layout=axis): not built by the AI
       if (req.pics.filter((p) => p.kind === 'model3d').length >= 2 || req.pics.some((p) => p.spec.id === spec.id)) return false;
       const mt = modelTier(tier);
-      const run = buildModel(spec, { tier: mt, cwd: this.workDir, emit: (ev) => this.emit({ ...ev, id: req.id }), isCancelled: () => req.cancelled });
+      const emit = (ev) => this.emit({ ...ev, id: req.id });
+      // Built well in an earlier lesson: replayed from the library, free and at once.
+      // Most of it built in an earlier lesson: those parts at once, the modeller writes the rest.
+      const found = this.modelLib.find(spec);
+      const stored = found && !found.missing.length ? found.model : null;
+      const base = found?.missing.length ? ModelLibrary.keep(spec, found.model) : null;
+      const run = stored ? replayModel(spec, stored, { emit, isCancelled: () => req.cancelled }) : buildModel(spec, { tier: mt, cwd: this.workDir, emit, isCancelled: () => req.cancelled, base });
       run.done = run.done.then(logPic('model3d', spec, mt));
       req.pics.push({ spec, run, kind: 'model3d', tier: mt });
-      req.models.set(spec.id, { spec, run, tier: mt, tried: new Set() });
+      const m = { spec, run, tier: mt, tried: new Set(), fromLibrary: !!stored, saved: false };
+      req.models.set(spec.id, m);
+      this.lastModels.set(spec.id, m);
       return true;
     };
     const flush = (final) => {
@@ -468,6 +480,23 @@ class Brain {
   // The page's sandbox could not build one part of a made 3D model (renderer: buildMadePart).
   // At most 2 parts a model are asked for again, once each, and only while that lesson's request
   // is still the current one (never for replays: no request, so no call and no cost).
+  // The overlay's free checks on a finished model (renderer/engine/model3d-check.js): with no
+  // problems the model goes into the library; a flagged part is sent back to the modeller once
+  // (the same budget as a part that did not build). After a fix the overlay reports again.
+  modelReport({ pic, problems = [] } = {}) {
+    const m = this.lastModels.get(String(pic));
+    if (!m || m.fromLibrary) return;
+    if (!problems.length) {
+      if (!m.saved && m.run.pieces.some((p) => p.part)) {
+        m.saved = this.modelLib.save(m.spec, m.run.pieces);
+        if (m.saved) console.log(`[models] kept "${m.spec.make.slice(0, 60)}" for later lessons`);
+      }
+      return;
+    }
+    console.log('[models] checks found:', problems.map((p) => `${p.part}: ${p.why}`).join(' | ').slice(0, 400));
+    for (const p of problems) if (p.why !== 'it did not build') this.repairModelPart({ pic, part: p.part, error: `it built, but ${p.why}` });
+  }
+
   repairModelPart({ pic, part, error } = {}) {
     const req = this.current;
     const m = req && !req.cancelled ? req.models?.get(String(pic)) : null;
@@ -558,13 +587,16 @@ class Brain {
 
   clearCache() {
     for (const f of fs.readdirSync(this.cacheDir)) fs.rmSync(path.join(this.cacheDir, f), { force: true });
+    this.modelLib.clear();
   }
 
   logUsage(entry) {
     console.log('[brain]', JSON.stringify(entry));
     if (entry.kind === 'model3d' || entry.kind === 'model3d-fix') { // a readable line too: these are the costly calls
       const u = entry.usage || {};
-      console.log(`[cost] 3D model "${entry.what}": ${entry.ok ? 'built' : `failed${entry.cancelled ? ' (lesson stopped)' : ''}`} · ${u.output ?? '?'} output tokens, ${u.input ?? 0} in + ${u.cacheWrite ?? 0} cache write + ${u.cacheRead ?? 0} cache read · $${(Number(entry.costUsd) || 0).toFixed(4)} · ${Math.round((entry.ms || 0) / 1000)} s`);
+      if (entry.library) console.log(`[cost] 3D model "${entry.what}": from the model library · free`);
+      else if (entry.adapted) console.log(`[cost] 3D model "${entry.what}": ${entry.adapted.kept} parts from the model library, ${entry.adapted.added} new · ${u.output ?? '?'} output tokens · $${(Number(entry.costUsd) || 0).toFixed(4)} · ${Math.round((entry.ms || 0) / 1000)} s`);
+      else console.log(`[cost] 3D model "${entry.what}": ${entry.ok ? 'built' : `failed${entry.cancelled ? ' (lesson stopped)' : ''}`} · ${u.output ?? '?'} output tokens, ${u.input ?? 0} in + ${u.cacheWrite ?? 0} cache write + ${u.cacheRead ?? 0} cache read · $${(Number(entry.costUsd) || 0).toFixed(4)} · ${Math.round((entry.ms || 0) / 1000)} s`);
     }
     try { fs.appendFileSync(this.usageLog, JSON.stringify(entry) + '\n'); } catch (e) { console.warn('[brain] usage not logged:', e?.message || e); }
   }

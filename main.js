@@ -661,6 +661,7 @@ ipcMain.on('explain', async (e, input) => {
 });
 ipcMain.on('cancel', () => brain?.cancel());
 // A part of a made 3D model did not build in the sandbox (I-88): one follow-up call may fix it.
+ipcMain.on('model3d:report', (e, m) => { if (fromOverlay(e) && m && typeof m === 'object' && Array.isArray(m.problems)) brain?.modelReport({ pic: String(m.pic || ''), problems: m.problems }); });
 ipcMain.on('model3d:failed', (e, m) => { if (fromOverlay(e) && m && typeof m === 'object') brain?.repairModelPart({ pic: String(m.pic || ''), part: String(m.part || ''), error: String(m.error || '') }); });
 // One part of the board explained again (I-74): the user tapped a thing during a lesson and
 // asked "Explain this part". A separate brain, so the lesson's own stream is not cancelled. The

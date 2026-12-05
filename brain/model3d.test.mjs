@@ -105,3 +105,22 @@ test('repairPart takes a bare code answer too, and reports a failed call without
   assert.equal(f.ok, false);
   assert.equal(evs.length, 1);
 });
+
+test('with a stored base, its parts come at once and the modeller writes only the missing ones', async () => {
+  const base = [{ common: 'const s = 1;' }, { part: 'body', label: 'body', skin: true, spin: null, code: 'return H.box(2,1,1);' }];
+  let asked = '';
+  // A modeller that ignores the instruction and writes @common and body again: both are dropped.
+  const answer = '@common\nconst s = 9;\n@part body | body |\nreturn H.ball(1);\n@part wheel | wheel | spin=z\nreturn H.cyl(0.3,0.3,0.1);\n';
+  const modelImpl = ({ user, onText }) => { asked = user; return { cancel() {}, done: Promise.resolve().then(() => { onText(answer); return { ok: true, costUsd: 0.002 }; }) }; };
+  const evs = [];
+  const spec = parseModelLine('model3d id=car make="a toy car" parts="body,wheel"');
+  const r = await buildModel(spec, { emit: (e) => evs.push(e), modelImpl, base }).done;
+  assert.match(asked, /ALREADY BUILT[\s\S]*Write ONLY the missing parts[^\n]*wheel/);
+  assert.doesNotMatch(asked.split('Write ONLY')[1], /body/);
+  assert.deepEqual(evs.slice(1, 3), base.map((p) => ({ type: 'pic', pic: 'car', m3d: true, ...p })));
+  assert.deepEqual(evs.filter((e) => e.part).map((e) => e.part), ['body', 'wheel']);
+  assert.equal(evs.filter((e) => typeof e.common === 'string').length, 1);
+  assert.ok(r.ok);
+  assert.deepEqual(r.adapted, { kept: 1, added: 1 });
+  assert.equal(r.pieces.length, 3);
+});
