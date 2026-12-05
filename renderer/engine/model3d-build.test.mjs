@@ -106,3 +106,19 @@ return g;`;
   const n = B.buildPart({ code: 'return H.ball(1);' }).meshes[0].pos.length / 3;
   assert.equal(n, 33 * 25);
 });
+
+test('the sweep, shell, roundBox and bladeRing helpers build, and thin pieces are two-sided', () => {
+  const b = makeBuilder(THREE);
+  const build = (code) => b.buildPart({ common: '', code });
+  assert.equal(build('return H.sweep([[0.1,0],[0,0.05],[-0.1,0],[0,-0.05]], [[0,0,0],[1,0.5,0],[2,0,0.5]], 0xff0000)').meshes.length, 1);
+  const shell = build('return H.shell([[0.5,-1],[0.6,0],[0.5,1]], 0.05, 0x00ff00, { axis: "x" })');
+  assert.ok(Math.abs(shell.size[0] - 2) < 0.01 && shell.meshes[0].double);
+  const rb = build('return H.roundBox(1, 0.5, 0.3, 0.08, 0x0000ff)');
+  assert.deepEqual(rb.size.map((v) => +v.toFixed(2)), [1, 0.5, 0.3]);
+  const fan = build('return H.bladeRing(12, 0.1, 0.6, 0x888888, { axis: "x" })');
+  assert.equal(fan.meshes.length, 12);
+  assert.ok(fan.size[1] > 1.1 && fan.size[0] < 0.3); // a disc across y and z, thin along x
+  const sheet = build('return H.box(2, 2, 0.01, 0xcccccc)');
+  assert.equal(sheet.meshes[0].double, true);
+  assert.equal(build('return H.box(1, 1, 1, 0xcccccc)').meshes[0].double, false);
+});

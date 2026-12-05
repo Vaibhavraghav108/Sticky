@@ -55,6 +55,7 @@ contextBridge.exposeInMainWorld('overlay', {
   // 3D model sandbox (D-019): three.js and the builder as text, for renderer/engine/sandbox3d.js.
   sandboxSources: () => ipcRenderer.invoke('sandbox-sources'),
   // A made model's part did not build in the sandbox: the brain may ask the modeller for it again.
+  modelReport: (pic, problems) => ipcRenderer.send('model3d:report', { pic: String(pic || '').slice(0, 40), problems: (Array.isArray(problems) ? problems : []).slice(0, 16).map((p) => ({ part: String(p?.part || '').slice(0, 40), why: String(p?.why || '').slice(0, 200) })) }),
   modelPartFailed: (pic, part, error) => ipcRenderer.send('model3d:failed', { pic: String(pic || '').slice(0, 40), part: String(part || '').slice(0, 40), error: String(error || '').slice(0, 200) }),
   copyText: (text) => ipcRenderer.send('copy-text', String(text || '').slice(0, 20000)), // code card Copy
   // The stickman's voice (Kokoro, local): audio for one sentence → { sr, pcm } or null.

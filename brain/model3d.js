@@ -13,7 +13,7 @@
 const { runModel } = require('./ai');
 const { partName } = require('./picture');
 
-const MODEL3D_VERSION = 'm3d-v3';
+const MODEL3D_VERSION = 'm3d-v4'; // v4: sweep, shell, roundBox, bladeRing
 const MAX_PARTS = 12;
 const MAX_CODE = 60000; // characters in all; a runaway answer stops here
 
@@ -33,6 +33,10 @@ SHAPES: make real, recognisable shapes, never just boxes and balls. Helpers (c =
  H.extrude([[x,y],...], depth, c, {holes:[[[x,y],...]], bevel, at, rot}) a flat outline with thickness along z: wing, fin, blade, gear, leaf, a heart's outline
  H.tube([[x,y,z],...], radius, c, {closed}) a tube along a smooth curve: pipe, vessel, wire, intestine
  H.blob([rx,ry,rz], c, {bumps:0.05..0.2, seed}) an organic lump: organ, rock, cell, cloud
+ H.shell([[r,y],...], thickness, c, {axis}) like lathe but a hollow wall with real thickness: casing, cowling, cup, chamber (use it for skins: cut open it shows a solid rim)
+ H.sweep([[x,y],...], [[x,y,z],...], c, {closed}) a flat cross-section carried along a smooth curve: hose, rim, rail, curved rib
+ H.roundBox(w,h,d,radius,c,o) a box with rounded edges: case, battery, phone, building block
+ H.bladeRing(n, r0, r1, c, {axis:'x', width, twist, at}) n blades round an axis from radius r0 to r1: fan, turbine stage, propeller, rotor
  H.box(w,h,d,c,o)  H.cyl(rTop,rBottom,h,c,{axis,open})  H.ball(r,c,o)  H.torus(r,tube,c,{axis})
  o for all: {at:[x,y,z], rot:[rx,ry,rz], scale, roughness, metalness, opacity, double}
  H.at(obj,x,y,z,rx,ry,rz) place  H.group(...objs)  H.mirror(obj,'z') obj and its mirror image (two wings, two legs)  H.around(obj,n,'x') n copies round an axis (blades, spokes)  H.row(obj,n,[dx,dy,dz]) n copies in a line (seats, windows, ribs)
@@ -122,13 +126,20 @@ class SectionSplitter {
 // Builds one model. emit({ type:'pic', pic, m3d:true, head:'m3d', parts, title } |
 // { …, common } | { …, part, label, skin, spin, code } | { …, path, code } | { pic, done, ok }).
 // Returns { cancel, done: Promise<{ ok, head, parts, pieces, … }> } like drawPicture.
-function buildModel(spec, { tier = 'smart', cwd, emit, isCancelled, modelImpl = runModel } = {}) {
+// base: pieces of a stored model of the same thing (brain/modellib.js) that has most of the
+// requested parts: they are sent at once, and the modeller writes only the missing parts, to
+// fit them (its output scales with what is new, not the whole model).
+function buildModel(spec, { tier = 'smart', cwd, emit, isCancelled, modelImpl = runModel, base = null } = {}) {
   const t0 = Date.now();
   const send = (ev) => { if (!isCancelled?.()) emit({ type: 'pic', pic: spec.id, m3d: true, ...ev }); };
   const pieces = [];
   let firstPartMs = null, nParts = 0;
   send({ head: 'm3d', parts: spec.parts, title: spec.title });
+  const have = new Set();
+  for (const p of base || []) { pieces.push(p); send(p); if (p.part) have.add(p.part); }
+  const missing = spec.parts.filter((p) => !have.has(p));
   const split = new SectionSplitter((sec) => {
+    if (base && (typeof sec.common === 'string' || have.has(sec.part) || (sec.path && pieces.some((p) => p.path === sec.path)))) return; // already there
     if (sec.part) {
       if (nParts >= MAX_PARTS + 3) return;
       nParts++;
@@ -139,16 +150,21 @@ function buildModel(spec, { tier = 'smart', cwd, emit, isCancelled, modelImpl = 
     send(sec);
   });
   const want = spec.parts.length ? spec.parts.map((p) => `${p} (${spec.labels[p] || p})`).join(', ') : 'choose 4 to 8 parts that show how it is built and how it works';
-  const user = `Build: ${spec.make}
+  const built = base && base.map((p) => (typeof p.common === 'string' ? `@common\n${p.common}` : p.part ? `@part ${p.part} | ${p.label || p.part} | ${[p.skin ? 'skin' : '', p.spin ? `spin=${p.spin}` : ''].filter(Boolean).join(',')}\n${p.code}` : `@path ${p.path}\n${p.code}`)).join('\n');
+  const user = base ? `Build: ${spec.make}
+This model is ALREADY BUILT, in this code (it stays; do not write any of it again):
+${built.slice(0, 24000)}
+Write ONLY the missing parts, as @part sections in this order (exact names): ${missing.map((p) => `${p} (${spec.labels[p] || p})`).join(', ')}
+They must fit the parts above exactly (same space, same scale). @common above already runs before each part: use its names, and write no @common.` : `Build: ${spec.make}
 ${spec.title ? `Title: ${spec.title}\n` : ''}PARTS, in this order (exact names): ${want}
 The learner will see each part appear while it is explained, then turn the model round, cut its skin open and look inside.`;
   const run = modelImpl({ system: MODEL3D_SYSTEM, user, tier, cwd, onText: (t) => split.push(t) });
   const done = run.done.then((res) => {
     split.finish();
-    const ok = !!(res.ok && nParts);
+    const ok = !!((res.ok && nParts) || (base && have.size));
     emit({ type: 'pic', pic: spec.id, m3d: true, done: true, ok });
     return {
-      ok, error: res.ok ? (nParts ? undefined : 'no parts in the answer') : res.error, head: 'm3d', m3d: true, parts: spec.parts, pieces,
+      ok, error: res.ok ? (nParts ? undefined : 'no parts in the answer') : res.error, head: 'm3d', m3d: true, parts: spec.parts, pieces, ...(base ? { adapted: { kept: have.size, added: nParts } } : {}),
       ms: Date.now() - t0, firstPartMs, model: res.model, costUsd: res.costUsd,
       usage: res.usage && { input: res.usage.input_tokens, cacheWrite: res.usage.cache_creation_input_tokens, cacheRead: res.usage.cache_read_input_tokens, output: res.usage.output_tokens },
     };

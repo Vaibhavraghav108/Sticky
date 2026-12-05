@@ -39,6 +39,7 @@ Default user-data roots: `~/.config/stickman-tutor` on Linux and `~/Library/Appl
 | `growth.json` | Bounded lesson outcome journal, reusable moves, pace and depth preferences |
 | `threads.json` | Up to 30 desktop threads, 40 turns each; questions and concise answer/content summaries |
 | `voice/` | Downloaded Kokoro model cache |
+| `models/` | The 3D model library ([modellib.js](../../brain/modellib.js)): the code of AI-built models that passed the free checks, one JSON file each (about 15 to 60 KB), up to 200, least used removed first. Replayed by later lessons that ask for the same thing. Emptied by "Forget saved explanations". |
 
 Memory, growth, and threads are local files, but selected audience facts and thread summaries are included in relevant Claude requests. Local storage does not mean no content is sent to Claude. Cached scripts and conversation summaries may contain user-provided content.
 
@@ -46,7 +47,7 @@ Thread context targets roughly 5,000 characters. The circled image reused for fo
 
 Memory uses per-domain levels with scores and explicit overrides. Model `learn` updates require a user question, are capped, and cannot be learned from cached replay. Inspect [memory.js](../../brain/memory.js) before changing persistence or learning rules; [growth.js](../../brain/growth.js) and [threads.js](../../brain/threads.js) own their separate schemas.
 
-The overlay's resting spot is not persisted across restarts. Reader split/zoom preferences use the reader's local storage. Clearing cached explanations does not mean clearing all memory, thread, or usage files.
+The overlay's resting spot is not persisted across restarts. Reader split/zoom preferences use the reader's local storage. Clearing cached explanations (which also empties `models/`) does not mean clearing all memory, thread, or usage files.
 
 ## Test isolation
 
