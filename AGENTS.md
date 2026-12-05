@@ -18,6 +18,7 @@ Read this file, then the documents relevant to the task. Consult relevant entrie
 | Find bugs or unfinished work | [Issues](issues.md) |
 | Understand a major past decision | [Decision history](history.md) |
 | Find recent changes and their verification | [Changelog](changelog.md) |
+| Change the landing page or its preview video | [site/README.md](site/README.md) |
 
 Legacy section references in code comments (such as §3.8ad) refer to the old guide: retrieve it with `git show 37bb0fa:AGENTS.md`. Use the map above for current guidance.
 
