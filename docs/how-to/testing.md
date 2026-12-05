@@ -54,6 +54,14 @@ node tools/lesson-bench.js live --tier fast --limit 5   # real AI calls: costs u
 
 For a live Circle check without touching the app's real cache, usage log or settings, point the config folder at a temporary directory and use a fixture image (never a capture of a real desktop): `XDG_CONFIG_HOME=$(mktemp -d) SHOT_TIER=smart SHOT_SCREENSHOT=<name in shots/fixtures> SHOT_SCREEN="how does this work?" SHOT_CIRCLE="x,y,w,h" npm run shot` (Linux; costs usage). Composite the frames over `screen.png` in the shot folder to see the result. Without an AI call, replay a hand-written Circle script with `SHOT_CIRCLE="x,y,w,h" SHOT_SCRIPT=/absolute/path/to/lesson.txt npm run shot` (pixel coordinates are relative to the circle; the Whiteboard is off by default in a fresh config, so board lines log `whiteboard off: skipped`), and composite the frames over the fixture yourself.
 
+## Try the chat UI by hand
+
+```bash
+env -u ELECTRON_RUN_AS_NODE npx electron tools/chat-playground.js
+```
+
+A normal window with the real renderer and thread store, canned answers, a temporary data folder, no AI calls and no screen capture. The **Playground** menu makes the next answer fail, pretends 31 minutes passed, starts Circle it or starts over. It does not prove overlay focus, click-through or global Esc: check those in the real app.
+
 ## Replay without Claude
 
 ```bash

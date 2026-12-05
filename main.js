@@ -678,8 +678,20 @@ ipcMain.on('explain-part', (e, req) => {
   ].filter(Boolean).join('\n\n');
   partBrain.explain({ question, answer: 'board' }, { tier: settings.tier, depth: 'simple' });
 });
-ipcMain.on('cancel-part', () => partBrain?.cancel());
-app.on('will-quit', () => partBrain?.dispose());
+// A question typed while a lesson plays (renderer/chat.js): same detour, but it belongs to the
+// conversation, so this brain gets the threads. Own instance: the lesson's stream keeps going.
+let askBrain = null;
+ipcMain.on('explain-ask', (e, req) => {
+  if (!fromOverlay(e) || !req || typeof req !== 'object') return;
+  const question = String(req.question || '').trim().slice(0, 500);
+  if (!question) return;
+  askBrain ||= new Brain(app.getPath('userData'), (ev) => {
+    if (win && !win.isDestroyed()) win.webContents.send('brain-part', ev);
+  }, { memory, threads });
+  askBrain.explain({ question, answer: req.answer === 'board' ? 'board' : 'quick' }, { tier: settings.tier, depth: 'simple' });
+});
+ipcMain.on('cancel-part', () => { partBrain?.cancel(); askBrain?.cancel(); });
+app.on('will-quit', () => { partBrain?.dispose(); askBrain?.dispose(); });
 // How a Claude lesson ended on stage (renderer: runner.lastOutcome). Growth learns from it:
 // watched to the end → the moves Claude made in it are kept; stopped early → noted (and the
 // lesson doesn't count as "understood" for memory).
@@ -751,7 +763,11 @@ for (const kind of ['install', 'login']) {
   });
 }
 // Threads for the ask box: which conversation a question joins, the list, + New, pick one.
-ipcMain.handle('threads:info', (e) => (fromOverlay(e) ? threads?.info() || null : null));
+ipcMain.handle('threads:info', (e) => {
+  const info = fromOverlay(e) ? threads?.info() || null : null;
+  return info && { ...info, crop: !!brain?.hasCrop(info.id) };
+});
+ipcMain.handle('threads:turns', (e) => (fromOverlay(e) ? threads?.turns() || null : null));
 ipcMain.handle('threads:list', (e) => (fromOverlay(e) ? threads?.list() || [] : []));
 ipcMain.handle('threads:new', (e) => { if (fromOverlay(e)) threads?.startNew(); return null; });
 ipcMain.handle('threads:select', (e, id) => (fromOverlay(e) && /^[0-9a-f]{12}$/.test(String(id)) ? threads?.select(String(id)) || null : null));

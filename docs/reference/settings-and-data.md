@@ -43,7 +43,7 @@ Default user-data roots: `~/.config/stickman-tutor` on Linux and `~/Library/Appl
 
 Memory, growth, and threads are local files, but selected audience facts and thread summaries are included in relevant Claude requests. Local storage does not mean no content is sent to Claude. Cached scripts and conversation summaries may contain user-provided content.
 
-Thread context targets roughly 5,000 characters. The circled image reused for follow-ups lives in memory for up to ten minutes, not in the history database. A full captured desktop image is dropped after cropping. Learned-move batch scripts are held in memory until a batch is processed.
+Thread context targets roughly 5,000 characters. The circled image, sent again only on request (**Use previous circle**, or Retry), lives in memory for up to ten minutes, not in the history database. A full captured desktop image is dropped after cropping. Learned-move batch scripts are held in memory until a batch is processed.
 
 Memory uses per-domain levels with scores and explicit overrides. Model `learn` updates require a user question, are capped, and cannot be learned from cached replay. Inspect [memory.js](../../brain/memory.js) before changing persistence or learning rules; [growth.js](../../brain/growth.js) and [threads.js](../../brain/threads.js) own their separate schemas.
 

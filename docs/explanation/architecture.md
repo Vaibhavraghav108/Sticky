@@ -55,6 +55,7 @@ During a desktop lesson, a tap on a board thing opens [partmenu.js](../../render
 | Module | Responsibility |
 | --- | --- |
 | [main.js](../../main.js), [preload.js](../../preload.js) | Windows, IPC bridge, settings validation, selection, shortcuts, capture, voice lifecycle |
+| [renderer/chat.js](../../renderer/chat.js) | Chat bar during answers, History cards. Mid-lesson questions go to a second brain in main.js (`explain-ask`) that shares the thread, and play as a board detour |
 | [renderer/app.js](../../renderer/app.js) | Ask box, input, thread selection, streaming events, drag interactions |
 | [renderer/screen.js](../../renderer/screen.js) | Desktop ScreenRunner, circle marks, quick notes, code and SVG cards |
 | [renderer/engine/runner.js](../../renderer/engine/runner.js) | Shared action dispatch, scene memory, animation sequencing, fallback behavior |

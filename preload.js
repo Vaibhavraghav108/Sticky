@@ -49,6 +49,9 @@ contextBridge.exposeInMainWorld('overlay', {
   providerLogin: (id) => ipcRenderer.invoke('provider:login', String(id)),
   onProviderProgress: (fn) => ipcRenderer.on('provider-progress', (_e, p) => fn(p)),
   threadInfo: () => ipcRenderer.invoke('threads:info'),
+  threadTurns: () => ipcRenderer.invoke('threads:turns'),
+  // A question typed while a lesson plays: answered as a detour, the lesson goes on after.
+  explainAsk: (req) => ipcRenderer.send('explain-ask', req),
   threadList: () => ipcRenderer.invoke('threads:list'),
   threadNew: () => ipcRenderer.invoke('threads:new'),
   threadSelect: (id) => ipcRenderer.invoke('threads:select', String(id)),
