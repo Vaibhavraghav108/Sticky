@@ -326,14 +326,25 @@ model3d id=<model> cut=on | run=on | view=side|front|top | explode=on | glow=<pa
 molecule id name=water|CO2|methane|benzene|glucose|… [label]   any molecule (never model3d): its true shape and bond angles`;
 // No board, so no recipes: the YOUR RECIPES line goes too.
 const MEMORY_LINES = AUDIENCE_RULES.split('\n').filter((l) => !l.startsWith('- YOUR RECIPES')).join('\n');
-// The spoken-teacher rules only when the voice is on (VOICE: on; Settings → Voice).
-const quickPrompt = ({ voice = false } = {}) => `${QUICK_INTRO}${QUICK_VERBS}\n\n${MEMORY_LINES}\n\n${QUICK_HEAD}\n${THREAD_RULES}\n${CODE_RULES}\n\n${PROMPT_FIRST}${voice ? `\n\n${VOICE_RULES}` : ''}\n\n${QUICK_EXAMPLE}`;
+// The part of a quick answer's prompt that no setting changes; the spoken-teacher rules come
+// after CACHE_BOUNDARY, only when the voice is on (VOICE: on; Settings → Voice).
+const QUICK_CORE = `${QUICK_INTRO}${QUICK_VERBS}\n\n${MEMORY_LINES}\n\n${QUICK_HEAD}\n${THREAD_RULES}\n${CODE_RULES}\n\n${PROMPT_FIRST}\n\n${QUICK_EXAMPLE}`;
 
-// A whiteboard lesson: the board, its recipes and teaching rules; own pictures only on the
-// models that draw them (OWN PICTURES), real photos only when they are on (REAL PHOTOS).
-function boardPrompt({ pictures = true, photos = true, voice = false } = {}) {
-  return `${INTRO}${BOARD_RULES}\n\n${RECIPE_RULES}\n\n${AUDIENCE_RULES}\n\n${BOARD_HEAD}\n${THREAD_RULES}\n${CODE_RULES}\n\n${PROMPT_FIRST}\n\n${WHITEBOARD_RULES}${voice ? `\n\n${VOICE_RULES}` : ''}\n${BOARD_STYLE}\n\n${EXAMPLE}${pictures ? `\n\n${PICTURE_RULES}` : ''}${photos ? `\n\n${PHOTO_RULES}` : ''}`;
-}
+// A whiteboard lesson: the board, its recipes and teaching rules. What settings add (voice,
+// own pictures on the models that draw them, real photos, Circle) comes after CACHE_BOUNDARY.
+const BOARD_CORE = `${INTRO}${BOARD_RULES}\n\n${RECIPE_RULES}\n\n${AUDIENCE_RULES}\n\n${BOARD_HEAD}\n${THREAD_RULES}\n${CODE_RULES}\n\n${PROMPT_FIRST}\n\n${WHITEBOARD_RULES}\n${BOARD_STYLE}\n\n${EXAMPLE}`;
+
+// Claude Code 2.1.275+ gives the system prompt text above this line its own cache breakpoint.
+// The core above it is the same whatever the settings, so turning voice, pictures or photos on or
+// off, or a Circle after a desktop lesson, re-reads the core from the cache and writes only the
+// small part below. Measured 2026-12-05 (Claude Code 2.1.337, Haiku): a second prompt with the
+// same core read 8,460 of 9,038 tokens from the cache; without the line it wrote all 9,038 again.
+// The part below is never empty: a prompt that ends at the line is cached like one without it,
+// and those two never share (measured). claude.js removes the line for an older CLI, codex.js always.
+const CACHE_BOUNDARY = '__SYSTEM_PROMPT_DYNAMIC_BOUNDARY__';
+const LAST_LINE = "Now write only script lines for the user's message.";
+const withExtras = (core, extras) => `${core}\n${CACHE_BOUNDARY}\n${[...extras.filter(Boolean), LAST_LINE].join('\n\n')}`;
+const stripBoundary = (system) => String(system).split(`\n${CACHE_BOUNDARY}\n`).join('\n\n');
 
 // "explain with a diagram", "draw it", "with pictures", "more clearly"...
 // Only explicit asks: "what's in this picture?" must not start a ~$0.03 drawing call.
@@ -397,7 +408,6 @@ point who=me at=h1
 +say who=me text="Two pumps, one beat, all day long." mood=happy`;
 
 const SCREEN_RULES = screenRules(SCREEN_BOARD_LINE);
-const SCREEN_PROMPT = `${SYSTEM_PROMPT}\n\n${SCREEN_RULES}`;
 
 const hash8 = (t) => crypto.createHash('sha1').update(t).digest('hex').slice(0, 8);
 // The system prompt for one request, by its answer form (I-101). Every variant is static text
@@ -412,9 +422,9 @@ function systemFor({ answer = 'board', screen = false, pictures = false, photos 
   let v = variants.get(key);
   if (v) return v;
   let text;
-  if (answer === 'quick') { const q = quickPrompt({ voice }); text = screen ? `${q}\n\n${screenRules('')}` : q; }
-  else if (answer === 'board') { const b = boardPrompt({ pictures, photos, voice }); text = screen ? `${b}\n\n${SCREEN_RULES}` : b; }
-  else text = screen ? SCREEN_PROMPT : SYSTEM_PROMPT;
+  if (answer === 'quick') text = withExtras(QUICK_CORE, [voice && VOICE_RULES, screen && screenRules('')]);
+  else if (answer === 'board') text = withExtras(BOARD_CORE, [voice && VOICE_RULES, pictures && PICTURE_RULES, photos && PHOTO_RULES, screen && SCREEN_RULES]);
+  else text = withExtras(SYSTEM_PROMPT, [screen && SCREEN_RULES]);
   const version = screen ? `s2-${hash8(text)}` : `${PROMPT_VERSION}-${answer[0]}${hash8(text).slice(0, 6)}`;
   v = { text, version };
   variants.set(key, v);
@@ -651,7 +661,7 @@ function buildChatUserMessage(ctx) {
 module.exports = {
   MOVE_PROMPT, buildMoveMessage,
   SYSTEM_PROMPT, buildUserMessage, DRAW_WORDS, BOARD_WORDS, QUICK_WORDS,
-  buildScreenMessage, systemFor, languageOf,
+  buildScreenMessage, systemFor, languageOf, CACHE_BOUNDARY, stripBoundary,
   READER_PROMPT, READER_PROMPT_VERSION, buildReaderUserMessage,
   CHAT_PROMPT, CHAT_PROMPT_VERSION, buildChatUserMessage,
 };

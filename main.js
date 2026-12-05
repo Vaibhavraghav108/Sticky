@@ -608,9 +608,14 @@ async function explainPicked() {
 // `fixture` names shots/fixtures/<name>.png (made by tools/render-fixtures.js), stretched over
 // the work area, so screenshot px = overlay px. Never outside shot mode.
 function fixtureShot(name) {
-  if (!SHOT_MODE || !/^[a-z0-9-]{1,40}$/.test(String(name || ''))) return null;
-  const file = path.join(__dirname, 'shots', 'fixtures', `${name}.png`);
-  if (!fs.existsSync(file)) { console.log('[screen] no fixture', name); return null; }
+  if (!SHOT_MODE || !name) return null;
+  // A test that names a fixture must never fall back to the real screen: "blog-1.png" (with its
+  // extension) used to fail the name check silently, and the run captured the tester's desktop
+  // and sent the circled part of it to the AI (2026-12-06). Now the extension is allowed and a
+  // bad or missing name stops the capture.
+  const base = String(name).replace(/\.png$/i, '');
+  const file = path.join(__dirname, 'shots', 'fixtures', `${base}.png`);
+  if (!/^[a-z0-9-]{1,40}$/.test(base) || !fs.existsSync(file)) throw new Error(`no fixture "${name}" in shots/fixtures (the real screen is not used in its place)`);
   const wa = screen.getPrimaryDisplay().workArea;
   const img = nativeImage.createFromPath(file).resize({ width: wa.width, height: wa.height, quality: 'good' });
   return { img, bounds: wa, workArea: wa, ms: 0, via: `fixture:${name}` };

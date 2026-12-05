@@ -109,7 +109,8 @@ The learner will see each part appear one at a time while it is explained, so ea
       send(piece);
     },
   );
-  const run = runModel({ system: compact ? COMPACT_PICTURE_SYSTEM : PICTURE_SYSTEM, user, tier, cwd, onText: (t) => split.push(t) });
+  // cacheTtl 5m: no drawing call read the cache in the usage log, so the 1-hour write (2x) never paid off (claude.js).
+  const run = runModel({ system: compact ? COMPACT_PICTURE_SYSTEM : PICTURE_SYSTEM, user, tier, cwd, cacheTtl: '5m', onText: (t) => split.push(t) });
   const done = run.done.then((res) => {
     send({ done: true, ok: !!(res.ok && head) });
     return {

@@ -85,9 +85,12 @@ async function captureScreen() {
 }
 
 // What goes to Claude: the whole screen, or the part the user circled (area = overlay
-// coordinates, i.e. DIP relative to the work area), as a JPEG at most 1280 px wide.
+// coordinates, i.e. DIP relative to the work area), as a JPEG at most 1280 px on its long side.
 // map = where the sent image sits in overlay coordinates, so px:x,y can be drawn back.
-function prepareShot(shot, area = null, { displays = null, maxW = 1280 } = {}) {
+// Height is capped too: a tall circle (700x2000) went out whole, and Claude shrinks anything over
+// 1568 px itself, so the model's px:x,y no longer matched sentW/sentH. Not smaller than 1280:
+// 1000 px would save ~500 image tokens (~$0.003 a circle) but makes small text and code harder to read.
+function prepareShot(shot, area = null, { displays = null, maxSide = 1280 } = {}) {
   const size = shot.img.getSize();
   // The portal captures the whole desktop (every monitor); desktopCapturer gives the primary
   // display. With several monitors the image's origin is the union's top-left corner.
@@ -109,7 +112,7 @@ function prepareShot(shot, area = null, { displays = null, maxW = 1280 } = {}) {
     map = { x: x / k - offX, y: y / k - offY, w: w / k, h: h / k };
   }
   const s = img.getSize();
-  if (s.width > maxW) img = img.resize({ width: maxW, quality: 'good' });
+  if (Math.max(s.width, s.height) > maxSide) img = img.resize(s.width >= s.height ? { width: maxSide, quality: 'good' } : { height: maxSide, quality: 'good' });
   const out = img.getSize();
   const data = img.toJPEG(82).toString('base64');
   // The same pixels, raw, for snapping marks and flows onto the real thing (brain/snap.js).

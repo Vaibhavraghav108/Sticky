@@ -308,6 +308,7 @@ class Brain {
     const lines = [];
     let firstLineMs = null;
     let scriptLines = 0;
+    let textChars = 0; // every visible character the model wrote (see textChars in the usage log)
     // A `picture` line starts the illustrator at once, in parallel with the rest of the script.
     req.pics = [];
     req.models = new Map();   // made 3D models by id: { spec, run, tier, tried } (repairModelPart)
@@ -412,7 +413,7 @@ class Brain {
       cwd: this.workDir,
       warm: req.warm,
       images: shot || ctxImage ? [{ mediaType: (shot || ctxImage).mediaType === 'image/png' ? 'image/png' : 'image/jpeg', data: (shot || ctxImage).data }] : undefined,
-      onText: (t) => { pending += t; flush(false); },
+      onText: (t) => { textChars += t.length; pending += t; flush(false); },
     });
     req.warm = null;
     const res = await req.run.done;
@@ -446,9 +447,12 @@ class Brain {
       transport: res.transport,
       warmAgeMs,
       lines: scriptLines,
+      // Visible output next to billed output tokens: the gap is thinking the 5.5 models do and
+      // never show (the research estimate was 25-40% of output). Measured, not used.
+      textChars,
       firstLineMs,
       // Whiteboard lessons: how much the board shows vs talks (brain/lessoncheck.js; no AI call).
-      check: res.ok && lines.some((l) => /^\+?\s*title\b/.test(l)) ? checkSummary(lines) : undefined,
+      check: res.ok && lines.some((l) => /^\+?\s*title\b/.test(l)) ? checkSummary(lines, { level: (String(ctx.audience?.[0] || '').match(/\blevel=(\w+)/) || [])[1] }) : undefined,
       ms: Date.now() - t0,
       usage: res.usage && {
         input: res.usage.input_tokens,

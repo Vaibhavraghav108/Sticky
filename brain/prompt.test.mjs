@@ -66,3 +66,29 @@ test('a 3D lesson asks for no picture and no photo', () => {
   assert.match(m, /the model is its picture, so write no picture line/);
   assert.ok(!/REAL PHOTOS: on:/.test(m.split('\n').at(-1)));
 });
+
+test('cache line: one per prompt, a core no setting changes above it, something always below it', () => {
+  const B = `\n${P.CACHE_BOUNDARY}\n`;
+  const core = (o) => P.systemFor(o).text.split(B)[0];
+  const forms = { quick: [{}, { voice: true }, { screen: true }, { voice: true, screen: true }],
+    board: [{}, { voice: true }, { pictures: true }, { photos: true }, { pictures: true, photos: true, voice: true }, { screen: true, photos: true }],
+    auto: [{}, { screen: true }] };
+  for (const [answer, opts] of Object.entries(forms)) {
+    const first = core({ answer });
+    for (const o of opts) {
+      const t = P.systemFor({ answer, ...o }).text;
+      assert.equal(t.split(B).length, 2, `${answer} ${JSON.stringify(o)}: exactly one cache line`);
+      assert.equal(core({ answer, ...o }), first, `${answer} ${JSON.stringify(o)}: same core`);
+      assert.ok(t.split(B)[1].trim().length > 0, 'never empty below the line');
+    }
+  }
+  // What settings add sits below the line, so changing them keeps the cached core.
+  for (const [o, rule] of [[{ answer: 'board', voice: true }, 'ME TALKS LIKE A TEACHER'], [{ answer: 'board', pictures: true }, 'YOUR OWN PICTURES'],
+    [{ answer: 'board', photos: true }, 'REAL PICTURES'], [{ answer: 'quick', voice: true }, 'ME TALKS LIKE A TEACHER'], [{ answer: 'board', screen: true }, 'CIRCLE MODE']]) {
+    assert.ok(P.systemFor(o).text.split(B)[1].includes(rule), rule);
+    assert.ok(!core(o).includes(rule), `${rule} not in the core`);
+  }
+  // Codex and an older Claude Code get the prompt without the line.
+  const plain = P.stripBoundary(P.systemFor({ answer: 'board', voice: true, screen: true }).text);
+  assert.ok(!plain.includes(P.CACHE_BOUNDARY) && plain.includes('CIRCLE MODE') && plain.includes('ME TALKS LIKE A TEACHER'));
+});

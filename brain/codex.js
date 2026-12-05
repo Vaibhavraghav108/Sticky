@@ -7,6 +7,8 @@ const fs = require('fs');
 const path = require('path');
 const { findBin } = require('./providers');
 const { startServer, streamTurn } = require('./codex-server');
+// The Claude Code cache line (prompt.js CACHE_BOUNDARY) means nothing to Codex: it is taken out.
+const { stripBoundary } = require('./prompt');
 
 const ANSWER_ONLY = 'Do not run commands or read files. Answer only in the requested lesson format.';
 
@@ -40,7 +42,7 @@ function parseEvent(ev) {
 function runExec(bin, { system, user, tier, cwd, onText }, files) {
   const child = spawn(bin, buildArgs(tier, files), { cwd, stdio: ['pipe', 'pipe', 'pipe'], env: process.env });
   child.stdin.on('error', () => {});
-  child.stdin.end(`${system}\n\n---\nDo not run commands or read files. Answer only in the format above.\n\n${user}\n`);
+  child.stdin.end(`${stripBoundary(system)}\n\n---\nDo not run commands or read files. Answer only in the format above.\n\n${user}\n`);
 
   let buf = '', stderr = '', error = null, usage = null;
   child.stdout.setEncoding('utf8');
@@ -104,7 +106,7 @@ function runCodex({ system, user, tier = 'fast', cwd, onText, warm, images }) {
         try {
           const result = await server.call('thread/start', {
             cwd, ephemeral: true, sandbox: 'read-only', approvalPolicy: 'never',
-            baseInstructions: system, developerInstructions: ANSWER_ONLY,
+            baseInstructions: stripBoundary(system), developerInstructions: ANSWER_ONLY,
             config: { mcp_servers: mcpServers },
           });
           if (result.thread?.ephemeral && result.approvalPolicy === 'never' &&

@@ -38,14 +38,14 @@ const pad = (s, n) => String(s).slice(0, n).padEnd(n);
 const avg = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0);
 
 function table(rows) {
-  const out = ['| name | score | scenes | talk | change | reveals | rebuilt | moods | me acts | flags |', '|---|---|---|---|---|---|---|---|---|---|'];
-  for (const r of rows) out.push(`| ${r.name} | ${r.check.score} | ${r.check.scenes} | ${r.check.talk} | ${r.check.change} | ${r.check.reveals} | ${r.check.rebuilt} | ${r.check.moods} | ${r.check.meActs} | ${r.check.flags.join('; ').replace(/\|/g, '/')} |`);
+  const out = ['| name | score | scenes | talk | change | reveals | rebuilt | moods | me acts | long says | remade | unused | echoes | flags |', '|---|---|---|---|---|---|---|---|---|---|---|---|---|---|'];
+  for (const r of rows) out.push(`| ${r.name} | ${r.check.score} | ${r.check.scenes} | ${r.check.talk} | ${r.check.change} | ${r.check.reveals} | ${r.check.rebuilt} | ${r.check.moods} | ${r.check.meActs} | ${r.check.longSays} | ${r.check.remade} | ${r.check.unused} | ${r.check.echoes} | ${r.check.flags.join('; ').replace(/\|/g, '/')} |`);
   return out.join('\n');
 }
 
 function summary(rows) {
   const c = rows.map((r) => r.check);
-  return `lessons ${rows.length} · mean score ${avg(c.map((x) => x.score)).toFixed(0)} · mean talk ${avg(c.map((x) => x.talk)).toFixed(1)} · mean change ${avg(c.map((x) => x.change)).toFixed(1)} · mean reveals ${avg(c.map((x) => x.reveals)).toFixed(1)} · lessons with rebuilt objects ${c.filter((x) => x.rebuilt).length} · mean moods ${avg(c.map((x) => x.moods)).toFixed(1)} · lessons where me acts ${c.filter((x) => x.meActs).length}`;
+  return `lessons ${rows.length} · mean score ${avg(c.map((x) => x.score)).toFixed(0)} · mean talk ${avg(c.map((x) => x.talk)).toFixed(1)} · mean change ${avg(c.map((x) => x.change)).toFixed(1)} · mean reveals ${avg(c.map((x) => x.reveals)).toFixed(1)} · lessons with rebuilt objects ${c.filter((x) => x.rebuilt).length} · mean moods ${avg(c.map((x) => x.moods)).toFixed(1)} · lessons where me acts ${c.filter((x) => x.meActs).length}\nmeasured, not scored: mean long says ${avg(c.map((x) => x.longSays)).toFixed(1)} · mean remade ${avg(c.map((x) => x.remade)).toFixed(1)} · mean unused ${avg(c.map((x) => x.unused)).toFixed(1)} · mean echoed speak= ${avg(c.map((x) => x.echoes)).toFixed(1)}`;
 }
 
 // ---- cache: score what is already there (board lessons only: 3+ script lines and a title) ----
