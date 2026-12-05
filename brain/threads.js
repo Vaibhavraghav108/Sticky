@@ -154,6 +154,8 @@ class Threads {
   }
   // For the ask box: { id, title, n } or null.
   info() { const t = this.current(); return t && t.turns.length ? this.summary(t.id) : null; }
+  // For History: the current thread's turns (without the long scripts), or null.
+  turns() { const t = this.current(); return t && t.turns.length ? { id: t.id, title: this.summary(t.id).title, turns: t.turns.map(({ script, ...x }) => x) } : null; }
   // A question is being asked: its thread (made if needed) and the lines for Claude.
   prepare() {
     let t = this.current();

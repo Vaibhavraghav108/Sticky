@@ -1,0 +1,46 @@
+/* The slim chat bar (renderer/chat.js): bottom middle, out of the way of the lesson. */
+#chat-dock { position: fixed; z-index: 4; left: 50%; bottom: 14px; transform: translateX(-50%); width: 520px; max-width: calc(100vw - 24px); box-sizing: border-box; padding: 8px 10px 10px; background: #fffdf6; color: #1f2328; border: 1.5px solid #1f2328; border-radius: 16px 18px 15px 17px; box-shadow: 0 0 0 2px #ffffffb3, 0 8px 24px #00000026; font: 12px system-ui, sans-serif; }
+#chat-dock[hidden], #chat-dock [hidden] { display: none; }
+#chat-dock button { font: 12px system-ui, sans-serif; border: 1px solid #d0d0c7; border-radius: 999px; padding: 3px 10px; color: #30363d; background: #fffdf6; cursor: pointer; white-space: nowrap; }
+#chat-dock button:hover { background: #fff3bf; }
+#chat-dock button:disabled { opacity: .45; cursor: default; }
+.cd-status { display: flex; align-items: center; gap: 6px; }
+.cd-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: #8c959f; }
+#chat-dock[data-state="preparing"] .cd-dot, #chat-dock[data-state="answering"] .cd-dot { background: #2f6fdb; animation: cd-beat 1s ease-in-out infinite; }
+#chat-dock[data-state="playing"] .cd-dot { background: #2da44e; }
+#chat-dock[data-state="paused"] .cd-dot { background: #f08c00; }
+#chat-dock[data-state="error"] .cd-dot { background: #cf222e; }
+@keyframes cd-beat { 50% { opacity: .3; } }
+.cd-state { white-space: nowrap; }
+.cd-q { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #656e77; }
+.cd-row { display: flex; align-items: flex-end; gap: 6px; margin-top: 7px; }
+.cd-row textarea { flex: 1; min-width: 0; box-sizing: border-box; resize: none; height: 34px; max-height: 96px; padding: 7px 10px; font: 14px/1.35 system-ui, sans-serif; color: #1f2328; background: #fff; border: 1.5px solid #cfd2d8; border-radius: 10px; outline: none; }
+.cd-row textarea:focus { border-color: #1f2328; box-shadow: 0 0 0 3px #fff3bf; }
+#chat-dock .cd-row button { border-radius: 9px; height: 34px; }
+#chat-dock .cd-row [data-act="send"] { background: #ffd33d; border: 1.5px solid #1f2328; color: #1f2328; font-weight: 600; }
+
+/* History: short cards, newest at the bottom; open one for the rest. */
+.cd-log, #ask-history { display: flex; flex-direction: column; gap: 6px; max-height: min(320px, 45vh); overflow: auto; margin-bottom: 8px; padding-bottom: 2px; user-select: text; }
+#ask-history { max-height: min(220px, 30vh); }
+#ask-history[hidden] { display: none; }
+.turn { flex: none; border: 1px solid #dfdcd1; border-radius: 10px; background: #fff; font: 12px/1.45 system-ui, sans-serif; color: #1f2328; }
+.turn .turn-head, #chat-dock .turn .turn-head { display: flex; flex-direction: column; align-items: stretch; gap: 1px; width: 100%; text-align: left; border: none; border-radius: 10px; background: none; padding: 6px 10px; cursor: pointer; white-space: normal; font: inherit; color: inherit; }
+.turn-head b { font-weight: 600; overflow-wrap: anywhere; }
+.turn-head span { color: #656e77; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.turn-head[aria-expanded="true"] span { display: none; }
+.turn-body { padding: 0 10px 8px; }
+.turn-body p { margin: 0 0 4px; padding-left: 8px; border-left: 2px solid #ffd33d; }
+.turn-body pre { margin: 6px 0; padding: 6px 8px; background: #f3efe3; border-radius: 6px; font: 11px/1.45 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.turn .turn-copy { font: 11px system-ui, sans-serif; border: 1px solid #d0d0c7; border-radius: 999px; padding: 1px 9px; background: #fffdf6; cursor: pointer; }
+.turn-none { margin: 4px 2px; font: 12px system-ui, sans-serif; color: #656e77; }
+
+/* Ask box: continue an old conversation; send the last circled picture again. */
+.ask-thread .t-continue { max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: #fff3bf; }
+.ask-thread button[hidden] { display: none; }
+#ask-crop { margin-top: 6px; font: 12px system-ui, sans-serif; border: 1px dashed #b9b48f; border-radius: 7px; padding: 4px 9px; background: none; color: #4d493a; cursor: pointer; }
+#ask-crop[aria-pressed="true"] { background: #fff3bf; border-style: solid; }
+#ask-crop[hidden] { display: none; }
+
+/* The conversation row: the title gives way, the buttons stay on one line. */
+.ask-thread .t-name { flex: 1; }
+.ask-thread > span:last-child { flex: none; display: flex; }

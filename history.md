@@ -4,6 +4,14 @@ This file records why major choices were made. Current behavior lives in [docs](
 
 Historical entries below were extracted from the former AGENTS.md. Their dates are known; exact times were not recorded. Full original notes are recoverable with `git show 37bb0fa:AGENTS.md`. Historical measurements are observations from those runs, not current price or performance guarantees.
 
+## D-023 — A chat bar that stays, and questions as detours
+
+Date: 2026-12-05. Status: implemented, awaiting user verification.
+Context: the ask box closed as soon as an answer started, so every follow-up began with another tap; a follow-up during a lesson replaced it (I-74); the conversation could not be seen.
+Decision: a slim bar stays during the answer; typing pauses the lesson and the answer plays as a detour; History shows the stored turn summaries as short cards. The previous circled image is sent only on request, which replaces the automatic ten-minute reuse (I-34, I-36).
+Alternatives: keeping the big box open over the stickman (covers the explanation); a full transcript window (paragraph wall, needs full turn records).
+Consequences: a follow-up that needs details from the circle needs the switch. Stored turns (D-022) hold the answer, so History shows it, but not the pictures or board.
+
 ## D-022 — Conversation history in SQLite, saved when asked
 
 Date: 2026-12-06. Status: accepted; user-verified 2026-12-06.

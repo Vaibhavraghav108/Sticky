@@ -19,6 +19,7 @@ const a = t.prepare();
 ok(a.id && a.lines.length === 0, 'first question: new thread, no context');
 t.addTurn(a.id, { q: 'what is this problem asking?', kind: 'screen', memo: 'Number to Roman; to_roman(self, n)', said: 'Turn a number into Roman letters.', cards: '', board: false });
 ok(t.info().n === 1 && /Number to Roman/.test(t.info().title), 'title from the memo');
+ok(t.turns().turns.length === 1 && t.turns().turns[0].q.startsWith('what is'), 'history lists the turns');
 now += 5 * 60 * 1000;
 const b = t.prepare();
 ok(b.id === a.id, 'a follow-up joins the same thread');

@@ -123,6 +123,9 @@ class Brain {
     }
   }
 
+  // The circled picture of this thread can still be sent again (ask box: "Use previous circle").
+  hasCrop(threadId) { const c = this.lastCircle; return !!c && c.threadId === threadId && Date.now() - c.at < 10 * 60 * 1000; }
+
   // depth: 'simple' (short) or 'deep' (every part, inside out).
   // input.reader = { file, page, pageText, question? } (+ input.depth) is the PDF reader:
   // the reader window already extracted the page text, so nothing is parsed here.
@@ -143,11 +146,12 @@ class Brain {
     // input.screenshot = { data, mediaType, w, h, area } (main.js prepareShot): screen mode.
     const shot = input?.screenshot && typeof input.screenshot.data === 'string' && input.screenshot.data.length < 4_000_000 ? input.screenshot : null;
     // Threads (desktop only): a follow-up in the same conversation as a circle, within 10 minutes,
-    // sees that circled image again (it holds the details: names, code, numbers).
+    // can see that circled image again (it holds the details: names, code, numbers). Only when
+    // asked for: sent every time it cost more even for "make it shorter" (I-36).
     const useThread = !!this.threads && !input?.reader && !input?.chat;
     const curThread = useThread ? this.threads.current() : null;
     const lc = this.lastCircle;
-    const ctxImage = !shot && curThread && lc && lc.threadId === curThread.id && Date.now() - lc.at < 10 * 60 * 1000 ? lc : null;
+    const ctxImage = !shot && input?.useCrop && curThread && this.hasCrop(curThread.id) ? lc : null;
     // The question is saved now, before anything can fail or be stopped. settle() records how it
     // ended, once: here, in cancel(), or when the script is complete.
     const thread = useThread ? this.threads.prepare() : null;

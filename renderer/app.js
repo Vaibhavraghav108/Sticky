@@ -8,6 +8,7 @@
 //   Ctrl+Alt+E                 → explain the selection without clicking
 //   Ctrl+Alt+Q                 → quit
 
+import { createChat, fillHistory } from './chat.js';
 import { Stage } from './engine/stage.js';
 import { Stickman } from './engine/stickman.js';
 import { ScreenRunner, ScreenMark, PICTURE_CSS, CODE_CSS, mergeCodeBlocks } from './screen.js';
@@ -153,8 +154,24 @@ stage.capFps = () => (runner.playing || dragging || press || isFlying() || askOp
 const lessonControls = createLessonControls({ runner, stage, overlay, stop: stopEverything });
 // "My lessons": watch a past lesson again, free (renderer/lessons.js).
 const boardHandles = createBoardHandles({ stage, runner, overlay }); // move / resize the whiteboard
-const lessonsPanel = createLessons({ overlay, stage, me, isBusy: () => runner.playing || askOpen, play: (text) => { overlay.cancel(); closeAsk(); activeId = null; runner.nextAnswer = 'auto'; return window.playText(text); } });
+const lessonsPanel = createLessons({ overlay, stage, me, isBusy: () => runner.playing || askOpen, play: (text) => { overlay.cancel(); chat.hide(); closeAsk(); activeId = null; runner.nextAnswer = 'auto'; return window.playText(text); } });
 
+// The slim bar that stays while an answer plays (renderer/chat.js).
+const chat = createChat({
+  overlay, runner, stage,
+  askDetour: (q) => askDetour(q),
+  askNew: (data) => {
+    // Drop a detour still waiting or streaming, or it would play inside the next lesson.
+    partQueue?.end();
+    partQueue = null;
+    runner.pendingPart = null;
+    overlay.cancelPart?.();
+    sendExplain(data);
+  },
+  stop: () => stopEverything(),
+  isAskOpen: () => askOpen,
+  lessonBarShown: () => { const bar = document.getElementById('lesson-controls'); return !!bar && !bar.hidden && !bar.classList.contains('quiet'); },
+});
 // Eyes follow the mouse anywhere on screen (the main process sends the cursor).
 // Not while dragging (it's hanging from the cursor) or mid-lesson thinking.
 function lookAtScreen(x, y) {
@@ -186,12 +203,13 @@ overlay.onBrain((ev) => {
   // Screen mode: where the screenshot Claude sees sits on the overlay (sent just before 'start').
   if (ev.type === 'screenmap') { runner.nextScreenMap = ev.map; return; }
   // Circle it failed before a lesson started: say so and drop the glowing circle.
-  if (ev.type === 'screen-error') { const c = stage.props.get('circ'); if (c && !runner.playing) runner.fadeRemove(c, 250); runner.remark(ev.message || "I couldn't read that part of the screen."); return; }
+  if (ev.type === 'screen-error') { chat.failed(); const c = stage.props.get('circ'); if (c && !runner.playing) runner.fadeRemove(c, 250); runner.remark(ev.message || "I couldn't read that part of the screen."); return; }
   if (ev.type === 'memoryUndone') { markChipUndone(ev.id); return; }
-  if (ev.type === 'thread') { threadInfo = ev.thread || null; return; }
+  if (ev.type === 'thread') { threadInfo = ev.thread || null; chat.recorded(); return; }
   if (ev.type === 'start') {
     closeAsk();
     activeId = ev.id;
+    chat.started();
     queue?.end();
     queue = new StepQueue();
     runner.nextLive = true; // picture parts may stream in for this lesson
@@ -207,14 +225,17 @@ overlay.onBrain((ev) => {
   if (ev.type === 'recipes') { runner.addRecipes(ev.text); return; } // learned / just-defined moves
   if (ev.type === 'line') {
     const item = parseLine(ev.line);
-    if (item) queue.push(item);
+    if (item) { chat.line(); queue.push(item); }
     else console.warn('skipped line:', ev.line);
   } else if (ev.type === 'end') {
     if (playingLesson?.id === ev.id) playingLesson.ended = true;
+    chat.ended();
     queue.end();
   } else if (ev.type === 'error') {
+    chat.failed();
     queue.end(ev.message || 'Something went wrong.');
   } else if (ev.type === 'empty') {
+    chat.hide();
     queue.end();
     runner.stop().then(() => runner.remark(
       overlay.platform === 'win32'
@@ -239,10 +260,11 @@ function openPartMenu(thing, x, y) {
 function closePartMenu() {
   if (!partMenu.isOpen()) return;
   partMenu.close();
-  if (!pausedForAsk) stage.clock.paused = false;
+  if (!chat.holding()) stage.clock.paused = false;
 }
 function startPart(kind, thing) {
-  if (!pausedForAsk) stage.clock.paused = false;
+  if (chat.detouring()) return; // a typed question is already out
+  if (!chat.holding()) stage.clock.paused = false;
   if (!runner.playing || !thing?.id) return;
   if (kind === 'again') { runner.requestPart('again', thing.id); return; }
   const steps = runner.partSteps(thing.id) || [];
@@ -254,11 +276,28 @@ function startPart(kind, thing) {
   runner.requestPart('explain', thing.id, partQueue);
 }
 overlay.onBrainPart?.((ev) => {
+  if (ev.type === 'thread') { threadInfo = ev.thread || null; chat.recorded(); return; }
   if (!partQueue) return;
   if (ev.type === 'line') { const item = parseLine(ev.line); if (item) partQueue.push(item); }
   else if (ev.type === 'end') partQueue.end();
   else if (ev.type === 'error') partQueue.end(ev.message || 'Something went wrong.');
 });
+// A question typed while a lesson plays: it detours at the next step, then the lesson goes on.
+function askDetour(question) {
+  closePartMenu();
+  partQueue?.end();
+  const q = new StepQueue();
+  const next = q.next.bind(q);
+  q.next = () => { chat.detourStarted(); return next().then((item) => { if (!item) chat.detourEnded(); return item; }); };
+  partQueue = q;
+  overlay.explainAsk?.({ question, answer: runner.onScreen ? 'quick' : 'board' });
+  runner.requestPart('explain', 'ask', q);
+}
+// Every new question goes through here, so the chat bar knows what it is answering.
+function sendExplain(data) {
+  chat.sent(data);
+  overlay.explain(data);
+}
 // Test hook (SHOT_PART="again:fmap@9000"): pick a part at that time, as if tapped.
 if (params.get('part')) {
   const m = params.get('part').match(/^(again|explain):([\w-]+)@(\d+)$/);
@@ -270,6 +309,7 @@ if (params.get('part')) {
 // the end, or stopped and how far), so it can learn from it. Demos are not reported.
 let playingLesson = null; // { id, ended } of the Claude lesson on stage
 runner.onPlaying = (on) => {
+  chat.playing(on);
   overlay.lessonPlaying(on);
   resize(on ? 1 : userSize); // lessons: normal size on the board (its layout is made for it)
   if (on) lastUser = performance.now();
@@ -285,10 +325,12 @@ runner.onPlaying = (on) => {
 };
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && partMenu.isOpen()) { e.preventDefault(); closePartMenu(); return; }
+  if (e.key === 'Escape' && !askOpen && chat.escape()) { e.preventDefault(); return; }
   if (e.key === 'Escape' && runner.playing && !askOpen) { e.preventDefault(); stopEverything(); }
 });
 
 async function stopEverything() {
+  chat.stopped();
   partMenu.close();
   partQueue?.end();
   partQueue = null;
@@ -463,8 +505,8 @@ canvas.addEventListener('pointermove', (e) => { if (press && !(e.buttons & 1)) e
 canvas.addEventListener('pointerup', async () => {
   if (!press) return;
   if (endPress()) return;
-  if (runner.playing && askOpen) closeAsk(); // tapped again: back to the lesson
-  else if (runner.playing) pauseAndAsk();
+  if (runner.playing && chat.holding()) chat.escape(); // tapped again: back to the lesson
+  else if (runner.playing) chat.askDuringLesson();
   else if (settingsPanel.isOpen()) settingsPanel.close();
   else if (askOpen || askPending) closeAsk();
   else openAsk();
@@ -494,7 +536,7 @@ let askTimes = { readMs: 0, late: false }; // last open: how long the read took 
 const ASK_WAIT_MS = 900;
 const askAllow = document.getElementById('ask-allow');
 
-const ASK_IDLE_MS = 9000; // an empty box with no typing goes back into the stickman
+const ASK_IDLE_MS = 30000; // an empty box with no typing goes back into the stickman
 let askIdleTimer = 0;
 let askClosing = null; // { rect } while the vanish animation plays
 let askFollow = 0;
@@ -531,7 +573,7 @@ function resetAskIdle() {
   clearTimeout(askIdleTimer);
   askIdleTimer = setTimeout(() => {
     // Only when nothing is typed: never throw away a half-written question.
-    if (askOpen && !attaching && !askFile && !askArea && !askInput.value.trim()) closeAsk();
+    if (askOpen && !attaching && !askFile && !askArea && !askInput.value.trim() && askHistory.hidden) closeAsk();
   }, ASK_IDLE_MS);
 }
 
@@ -557,8 +599,8 @@ function showAskChip() {
 
 async function openAsk(opts = {}) {
   userBack();
-  // A tap during a lesson pauses it (pausedForAsk) to ask a follow-up; anything else stops it.
-  if (runner.playing && !pausedForAsk) await stopEverything();
+  // The big box starts something new. During a lesson the chat bar takes questions instead.
+  if (runner.playing) await stopEverything();
   refreshThread();
   if (askOpen || askPending) return;
   lessonControls.hide();
@@ -650,7 +692,7 @@ document.getElementById('ask-attach').addEventListener('click', async () => {
   }
 });
 document.addEventListener('keydown', (e) => {
-  if (askOpen && e.key === 'Escape' && !attaching) { e.preventDefault(); closeAsk(); }
+  if (askOpen && e.key === 'Escape' && !attaching && !e.defaultPrevented) { e.preventDefault(); escapeAsk(); }
 });
 
 askAllow.addEventListener('click', (e) => {
@@ -676,8 +718,7 @@ function closeAsk({ keepFocus = false } = {}) {
   askReading = false;
   askToken++;
   threadsList.hidden = true;
-  // Closed without asking: the paused lesson goes on.
-  if (pausedForAsk) { pausedForAsk = false; if (runner.playing) stage.clock.paused = false; }
+  showAskHistory(false);
   if (askArea) { const c = stage.props.get('circ'); if (c && !runner.playing) runner.fadeRemove(c, 250); overlay.dropScreen?.(); }
   askArea = null;
   clearTimeout(askIdleTimer);
@@ -710,7 +751,6 @@ function closeAsk({ keepFocus = false } = {}) {
 
 function submitAsk() {
   const question = askInput.value.trim();
-  if (question || askSelection || askFile || askArea) pausedForAsk = false; // the follow-up replaces the paused lesson
   if (askArea) return submitCircled(question);
   if (!question && !askSelection && !askFile) {
     askEl.classList.remove('shake');
@@ -718,7 +758,7 @@ function submitAsk() {
     askEl.classList.add('shake');
     return;
   }
-  overlay.explain({ question, ...(askFile ? { file: askFile.path } : { text: askSelection || undefined }) });
+  sendExplain({ question, ...(askFile ? { file: askFile.path } : { text: askSelection || undefined }), ...(useCrop() ? { useCrop: true } : {}) });
   askFile = null;
   overlay.selectionUsed?.();
   askInput.value = '';
@@ -728,7 +768,7 @@ function submitAsk() {
 askInput.addEventListener('keydown', (e) => {
   resetAskIdle();
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); submitAsk(); }
-  else if (e.key === 'Escape') { e.preventDefault(); closeAsk(); }
+  else if (e.key === 'Escape') { e.preventDefault(); escapeAsk(); }
 });
 askInput.addEventListener('input', () => {
   resetAskIdle();
@@ -751,7 +791,7 @@ document.getElementById('ask-chip-x').addEventListener('click', () => {
 });
 // Not while the selection is being read: on macOS the Cmd+C fallback briefly activates the
 // other app (so we blur), and closing here would throw the text away.
-window.addEventListener('blur', () => { if (askOpen && !askReading && !attaching && !askFile && !askArea && !askInput.value.trim()) closeAsk(); });
+window.addEventListener('blur', () => { if (askOpen && !askReading && !attaching && !askFile && !askArea && !askInput.value.trim() && askHistory.hidden) closeAsk(); });
 // Clicking back into the box after using another app: the click reaches our window, but
 // on macOS (no Dock icon, accessory app) that doesn't make it key again, so the textarea
 // looks focused and typing goes nowhere (found by tools/test-ui-scenarios.js, scenario D).
@@ -770,7 +810,7 @@ window.addEventListener('focus', () => { if (askOpen && !askReading) setTimeout(
 askEl.addEventListener('pointermove', () => { if (askOpen) resetAskIdle(); });
 stage.extraScreenRects = () => {
   if (circling) return [{ x: 0, y: 0, width: innerWidth, height: innerHeight }];
-  const out = [...partMenu.rects(), ...lessonControls.rects(), ...settingsPanel.rects(), ...lessonsPanel.rects(), ...memChipRects(), ...runner.pinnedRects(), ...boardHandles.rects()]; // settings panel + memory chips are clickable too
+  const out = [...chat.rects(), ...partMenu.rects(), ...lessonControls.rects(), ...settingsPanel.rects(), ...lessonsPanel.rects(), ...memChipRects(), ...runner.pinnedRects(), ...boardHandles.rects()]; // settings panel + memory chips are clickable too
   if (askClosing) return [...out, askClosing.rect];
   if (!askOpen) return out;
   const r = askEl.getBoundingClientRect();
@@ -798,29 +838,60 @@ function submitCircled(question) {
   overlay.selectionUsed?.();
   askInput.value = '';
   closeAsk();
-  overlay.explain({ question, screen: { area } });
+  sendExplain({ question, screen: { area } });
 }
 document.getElementById('ask-circle').addEventListener('click', () => startCircle());
 document.getElementById('ask-gear').addEventListener('click', () => { closeAsk({ keepFocus: true }); settingsPanel.toggle(); }); // same as menu → Settings…
 
 // Threads (brain/threads.js): the ask box shows which conversation the question joins. Follow-ups
 // ("help me write the code") are answered with everything said in it so far; + New starts over,
-// ▾ picks an earlier one. A conversation ends by itself after 30 minutes without a question.
+// ▾ picks an earlier one. A conversation ends by itself after 30 minutes without a question;
+// the box then offers to continue it with one tap.
 let threadInfo = null;
-let pausedForAsk = false;
 const threadRow = document.getElementById('ask-thread');
 const threadsList = document.getElementById('ask-threads');
+const askHistory = document.getElementById('ask-history');
+const askCrop = document.getElementById('ask-crop');
+const rowButton = (t) => threadRow.querySelector(`[data-t="${t}"]`);
+let lastThread = null; // the newest earlier conversation, offered when none is current
+const useCrop = () => !askCrop.hidden && askCrop.getAttribute('aria-pressed') === 'true';
+askCrop.addEventListener('click', () => {
+  askCrop.setAttribute('aria-pressed', String(askCrop.getAttribute('aria-pressed') !== 'true'));
+  resetAskIdle();
+  askInput.focus();
+});
+function showAskHistory(on) {
+  askHistory.hidden = !on;
+  rowButton('history').setAttribute('aria-expanded', String(on));
+  if (on) fillHistory(askHistory, overlay).then(() => { if (askOpen) placeAsk(); });
+  else if (askOpen) placeAsk();
+}
+// Esc closes the innermost thing first: history or the list, then the box.
+function escapeAsk() {
+  if (!askHistory.hidden) showAskHistory(false);
+  else if (!threadsList.hidden) { threadsList.hidden = true; placeAsk(); }
+  else closeAsk();
+}
 function showThread() {
   const t = threadInfo;
-  threadRow.hidden = !t && !threadRow.dataset.fresh;
+  const resume = !t && !threadRow.dataset.fresh ? lastThread : null;
+  threadRow.hidden = !t && !resume && !threadRow.dataset.fresh;
   threadRow.querySelector('.t-name').textContent = t ? `🧵 ${t.title} · ${t.n} ${t.n === 1 ? 'question' : 'questions'}` : '✨ New conversation';
+  rowButton('history').hidden = !t;
+  rowButton('new').hidden = !t;
+  rowButton('continue').hidden = !resume;
+  rowButton('continue').textContent = resume ? `↩ Continue “${resume.title}”` : '';
+  askCrop.hidden = !t?.crop || !!askArea;
   askInput.placeholder = t ? 'Ask a follow-up, or something new…' : 'e.g. how does a vaccine work?';
   if (askOpen) placeAsk();
 }
 async function refreshThread() {
   try { threadInfo = await overlay.threadInfo?.() || null; } catch { threadInfo = null; }
+  try { lastThread = threadInfo ? null : (await overlay.threadList?.())?.[0] || null; } catch { lastThread = null; }
   delete threadRow.dataset.fresh;
   threadsList.hidden = true;
+  askCrop.setAttribute('aria-pressed', 'false');
+  showAskHistory(false);
   showThread();
 }
 const ago = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'now' : m < 60 ? `${m} min` : m < 1440 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} d`; };
@@ -828,15 +899,22 @@ threadRow.addEventListener('click', async (e) => {
   const b = e.target.closest('button');
   if (!b) return;
   resetAskIdle();
-  if (b.dataset.t === 'new') {
+  if (b.dataset.t === 'history') { threadsList.hidden = true; showAskHistory(askHistory.hidden); askInput.focus(); }
+  else if (b.dataset.t === 'continue' && lastThread) {
+    threadInfo = await overlay.threadSelect?.(lastThread.id) || null;
+    showThread();
+    askInput.focus();
+  } else if (b.dataset.t === 'new') {
     await overlay.threadNew?.();
     threadInfo = null;
     threadRow.dataset.fresh = '1';
     threadsList.hidden = true;
+    showAskHistory(false);
     showThread();
     askInput.focus();
   } else if (b.dataset.t === 'list') {
     if (!threadsList.hidden) { threadsList.hidden = true; placeAsk(); return; }
+    showAskHistory(false);
     const list = await overlay.threadList?.() || [];
     threadsList.replaceChildren(...(list.length ? list : [{ none: true }]).map((t) => {
       const el = document.createElement('button');
@@ -860,12 +938,6 @@ threadsList.addEventListener('click', async (e) => {
   showThread();
   askInput.focus();
 });
-// A tap during a lesson: it pauses and the ask box opens for a follow-up (Esc or a tap goes back).
-function pauseAndAsk() {
-  pausedForAsk = true;
-  stage.clock.paused = true;
-  openAsk();
-}
 
 // Whiteboard banner (settings.answer: 'quick' = off, the stickman explains on the screen only;
 // 'board' = a whiteboard lesson) and the model slider (settings.tier). Owner, 2026-12-02: the
@@ -1084,12 +1156,12 @@ canvas.addEventListener('drop', (e) => {
   const file = e.dataTransfer.files?.[0];
   if (file) {
     const p = overlay.pathForFile(file);
-    if (p) return overlay.explain({ file: p });
+    if (p) return sendExplain({ file: p });
   }
   const url = (e.dataTransfer.getData('text/uri-list') || '').split('\n').find((l) => l && !l.startsWith('#'));
-  if (url) return overlay.explain({ url: url.trim() });
+  if (url) return sendExplain({ url: url.trim() });
   const text = e.dataTransfer.getData('text/plain');
-  if (text) overlay.explain({ text });
+  if (text) sendExplain({ text });
 });
 
 function isInteractive(x, y) {
@@ -1097,6 +1169,7 @@ function isInteractive(x, y) {
   if (stage.dim > 0.005 && runner.playing) return true; // dimmed: a click lifts the dim
   if (press) return true; // mid-press/drag: keep getting mouse events, or the release is lost
   if (turning || runner.card3dAt(x, y)) return true; // 3D cards can be dragged round, lesson or not
+  if (chat.contains(x, y)) return true;
   if (lessonControls.contains(x, y)) return true;
   if (partMenu.contains(x, y)) return true;
   if (runner.playing && !runner.inPart && runner.thingAt(x, y)) return true; // board things can be tapped (I-74)
@@ -1117,13 +1190,13 @@ function isInteractive(x, y) {
 
 // --- menu commands -----------------------------------------------------------
 overlay.onCommand(async (cmd) => {
-  if (cmd === 'ask') { if (askOpen) closeAsk(); else openAsk(); }
-  else if (cmd.startsWith('demo:')) { overlay.cancel(); closeAsk(); activeId = null; playDemo(cmd.slice(5)); }
+  if (cmd === 'ask') { if (askOpen) closeAsk(); else if (runner.playing) chat.askDuringLesson(); else openAsk(); }
+  else if (cmd.startsWith('demo:')) { overlay.cancel(); chat.hide(); closeAsk(); activeId = null; playDemo(cmd.slice(5)); }
   else if (cmd === 'replay') lessonControls.replay();
   else if (cmd === 'lessons') lessonsPanel.toggle();
   else if (cmd === 'circle') startCircle();
   else if (cmd.startsWith('game:')) { if (!runner.playing) { closeAsk(); idle.interrupt(); friends.play(cmd.slice(5)); } }
-  else if (cmd === 'stop') { if (askOpen && pausedForAsk) closeAsk(); else stopEverything(); } // Esc in the follow-up box: back to the lesson
+  else if (cmd === 'stop') { if (!chat.escape()) stopEverything(); } // global Esc: close the chat's own layer first
   else if (cmd === 'wave') { // say hello (the About me window opened); never over a lesson
     if (runner.playing || dragging || askOpen) return;
     me.setPose('wave');
@@ -1134,7 +1207,7 @@ overlay.onCommand(async (cmd) => {
     me.setMood('aha', 1.8);
     hop();
   } else if (cmd.startsWith('speed:')) stage.clock.speed = Number(cmd.slice(6)) || 1;
-  else if (cmd === 'settings') { closeAsk({ keepFocus: true }); settingsPanel.toggle(); }
+  else if (cmd === 'settings') { chat.hide(); closeAsk({ keepFocus: true }); settingsPanel.toggle(); }
   else if (cmd.startsWith('pictures:')) setPictures(cmd === 'pictures:on');
   else if (cmd.startsWith('voice:')) voice.setOn(cmd === 'voice:on');
   else if (cmd.startsWith('voicename:')) voice.setMe(cmd.slice(10));
@@ -1156,7 +1229,7 @@ if (SHOT_MODE && params.has('screenask') && params.get('circle')) setTimeout(asy
     const n = 24, loop = Array.from({ length: n + 1 }, (_, i) => [area.x + area.w / 2 + Math.cos(i / n * 6.283) * area.w / 2, area.y + area.h / 2 + Math.sin(i / n * 6.283) * area.h / 2]);
     stage.addProp(new ScreenMark({ id: 'circ', stage, rect: area, style: 'loop', loop })).glow(3000);
   }
-  overlay.explain({ question: q, screen: { area } });
+  sendExplain({ question: q, screen: { area } });
 }, 1500);
 
 // Test runs (tools/test-scenarios.js): SHOT_SEQ = a JSON list of steps played like a user would,
@@ -1167,6 +1240,7 @@ if (SHOT_MODE && params.has('screenask') && params.get('circle')) setTimeout(asy
 //   { "tap": true }                         a tap on the stickman
 //   { "key": "Escape" }
 async function typeAndSubmit(q) {
+  if (runner.playing && !askOpen) { chat.askDuringLesson(); await sleep(200); chat.type(q); await sleep(300); chat.submit(); return; }
   if (!askOpen) await openAsk();
   for (let i = 1; i <= q.length; i++) {
     askInput.value = q.slice(0, i);
