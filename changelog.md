@@ -2,6 +2,13 @@
 
 Every task producing a lasting result belongs here: code, docs, or useful investigation findings. Skip routine Q&A/status checks. Major decisions get a summary here and full reasoning in [history.md](history.md). New entries use timestamps with timezone; historical imports retain only known dates.
 
+## 2026-12-06T00:59:10+05:30 — Memory M2: source text saved and recalled; delete a conversation (user-verified)
+
+- Changed: selected, attached and linked text is saved before trimming; follow-ups get the parts they need, capped near 1,100 tokens, none for rewording; conversations can be deleted from the ask box, and the history list is reachable without a current chat. Database schema 2. Decision [D-023](history.md#d-023--source-text-is-saved-and-follow-ups-get-matching-parts); I-106 implemented, I-110 added.
+- Verification (macOS 26.6, 2026-12-06, agent checks only): `threads.test.mjs` 45/45, `history-wiring.test.mjs` 12/12, all `node --test` files 85/85, memory, growth, quote, prompt, wiring and moves scripts, desktop harness with delete steps; schema upgrade of a copy of real history; app boot; live recall on Haiku 2/2 (short page) and 2/2 (long document). Later the same day, a scripted run in the real app (temporary data, Haiku, 10 calls): long selected page, deep numbers, "shorter", generated PDF "page 3" and chat deletion, 8/8; found I-111. Not done: mouse clicks, the native file dialog, reading a selection from another app, a user-supplied PDF, Linux, Windows.
+- User verification: the owner confirmed M2 ("verified") on 2026-12-06 after the agent's run in the real app; which manual steps the owner ran was not recorded. I-111 and I-112 stay open.
+- Reference: commit `feat(memory): save source text and recall matching parts; delete a conversation`.
+
 ## 2026-12-06T00:30:00+05:30 — Memory M1: conversations saved in SQLite from the moment of asking (user-verified)
 
 - Changed: threads moved from `threads.json` to `history/history.sqlite`; each question is saved when asked and marked answered, stopped or failed; whole answer script kept; no 40-turn cap; stopped and failed turns are labelled in the next request; a late answer no longer switches threads (I-108); one-time import of old conversations. Decision [D-022](history.md#d-022--conversation-history-in-sqlite-saved-when-asked); [build plan](docs/working/memory-build-plan.md) for M1 to M5.

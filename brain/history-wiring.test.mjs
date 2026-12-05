@@ -126,3 +126,73 @@ test('I-108: + New while an answer is being written stays new', async () => {
   assert.equal(m.events.filter((e) => e.type === 'thread').at(-1).thread, null, 'the ask box is told there is no current thread');
   m.close();
 });
+
+// The gate for M2 (test T1 without the AI): exact numbers from the first page are still in the
+// request after eight follow-ups.
+const FOLLOW = ['why does it look in memory first?', 'what does the directory server do?', 'why is the directory small?', 'what is the random tag for?', 'explain it like I am ten', 'what could go wrong with the local table?', 'give me a real life comparison', 'summarise that in a short note'];
+const PAGE = fs.readFileSync(new URL('../tools/fixtures/marlow-page.txt', import.meta.url), 'utf8');
+const ask = async (m, input) => {
+  const n = runs.length;
+  const p = m.brain.explain(input);
+  await tick(n + 1);
+  const { user } = runs[n];
+  runs[n].write(say('Fine.'));
+  runs[n].end();
+  await p;
+  return user;
+};
+
+for (const [name, page] of [
+  ['short page', PAGE],
+  // Long: far over the budget, with other numbers all around the two that matter.
+  ['long page with distractors', Array.from({ length: 40 }, (_, i) => `Chapter ${i}\n\nThe orchard in chapter ${i} grows ${i + 11} kinds of apple and ships ${i * 100 + 7} crates in ${i % 9}.${i % 7} weeks. Pickers rest often and talk about the weather, the soil and the price of baskets at the market.`).join('\n\n') + `\n\n${PAGE}\n\n` + Array.from({ length: 20 }, (_, i) => `Annex ${i}\n\nThe mill grinds ${i + 3} sacks and counts ${i + 5000} grains of barley before the evening bell rings across the valley.`).join('\n\n')],
+]) {
+  test(`both numbers reach the model after eight follow-ups: ${name}`, async () => {
+    const m = mk();
+    const first = await ask(m, { question: 'explain this', text: page });
+    assert.ok(!first.includes('SAVED SOURCE TEXT'), 'the first question carries its own content');
+    const sent = [];
+    for (const q of FOLLOW) sent.push(await ask(m, { question: q }));
+    assert.ok(!sent[4].includes('SAVED SOURCE TEXT'), 'rewording sends no source');
+    assert.ok(!sent[7].includes('SAVED SOURCE TEXT'), 'a short note of the answer sends no source');
+    const a = await ask(m, { question: 'on the first page I showed you, how many seconds does the resolver wait for a reply?' });
+    const b = await ask(m, { question: 'and how many entries can its local table hold?' });
+    assert.match(a.split('SAVED SOURCE TEXT')[1], /4\.7 seconds/);
+    assert.match(b.split('SAVED SOURCE TEXT')[1], /3,200 entries/);
+    const block = b.split('SAVED SOURCE TEXT')[1];
+    assert.ok(block.length < 6000, `within budget (${block.length})`);
+    assert.equal(/only PARTS/.test(block), name !== 'short page');
+    m.close();
+  });
+}
+
+test('a recap takes something from every part; an unrelated question sends none and says so', async () => {
+  const m = mk();
+  const page = Array.from({ length: 30 }, (_, i) => `Section ${i}\n\nMARK${i} is the fact of section ${i}. ${'It goes on with ordinary detail about harbours and tides. '.repeat(6)}`).join('\n\n');
+  await ask(m, { question: 'explain this', text: page });
+  const recap = await ask(m, { question: 'summarise everything we studied' });
+  for (const k of ['MARK0 ', 'MARK29 ']) assert.ok(recap.includes(k), k);
+  assert.ok((recap.match(/MARK\d+ /g) || []).length >= 8);
+  const off = await ask(m, { question: 'recommend a good pasta recipe tonight' });
+  assert.match(off, /none of the text saved earlier in this conversation matches/);
+  assert.ok(!off.includes('MARK'));
+  m.close();
+});
+
+test('Hinglish about a number finds the English passage; a new conversation sees nothing', async () => {
+  const m = mk();
+  await ask(m, { question: 'explain this', text: PAGE });
+  assert.match(await ask(m, { question: 'table mein kitni entries aa sakti hain?' }), /3,200 entries/);
+  m.threads.startNew();
+  assert.ok(!(await ask(m, { question: 'how many entries can the table hold now?' })).includes('3,200'));
+  m.close();
+});
+
+test('an attached file is saved whole, with its indentation', async () => {
+  const m = mk();
+  const file = path.join(m.dir, 'tool.py');
+  fs.writeFileSync(file, 'def add(a, b):\n    return a + b\n\nif __name__ == "__main__":\n    print(add(1, 2))\n');
+  await ask(m, { question: 'explain this', file });
+  assert.match(await ask(m, { question: 'what does add return?' }), /\n    return a \+ b/);
+  m.close();
+});

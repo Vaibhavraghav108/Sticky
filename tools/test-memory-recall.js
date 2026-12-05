@@ -4,6 +4,8 @@
 // page. Shows what the "thread so far" note holds and what the model answers.
 //   node tools/test-memory-recall.js --live --interrupt   (test T2, 2 calls)
 // stops the first answer after its first spoken line, then asks "continue".
+//   node tools/test-memory-recall.js --live --long   (test T8, 4 calls)
+// buries the page deep in a long made-up document, so the first answer cannot see all of it.
 // REAL AI calls (11, Low tier) on the signed-in CLI. All state goes to a new temp folder:
 // no real threads, memory, cache or usage files are touched.
 
@@ -19,24 +21,7 @@ if (!process.argv.includes('--live')) {
 }
 
 // Invented system, so a right answer can only come from the page or the note.
-const PAGE = `How the Marlow resolver finds an address
-
-The Marlow resolver turns a service name into an address. A program asks it for a name, and the resolver answers from its own memory when it can. When it cannot, it asks a directory server, which points it to the zone keeper that owns the name.
-
-Looking in memory first
-Every answer the resolver learns is kept in a local table. The table holds at most 3,200 entries. When it is full, the entry that has gone unused the longest is thrown out. Each entry also carries a lifetime, and an entry past its lifetime is never served.
-
-Asking the directory
-The directory server does not know addresses. It only knows which zone keeper is responsible for which ending of a name. This keeps the directory small, because thousands of names share one ending.
-
-Waiting and retrying
-Networks lose messages. After sending a question, the resolver waits 4.7 seconds for a reply. If nothing comes back, it tries the next zone keeper in its list. It makes 6 attempts in total before it reports a failure to the program.
-
-Remembering failures
-A failure is remembered too, for 45 seconds, so that a broken name does not flood the zone keeper with the same question again and again.
-
-Safety
-Each question carries a random tag. A reply with the wrong tag is dropped, which makes forged replies much harder.`;
+let PAGE = fs.readFileSync(path.join(__dirname, 'fixtures', 'marlow-page.txt'), 'utf8').trim();
 
 const ASKS = [
   'explain this',
@@ -82,6 +67,17 @@ async function interrupt() {
   console.log(`\n${pass ? 'PASS' : 'FAIL'} (the follow-up stayed on the page's subject)\nreport folder: ${dir}`);
   brain.dispose();
 }
+
+// T8: a long document, trimmed for the first answer; the numbers are asked for afterwards.
+function longRun() {
+  const filler = (word, n) => Array.from({ length: n }, (_, i) => `${word} ${i}\n\nThe orchard in ${word.toLowerCase()} ${i} grows ${i + 11} kinds of apple and ships ${i * 100 + 7} crates in ${(i % 9) + 1} weeks. Pickers rest often and talk about the weather, the soil and the price of baskets at the market.`).join('\n\n');
+  PAGE = `${filler('Chapter', 40)}\n\n${PAGE}\n\n${filler('Annex', 20)}`;
+  ASKS.splice(1, 9);
+  ASKS.splice(1, 0, 'what is this document about?', 'how many seconds does the Marlow resolver wait for a reply?');
+  for (const k of Object.keys(EXPECT)) delete EXPECT[k];
+  Object.assign(EXPECT, { 2: /4\.7/, 3: /3,?200/ });
+}
+if (process.argv.includes('--long')) longRun();
 
 if (process.argv.includes('--interrupt')) interrupt();
 else (async () => {

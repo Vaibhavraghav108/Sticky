@@ -820,6 +820,9 @@ function showThread() {
 async function refreshThread() {
   try { threadInfo = await overlay.threadInfo?.() || null; } catch { threadInfo = null; }
   delete threadRow.dataset.fresh;
+  // With no current conversation the row still shows when there are earlier ones: it is the way
+  // back to them (and to deleting them).
+  if (!threadInfo) { try { if ((await overlay.threadList?.())?.length) threadRow.dataset.fresh = '1'; } catch { /* no list: the row stays hidden */ } }
   threadsList.hidden = true;
   showThread();
 }
@@ -837,22 +840,46 @@ threadRow.addEventListener('click', async (e) => {
     askInput.focus();
   } else if (b.dataset.t === 'list') {
     if (!threadsList.hidden) { threadsList.hidden = true; placeAsk(); return; }
-    const list = await overlay.threadList?.() || [];
-    threadsList.replaceChildren(...(list.length ? list : [{ none: true }]).map((t) => {
-      const el = document.createElement('button');
-      if (t.none) { el.textContent = 'No earlier conversations yet'; el.disabled = true; return el; }
-      el.dataset.id = t.id;
-      el.className = t.current ? 'on' : '';
-      el.innerHTML = '<span></span><small></small>';
-      el.firstChild.textContent = t.title;
-      el.lastChild.textContent = `${t.n} · ${ago(t.updated)}`;
-      return el;
-    }));
-    threadsList.hidden = false;
-    placeAsk();
+    await showThreadList();
   }
 });
+async function showThreadList() {
+  const list = await overlay.threadList?.() || [];
+  threadsList.replaceChildren(...(list.length ? list : [{ none: true }]).map((t) => {
+    const el = document.createElement('button');
+    if (t.none) { el.textContent = 'No earlier conversations yet'; el.disabled = true; return el; }
+    el.dataset.id = t.id;
+    el.className = t.current ? 'on' : '';
+    el.innerHTML = '<span></span><small></small>';
+    el.firstChild.textContent = t.title;
+    el.lastChild.textContent = `${t.n} · ${ago(t.updated)}`;
+    const del = document.createElement('button');
+    del.className = 't-del';
+    del.dataset.del = t.id;
+    del.textContent = '🗑';
+    del.title = 'Delete this conversation';
+    del.setAttribute('aria-label', `Delete conversation: ${t.title}`);
+    const row = document.createElement('div');
+    row.className = 't-row';
+    row.append(el, del);
+    return row;
+  }));
+  threadsList.hidden = false;
+  placeAsk();
+}
 threadsList.addEventListener('click', async (e) => {
+  const del = e.target.closest('button[data-del]');
+  if (del) {
+    resetAskIdle();
+    // Deleting cannot be undone: the first click only asks.
+    if (!del.classList.contains('sure')) { del.classList.add('sure'); del.textContent = 'Delete?'; return; }
+    await overlay.threadRemove?.(del.dataset.del);
+    try { threadInfo = await overlay.threadInfo?.() || null; } catch { threadInfo = null; }
+    showThread();
+    await showThreadList();
+    askInput.focus();
+    return;
+  }
   const b = e.target.closest('button[data-id]');
   if (!b) return;
   threadInfo = await overlay.threadSelect?.(b.dataset.id) || threadInfo;

@@ -15,7 +15,9 @@ app.whenReady().then(async () => {
     ipcMain.handle('get-settings', () => ({ settings, mod: 'mac', usage: { today: { lessons: 0, cost: 0 }, total: { lessons: 0, cost: 0 }, perLesson: { fast: .001, smart: .02, best: .04 } } }));
     ipcMain.handle('set-setting', (_e, key, value) => { settings[key] = value; return settings; });
     ipcMain.handle('threads:info', () => null);
-    ipcMain.handle('threads:list', () => []);
+    const removed = [];
+    ipcMain.handle('threads:list', () => [{ id: 'aaaaaaaaaaaa', title: 'How DNS finds an address, a long title', n: 3, updated: Date.now(), current: false }].filter((t) => !removed.includes(t.id)));
+    ipcMain.handle('threads:remove', (_e, id) => { removed.push(id); return true; });
     ipcMain.on('explain', (_e, data) => inputs.push(data));
     ipcMain.on('lesson-state', (_e, data) => states.push(data));
     ipcMain.on('lesson-feedback', (_e, data) => feedback.push(data));
@@ -33,6 +35,20 @@ app.whenReady().then(async () => {
     await js(`document.querySelector('#ask-chip-text').click()`);
     await check(`!document.querySelector('#ask-preview').hidden && document.querySelector('#ask-preview').textContent.includes('Antibodies')`, 'selection preview expands');
     await shot('design-ask');
+    // Conversations: the list is reachable with no current one; deleting takes two clicks.
+    await check(`!document.querySelector('#ask-thread').hidden`, 'history reachable without a current conversation');
+    await js(`document.querySelector('#ask-thread [data-t=list]').click()`);
+    await wait(150);
+    await js(`document.querySelector('#ask-threads [data-del]').click()`);
+    await wait(100);
+    await check(`document.querySelector('#ask-threads [data-del]').textContent === 'Delete?'`, 'first click only asks');
+    assert.equal(removed.length, 0);
+    await shot('design-delete');
+    await js(`document.querySelector('#ask-threads [data-del]').click()`);
+    await wait(250);
+    assert.deepEqual(removed, ['aaaaaaaaaaaa']);
+    await check(`document.querySelector('#ask-threads').textContent.includes('No earlier conversations')`, 'deleted from the list');
+    await js(`document.querySelector('#ask-thread [data-t=list]').click()`);
     await js(`document.querySelector('#ask-attach').click()`);
     await wait(100);
     await js(`document.querySelector('#ask-input').value='Explain this example'; document.querySelector('#ask-input').dispatchEvent(new Event('input')); document.querySelector('#ask-submit').click()`);

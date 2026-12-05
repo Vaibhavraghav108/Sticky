@@ -31,7 +31,7 @@ Done when: a stopped answer is still recorded and the follow-up is told it was s
 
 Deviation from the design: the database is used directly in the main process, not in a worker. Each call touches a few rows. Revisit in M2 if indexing or search is slow.
 
-## M2: source text (2–3 days)
+## M2: source text (2–3 days) — done, owner-verified 2026-12-06
 
 Goal: an exact detail from a page is still answerable many turns later (I-106).
 

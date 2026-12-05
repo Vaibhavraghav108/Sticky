@@ -13,6 +13,7 @@ const path = require('path');
 const { buildContext, approxTokens, trimToBudget } = require('./context');
 const { makeCodeCollector } = require('./codeblock');
 const { summarizeScript } = require('./threads');
+const { recallBlock } = require('./retrieval');
 const { checkSummary } = require('./lessoncheck');
 // `memo text="…"`: what the content showed, for the thread (brain/threads.js); never drawn.
 const isMemo = (line) => /^\+?\s*memo\b/i.test(String(line).trim());
@@ -204,6 +205,16 @@ class Brain {
     // Voice on: Claude also writes the spoken lines (speak=); off, it writes none (no tokens spent).
     if (!isReader && !isChat && input?.voice) ctx.voice = true;
     if (thread) ctx.thread = thread.lines;
+    // Saved source text (M2). A question that brought text keeps a copy of all of it; one that
+    // did not gets the parts of the earlier text it needs, chosen here without an AI call.
+    if (thread) {
+      const brought = isScreen ? (ctx.selection ? { kind: 'selected text', title: '', text: String(input.text || '') } : null) : ctx.source;
+      if (brought) this.threads.addSource(thread.id, turnId, brought);
+      if (!ctx.text) {
+        const chosen = this.threads.recall(thread.id, ctx.question);
+        if (chosen) { ctx.recall = recallBlock(chosen); req.recall = { mode: chosen.mode, tokensApprox: approxTokens(ctx.recall) }; }
+      }
+    }
     if (ctxImage) ctx.contextImage = { w: ctxImage.w, h: ctxImage.h };
     if (shot && thread) this.lastCircle = { data: shot.data, mediaType: shot.mediaType, w: shot.w, h: shot.h, at: Date.now(), threadId: thread.id };
     const memory = this.memory;
@@ -278,7 +289,7 @@ class Brain {
     const keyParts = isChat ? [version, ktier, 'chat', user] : isReader ? [version, ktier, 'reader', ctx.file, ctx.page, ctx.question, ctx.depth, user] : [version, ktier, user];
     const key = crypto.createHash('sha256').update(isReader || isChat ? keyParts.join('\n') : `${version}\n${ktier}\n${user}${shot ? `\n${sha(shot.data)}` : ''}${ctxImage ? `\nctx:${sha(ctxImage.data)}` : ''}`).digest('hex').slice(0, 32);
     const cacheFile = path.join(this.cacheDir, `${key}.json`);
-    const log = { at: new Date().toISOString(), kind: ctx.kind, ...(shot ? { screenshot: `${shot.w}x${shot.h}${shot.area ? ' circled' : ''}` } : {}), ...(isReader ? { file: ctx.file, page: ctx.page } : isChat ? { page: ctx.page } : {}), tier, depth: ctx.depth, contentTokensApprox: approxTokens(ctx.text) };
+    const log = { at: new Date().toISOString(), kind: ctx.kind, ...(shot ? { screenshot: `${shot.w}x${shot.h}${shot.area ? ' circled' : ''}` } : {}), ...(isReader ? { file: ctx.file, page: ctx.page } : isChat ? { page: ctx.page } : {}), tier, depth: ctx.depth, contentTokensApprox: approxTokens(ctx.text), ...(req.recall ? { recall: req.recall } : {}) };
 
     // 1) Cache hit: instant and free.
     if (fs.existsSync(cacheFile)) {
