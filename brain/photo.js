@@ -259,7 +259,7 @@ function findPhoto(spec, { cwd, emit, isCancelled, fetchImpl = fetch, tier = 'fa
         result.tries++;
         const user = `Picture: ${img.w} x ${img.h} pixels.\nTopic: ${spec.query}\nParts: ${spec.parts.map((p) => spec.labels[p] || p).join(', ')}`;
         let text = '';
-        run = modelImpl({ system: VISION_SYSTEM, user, tier: visionTier(tier), cwd, images: [onWhite(img)], onText: (t) => { text += t; } });
+        run = modelImpl({ system: VISION_SYSTEM, user, tier: visionTier(tier), cwd, images: [onWhite(img)], cacheTtl: '5m', onText: (t) => { text += t; } });
         const res = await run.done;
         run = null;
         result.costUsd += res.costUsd || 0;
