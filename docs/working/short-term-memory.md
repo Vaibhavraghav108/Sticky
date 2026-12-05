@@ -2,7 +2,7 @@
 
 Live record of the work on conversation memory: what is decided, what is built, what is tested, what could come next. Update it in the same task as the work. Current shipped behavior stays in [product design](../explanation/product-design.md) and [settings and data](../reference/settings-and-data.md).
 
-Last updated: 2026-12-06. Branch: `t3/redesign-continuous-chat`. **M1 is built and owner-verified. M2 is built and owner-verified. M3 is next.** Step details: [build plan](memory-build-plan.md).
+Last updated: 2026-12-06. Branch: `t3/redesign-continuous-chat`. **M1 is built and owner-verified. M2 is built and owner-verified. M3 is built and accepted by the owner on the agent's test evidence.** Step details: [build plan](memory-build-plan.md).
 
 ## How it works today (this branch)
 
@@ -32,7 +32,7 @@ Assumed until the owner says otherwise: a chat "ends" on **+ New** or 30 minutes
 | Circle follow-ups resend the crop (I-36) | Send only on "Use previous crop" |
 | Longer `memo` line | Superseded in part by saving source text; decide after M2 |
 
-## Target design (2026-12-06; M1 and M2 are built)
+## Target design (2026-12-06; M1 to M3 are built)
 
 From a GPT 6.2 Astra research pass; replaces the earlier one-file-per-thread JSONL proposal.
 
@@ -69,7 +69,7 @@ question + scope -> find passages, turns, profile -> build request within budget
 | M0 | Baseline recall test and script | Done (T1) |
 | M1 | Durable turns in SQLite, save at Ask, import, I-108 | **Done: owner-verified 2026-12-06** |
 | M2 | Source text and retrieval, delete a conversation (I-106) | **Done, owner-verified 2026-12-06** |
-| M3 | Context budget, older facts, recap (I-107, I-36) | Planned |
+| M3 | Context budget, older facts, recap (I-107, I-36, I-111) | **Done 2026-12-06, accepted by owner on agent tests** |
 | M4 | Long-term memory and controls | Planned |
 | M5 | Evaluation, then maybe a local model | Planned |
 
@@ -84,6 +84,19 @@ question + scope -> find passages, turns, profile -> build request within budget
 | Words, numbers or "page N" match | Best passages and their neighbours, in reading order |
 | No match, short or pointing back ("why is that?") | Start of the latest source |
 | No match otherwise | No text; the model is told not to claim the page lacks it |
+
+### Built in M3
+
+| What | Where |
+|---|---|
+| Note held near 1,250 estimated tokens: newest turns in full (up to about 900), older ones a line each, exact figures, stopped and failed marks | `brain/note.js` |
+| A recap question gives older turns more room | `brain/note.js` |
+| Repeated memos written once (I-107) | `brain/note.js` |
+| Circled picture sent again only with "Previous circle"; the model is told when it is not attached (I-36) | `brain/index.js`, `brain/prompt.js`, `renderer/`, `main.js` |
+| Trimmed content labelled as an excerpt | `brain/context.js`, `brain/prompt.js` |
+| "Shorter" asks for 1 say and a 2-item card (I-111) | `brain/retrieval.js`, `brain/prompt.js` |
+
+Differences from the target design: no checkpoint table, because older facts are derived from the saved turns each time (nothing to keep in step or to delete); unused note space is shared between recent and older turns only, passages stay at about 1,100 tokens so a request costs no more than after M2; no past-episode budget until M4. Known limits: older lines are cut by length, not by meaning; a very long newest turn in Hindi can exceed the budget; with several small pages saved, "it" is sometimes taken to mean all of them (I-113).
 
 ### Built in M2
 
@@ -129,6 +142,10 @@ node brain/history-wiring.test.mjs          # free, fake provider
 node tools/test-memory-recall.js --live     # T1: 11 real calls, Low tier, temporary data
 node tools/test-memory-recall.js --live --interrupt   # T2: 2 real calls
 node tools/test-memory-recall.js --live --long        # T8: 4 real calls
+node tools/test-memory-recall.js --live --recap       # T3: 12 real calls
+node tools/test-memory-recall.js --live --circle      # T4: 4 real calls
+node tools/test-memory-recall.js --live --shorter     # T9: 6 real calls
+node --test brain/note.test.mjs                       # free
 ```
 
 ### Log
@@ -151,6 +168,12 @@ node tools/test-memory-recall.js --live --long        # T8: 4 real calls
 | T1c | 2026-12-06, macOS, Haiku, 11 calls, about $0.011 | T1 after M2 | 2/2 pass with the page in the request; rewording turns sent no page |
 | T8 | 2026-12-06, macOS, Haiku, 4 calls, about $0.005 | Page buried in a 12,700-character document; the trimmed first content held neither number | 2/2 pass; follow-ups sent about 300 to 1,170 tokens of passages |
 | U11 | 2026-12-06, macOS, Haiku, 10 calls, about $0.011 | The owner's five checks, run by the agent in the real app with temporary data: long selected page, exact numbers after 4 follow-ups, "shorter", attached PDF and "page 3", delete a chat. Selected text and the file dialog were faked; clicks were scripted in the page | 8/8 checks pass; deleted page text absent from the database. "shorter" sent no saved text, but its answer was hardly shorter (I-111) |
+| U12 | 2026-12-06, macOS | M3: all `node --test` files 100/100 one at a time (`note.test.mjs` new), `threads.test.mjs` 45/45, memory, growth, quote, prompt, wiring, moves; desktop harness with "Previous circle" steps | All pass |
+| T3 | 2026-12-06, macOS, Haiku, 12 calls, about $0.011 | Five made-up pages with a follow-up each, then "summarise everything we studied", then a figure from page 1 | Recap names 5 of 5; "14 seconds" right; older turns shortened. "Comparison for it" often covered all pages (I-113) |
+| T4 | 2026-12-06, macOS, Haiku, 4 calls, about $0.003 | Made-up screen fixture: circle, "write it in Python" without the picture, a question with "Previous circle", "shorter" | Code correct from the note alone; picture question answered. "Shorter" was shorter but restated the code method, not the last answer |
+| T9 | 2026-12-06, macOS, Haiku, 6 calls, about $0.004 | "Shorter" after two how questions | 84 to 21 and 80 to 20 words shown |
+| T1d | 2026-12-06, macOS, Haiku, 11 calls, about $0.011 | T1 after M3 | 2/2 pass; the note fell from 4,850 to about 4,200 characters once older turns shortened, keeping all four figures |
+| U13 | 2026-12-06, macOS, Haiku, 16 calls, about $0.014 | The owner's four checks in the real app, temporary data; selected text and screen faked (made-up picture), clicks scripted | Circle, "Previous circle" off and on, four-page recap 4/4 and "shorter" 98 to 21 words pass. An earlier run found a recap asked as "a short note" being cut as "shorter"; fixed. Eight short answers still fit the budget, so shortening of older turns was not exercised here (see T3) |
 
 **T1 detail.** Page text went only with the first question (quick answers, no whiteboard).
 
@@ -168,8 +191,6 @@ node tools/test-memory-recall.js --live --long        # T8: 4 real calls
 
 | ID | Test | Checks |
 |---|---|---|
-| T3 | 20 questions over several pages, then "summarise everything we studied" | Dropped turns, recap |
-| T4 | Circle code, then "write that in Python", then "make it shorter" | Crop reuse |
 | T5 | By hand: **+ New** while a paused lesson is still generating, then ask | I-108 (unit-tested; not clicked in the app) |
 | T6 | T1 with Medium tier, and with Codex | Whether the result depends on the model |
 | T7 | Live Hinglish and synonym recall questions | Limits of word matching |

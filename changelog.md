@@ -2,6 +2,13 @@
 
 Every task producing a lasting result belongs here: code, docs, or useful investigation findings. Skip routine Q&A/status checks. Major decisions get a summary here and full reasoning in [history.md](history.md). New entries use timestamps with timezone; historical imports retain only known dates.
 
+## 2026-12-06T02:24:29+05:30 — Memory M3: fixed thread budget, previous circle on request, real "shorter" (accepted by owner)
+
+- Changed: the thread note is held near 1,250 estimated tokens, with older turns shortened to lines and exact figures; repeated memos written once; a circled picture is resent only with the new "Previous circle" switch; trimmed content is labelled an excerpt; "shorter" asks for much less. Decision [D-024](history.md#d-024--a-fixed-thread-budget-and-the-circled-picture-only-on-request). I-36, I-107, I-111 implemented; I-113 and I-114 added.
+- Verification (macOS 26.6, 2026-12-06, agent checks only): all `node --test` files 100/100 one at a time (I-112 affects parallel runs), `threads.test.mjs` 45/45, memory, growth, quote, prompt, wiring and moves scripts, desktop harness; live on Haiku, temporary data: recap 5/5 pages, first-page figure, circle follow-ups, "shorter" about 80 to 20 words, original recall 2/2; about $0.04 for all runs. Then the owner's four checks in the real app (temporary data; selected text and the screen faked with a made-up picture, clicks scripted; 16 calls): a first run found that a recap asked as "a short note" was cut as if it were "shorter", fixed; the rerun passed circle, "Previous circle" off and on, a four-page recap (4/4) and "shorter" (98 to 21 words). Not done: a real circle on a real screen, mouse clicks, Medium tier, Codex, Linux, Windows.
+- User verification: on 2026-12-06 the owner said to proceed if the agent had done the four checks; no manual run by the owner is recorded. I-111 (partly), I-113 and I-114 stay open.
+- Reference: commit `feat(memory): keep long threads within a budget; send a circled picture only on request`.
+
 ## 2026-12-06T00:59:10+05:30 — Memory M2: source text saved and recalled; delete a conversation (user-verified)
 
 - Changed: selected, attached and linked text is saved before trimming; follow-ups get the parts they need, capped near 1,100 tokens, none for rewording; conversations can be deleted from the ask box, and the history list is reachable without a current chat. Database schema 2. Decision [D-023](history.md#d-023--source-text-is-saved-and-follow-ups-get-matching-parts); I-106 implemented, I-110 added.

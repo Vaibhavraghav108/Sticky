@@ -14,7 +14,8 @@ app.whenReady().then(async () => {
     ipcMain.handle('attach-file', () => ({ name: 'sample.pdf', path: '/test/sample.pdf' }));
     ipcMain.handle('get-settings', () => ({ settings, mod: 'mac', usage: { today: { lessons: 0, cost: 0 }, total: { lessons: 0, cost: 0 }, perLesson: { fast: .001, smart: .02, best: .04 } } }));
     ipcMain.handle('set-setting', (_e, key, value) => { settings[key] = value; return settings; });
-    ipcMain.handle('threads:info', () => null);
+    let current = null; // the conversation the ask box joins
+    ipcMain.handle('threads:info', () => current);
     const removed = [];
     ipcMain.handle('threads:list', () => [{ id: 'aaaaaaaaaaaa', title: 'How DNS finds an address, a long title', n: 3, updated: Date.now(), current: false }].filter((t) => !removed.includes(t.id)));
     ipcMain.handle('threads:remove', (_e, id) => { removed.push(id); return true; });
@@ -54,6 +55,25 @@ app.whenReady().then(async () => {
     await js(`document.querySelector('#ask-input').value='Explain this example'; document.querySelector('#ask-input').dispatchEvent(new Event('input')); document.querySelector('#ask-submit').click()`);
     await wait(100);
     assert.deepEqual(inputs[0], { question: 'Explain this example', file: '/test/sample.pdf' });
+    // Previous circle (I-36): offered when the conversation holds one, off until tapped, one question only.
+    current = { id: 'bbbbbbbbbbbb', title: 'Roman numbers code', n: 2, crop: true };
+    await command('ask');
+    await wait(900);
+    await check(`!document.querySelector('#ask-prev').hidden && document.querySelector('#ask-prev').getAttribute('aria-pressed') === 'false'`, 'previous circle offered, off');
+    await js(`document.querySelector('#ask-prev').click()`);
+    await wait(100);
+    await shot('design-prev-circle');
+    await js(`document.querySelector('#ask-input').value='What is on line two?'; document.querySelector('#ask-input').dispatchEvent(new Event('input')); document.querySelector('#ask-submit').click()`);
+    await wait(600);
+    assert.equal(inputs.at(-1).usePrevious, true);
+    await command('ask');
+    await wait(900);
+    await check(`document.querySelector('#ask-prev').getAttribute('aria-pressed') === 'false'`, 'switched off again for the next question');
+    await js(`document.querySelector('#ask-input').value='Why?'; document.querySelector('#ask-input').dispatchEvent(new Event('input')); document.querySelector('#ask-submit').click()`);
+    await wait(600);
+    assert.equal(inputs.at(-1).usePrevious, undefined);
+    current = null;
+    inputs.length = 1; // later steps count from the first request
     await command('settings');
     await check(`document.querySelector('#settings').textContent.includes('Brief') && !document.querySelector('#settings').textContent.includes('10-year-old')`, 'depth labels');
     await check(`document.querySelectorAll('#settings .tabs [data-tab]').length >= 5`, 'settings tabs');

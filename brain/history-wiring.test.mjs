@@ -196,3 +196,76 @@ test('an attached file is saved whole, with its indentation', async () => {
   assert.match(await ask(m, { question: 'what does add return?' }), /\n    return a \+ b/);
   m.close();
 });
+
+const png = Buffer.from('not really a picture').toString('base64');
+const circle = { data: png, mediaType: 'image/png', w: 300, h: 200, area: true };
+const answer = async (m, input, text = 'Done.') => {
+  const n = runs.length;
+  const p = m.brain.explain(input);
+  await tick(n + 1);
+  runs[n].write(say(text));
+  runs[n].end();
+  await p;
+  return runs[n].user;
+};
+
+test('the circled picture goes again only when asked for (I-36)', async () => {
+  const m = mk();
+  const images = [];
+  const run = ai.runModel;
+  ai.runModel = (o) => { images.push(o.images?.length || 0); return run(o); };
+  const { Brain: B } = (delete require.cache[require.resolve('./index.js')], require('./index.js'));
+  const brain = new B(m.dir, () => {}, { threads: m.threads });
+  const w = { ...m, brain };
+  await answer(w, { question: 'what is this code?', screenshot: circle });
+  const id = m.threads.current().id;
+  assert.equal(brain.hasCrop(id), true);
+  const without = await answer(w, { question: 'give me a short note' });
+  assert.match(without, /EARLIER CIRCLED PART: not attached/);
+  const withIt = await answer(w, { question: 'what is on the second line?', usePrevious: true });
+  assert.match(withIt, /EARLIER CIRCLED PART: attached/);
+  assert.deepEqual(images, [1, 0, 1]);
+  m.threads.startNew();
+  const other = await answer(w, { question: 'what is a tide?', usePrevious: true });
+  assert.doesNotMatch(other, /CIRCLED/);
+  brain.forgetCrop(id);
+  assert.equal(brain.hasCrop(id), false);
+  ai.runModel = run;
+  brain.dispose();
+  m.close();
+});
+
+test('trimmed code is labelled as an excerpt; whole code is not', async () => {
+  const m = mk();
+  const big = Array.from({ length: 300 }, (_, i) => `def step_${i}(value):\n    return value + ${i}`).join('\n\n');
+  assert.match(await answer(m, { question: 'explain', text: big }), /CONTENT \(AN EXCERPT/);
+  assert.match(await answer(m, { question: 'explain', text: 'def add(a, b):\n    return a + b' }), /\nCONTENT:\n/);
+  m.close();
+});
+
+test('"shorter" asks for less than last time, only on a follow-up (I-111)', async () => {
+  const m = mk();
+  assert.doesNotMatch(await answer(m, { question: 'explain tides briefly', answer: 'quick' }), /SHORTER/);
+  assert.match(await answer(m, { question: 'shorter', answer: 'quick' }), /SHORTER: give your LAST answer again/);
+  assert.doesNotMatch(await answer(m, { question: 'why?', answer: 'quick' }), /SHORTER/);
+  assert.match(await answer(m, { question: 'make it shorter', answer: 'board' }), /SHORTER than your last answer: one scene/);
+  // A form, or a recap, is not "less than before".
+  for (const q of ['give me a short note', 'summarise everything we studied in a short note', 'explain the moon briefly', 'make a shorter summary of everything']) assert.doesNotMatch(await answer(m, { question: q, answer: 'quick' }), /SHORTER/, q);
+  m.close();
+});
+
+test('after twenty pages, a recap still hears of the first one; the same history gives the same request', async () => {
+  const ask = async () => {
+    const m = mk();
+    const names = ['tides', 'vaccines', 'volcanoes', 'compilers', 'routers', 'glaciers', 'enzymes', 'magnets', 'eclipses', 'inflation', 'caching', 'monsoons', 'bridges', 'orbits', 'ciphers', 'sorting', 'lenses', 'batteries', 'pumps', 'looms'];
+    for (const [i, n] of names.entries()) await answer(m, { question: 'explain this', text: `${n} chapter\n\nThis page is about ${n}. Its marker value is ${900 + i}. `.concat(`More about ${n} follows in plain words. `.repeat(12)) }, `${n} in one line. ${'A slow everyday comparison goes here. '.repeat(10)}`);
+    const user = await answer(m, { question: 'summarise everything we studied' });
+    m.close();
+    return user;
+  };
+  const a = await ask();
+  assert.match(a, /EARLIER, IN SHORT[\s\S]*\[1\] explain this: tides[\s\S]*LATEST, IN FULL/);
+  assert.match(a, /SAVED SOURCE TEXT[\s\S]*tides/);
+  assert.match(a, /looms/);
+  assert.equal(a, await ask());
+});

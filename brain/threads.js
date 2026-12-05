@@ -17,10 +17,10 @@ const path = require('path');
 const crypto = require('crypto');
 const { DatabaseSync } = require('node:sqlite');
 const { normalize, splitPassages, choose } = require('./retrieval');
+const { threadNote } = require('./note');
 
 const IDLE_MS = 30 * 60 * 1000;   // no question for this long: the next one starts a new thread
 const MAX_THREADS = 30;
-const CONTEXT_CHARS = 5000;        // budget for the THREAD SO FAR lines (~1,200 tokens)
 const MAX_QUESTION = 4000;         // a typed question is at most 500; this only stops abuse
 const MAX_SOURCE_CHARS = 200000;   // one source (a 40-page PDF is about 120,000)
 const MAX_SOURCES = 20;            // per thread, the oldest goes first
@@ -189,7 +189,7 @@ class Threads {
   // For the ask box: { id, title, n } or null.
   info() { const t = this.current(); return t && t.turns.length ? this.summary(t.id) : null; }
   // A question is being asked: its thread (made if needed) and the lines for Claude.
-  prepare() {
+  prepare(question = '') {
     let t = this.current();
     if (!t) {
       t = { id: crypto.randomBytes(6).toString('hex'), turns: [] };
@@ -200,7 +200,7 @@ class Threads {
         this.setMeta('current', t.id);
       });
     }
-    return { id: t.id, lines: this.contextLines(t) };
+    return { id: t.id, lines: this.contextLines(t, question) };
   }
   // The question is saved as soon as it is asked. Returns the turn id (null: could not save).
   // Only asking, + New and picking a thread change the current thread.
@@ -319,33 +319,8 @@ class Threads {
     } catch (e) { console.warn('[threads] cannot search the saved text:', e?.message || e); return null; }
   }
 
-  // THREAD SO FAR, oldest first. Newer turns keep everything; when the budget runs out, older
-  // turns keep only the question and what the content showed (memo).
-  contextLines(t) {
-    if (!t || !t.turns.length) return [];
-    // No times in here: the message must stay the same for the same conversation, so a repeat
-    // replays from the cache for free.
-    // The whole answer is stored; the note takes a clipped part of it.
-    const unfinished = { stopped: 'stopped before the answer finished', failed: 'the answer failed', asked: 'not answered yet' };
-    const full = (x, i) => [
-      `[${i + 1}] ${x.kind === 'screen' ? 'circled part' : x.kind || 'question'}: ${clip(x.q, 200) || '(no words, just "explain")'}`,
-      x.memo ? `    it showed: ${clip(x.memo, 260)}` : '',
-      x.said ? `    you said: ${clip(x.said, 420)}` : '',
-      x.cards ? `    on cards: ${clip(x.cards, 420)}` : '',
-      x.board ? '    (you explained it on the whiteboard)' : '',
-      unfinished[x.status] ? `    (${unfinished[x.status]})` : '',
-    ].filter(Boolean).join('\n');
-    const short = (x, i) => `[${i + 1}] ${clip(x.q, 200) || 'explain'}${x.memo ? ` (it showed: ${clip(x.memo, 260)})` : ''}${unfinished[x.status] ? ` (${unfinished[x.status]})` : ''}`;
-    const parts = t.turns.map(full);
-    let total = parts.reduce((a, p) => a + p.length, 0);
-    for (let i = 0; i < parts.length - 2 && total > CONTEXT_CHARS; i++) {
-      const s = short(t.turns[i], i);
-      total -= parts[i].length - s.length;
-      parts[i] = s;
-    }
-    while (total > CONTEXT_CHARS && parts.length > 2) total -= parts.shift().length;
-    return [`THREAD SO FAR (this conversation, oldest first; ${t.turns.length} earlier ${t.turns.length === 1 ? 'question' : 'questions'}):`, ...parts];
-  }
+  // THREAD SO FAR for the next question (brain/note.js).
+  contextLines(t, question = '') { return threadNote(t?.turns, question); }
 }
 
 // What an answer said, for its turn: the says, the note/code cards and the memo line, from the
@@ -358,7 +333,7 @@ function summarizeScript(lines) {
     const line = String(raw).trim().replace(/^\+\s*/, '');
     const act = (line.match(/^(\w+)/) || [])[1]?.toLowerCase();
     if (line.startsWith('{')) {
-      try { const s = JSON.parse(line); if (s.do === 'code') cards.push(`code ${s.title || s.lang || ''}: ${String(s.code || '').split('\n').slice(0, 8).join(' ⏎ ')}`); } catch { /* not a JSON line: nothing to summarise */ }
+      try { const s = JSON.parse(line); if (s.do === 'code') { const all = String(s.code || '').split('\n'); cards.push(`code ${s.title || s.lang || ''}${all.length > 8 ? ' (first 8 lines only)' : ''}: ${all.slice(0, 8).join(' ⏎ ')}`); } } catch { /* not a JSON line: nothing to summarise */ }
       continue;
     }
     if (act === 'say' || act === 'think') said.push(q(line, 'text'));

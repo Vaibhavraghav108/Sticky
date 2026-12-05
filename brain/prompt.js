@@ -445,6 +445,7 @@ function buildScreenMessage(ctx) {
 // THREAD SO FAR (brain/threads.js) and, for a follow-up to a circle, the earlier image.
 function threadLines(ctx) {
   const out = Array.isArray(ctx.thread) ? [...ctx.thread] : [];
+  if (!ctx.contextImage && ctx.circleHeld) out.push('EARLIER CIRCLED PART: not attached to this question. If the answer needs details of that picture which are not written above, say so and ask the user to switch on "Previous circle"; never guess them.');
   if (ctx.contextImage) out.push(`EARLIER CIRCLED PART: attached (${Math.round(ctx.contextImage.w)}x${Math.round(ctx.contextImage.h)} px, from the last circle; not on the screen now)`);
   return out;
 }
@@ -502,6 +503,11 @@ function languageAsk(ctx) {
   return languageOf(ctx.question) ? ' Answer in Hinglish like the user: every say, think, note item and label in Hindi written in English letters, mixed with English words ("Chalo dekhte hain ye kaise kaam karta hai").' : '';
 }
 
+// "Shorter" after an answer that was already short came back about the same length (I-111).
+// Added after the other line counts it lost to them, so for a quick answer it replaces them.
+const SHORTER_QUICK = ' The whiteboard is OFF: nothing opens and nothing is drawn. SHORTER: give your LAST answer again in much less. Exactly 1 say, then one note card with at most 2 items of at most 5 words each. Nothing else.';
+const SHORTER_BOARD = ' SHORTER than your last answer: one scene, at most half as many lines.';
+
 // The per-request message: what the user is looking at, already trimmed.
 function buildUserMessage(ctx) {
   const head = [`TYPE: ${ctx.kind}`, ...audienceLines(ctx), ...(Array.isArray(ctx.growth) ? ctx.growth : []), ...threadLines(ctx)];
@@ -515,12 +521,14 @@ function buildUserMessage(ctx) {
   if (ctx.photos) head.push('REAL PHOTOS: on');
   if (ctx.voice) head.push('VOICE: on');
   head.push(`ANSWER: ${ctx.answer || 'board'}`);
-  const body = ctx.text ? `\n\nCONTENT:\n${ctx.text}` : '';
+  const body = ctx.text ? `\n\n${ctx.excerpt ? 'CONTENT (AN EXCERPT: only parts of a longer original; never say the original lacks something)' : 'CONTENT'}:\n${ctx.text}` : '';
   // The last line is what Haiku follows best: the short-lesson limit and the one new move go here.
   let ask = ctx.pace === 'short' && ctx.depth !== 'deep' ? 'Write the script. Keep it SHORT: at most 24 lines, 2 or 3 scenes.' : 'Write the script.';
-  if (ctx.answer === 'quick') ask += ' The whiteboard is OFF: nothing opens and nothing is drawn (never board, title, icons, arrows, boxes, bars or pictures). A fact or a pick: 1 to 3 says and a note card. A how or why question: 3 to 6 says as a story with moods, and a note card of the steps that me picks one by one.';
+  if (ctx.answer === 'quick' && ctx.shorter) ask += SHORTER_QUICK;
+  else if (ctx.answer === 'quick') ask += ' The whiteboard is OFF: nothing opens and nothing is drawn (never board, title, icons, arrows, boxes, bars or pictures). A fact or a pick: 1 to 3 says and a note card. A how or why question: 3 to 6 says as a story with moods, and a note card of the steps that me picks one by one.';
   else if (ctx.answer === 'board' || !ctx.answer) ask += ' Make it a WHITEBOARD LESSON: board right after meta.';
   else ask += ' First decide: a QUICK ANSWER next to me, or a WHITEBOARD LESSON (board right after meta) only if a drawing really helps.';
+  if (ctx.shorter && ctx.answer !== 'quick') ask += SHORTER_BOARD;
   ask += pictureAsk(ctx) + photoAsk(ctx) + model3dAsk(ctx) + voiceAsk(ctx) + languageAsk(ctx);
   return `${head.join('\n')}${body}${savedText(ctx)}\n\n${ask}`;
 }

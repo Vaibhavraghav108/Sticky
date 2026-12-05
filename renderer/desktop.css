@@ -113,3 +113,6 @@ button:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px
 #ask .chip { margin-top: 6px; }
 #ask .hint { margin-top: 8px; text-align: center; }
 .ask-thread { margin: 0 0 10px; }
+#ask .ask-prev { align-self: flex-start; margin-top: 6px; padding: 3px 9px; border: 1px dashed #b9b29a; border-radius: 999px; background: none; font: 12px/1.5 system-ui, sans-serif; color: #4d493a; cursor: pointer; }
+#ask .ask-prev[aria-pressed="true"] { border-style: solid; border-color: #d4b94a; background: #fbe99a; }
+#ask .ask-prev[hidden] { display: none; }
