@@ -2,6 +2,13 @@
 
 Every task producing a lasting result belongs here: code, docs, or useful investigation findings. Skip routine Q&A/status checks. Major decisions get a summary here and full reasoning in [history.md](history.md). New entries use timestamps with timezone; historical imports retain only known dates.
 
+## 2026-12-06T02:48:00+05:30 — Chat window: chat-ui merged, tools added to the chat bar (user-verified)
+
+- Changed: merged the `chat-ui` branch (commit `bc54f2d`, one Previous circle switch, delete list and Continue in one row; its D-023, I-110 and I-111 renumbered D-025, I-115 and I-116). Then the chat bar gained File, Circle, Previous circle, an attached-file chip, the conversation title and + New; a mid-lesson question can now carry the previous circle ([D-025](history.md#d-025--a-chat-bar-that-stays-and-questions-as-detours)). No prompt change.
+- Verification (macOS 26.6, 2026-12-06, agent checks only): all `node --test` files 100/100 one at a time, `threads.test.mjs` 46/46, desktop harness with new chat bar steps, chat playground states captured and viewed (canned answers); real app with temporary data, a canned AI provider and a made-up screen: bar offers Previous circle, a mid-lesson question sends the picture only when switched on, 3/3. Not done: real AI calls for this change, mouse clicks, native file dialog, real screen circle, Linux, Windows.
+- User verification: the owner replied "verified" on 2026-12-06 to the five playground checks for the new row (second row, File, Previous circle, cancelled Circle, + New); which steps were run was not recorded. The older chat-ui items outside these checks keep their own status.
+- Reference: merge `bc54f2d`; commit `feat(chat): add file, circle, previous circle and new chat to the chat bar`.
+
 ## 2026-12-06T02:24:29+05:30 — Memory M3: fixed thread budget, previous circle on request, real "shorter" (accepted by owner)
 
 - Changed: the thread note is held near 1,250 estimated tokens, with older turns shortened to lines and exact figures; repeated memos written once; a circled picture is resent only with the new "Previous circle" switch; trimmed content is labelled an excerpt; "shorter" asks for much less. Decision [D-024](history.md#d-024--a-fixed-thread-budget-and-the-circled-picture-only-on-request). I-36, I-107, I-111 implemented; I-113 and I-114 added.

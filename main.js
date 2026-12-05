@@ -688,7 +688,8 @@ ipcMain.on('explain-ask', (e, req) => {
   askBrain ||= new Brain(app.getPath('userData'), (ev) => {
     if (win && !win.isDestroyed()) win.webContents.send('brain-part', ev);
   }, { memory, threads });
-  askBrain.explain({ question, answer: req.answer === 'board' ? 'board' : 'quick' }, { tier: settings.tier, depth: 'simple' });
+  askBrain.shareCrop(brain);
+  askBrain.explain({ question, answer: req.answer === 'board' ? 'board' : 'quick', usePrevious: req.usePrevious === true }, { tier: settings.tier, depth: 'simple' });
 });
 ipcMain.on('cancel-part', () => { partBrain?.cancel(); askBrain?.cancel(); });
 app.on('will-quit', () => { partBrain?.dispose(); askBrain?.dispose(); });

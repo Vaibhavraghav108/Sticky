@@ -115,6 +115,8 @@ class Brain {
   // Is the circled image of this conversation still held? (The ask box then offers it.)
   hasCrop(threadId) { return !!threadId && this.lastCircle?.threadId === threadId; }
   forgetCrop(threadId) { if (this.hasCrop(threadId)) this.lastCircle = null; }
+  // A mid-lesson question runs on its own Brain: it sees what the main one holds (or no longer holds).
+  shareCrop(from) { this.lastCircle = from?.lastCircle || null; }
 
   cancel() {
     if (this.current) {

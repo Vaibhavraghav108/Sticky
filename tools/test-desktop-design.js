@@ -20,6 +20,12 @@ app.whenReady().then(async () => {
     ipcMain.handle('threads:list', () => [{ id: 'aaaaaaaaaaaa', title: 'How DNS finds an address, a long title', n: 3, updated: Date.now(), current: false }].filter((t) => !removed.includes(t.id)));
     ipcMain.handle('threads:remove', (_e, id) => { removed.push(id); return true; });
     ipcMain.on('explain', (_e, data) => inputs.push(data));
+    const asides = []; // mid-lesson questions
+    ipcMain.on('explain-ask', (_e, data) => asides.push(data));
+    let started = 0;
+    ipcMain.handle('threads:new', () => { started++; current = null; return null; });
+    ipcMain.handle('threads:turns', () => null);
+    ipcMain.handle('screen:capture', () => ({ ok: true }));
     ipcMain.on('lesson-state', (_e, data) => states.push(data));
     ipcMain.on('lesson-feedback', (_e, data) => feedback.push(data));
     win = new BrowserWindow({ width: 1100, height: 800, show: true, backgroundColor: '#20252c', webPreferences: { preload: path.join(root, 'preload.js'), contextIsolation: true, sandbox: true, backgroundThrottling: false } });
@@ -115,6 +121,45 @@ app.whenReady().then(async () => {
     await wait(100);
     await check(`!__sticky.stage.props.has('late')`, 'late streaming line waits while paused');
     await command('stop');
+    // The chat bar carries the same tools as the ask box.
+    current = { id: 'cccccccccccc', title: 'How DNS finds an address, a long title', n: 2, crop: true };
+    const bar = (act) => `document.querySelector('#chat-dock [data-act=${act}]')`;
+    const type = (v) => js(`(()=>{const t=document.querySelector('#chat-dock textarea');t.value=${JSON.stringify(v)};t.dispatchEvent(new Event('input'))})()`);
+    const lesson = async (id) => {
+      win.webContents.send('brain', { type: 'start', id, answer: 'quick' });
+      win.webContents.send('brain', { type: 'line', id, line: 'say who=me text="A long thought about names" ms=20000' });
+      await wait(1200);
+    };
+    await lesson('bar1');
+    await check(`!${bar('prev')}.hidden && ${bar('prev')}.getAttribute('aria-pressed') === 'false' && document.querySelector('.cd-thread').textContent.includes('DNS')`, 'bar names the conversation and offers the previous circle');
+    await js(`${bar('prev')}.click()`);
+    await type('what is on line two?');
+    await shot('design-chat-bar');
+    await js(`${bar('send')}.click()`);
+    await wait(300);
+    assert.deepEqual(asides.at(-1), { question: 'what is on line two?', answer: 'quick', usePrevious: true });
+    await check(`${bar('prev')}.getAttribute('aria-pressed') === 'false'`, 'one question only');
+    await js(`${bar('file')}.click()`);
+    await wait(200);
+    await check(`!${bar('unfile')}.hidden && !${bar('send')}.disabled && ${bar('send')}.textContent.startsWith('New answer') && __sticky.stage.clock.paused`, 'a file waits in the bar and the lesson waits');
+    await shot('design-chat-file');
+    await js(`${bar('send')}.click()`);
+    await wait(300);
+    assert.deepEqual(inputs.at(-1), { question: '', file: '/test/sample.pdf' });
+    await lesson('bar2');
+    await type('keep these words');
+    await js(`${bar('circle')}.click()`);
+    await wait(2500);
+    await check(`!!document.querySelector('#circle-layer')`, 'circle from the bar');
+    await js(`window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}))`);
+    await wait(400);
+    await check(`!document.querySelector('#circle-layer') && document.querySelector('#chat-dock textarea').value === 'keep these words'`, 'cancelled circle keeps the typed words');
+    await js(`${bar('new')}.click()`);
+    await wait(1500);
+    assert.equal(started, 1);
+    await check(`document.querySelector('#ask').classList.contains('open') && document.querySelector('#chat-dock').hidden`, '+ New opens an empty ask box');
+    await command('ask');
+    await wait(600);
     await command('ask');
     await js(`document.querySelector('#ask-chip-x').click()`);
     await check(`document.querySelector('#ask-submit').disabled && document.querySelector('#ask-preview').hidden`, 'removing selection disables empty submit');
