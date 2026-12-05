@@ -71,6 +71,40 @@ export const POSES = {
 export const MOODS = new Set(['neutral', 'happy', 'surprised', 'confused', 'think', 'aha', 'ouch', 'sad', 'curious', 'angry', 'sleepy', 'sleep', 'yawn']);
 const POSE_MOOD = { stretch: 'happy', yawn: 'yawn', read: 'curious', sip: 'happy', juggle: 'happy', thumbsup: 'happy', nod: 'happy', big: 'happy', scratch: 'confused', raise: 'curious', cheer: 'happy', wave: 'happy', surprised: 'surprised', think: 'think', shrug: 'confused', hit: 'ouch', down: 'ouch', catch: 'surprised', fly: 'happy' };
 
+// How each mood moves (the research behind step 4: emotion reads from motion quality, not only
+// from the face). Spring stiffness k and damping c for the joints while standing: happy is
+// bouncy (light damping overshoots), surprised snaps fast, sad and sleepy move slowly and
+// settle without a bounce. Damping ratio = c / (2 * sqrt(k)); neutral is the old 170 / 15.
+// Walking and running keep their own (320 / 30), and imported moves are not affected.
+const MOOD_SPRING = {
+  happy: [240, 12], aha: [300, 15], surprised: [420, 21], curious: [190, 15], think: [120, 16],
+  confused: [150, 15], sad: [80, 17], sleepy: [60, 15], sleep: [60, 15], yawn: [90, 16], angry: [360, 28], ouch: [380, 22],
+};
+
+// Posture for each feeling, added to standing and explaining poses when no move is playing:
+// open and leaning back a little when happy or surprised, leaning in when curious, head and
+// arms heavy when sad (open, forward bodies read as higher energy and mood, closed slumped
+// ones as lower). lean + = forward, tilt + = head down, aS + / bS - = arms out and up.
+const POSTURE = {
+  happy: { lean: -0.03, tilt: -0.08, aS: 0.12, bS: -0.12 },
+  aha: { lean: -0.05, tilt: -0.12, aS: 0.15, bS: -0.15 },
+  surprised: { lean: -0.08, tilt: -0.12, aS: 0.25, bS: -0.25, aE: 0.2, bE: -0.2 },
+  curious: { lean: 0.07 },
+  think: { lean: -0.02, tilt: 0.06 },
+  sad: { aE: -0.15, bE: -0.12 },
+  angry: { lean: 0.06, tilt: 0.06, aE: 0.25, bE: 0.25 },
+  sleepy: { lean: 0.05, tilt: 0.22, aS: -0.05, bS: 0.05 },
+};
+const POSTURE_POSES = new Set(['stand', 'explain', 'nod', 'point']);
+
+// Smooth 1D noise (two octaves of value noise, -1 to 1): idle and talking motion that never
+// visibly repeats, where the old sine waves looped every second or two (as in Perlin's Improv).
+const hashN = (i, seed) => { const x = Math.sin(i * 127.1 + seed * 311.7) * 43758.5453; return (x - Math.floor(x)) * 2 - 1; };
+function noise1(x, seed = 0) {
+  const n = (v) => { const i = Math.floor(v), f = v - i, u = f * f * (3 - 2 * f); return hashN(i, seed) * (1 - u) + hashN(i + 1, seed) * u; };
+  return (n(x) + 0.5 * n(x * 2.1 + 17)) / 1.5;
+}
+
 // Poses that move the holding arm on purpose. In every other pose, a held
 // one-hand object (gun, phone…) stays carried forward instead of, say, a rifle
 // swinging over the head when the stickman is surprised.
@@ -113,6 +147,9 @@ export class Stickman {
     this.bodyRot = 0; // whole-body rotation around the feet (falling over / lying down)
     this.bob = 0; // gentle up/down while hovering
     this.time = Math.random() * 10;
+    this.seed = Math.random() * 100; // its own noise, so two stickmen never move alike
+    this.beatT = 0;                   // seconds until the next talking beat may come
+    this.lastLevel = 0;               // voice loudness last frame (beats land on loud onsets)
     // Being alive: face, blinking, glances, squash & stretch.
     this.mood = null;        // set on purpose; null = follow the pose
     this.moodT = 0;          // seconds left for a set mood (Infinity = until changed)
@@ -241,9 +278,10 @@ export class Stickman {
     const t = this.time;
     const tgt = { ...POSES[this.pose] };
 
-    // Idle breathing so it never looks frozen.
-    tgt.lean += Math.sin(t * 2.1) * 0.015;
-    tgt.tilt += Math.sin(t * 0.9) * 0.04;
+    // Idle breathing so it never looks frozen (breathing is a rhythm, so it stays a wave, but its
+    // depth wanders), and the head drifts on noise instead of a looping sine.
+    tgt.lean += Math.sin(t * 2.1) * 0.015 * (1 + 0.4 * noise1(t * 0.3, this.seed));
+    tgt.tilt += noise1(t * 0.45, this.seed + 1) * 0.05;
 
     if (this.pose === 'wave') tgt.aE = 0.5 + Math.sin(t * 11) * 0.55;
     if (this.pose === 'write') { tgt.aE += Math.sin(t * 19) * 0.22; tgt.aS += Math.sin(t * 8) * 0.08; }
@@ -258,8 +296,10 @@ export class Stickman {
     if (mood === 'curious') tgt.tilt += 0.22;
     if (mood === 'confused') { tgt.tilt += 0.3; tgt.lean -= 0.03; }
     if (mood === 'sad') { tgt.tilt += 0.38; tgt.lean += 0.06; tgt.aS *= 0.5; tgt.bS *= 0.5; }
-    // Talking: the head and body bob a little with the words.
-    if (this.talking) { tgt.lean += Math.sin(t * 3.1) * 0.035; tgt.tilt += Math.sin(t * 4.3) * 0.07; }
+    if (POSTURE[mood] && POSTURE_POSES.has(this.pose) && !this.moving && !this.act) for (const [k, v] of Object.entries(POSTURE[mood])) tgt[k] += v;
+    // Talking: a small wandering sway, and beats (below) instead of a constant bob.
+    if (this.talking) { tgt.lean += noise1(t * 1.3, this.seed + 2) * 0.025; tgt.tilt += noise1(t * 1.7, this.seed + 3) * 0.05; }
+    this.talkBeats(dt);
     // Impatient foot tap while waiting for Claude.
     if (this.tapFoot && !this.moving) { const tap = Math.max(0, Math.sin(t * 8)); tgt.aH += 0.22 * tap; tgt.aK -= 0.45 * tap; }
     // Idle life: kicking legs while sitting, juggling hands, dozing off.
@@ -304,10 +344,13 @@ export class Stickman {
       else { this.vel.lean += 2.4; this.vel.tilt += 1.3; }
       this.wasMoving = this.moving;
     }
-    // Spring every joint toward its target.
-    const k = this.moving ? 320 : 170, c = this.moving ? 30 : 15;
+    // Spring every joint toward its target, with the mood's springiness when standing.
+    const [k, c] = this.moving ? [320, 30] : this.act ? [170, 15] : MOOD_SPRING[mood] || [170, 15];
+    // Implicit (backward Euler) velocity: stable at any frame time, so a stiff mood spring stays
+    // steady at the overlay's ~20 fps idle rate, where the explicit step could start to ring.
+    const kd = 1 + c * dt + k * dt * dt;
     for (const key of KEYS) {
-      this.vel[key] += (k * (tgt[key] - this.cur[key]) - c * this.vel[key]) * dt;
+      this.vel[key] = (this.vel[key] + k * (tgt[key] - this.cur[key]) * dt) / kd;
       this.cur[key] += this.vel[key] * dt;
     }
     if (this.act) this.updateMove(dt);
@@ -571,6 +614,40 @@ export class Stickman {
     return this._lbl;
   }
 
+  // Beat gestures while talking (as teachers do on stressed words, BEAT): a quick nod and a flick
+  // of the explaining forearm, as a kick to the joint springs so they move and settle naturally.
+  // With the voice on they land where the audio gets loud after a quiet moment (a word
+  // stressed or starting a phrase); with no audio, every 0.5 to 1.2 s while the bubble types.
+  // Not while walking or playing a move; pointing keeps its arm still and only nods.
+  talkBeats(dt) {
+    this.beatT -= dt;
+    const lv = this.talking ? this.voiceLevel?.() : null;
+    const onset = lv != null && this.lastLevel < 0.35 && lv >= 0.6;
+    this.lastLevel = lv ?? 0;
+    if (!this.talking || this.moving || this.act || this.beatT > 0) return;
+    if (lv != null ? !onset : Math.random() > dt * 2.5) return;
+    this.beatT = lv != null ? 0.35 : 0.5 + Math.random() * 0.7;
+    this.vel.tilt += 1.1 + Math.random() * 0.5;
+    if (this.pose !== 'point' && !(this.held?.kind === 'icon')) this.vel.aE += (Math.random() < 0.5 ? 1 : -1) * (2 + Math.random());
+    else if (this.pose === 'point') return;
+    this.vel.bE += (Math.random() < 0.5 ? 1 : -1) * 1.2;
+  }
+
+  // A four-point star (the aha moment), drawn in the face's scaled space.
+  drawSparkle(ctx, x, y, r) {
+    ctx.save();
+    ctx.fillStyle = '#f2b705';
+    ctx.strokeStyle = this.color;
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2, d = i % 2 ? r * 0.32 : r;
+      ctx[i ? 'lineTo' : 'moveTo'](x + Math.sin(a) * d, y - Math.cos(a) * d);
+    }
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.restore();
+  }
+
   // A tiny face on the side it is looking at: two eyes and a mouth that show the mood.
   drawFace(ctx, head) {
     const f = this.facingVis;
@@ -580,7 +657,9 @@ export class Stickman {
     const ey = head[1] - R * 0.12 + this.look[1] * 1.7;
     const gap = 2.9 * Math.max(0.25, Math.abs(f)); // eyes close up while turning
     const eyes = [[cx - gap, ey], [cx + gap, ey]];
-    const open = this.blinkT > 0 ? 0.15 : 1;
+    // A blink closes through half-shut and opens the same way (0.13 s: half, shut, half).
+    const bt = this.blinkT > 0 ? 1 - this.blinkT / 0.13 : -1;
+    const open = bt < 0 ? 1 : bt < 0.3 || bt > 0.7 ? 0.5 : 0.12;
     const ink = this.color;
     ctx.save();
     ctx.translate(head[0], head[1]);
@@ -610,9 +689,13 @@ export class Stickman {
     } else {
       for (const [x, y] of eyes) dot(x, y, 1.2, 1.6 * open);
     }
-    // Brows for the puzzled / curious looks
-    if (mood === 'confused') path([[eyes[1][0] - 1.6, ey - 4.2], [eyes[1][0] + 1.8, ey - 5.3]]);
-    if (mood === 'curious' || mood === 'surprised') for (const [x] of eyes) path([[x - 1.4, ey - 4.4], [x + 1.4, ey - 4.6]]);
+    // Brows: at this size they say more than the eyes do, so every feeling has its own.
+    if (mood === 'confused') { path([[eyes[1][0] - 1.6, ey - 4.2], [eyes[1][0] + 1.8, ey - 5.3]]); path([[eyes[0][0] - 1.4, ey - 3.4], [eyes[0][0] + 1.4, ey - 3.4]]); }
+    if (mood === 'curious') { path([[eyes[0][0] - 1.4, ey - 3.8], [eyes[0][0] + 1.4, ey - 4.0]]); path([[eyes[1][0] - 1.4, ey - 4.8], [eyes[1][0] + 1.4, ey - 5.1]]); } // one up: "hm?"
+    if (mood === 'surprised' || mood === 'aha') for (const [x] of eyes) path([[x - 1.4, ey - 4.9], [x, ey - 5.5], [x + 1.4, ey - 4.9]]); // arched high
+    if (mood === 'happy') for (const [x] of eyes) path([[x - 1.3, ey - 3.6], [x, ey - 4.1], [x + 1.3, ey - 3.6]]);
+    if (mood === 'think') { path([[eyes[0][0] - 1.4, ey - 3.3], [eyes[0][0] + 1.4, ey - 3.0]]); path([[eyes[1][0] - 1.4, ey - 4.3], [eyes[1][0] + 1.4, ey - 4.6]]); }
+    if (mood === 'ouch') { path([[eyes[0][0] - 1.6, ey - 3.0], [eyes[0][0] + 1.3, ey - 3.9]]); path([[eyes[1][0] - 1.3, ey - 3.9], [eyes[1][0] + 1.6, ey - 3.0]]); } // squeezed up in the middle
     if (mood === 'sad') { path([[eyes[0][0] - 1.6, ey - 3.6], [eyes[0][0] + 1.4, ey - 4.6]]); path([[eyes[1][0] - 1.4, ey - 4.6], [eyes[1][0] + 1.6, ey - 3.6]]); }
     if (mood === 'angry') { path([[eyes[0][0] - 1.7, ey - 4.6], [eyes[0][0] + 1.5, ey - 3.2]]); path([[eyes[1][0] - 1.5, ey - 3.2], [eyes[1][0] + 1.7, ey - 4.6]]); } // brows down in the middle
 
@@ -623,7 +706,10 @@ export class Stickman {
     } else if (mood === 'sleep') {
       ctx.beginPath(); ctx.ellipse(mx, my + 0.4, 0.9, 1.0 + 0.4 * Math.sin(this.time * 1.3), 0, 0, Math.PI * 2); ctx.stroke(); // tiny snore
     } else if (this.talking && mood !== 'ouch') {
-      const o = 0.35 + 0.65 * Math.abs(Math.sin(this.time * 17));
+      // With the voice on, the mouth opens as loud as the audio is (renderer/voice.js level);
+      // otherwise (typing only, or audio not ready) the old flap.
+      const lv = this.voiceLevel?.();
+      const o = lv == null ? 0.35 + 0.65 * Math.abs(Math.sin(this.time * 17)) : lv;
       ctx.beginPath(); ctx.ellipse(mx, my, 2.1, 1.7 * o + 0.3, 0, 0, Math.PI * 2); ctx.stroke();
     } else if (mood === 'happy' || mood === 'aha') {
       ctx.beginPath(); ctx.arc(mx, my - 1.4, 3.3, Math.PI * 0.12, Math.PI * 0.88); ctx.closePath();
@@ -643,6 +729,9 @@ export class Stickman {
     } else {
       ctx.beginPath(); ctx.arc(mx, my - 1.2, 2.5, Math.PI * 0.18, Math.PI * 0.82); ctx.stroke(); // calm smile
     }
+    // Aha: a sparkle by the head that pulses, talking or not (surprised has none, so the two no
+    // longer look alike).
+    if (mood === 'aha') this.drawSparkle(ctx, head[0] + f * R * 1.25, head[1] - R * 0.95, 3.4 + 0.7 * Math.sin(this.time * 7));
     ctx.restore();
   }
 }

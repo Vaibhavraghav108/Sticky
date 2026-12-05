@@ -42,6 +42,9 @@ node --test renderer/engine/model3d-build.test.mjs  # 3D builder: helpers, mirro
 node --test brain/model3d.test.mjs                  # 3D modeller: line parsing, streamed sections, its prompt example builds, part repair
 node --test brain/prompt.test.mjs                   # per-form system prompts: quick prompt has no board rules, versions differ, language line
 node --test renderer/engine/lineformat.test.mjs     # script line parser: unquoted multi-word values, bare [mood], junk lines
+node --test brain/modellib.test.mjs                 # 3D model library: subject matching, replay, adapt, clear
+node --test renderer/engine/model3d-check.test.mjs  # free 3D model checks: floating and tiny parts
+node --test renderer/voice.test.mjs                 # voice loudness the mouth follows
 node --test brain/usage.test.mjs                    # Settings usage: pictures, photos and 3D models are parts of a lesson, not lessons
 node tools/lesson-bench.js cache                    # score lessons in the app's cache (free)
 node tools/lesson-bench.js script tools/lessons/alexnet-scan.txt

@@ -1028,6 +1028,8 @@ export class Runner {
   }
 
   async sayNow(a, { text, ms, pose, mood, speak }) {
+    // *stressed* words are for the voice (renderer/voice.js phrases); the bubble shows the word.
+    text = String(text ?? '').replace(/\*([^\s*](?:[^*\n]{0,40}?[^\s*])?)\*/g, '$1');
     const P = { hold: 1100, perChar: 55, type: 30, ...this.pace };
     this.showSentence(a, String(text), (ms ?? P.hold + String(text).length * P.perChar) + String(text).length * P.type);
     // The face matches the sentence: given mood=, or guessed from the punctuation.
@@ -1045,15 +1047,18 @@ export class Runner {
     const said = String(speak || text);
     const spoken = this.voice?.on ? this.voice.speak(said, a.id, m) : null;
     a.talking = true;
+    a.voiceLevel = spoken ? () => this.voice.level() : null; // the mouth follows the audio
     await this.clock.tween(len * P.type, (t) => { b.shown = t * len; }, ease.linear);
     const sp = spoken && await spoken;
     if (sp) {
       await Promise.all([sp.end, this.clock.wait(ms ?? 500)]); // the mouth moves while it speaks
       a.talking = false;
+      a.voiceLevel = null;
       // A question to the learner gets a moment to think before the answer comes.
       await this.clock.wait(/\?["')]*$/.test(said.trim()) ? 900 : 350);
     } else {
       a.talking = false;
+      a.voiceLevel = null;
       // Long enough to read it twice at a child's pace.
       await this.clock.wait(ms ?? P.hold + len * P.perChar);
     }

@@ -45,7 +45,8 @@ const RECIPES = recipeLines(RECIPE_TEXT);
 
 // v43: one system prompt per answer form (quick answers no longer carry the board's rules),
 // photo example without a real subject, flow routes, molecules, 3D without pictures (I-86, I-101).
-const PROMPT_VERSION = `v43-${crypto.createHash('sha1').update(RECIPE_TEXT).digest('hex').slice(0, 6)}`;
+// v44: speak= may stress one key word with *stars* (renderer/voice.js phrases).
+const PROMPT_VERSION = `v44-${crypto.createHash('sha1').update(RECIPE_TEXT).digest('hex').slice(0, 6)}`;
 
 // SYSTEM_PROMPT is assembled from parts so the reader prompt can reuse the board rules
 // (BOARD_RULES). The assembled text is identical to the old single string.
@@ -185,7 +186,7 @@ Every say of me also gets speak="...": what me says ALOUD, while the bubble keep
   say who=me text="Pooling keeps the biggest number" speak="Now watch this little 2 by 2 square... we keep only the biggest number in it." mood=aha
 - 10 to 25 words of natural speech: contractions, "you" and "we", the same idea as the bubble, never a new fact or number that is not on the screen.
 - Lead the eyes when something appears or moves: "Look here.", "Watch this.", "See how it moves?"
-- Build up to the key idea with "..." (a pause), then the reveal: "And here's the trick... it keeps only the biggest number."
+- Build up to the key idea with "..." (a pause), then the reveal: "And here's the trick... it keeps only the *biggest* number." Stars mark the ONE word to stress (a little pause before it, said slower): only in speak=, at most one per line, only on reveals, not every line.
 - Ask, then let them think: "So what do you think happens next?" and the next say answers it.
 - React like a person: "Whoa, look at that!", "Hmm, that's odd, right?", "Yes! That's it." Mix how lines start; never "Great question"; never read a whole list or code aloud.`;
 
