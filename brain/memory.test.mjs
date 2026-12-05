@@ -51,6 +51,15 @@ test('select: stored topic/term names help the guess', () => {
   assert.equal(m.select({ text: 'zorblax and quuxify' }).domain, 'music');
 });
 
+test('learn: a topic named after its domain is not kept (I-8)', () => {
+  const m = mk();
+  m.applyLine({ do: 'meta', domain: 'cooking' }, {});
+  assert.deepEqual(m.applyLine({ do: 'learn', topic: 'Cooking', level: 'expert' }, { userAsked: true }), []);
+  m.applyLine({ do: 'learn', topic: 'knife skills', level: 'expert' }, { userAsked: true });
+  const d = m.snapshot().domains.find((x) => x.id === 'cooking');
+  assert.deepEqual(d.topics.map((t) => t.name), ['knife skills']);
+});
+
 test('select: line format, caps', () => {
   const m = mk();
   m.edit({ op: 'setAbout', about: '2nd-year law student' });

@@ -60,7 +60,7 @@ function portalShot() {
         if (Date.now() - st.mtimeMs > 20000) return reject(new Error('portal: stale file'));
         buf = fs.readFileSync(file);
       } catch (e) { return reject(new Error(`portal: ${e.message}`)); }
-      try { fs.unlinkSync(file); } catch {}
+      try { fs.unlinkSync(file); } catch { /* the portal's temp file is already gone */ }
       resolve(buf);
     });
   });
@@ -115,7 +115,7 @@ function prepareShot(shot, area = null, { displays = null, maxW = 1280 } = {}) {
   // The same pixels, raw, for snapping marks and flows onto the real thing (brain/snap.js).
   // They stay on this computer: only `data` (the JPEG) goes to the model.
   let pixels = null;
-  try { const bmp = img.toBitmap(); if (bmp.length === out.width * out.height * 4) pixels = { data: bmp, w: out.width, h: out.height }; } catch {}
+  try { const bmp = img.toBitmap(); if (bmp.length === out.width * out.height * 4) pixels = { data: bmp, w: out.width, h: out.height }; } catch { /* no raw pixels: Circle snapping is skipped for this image */ }
   return { data, mediaType: 'image/jpeg', w: out.width, h: out.height, area: !!area, pixels, map: { ...map, sentW: out.width, sentH: out.height } };
 }
 

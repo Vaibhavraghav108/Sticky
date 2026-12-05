@@ -16,6 +16,7 @@ Settings live in `<userData>/settings.json`; main validates updates and broadcas
 | `speed` | `0.6`, `1`, `1.3`; animation speed, not speech rate |
 | `size` | `0.7`, `1`, `1.35`, `1.7`; lessons use size 1 |
 | `pictures` | Boolean; optional colour pictures, default off |
+| `photos` | Boolean, default on: whiteboard lessons may show a real photo or diagram from Wikimedia Commons (Settings → Lessons → Real pictures). Only the search words the model chose are sent to Wikimedia, with a generic app name; nothing from the screen |
 | `idle` | `lively`, `calm`, `still` |
 | `color` | Six-digit hex colour |
 | `friends` | `0` or `1`; default off |
@@ -23,7 +24,7 @@ Settings live in `<userData>/settings.json`; main validates updates and broadcas
 | `voice` | Boolean; local speech, default off |
 | `voiceName` | English Kokoro voice ID; default `af_heart`; picker list in [voice.js](../../renderer/voice.js) |
 
-The tier is never upgraded for images (Low on Circle it marks less). Own pictures follow the tier: Low none, Medium one, High one per scene. Settings usage figures combine logged usage with built-in estimates when history is insufficient. They are not a published pricing guarantee. Failed requests can cost tokens without counting as successful lessons.
+The tier is never upgraded for images (Low on Circle it marks less). Own pictures follow the tier: Low none, Medium one, High one per scene. Real pictures work at every tier; the call that finds their parts uses Haiku for Low (measured ~$0.0004 a photo) and Sonnet for Medium and High (~$0.008). Settings usage figures combine logged usage with built-in estimates when history is insufficient. Lessons are counted without their pictures, photos and 3D models; 3D models get their own line (count, cost, output tokens), already included in the totals. They are not a published pricing guarantee. Failed requests can cost tokens without counting as successful lessons.
 
 ## Stored data
 
@@ -31,8 +32,8 @@ Default user-data roots: `~/.config/stickman-tutor` on Linux and `~/Library/Appl
 
 | Path under user data | Contents and retention |
 | --- | --- |
-| `cache/` | Generated scripts and associated metadata/pictures; up to 400 files; used for repeats and My lessons |
-| `usage.jsonl` | Request timing, usage, estimated cost, success/cache status, the Codex lesson transport (`app-server` or `exec`), and for whiteboard lessons a `check` quality summary from `brain/lessoncheck.js` (score, scenes, talk, change, reveals, rebuilt, moods, meActs, flag count) |
+| `cache/` | Generated scripts and associated metadata/pictures, including real pictures as data URLs (about 100 to 400 KB each) with their credit; up to 400 files; used for repeats and My lessons. Picture and photo lines that never got an image are left out. A 3D part that was rebuilt after a failure is stored with its fixed code. The cache key includes the system prompt's version, which differs per answer form (quick, board, auto) and per picture/photo/voice setting, so a cached lesson replays only for the same form |
+| `usage.jsonl` | Request timing, usage, estimated cost, success/cache status, the Codex lesson transport (`app-server` or `exec`), and for whiteboard lessons a `check` quality summary from `brain/lessoncheck.js` (score, scenes, talk, change, reveals, rebuilt, moods, meActs, flag count). Real pictures log `kind: photo` with found, tries, the Commons page, parts found, time and cost. Drawn pictures (`kind: picture`), AI-built 3D models (`kind: model3d`, with `what` = the model id and `make` = what was asked for, first 120 characters) and re-asks for a 3D part that failed to build (`kind: model3d-fix`, `what` = `<model>.<part>`) are logged as soon as their own call ends, so a lesson stopped early still records them (`cancelled: true`; a call stopped before it finished reports no tokens or cost). The terminal also prints a readable `[cost] 3D model …` line for each model and part re-ask. Settings → Usage ([usage.js](../../brain/usage.js)) counts only lessons as lessons: picture, photo, `model3d` and `model3d-fix` rows are parts of the lesson logged after them (their cost goes into that lesson's average), and learned-move rows are neither |
 | `missing.jsonl` | Unknown actions/icons/quotes encountered during playback |
 | `memory.json` | Structured learner profile, domains, topics, terms, notes, Undo log |
 | `growth.json` | Bounded lesson outcome journal, reusable moves, pace and depth preferences |

@@ -158,7 +158,7 @@ export class Voice {
   async preview(name) {
     if (!this.on) return;
     const n = ++this.previewN;
-    for (const s of [...this.previewing]) { try { s.stop(); } catch {} }
+    for (const s of [...this.previewing]) { try { s.stop(); } catch { /* already stopped */ } }
     const a = await this.overlay.voiceSay?.(SAMPLE, name).catch(() => null);
     if (!a || n !== this.previewN || !this.on) return;
     const src = this.start(a, this.previewing);
@@ -245,7 +245,7 @@ export class Voice {
     // A new generation: speak() calls still running drop their remaining phrases and their
     // `end` resolves (even in a suspended context, which never fires onended).
     this.gen++;
-    for (const s of [...this.playing]) { try { s.stop(); } catch {} }
+    for (const s of [...this.playing]) { try { s.stop(); } catch { /* already stopped */ } }
     this.playing.clear();
     if (this.ctx?.state === 'suspended') this.ctx.resume().catch(() => {});
     this.cache.clear();

@@ -20,11 +20,16 @@ const POSITIONAL = {
   wait: ['ms'], shake: ['ms'], draw: ['id'], title: ['text'], send: ['item', 'to'], zoom: ['target'],
   table: ['id', 'rows'], lookup: ['who', 'in', 'key'], closeup: ['target'], mood: ['who', 'mood'],
   row: ['id', 'items'], links: ['from', 'to'], bars: ['id', 'items'], grid: ['id', 'values'], vector: ['id', 'values'], scan: ['id', 'grid', 'with'], reduce: ['id', 'grid'], swap: ['a', 'b'], compare: ['a', 'b'],
-  group: ['id', 'n'], attack: ['who', 'at'], act: ['who', 'how', 'on'],
+  group: ['id', 'n'], molecule: ['id'], model3d: ['id'], show: ['id', 'part'], part3d: ['in', 'name'], glow: ['target'], angle: ['id'], cut: ['id'], explode: ['id'], spin: ['id'], view: ['id', 'view'], attack: ['who', 'at'], act: ['who', 'how', 'on'],
   // reader verbs (reader/readerrunner.js)
   page: ['n'], scroll: ['quote'], underline: ['quote'], note: ['quote', 'text'], pluck: ['quote', 'id'],
 };
+const SAYS = new Set(['say', 'think']);
 const TAKES_MS = new Set(['fly', 'move', 'wait', 'shake', 'pose', 'say', 'think']);
+// Values that are words, not ids or points. Models sometimes forget the quotes
+// (`pick=Left ventricle`): the bare words that follow belong to the value, instead of
+// filling a positional slot (`note` maps bare words to the reader's quote=) or being lost.
+const WORDS_KEYS = new Set(['text', 'label', 'title', 'pick', 'of', 'make', 'about', 'name', 'speak', 'caption', 'kind']);
 
 const PAIR = /([A-Za-z_]\w*)=("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\S+)|(\S+)/g;
 const POINT = /^\s*\[?\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\]?\s*$/;
@@ -62,15 +67,23 @@ export function parseLine(raw) {
   const step = {};
   const bare = [];
   let m;
+  // The last unquoted words value (pick=Left), while bare words may still belong to it.
+  let open = null;
   PAIR.lastIndex = 0;
   while ((m = PAIR.exec(line))) {
-    if (m[1]) step[m[1]] = value(m[2], m[1]);
-    else if (!step.do) step.do = m[3].toLowerCase();
-    else bare.push(m[3]);
+    if (m[1]) {
+      step[m[1]] = value(m[2], m[1]);
+      open = WORDS_KEYS.has(m[1]) && !/^["']/.test(m[2]) && typeof step[m[1]] === 'string' ? m[1] : null;
+    } else if (!step.do) step.do = m[3].toLowerCase();
+    else if (open && !/^["']/.test(m[3])) step[open] += ` ${m[3]}`; // pick=Left ventricle → "Left ventricle" (I-90)
+    else { open = null; bare.push(m[3]); }
   }
-  if (!step.do || !/^[a-z_]+$/.test(step.do)) return null;
+  if (!step.do || !/^[a-z_][a-z0-9_]*$/.test(step.do)) return null; // letters first; digits allowed after (model3d)
   const slots = (POSITIONAL[step.do] || []).filter((k) => !(k in step));
   for (const raw of bare) {
+    // `say ... [happy]`: a model copied the reference's optional-argument brackets literally.
+    const br = raw.match(/^\[([a-z]+)\]$/i);
+    if (br && SAYS.has(step.do) && !('mood' in step)) { step.mood = br[1].toLowerCase(); continue; }
     if (/^\d+$/.test(raw) && TAKES_MS.has(step.do) && !('ms' in step) && slots[0] !== 'ms') { step.ms = Number(raw); continue; }
     const k = slots.shift();
     if (k) step[k] = value(raw, k);

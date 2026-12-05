@@ -96,7 +96,7 @@ function runCodex({ system, user, tier = 'fast', cwd, onText, warm, images }) {
     try {
       for (const img of images || []) {
         const file = path.join(cwd, `img-${randomUUID()}.${img.mediaType === 'image/png' ? 'png' : 'jpg'}`);
-        try { fs.writeFileSync(file, Buffer.from(img.data, 'base64')); files.push(file); } catch {}
+        try { fs.writeFileSync(file, Buffer.from(img.data, 'base64')); files.push(file); } catch (e) { console.warn('[codex] image not attached:', e?.message || e); }
       }
       const mcpServers = await server.ready;
       let threadId;
@@ -128,10 +128,10 @@ function runCodex({ system, user, tier = 'fast', cwd, onText, warm, images }) {
       return { ok: false, error: cancelled ? 'cancelled' : err.message, cancelled, model: 'codex' };
     } finally {
       server.kill();
-      for (const file of files) try { fs.unlinkSync(file); } catch {}
+      for (const file of files) try { fs.unlinkSync(file); } catch { /* already gone */ }
     }
   })();
   return { cancel: () => { cancelled = true; server.kill(); fallback?.cancel(); }, done };
 }
 
-module.exports = { runCodex, startCodex, parseEvent, buildArgs, TIERS };
+module.exports = { runCodex, startCodex, buildArgs, TIERS };

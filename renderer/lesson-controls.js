@@ -53,10 +53,28 @@ export function createLessonControls({ runner, stage, overlay, stop }) {
     if (current && (stage.backdrop.alpha > 0.5 || stage.bare)) current.board = true; // the whiteboard (or the bare drawing area) was up
     el.classList.toggle('quiet', quiet());
     if (el.hidden) return;
-    // Circle it without the board: the runner gives a spot clear of the circle (stage.barSpot).
-    const spot = stage.barSpot?.(el.offsetWidth, el.offsetHeight);
-    el.style.left = `${Math.max(12, Math.min(innerWidth - el.offsetWidth - 12, spot ? spot.x : stage.bx))}px`;
-    el.style.top = `${Math.max(12, spot ? spot.y : stage.by - el.offsetHeight - 12)}px`;
+    // Measured where it cannot wrap: measured at the right edge of the screen, the bar had already
+    // wrapped onto two lines and was then placed by that narrow width (I-96).
+    el.style.left = '0px';
+    const w = el.offsetWidth, h = el.offsetHeight;
+    // Places to try, in order: the runner's spot (Circle it without the board: beside the circle;
+    // a quick answer: beside the stickman's feet), then above the board's drawing area (the usual
+    // place), below it, and the same at the board's right edge. The first that is fully on the
+    // screen and clear of the board's drawing area and of the circled part wins (I-96: in Circle
+    // with the board it sat on the board, or the finished bar wrapped onto the circled diagram).
+    const spot = stage.barSpot?.(w, h);
+    const s = stage.bs, ink = { x: stage.bx, y: stage.by, w: 1000 * s, h: 600 * s };
+    const boardUp = stage.backdrop.alpha > 0.05 || stage.bare;
+    const avoid = [...(stage.barAvoid?.() || []), ...(boardUp ? [ink] : [])];
+    const cands = [spot, { x: stage.bx, y: stage.by - h - 12 }, { x: stage.bx, y: ink.y + ink.h + 32 * s },
+      { x: ink.x + ink.w - w, y: stage.by - h - 12 }, { x: ink.x + ink.w - w, y: ink.y + ink.h + 32 * s },
+      ...avoid.flatMap((r) => [{ x: r.x, y: r.y + r.h + 14 }, { x: r.x, y: r.y - h - 14 }])]
+      .filter(Boolean).map((c) => ({ x: Math.max(12, Math.min(innerWidth - w - 12, c.x)), y: c.y }));
+    const clear = (c) => c.y >= 8 && c.y + h <= innerHeight - 8
+      && !avoid.some((r) => c.x < r.x + r.w && c.x + w > r.x && c.y < r.y + r.h && c.y + h > r.y);
+    const pick = cands.find(clear) || cands[0];
+    el.style.left = `${pick.x}px`;
+    el.style.top = `${Math.max(12, Math.min(innerHeight - h - 8, pick.y))}px`;
   }
   window.addEventListener('resize', place);
   stage.barMoved = place; // the board moved (circle it, or the user dragged it)

@@ -39,7 +39,8 @@ export function startOverlapCheck({ stage, runner }) {
       if (p.kind === 'screenmark' && (p.hidden || !p.rect)) continue;
       if (p.kind === 'screenmark' && p.underBoard && stage.boardOpaque && stage.backdrop.alpha > 0.3) continue; // under the board's sheet
       if ((p.progress ?? 1) < 0.5) continue;
-      out.push({ kind: p.kind === 'screenmark' ? (p.id === 'circ' ? 'circle' : 'screenmark') : p.kind, id: p.id, b: p.bounds(), obj: p });
+      // A floating 3D model (D-021): what it drew, not its empty layout box.
+      out.push({ kind: p.kind === 'screenmark' ? (p.id === 'circ' ? 'circle' : 'screenmark') : p.kind, id: p.id, b: p.drawnBounds ? p.drawnBounds() : p.bounds(), obj: p });
     }
     for (const a of stage.actors.values()) if (a.scale > 0.3 && (a.alpha ?? 1) > 0.3) out.push({ kind: 'actor', id: a.id, b: a.bounds(), obj: a });
     return out;

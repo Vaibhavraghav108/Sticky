@@ -212,7 +212,6 @@ export function setPictures(on) {
   picturesOn = !!on;
   resolved.clear(); // cached lookups depend on the mode
 }
-export const picturesEnabled = () => picturesOn;
 
 // Haiku sometimes writes a filler kind for every part (`icon kind=cell label="camera: the
 // eyes"`; seen in a real robot-sensors lesson where 13 of 15 icons were "cell"). When the

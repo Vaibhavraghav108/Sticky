@@ -114,7 +114,7 @@ async function main() {
   const app = spawn(electron, ['.', `--remote-debugging-port=${PORT}`], { cwd: ROOT, env: { ...process.env, STICKY_DEBUG: '1' }, stdio: ['ignore', 'pipe', 'pipe'] });
   app.stdout.on('data', (d) => { for (const l of String(d).split('\n')) if (l.includes('[sel]')) console.log('   main:', l); });
   let c;
-  for (let i = 0; i < 40 && !c; i++) { await sleep(500); try { c = await cdp(); } catch {} }
+  for (let i = 0; i < 40 && !c; i++) { await sleep(500); try { c = await cdp(); } catch { /* not listening yet: retry */ } }
   if (!c) throw new Error('could not reach Sticky on the debug port');
   await sleep(2500);
   const results = [];
@@ -126,7 +126,7 @@ async function main() {
       try { cleanup = a.setup(); } catch (e) { results.push([n, 'SKIP', String(e.message).split('\n')[0]]); continue; }
       await sleep(800);
       results.push([n, ...(await tapAndRead(c, a.name, TEXT, true))]);
-      try { cleanup(); } catch {}
+      try { cleanup(); } catch { /* best-effort cleanup */ }
       await sleep(1500); // let the ask box close (its window blur handler) before the next tap
     }
     if (want === 'all' || want === 'copied') {

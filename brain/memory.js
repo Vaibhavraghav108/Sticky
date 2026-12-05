@@ -305,7 +305,11 @@ class Memory {
       : this._replyDomain || (typeof docKey === 'string' && validDomain(this.s.docs[docKey]) ? this.s.docs[docKey] : 'general');
 
     let r = null;
-    const topic = clean(step.topic, 40), term = clean(step.term, 40).toLowerCase(), note = clean(step.note, 60);
+    let topic = clean(step.topic, 40);
+    const term = clean(step.term, 40).toLowerCase(), note = clean(step.note, 60);
+    // A topic named after its own domain (`learn topic="cooking"` under cooking) says nothing the
+    // domain's level does not already say, and filled a topic slot (I-8).
+    if (topic && [dId, String(LABEL[dId] || '').toLowerCase()].includes(topic.toLowerCase())) topic = '';
     if (topic && !badKey(topic) && validLevel(step.level)) r = this._learnTopic(dId, topic, step.level);
     else if (topic && !badKey(topic) && step.signal === 'fluent') r = this._event(dId, topic, 5);
     else if (term && !badKey(term) && (step.status === 'known' || step.status === 'struggled')) r = this._learnTerm(dId, term, step.status);

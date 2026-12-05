@@ -61,7 +61,6 @@
 #settings .opts.wrap.voices .opt b { display: inline; font-size: 16px; }
 #settings .opts.wrap.voices .opt small { display: inline; color: #bf8700; letter-spacing: 0; font-size: 11px; }
 #settings .opts.wrap.voices .opt.on b::after { content: ''; }
-#settings .vgroup { font-size: 13px; color: #8c959f; text-transform: uppercase; letter-spacing: .5px; margin-top: 8px; }
 /* Voice downloads: which files are on this computer, a bar while the model downloads. */
 #settings .vfiles { margin-top: 10px; }
 #settings .vfiles .name { font-size: 15px; color: #57606a; }
