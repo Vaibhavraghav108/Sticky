@@ -14,6 +14,8 @@ const { Growth } = require('./brain/growth');
 const { Threads } = require('./brain/threads');
 const { captureScreen, prepareShot } = require('./brain/screenshot');
 const { Voice, voiceFiles } = require('./brain/voice');
+const { Hear, hearFiles, cleanHeard } = require('./brain/hear');
+const { startTalkKey } = require('./brain/talkkey');
 const providers = require('./brain/providers');
 const { summarizeUsage } = require('./brain/usage');
 const { setProvider } = require('./brain/ai');
@@ -30,6 +32,9 @@ const IS_MAC = process.platform === 'darwin';
 let win;
 let brain;
 let voice = null; // brain/voice.js: Kokoro text-to-speech on this computer (setting `voice`)
+let hear = null; // brain/hear.js: Whisper speech-to-text on this computer (setting `talk`)
+let stopTalkKey = null; // brain/talkkey.js: the hold-to-talk key, while `talk` is on
+let talkKey = { state: 'off' }; // the key's status for Settings: { state, how, key } | { state:'error', message }
 let memory = null; // brain/memory.js: what the user knows, per domain (see AGENTS.md 3.8r)
 let growth = null; // brain/growth.js: lesson journal, learned moves, pace (grows with the user)
 let threads = null; // brain/threads.js: this conversation so far (follow-ups know what "this" is)
@@ -46,8 +51,9 @@ const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
 // 'board' = a whiteboard lesson. Owner 2026-12-02: the board comes only when it is on ('auto',
 // where Claude picked, is gone; an old saved 'auto' becomes 'quick'). Tests may still use SHOT_ANSWER=auto.
 let settings = { tier: 'fast', depth: 'simple', speed: 1, pictures: false, photos: true, idle: 'lively', size: 1,
-  color: '#1f2328', friends: 0, climb: true, answer: 'quick', voice: false, voiceName: 'af_heart', board: null };
+  color: '#1f2328', friends: 0, climb: true, answer: 'quick', voice: false, voiceName: 'af_heart', board: null, talk: false };
 // voice: the stickman speaks its bubbles (Kokoro, local, 0 tokens; AGENTS.md §3.8ad).
+// talk: hold Ctrl+Alt+V and ask out loud (Whisper, local; brain/hear.js, brain/talkkey.js). Off by default.
 // macOS window climbing (setting `climb`): where the other apps' windows are, so the stickman
 // can sit on top of one and ride along. A small JXA loop reads the window list (positions only:
 // no titles, no Screen Recording permission) every 0.4 s and prints it when it changes. It is
@@ -129,6 +135,7 @@ const SETTING_OK = {
   climb: (v) => typeof v === 'boolean',
   voice: (v) => typeof v === 'boolean',
   voiceName: (v) => typeof v === 'string' && /^[ab][fm]_[a-z]+$/.test(v), // a Kokoro voice (renderer/voice.js VOICES)
+  talk: (v) => typeof v === 'boolean',
 };
 // Voice on: start the worker (loads the model; downloads it the first time). Off: stop it.
 function updateVoice() {
@@ -142,6 +149,36 @@ function updateVoice() {
   } else voice?.stop();
   win?.webContents.send('command', `voice:${on ? 'on' : 'off'}`);
 }
+// Talk on: load the hearing model (downloads it the first time) and listen for the hold key.
+// Off: stop both. The microphone itself is opened by the overlay only while the key is held.
+function sendTalkStatus() {
+  if (win && !win.isDestroyed()) win.webContents.send('talk-status', { hear: hear?.status || { state: 'off' }, key: talkKey });
+}
+function updateTalk() {
+  const on = !!settings.talk && !SHOT_MODE; // test runs feed audio through SHOT_TALK instead
+  const wantHear = on || (SHOT_MODE && !!process.env.SHOT_TALK);
+  if (wantHear) {
+    hear ||= new Hear(app.getPath('userData'), (st) => {
+      if (st.state !== 'loading' || st.progress % 10 === 0) console.log('[hear]', JSON.stringify(st));
+      sendTalkStatus();
+    });
+    hear.start();
+  } else hear?.stop();
+  if (on && !stopTalkKey) {
+    stopTalkKey = startTalkKey({
+      globalShortcut,
+      onDown: () => { showStickman(); win?.webContents.send('talk', 'down'); },
+      onUp: () => win?.webContents.send('talk', 'up'),
+      onStatus: (st) => { talkKey = st; console.log('[talk] key', JSON.stringify(st)); sendTalkStatus(); },
+    });
+  } else if (!on && stopTalkKey) {
+    stopTalkKey();
+    stopTalkKey = null;
+    talkKey = { state: 'off' };
+  }
+  win?.webContents.send('command', `talk:${on ? 'on' : 'off'}`);
+  sendTalkStatus();
+}
 function setSetting(key, value) {
   if (!SETTING_OK[key]?.(value)) return false;
   settings[key] = value;
@@ -153,6 +190,7 @@ function setSetting(key, value) {
   if (key === 'size') win?.webContents.send('command', `size:${value}`);
   if (key === 'climb') updateWindowWatch();
   if (key === 'voice') updateVoice();
+  if (key === 'talk') updateTalk();
   if (key === 'voiceName') win?.webContents.send('command', `voicename:${value}`);
   if (key === 'tier') brain?.dropWarm(); // a pre-started process is for one model
   if (key === 'provider') { setProvider(value); brain?.dropWarm(); }
@@ -230,9 +268,10 @@ function createWindow() {
   setHitRects([]);
   if (!IS_LINUX) win.setIgnoreMouseEvents(true, { forward: true });
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'), {
-    query: { shot: SHOT_MODE ? '1' : '0', ...(process.env.STICKY_DEBUG ? { debug: '1' } : {}), speed: String(settings.speed), answer: settings.answer, voice: settings.voice || process.env.SHOT_VOICE ? '1' : '0', voicename: process.env.SHOT_VOICE_NAME || settings.voiceName || 'af_heart', size: String(process.env.SHOT_SIZE || settings.size || 1), pictures: settings.pictures || process.env.SHOT_PICTURES ? '1' : '0', idle: SHOT_MODE ? (process.env.SHOT_IDLE_MODE || 'still') : (settings.idle || 'lively'), ...(process.env.SHOT_IDLE ? { idleshow: '1' } : {}), fun: JSON.stringify(Object.fromEntries(FUN_KEYS.map((k) => [k, process.env.SHOT_FUN && k in JSON.parse(process.env.SHOT_FUN) ? JSON.parse(process.env.SHOT_FUN)[k] : settings[k]]))), ...(process.env.SHOT_MOVES ? { moves: process.env.SHOT_MOVES } : {}), ...(process.env.SHOT_WINDOWS ? { windows: process.env.SHOT_WINDOWS } : {}), ...(process.env.SHOT_GAMES ? { games: process.env.SHOT_GAMES } : {}), ...(process.env.SHOT_HOUR ? { hour: process.env.SHOT_HOUR } : {}), ...(process.env.SHOT_SETTINGS ? { settings: process.env.SHOT_SETTINGS } : {}), ...(process.env.SHOT_LESSONS ? { lessons: process.env.SHOT_LESSONS } : {}), ...(process.env.SHOT_BOARD_MOVE ? { boardmove: '1' } : {}), recipes: readRecipes(), ...(process.env.SHOT_EXPLAIN ? { explain: '1' } : {}), ...(process.env.SHOT_DEMO ? { demo: process.env.SHOT_DEMO } : {}), ...(process.env.SHOT_DRAG ? { drag: process.env.SHOT_DRAG } : {}), ...(process.env.SHOT_EYES ? { eyes: '1' } : {}), ...(process.env.SHOT_ASK ? { ask: process.env.SHOT_ASK } : {}), ...(process.env.SHOT_SCREEN != null ? { screenask: process.env.SHOT_SCREEN } : {}), ...(process.env.SHOT_CIRCLE ? { circle: process.env.SHOT_CIRCLE } : {}), ...(process.env.SHOT_SEQ ? { seq: process.env.SHOT_SEQ } : {}), ...(process.env.SHOT_SCRIPT ? { script: fs.readFileSync(process.env.SHOT_SCRIPT, 'utf8') } : {}), ...(process.env.SHOT_PART ? { part: process.env.SHOT_PART } : {}) },
+    query: { shot: SHOT_MODE ? '1' : '0', ...(process.env.STICKY_DEBUG ? { debug: '1' } : {}), speed: String(settings.speed), answer: settings.answer, voice: settings.voice || process.env.SHOT_VOICE ? '1' : '0', voicename: process.env.SHOT_VOICE_NAME || settings.voiceName || 'af_heart', talk: settings.talk && !SHOT_MODE ? '1' : '0', ...(process.env.SHOT_TALK ? { talktest: process.env.SHOT_TALK } : {}), size: String(process.env.SHOT_SIZE || settings.size || 1), pictures: settings.pictures || process.env.SHOT_PICTURES ? '1' : '0', idle: SHOT_MODE ? (process.env.SHOT_IDLE_MODE || 'still') : (settings.idle || 'lively'), ...(process.env.SHOT_IDLE ? { idleshow: '1' } : {}), fun: JSON.stringify(Object.fromEntries(FUN_KEYS.map((k) => [k, process.env.SHOT_FUN && k in JSON.parse(process.env.SHOT_FUN) ? JSON.parse(process.env.SHOT_FUN)[k] : settings[k]]))), ...(process.env.SHOT_MOVES ? { moves: process.env.SHOT_MOVES } : {}), ...(process.env.SHOT_WINDOWS ? { windows: process.env.SHOT_WINDOWS } : {}), ...(process.env.SHOT_GAMES ? { games: process.env.SHOT_GAMES } : {}), ...(process.env.SHOT_HOUR ? { hour: process.env.SHOT_HOUR } : {}), ...(process.env.SHOT_SETTINGS ? { settings: process.env.SHOT_SETTINGS } : {}), ...(process.env.SHOT_LESSONS ? { lessons: process.env.SHOT_LESSONS } : {}), ...(process.env.SHOT_BOARD_MOVE ? { boardmove: '1' } : {}), recipes: readRecipes(), ...(process.env.SHOT_EXPLAIN ? { explain: '1' } : {}), ...(process.env.SHOT_DEMO ? { demo: process.env.SHOT_DEMO } : {}), ...(process.env.SHOT_DRAG ? { drag: process.env.SHOT_DRAG } : {}), ...(process.env.SHOT_EYES ? { eyes: '1' } : {}), ...(process.env.SHOT_ASK ? { ask: process.env.SHOT_ASK } : {}), ...(process.env.SHOT_SCREEN != null ? { screenask: process.env.SHOT_SCREEN } : {}), ...(process.env.SHOT_CIRCLE ? { circle: process.env.SHOT_CIRCLE } : {}), ...(process.env.SHOT_SEQ ? { seq: process.env.SHOT_SEQ } : {}), ...(process.env.SHOT_SCRIPT ? { script: fs.readFileSync(process.env.SHOT_SCRIPT, 'utf8') } : {}), ...(process.env.SHOT_PART ? { part: process.env.SHOT_PART } : {}) },
   });
   win.once('ready-to-show', () => win.showInactive());
+  if (SHOT_MODE && process.env.SHOT_MUTE) win.webContents.setAudioMuted(true); // test runs with the voice on, unheard
   startCursorWatch();
 
   // Forward renderer console output to the terminal (handy while developing).
@@ -250,6 +289,7 @@ function createWindow() {
     if (ev.type === 'end' && !ev.cached && brain?.lastAudience) pendingDone.overlay = { ...brain.lastAudience };
   }, { memory, growth, threads });
   updateVoice();
+  updateTalk();
 
   // First launch: wave, then ask who the user is (never in frame captures unless SHOT_ONBOARD=1).
   win.webContents.once('did-finish-load', () => {
@@ -686,6 +726,33 @@ ipcMain.on('explain-part', (e, req) => {
 });
 ipcMain.on('cancel-part', () => partBrain?.cancel());
 app.on('will-quit', () => partBrain?.dispose());
+// A question asked out loud while a lesson plays: answered as a short detour (the same brain and
+// event channel as "Explain this part"; renderer/app.js plays it, then the lesson goes on).
+ipcMain.on('ask-aside', (e, req) => {
+  if (!win || win.isDestroyed() || e.sender !== win.webContents || !req || typeof req !== 'object') return;
+  const clip = (v, n) => String(v ?? '').replace(/[\r\n]+/g, ' ').slice(0, n);
+  const asked = clip(req.question, 600).trim();
+  if (!asked) return;
+  const lines = (Array.isArray(req.lines) ? req.lines : []).slice(-20).map((l) => clip(l, 300)).filter(Boolean);
+  const titles = (Array.isArray(req.titles) ? req.titles : []).slice(-6).map((t) => clip(t, 80)).filter(Boolean);
+  console.log(`[talk] aside: ${JSON.stringify(asked)}`);
+  // Test runs: SHOT_ASIDE (a script file) is the answer, streamed like the AI's, no call.
+  if (SHOT_MODE && process.env.SHOT_ASIDE) {
+    const lines = fs.readFileSync(process.env.SHOT_ASIDE, 'utf8').split('\n').filter((l) => l.trim());
+    lines.forEach((line, i) => setTimeout(() => win?.webContents.send('brain-part', { type: 'line', line }), 1500 + i * 300));
+    setTimeout(() => win?.webContents.send('brain-part', { type: 'end' }), 1600 + lines.length * 300);
+    return;
+  }
+  partBrain ||= new Brain(app.getPath('userData'), (ev) => {
+    if (win && !win.isDestroyed()) win.webContents.send('brain-part', ev);
+  }, { memory });
+  const question = [
+    `In the middle of a lesson${titles.length ? ` (scenes so far: ${titles.join(' / ')})` : ''}, the student interrupted and asked out loud: "${asked}"`,
+    lines.length ? `What the lesson was just showing:\n${lines.join('\n')}` : '',
+    `Answer ONLY that question, briefly: 2 to 5 short lines (say, and a note if it helps). The lesson goes on right after, so end with one short say that leads back to it (for example "Okay, back to where we were."). Write no title, meta, learn, memo, board or picture lines.`,
+  ].filter(Boolean).join('\n\n');
+  partBrain.explain({ question, answer: 'quick', voice: !!settings.voice }, { tier: settings.tier, depth: 'simple' });
+});
 // How a Claude lesson ended on stage (renderer: runner.lastOutcome). Growth learns from it:
 // watched to the end → the moves Claude made in it are kept; stopped early → noted (and the
 // lesson doesn't count as "understood" for memory).
@@ -740,10 +807,18 @@ ipcMain.handle('get-settings', async () => ({
   canClearCache: true,
   voiceStatus: voice?.status || { state: 'off' },
   voiceFiles: voiceFiles(app.getPath('userData')),
+  talkStatus: { hear: hear?.status || { state: 'off' }, key: talkKey },
+  hearFiles: hearFiles(app.getPath('userData')),
 }));
 // The stickman's voice: the overlay asks for each sentence's audio as soon as the line arrives.
 ipcMain.handle('voice:say', (e, text, who, speed) => (fromOverlay(e) && voice ? voice.say(String(text || ''), String(who || ''), Number(speed) || 1) : null));
 ipcMain.on('voice:cancel', (e) => { if (fromOverlay(e)) voice?.cancel(); });
+// Hold-to-talk: the overlay recorded a question while the key was held (16 kHz mono, at most
+// 31 s); its text, or '' for silence, noise or a failure. The audio is not kept.
+ipcMain.handle('hear:text', async (e, pcm) => {
+  if (!fromOverlay(e) || !hear || !(pcm instanceof Float32Array) || pcm.length < 1600 || pcm.length > 16000 * 31) return '';
+  return cleanHeard(await hear.hear(pcm));
+});
 ipcMain.handle('set-setting', (_e, key, value) => setSetting(String(key), value));
 ipcMain.on('clear-cache', () => brain?.clearCache());
 // AI providers (Settings → AI): install the CLI or log in; each answer carries the fresh status.
@@ -1091,7 +1166,7 @@ ipcMain.on('reader:feedback', (e, kind) => {
 ipcMain.on('reader:askCancel', (e) => { if (fromReader(e)) readerChatBrain?.cancel(); });
 ipcMain.on('reader:cancel', (e) => { if (fromReader(e)) readerBrain?.cancel(); });
 ipcMain.on('reader:close', (e) => { if (fromReader(e)) readerWin.close(); });
-app.on('will-quit', () => { providers.stopAll(); voice?.stop(); readerBrain?.dispose(); readerChatBrain?.dispose(); }); // stop Claude, remove their temp dirs
+app.on('will-quit', () => { providers.stopAll(); voice?.stop(); hear?.stop(); stopTalkKey?.(); readerBrain?.dispose(); readerChatBrain?.dispose(); }); // stop Claude, remove their temp dirs
 
 // --- User memory plumbing (brain/memory.js, AGENTS.md 3.8r) --------------------------------
 // Frame captures never touch the real memory: SHOT_MEMORY=<path> or a fresh temp file.

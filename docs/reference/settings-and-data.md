@@ -23,6 +23,7 @@ Settings live in `<userData>/settings.json`; main validates updates and broadcas
 | `climb` | Boolean; macOS window-edge behavior, verification pending |
 | `voice` | Boolean; local speech, default off |
 | `voiceName` | English Kokoro voice ID; default `af_heart`; picker list in [voice.js](../../renderer/voice.js) |
+| `talk` | Boolean, default off: hold Ctrl+Alt+V (Cmd+Option+V on macOS) to ask out loud (Settings → Voice → Talk to me). Turning it on loads Whisper (downloads it the first time) and starts the key backend |
 
 The tier is never upgraded for images (Low on Circle it marks less). Own pictures follow the tier: Low none, Medium one, High one per scene. Real pictures work at every tier; the call that finds their parts uses Haiku for Low (measured ~$0.0004 a photo) and Sonnet for Medium and High (~$0.008). Settings usage figures combine logged usage with built-in estimates when history is insufficient. Lessons are counted without their pictures, photos and 3D models; 3D models get their own line (count, cost, output tokens), already included in the totals. They are not a published pricing guarantee. Failed requests can cost tokens without counting as successful lessons.
 
@@ -39,7 +40,10 @@ Default user-data roots: `~/.config/stickman-tutor` on Linux and `~/Library/Appl
 | `growth.json` | Bounded lesson outcome journal, reusable moves, pace and depth preferences |
 | `threads.json` | Up to 30 desktop threads, 40 turns each; questions and concise answer/content summaries |
 | `voice/` | Downloaded Kokoro model cache |
+| `hear/` | Downloaded Whisper small model cache (about 490 MB), used when `talk` is on. Recordings are never stored |
 | `models/` | The 3D model library ([modellib.js](../../brain/modellib.js)): the code of AI-built models that passed the free checks, one JSON file each (about 15 to 60 KB), up to 200, least used removed first. Replayed by later lessons that ask for the same thing. Emptied by "Forget saved explanations". |
+
+Outside user data, turning `talk` on on Linux writes `~/.local/share/applications/stickman-tutor.desktop` (hidden, `NoDisplay=true`): the GlobalShortcuts portal identifies the app by it. GNOME remembers the allowed shortcut; it can be changed or removed in GNOME Settings → Keyboard → Shortcuts.
 
 Memory, growth, and threads are local files, but selected audience facts and thread summaries are included in relevant Claude requests. Local storage does not mean no content is sent to Claude. Cached scripts and conversation summaries may contain user-provided content.
 

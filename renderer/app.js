@@ -25,6 +25,7 @@ import { createFriends } from './friends.js';
 import { startOverlapCheck } from './overlapcheck.js';
 import { createBoardHandles } from './boardhandles.js';
 import { createPartMenu } from './partmenu.js';
+import { createTalk } from './talk.js';
 
 const overlay = window.overlay || {
   setHitRects() {}, setInteractive() {}, showMenu() {}, onCommand() {}, explain() {}, cancel() {}, onBrain() {},
@@ -100,6 +101,12 @@ runner.setRecipes(params.get('recipes') || '');
 // Colour pictures are a beta setting (off = line icons, the default).
 setPictures(params.get('pictures') === '1');
 const settingsPanel = createSettings({ overlay, stage, me, voice, isBusy: () => runner.playing || askOpen });
+// Hold-to-talk (setting `talk`, renderer/talk.js): a question asked out loud. With the ask box
+// open the words go into it (to edit or send); during a lesson they are answered as a detour and
+// the lesson goes on (askAside); otherwise they are asked like a typed question.
+const talk = createTalk({ overlay, stage, me, shouldPause: () => runner.playing, onHeard: heardQuestion });
+talk.setOn(params.get('talk') === '1');
+overlay.getSettings?.().then((s) => talk.setStatus(s?.talkStatus)).catch(() => {});
 // Idle life (renderer/idle.js): small cute acts when nobody needs it, sleeps after a while.
 // Dev: SHOT_IDLE=1 plays every act once; SHOT_HOUR=8 pretends it's 8 in the morning.
 const idle = new Idle({
@@ -265,6 +272,47 @@ if (params.get('part')) {
   if (m) setTimeout(() => { const t = stage.get(m[2]); console.log(`[part] ${m[1]} ${m[2]} ${t ? 'found' : 'missing'}`); if (t) startPart(m[1], t); }, Number(m[3]));
 }
 
+// --- a question asked out loud (hold-to-talk) ------------------------------------------
+let asideQuestion = null; // the spoken question whose detour is waiting to play
+function heardQuestion(text) {
+  if (askOpen) {
+    askInput.value = askInput.value.trim() ? `${askInput.value.trim()} ${text}` : text;
+    askInput.focus();
+    return;
+  }
+  idle.interrupt();
+  if (runner.playing && askAside(text)) return;
+  overlay.explain({ question: text });
+}
+// The question plays as a detour at the next step boundary (like "Explain this part"): the
+// stickman finishes the sentence it was on while the answer is being written, answers, and the
+// lesson goes on where it was.
+function askAside(text) {
+  closePartMenu();
+  const titles = (runner.played || []).filter((st) => st.do === 'title' && st.text).map((st) => String(st.text));
+  const lines = (runner.played || []).slice(-20).map((st) => runner.constructor.stepToLine(st)).filter(Boolean);
+  partQueue?.end();
+  partQueue = new StepQueue();
+  if (!runner.requestPart('explain', null, partQueue)) { partQueue = null; return false; }
+  asideQuestion = text;
+  overlay.askAside?.({ question: text, titles: titles.slice(-6), lines });
+  return true;
+}
+
+// Test hook (SHOT_TALK="question@ms", with SHOT_VOICE=1): at that time the question is spoken by
+// the Kokoro voice and fed in as if recorded while the key was held (no microphone).
+if (SHOT_MODE && params.get('talktest')) {
+  const m = params.get('talktest').match(/^(.+)@(\d+)$/);
+  if (m) setTimeout(async () => {
+    const a = await overlay.voiceSay(m[1], 'am_michael', 1);
+    if (!a?.pcm?.length) { console.log('[talk] test: no audio (is SHOT_VOICE=1 set?)'); return; }
+    const r = a.sr / 16000, out = new Float32Array(Math.floor(a.pcm.length / r));
+    for (let i = 0; i < out.length; i++) out[i] = a.pcm[Math.floor(i * r)];
+    console.log(`[talk] test: feeding ${(out.length / 16000).toFixed(1)} s, lesson ${runner.playing ? 'playing' : 'not playing'}`);
+    talk.feed(out);
+  }, Number(m[2]));
+}
+
 // Esc stops the lesson (main.js holds Esc as a global key only while one plays).
 // Growth (brain/growth.js): tell the main process how each Claude lesson ended (watched to
 // the end, or stopped and how far), so it can learn from it. Demos are not reported.
@@ -277,6 +325,17 @@ runner.onPlaying = (on) => {
   if (on) { idle.interrupt(); playingLesson = activeId != null ? { id: activeId, ended: false } : null; }
   if (!on && SHOT_MODE) console.log(`[lesson-end] ${JSON.stringify(runner.lastOutcome || {})}`);
   else if (on && SHOT_MODE) console.log('[lesson-start] {}');
+  // A question asked in the lesson's last moments, after its last chance to play as a detour:
+  // it is asked on its own instead of being lost.
+  if (!on && asideQuestion && runner.pendingPart && !runner.lastOutcome?.stopped) {
+    const q = asideQuestion;
+    runner.pendingPart = null;
+    overlay.cancelPart?.();
+    partQueue?.end();
+    partQueue = null;
+    setTimeout(() => overlay.explain({ question: q }), 0);
+  }
+  if (!on) asideQuestion = null;
   if (!on && playingLesson && runner.lastOutcome) {
     overlay.lessonOutcome?.({ id: playingLesson.id, ended: playingLesson.ended, ...runner.lastOutcome });
     playingLesson = null;
@@ -770,7 +829,7 @@ window.addEventListener('focus', () => { if (askOpen && !askReading) setTimeout(
 askEl.addEventListener('pointermove', () => { if (askOpen) resetAskIdle(); });
 stage.extraScreenRects = () => {
   if (circling) return [{ x: 0, y: 0, width: innerWidth, height: innerHeight }];
-  const out = [...partMenu.rects(), ...lessonControls.rects(), ...settingsPanel.rects(), ...lessonsPanel.rects(), ...memChipRects(), ...runner.pinnedRects(), ...boardHandles.rects()]; // settings panel + memory chips are clickable too
+  const out = [...partMenu.rects(), ...lessonControls.rects(), ...settingsPanel.rects(), ...lessonsPanel.rects(), ...memChipRects(), ...runner.pinnedRects(), ...boardHandles.rects(), ...talk.rects()]; // settings panel + memory chips are clickable too
   if (askClosing) return [...out, askClosing.rect];
   if (!askOpen) return out;
   const r = askEl.getBoundingClientRect();
@@ -1138,6 +1197,7 @@ overlay.onCommand(async (cmd) => {
   else if (cmd.startsWith('pictures:')) setPictures(cmd === 'pictures:on');
   else if (cmd.startsWith('voice:')) voice.setOn(cmd === 'voice:on');
   else if (cmd.startsWith('voicename:')) voice.setMe(cmd.slice(10));
+  else if (cmd.startsWith('talk:')) talk.setOn(cmd === 'talk:on');
   else if (cmd.startsWith('idle:')) idle.setMode(cmd.slice(5));
   else if (cmd.startsWith('size:')) setSize(Number(cmd.slice(5)));
 });

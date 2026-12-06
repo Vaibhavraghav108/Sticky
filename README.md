@@ -48,7 +48,7 @@ Screenshots show the real renderer with canned lessons and sample content, captu
 | Right-click → My lessons | Replay saved desktop lessons without a new generation call |
 | Right-click → Settings | Quality, depth, speed, appearance, optional voice, and companion settings |
 
-Shortcuts use Ctrl+Alt on Linux/Windows and Cmd+Option on macOS: Space asks, E explains selected/copied text, C starts Circle, Q quits.
+Shortcuts use Ctrl+Alt on Linux/Windows and Cmd+Option on macOS: Space asks, E explains selected/copied text, C starts Circle, Q quits. With Settings → Voice → Talk to me on, hold V (Ctrl+Alt+V) to ask out loud; the speech is turned into text on this computer.
 
 Voice is off by default and downloads a model of about 326 MB when enabled. English voices have previews in Settings. Voice distribution/licensing work remains open before a commercial release. The optional friend and colour pictures are also off by default.
 

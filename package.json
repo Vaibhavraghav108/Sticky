@@ -20,6 +20,7 @@
     "kokoro-js": "^1.2.1",
     "linkedom": "^0.18.15",
     "pdfjs-dist": "^6.5.438",
-    "three": "^0.187.0"
+    "three": "^0.187.0",
+    "uiohook-napi": "^1.5.5"
   }
 }

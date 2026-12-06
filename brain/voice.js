@@ -1,63 +1,39 @@
 // The stickman's voice (setting `voice`, off by default): Kokoro-82M (Apache-2.0) runs on
-// this computer in a worker thread (brain/voice-worker.mjs). 0 tokens, no network after the
+// this computer in the speech worker it shares with hearing (brain/speech.js). 0 tokens, no network after the
 // one-time model download into <userData>/voice.
 const fs = require('fs');
 const path = require('path');
-const { Worker } = require('worker_threads');
+const { speechHost } = require('./speech');
 
 class Voice {
   constructor(dataDir, onStatus = () => {}) {
-    this.cacheDir = path.join(dataDir, 'voice');
+    this.host = speechHost(dataDir);
     this.onStatus = onStatus;
-    this.worker = null;
-    this.pending = new Map(); // id -> { resolve }
-    this.nextId = 1;
     this.status = { state: 'off' };
   }
 
+  // Loads the model (downloads it the first time) in the shared speech worker.
   start() {
-    if (this.worker) return;
-    this.worker = new Worker(path.join(__dirname, 'voice-worker.mjs'), { workerData: { cacheDir: this.cacheDir } });
-    this.worker.on('message', (m) => {
-      if (m.type === 'status') { this.status = m; this.onStatus(m); return; }
-      const p = this.pending.get(m.id);
-      if (!p) return;
-      this.pending.delete(m.id);
-      p.resolve(m.type === 'audio' ? { sr: m.sr, pcm: m.pcm } : null);
-    });
-    this.worker.on('error', (e) => {
-      console.warn('[voice] worker error:', e?.message || e);
-      this.status = { state: 'error', message: String(e?.message || e) };
-      this.onStatus(this.status);
-    });
-    this.worker.on('exit', () => {
-      for (const p of this.pending.values()) p.resolve(null);
-      this.pending.clear();
-      this.worker = null;
-      if (this.status.state !== 'error') { this.status = { state: 'off' }; this.onStatus(this.status); }
+    if (this.host.has('voice')) return;
+    this.host.use('voice', (st) => {
+      if (st.state === 'error') console.warn('[voice]', st.message);
+      this.status = st;
+      this.onStatus(st);
     });
   }
 
   // Audio for one sentence: { sr, pcm: Float32Array } or null (off, cancelled, failed).
   // speed: Kokoro's speaking rate (renderer/voice.js picks it from the stickman's mood).
-  say(text, voice, speed = 1) {
+  async say(text, voice, speed = 1) {
     text = cleanForSpeech(text);
-    if (!this.worker || !text) return Promise.resolve(null);
-    const id = this.nextId++;
-    return new Promise((resolve) => {
-      this.pending.set(id, { resolve });
-      this.worker.postMessage({ type: 'say', id, text, voice: /^[a-z]{2}_[a-z]+$/.test(voice) ? voice : 'af_heart', speed: Math.min(1.3, Math.max(0.75, Number(speed) || 1)) });
-    });
+    if (!this.host.has('voice') || !text) return null;
+    const m = await this.host.job({ type: 'say', text, voice: /^[a-z]{2}_[a-z]+$/.test(voice) ? voice : 'af_heart', speed: Math.min(1.3, Math.max(0.75, Number(speed) || 1)) });
+    return m?.type === 'audio' ? { sr: m.sr, pcm: m.pcm } : null;
   }
 
-  cancel() { this.worker?.postMessage({ type: 'cancel' }); }
+  cancel() { this.host.post({ type: 'cancel' }); }
 
-  stop() {
-    const w = this.worker;
-    if (!w) return;
-    this.worker = null;
-    w.terminate();
-  }
+  stop() { this.host.drop('voice'); }
 }
 
 // What is on this computer, for the Settings panel: the model (downloaded once into
