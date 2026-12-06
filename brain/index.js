@@ -13,6 +13,7 @@ const path = require('path');
 const { buildContext, approxTokens, trimToBudget } = require('./context');
 const { makeCodeCollector } = require('./codeblock');
 const { summarizeScript } = require('./threads');
+const { recallBlock, wantsShorter } = require('./retrieval');
 const { checkSummary } = require('./lessoncheck');
 // `memo text="…"`: what the content showed, for the thread (brain/threads.js); never drawn.
 const isMemo = (line) => /^\+?\s*memo\b/i.test(String(line).trim());
@@ -53,7 +54,7 @@ class Brain {
     this.emit = emit;
     this.memory = memory || null;
     this.threads = threads || null; // brain/threads.js: this conversation so far (overlay only)
-    this.lastCircle = null;         // the last circled image, reused by follow-ups for 10 minutes
+    this.lastCircle = null;         // the last circled image, for "Previous circle" (memory only)
     this.growth = growth || null; // brain/growth.js: journal, learned recipes, pace (overlay lessons)
     this.lessonId = null;         // growth id of the lesson playing now (finished by main.js)
     this.lastAudience = null; // { domain, topics, docKey } of the last request, for Too simple/hard
@@ -114,9 +115,29 @@ class Brain {
     }
   }
 
+  // Temporary conversation: a memory-only thread store, no profile, no lesson journal, no saved
+  // lessons. Nothing is written anywhere; switching it off (store = null) puts the real ones back.
+  setTemporary(store) {
+    if (store) {
+      if (!this.temp) this.temp = { threads: this.threads, memory: this.memory, growth: this.growth };
+      this.threads = store; this.memory = null; this.growth = null;
+    } else if (this.temp) {
+      ({ threads: this.threads, memory: this.memory, growth: this.growth } = this.temp);
+      this.temp = null;
+    }
+    this.lastAudience = null;
+    this.lastCircle = null; // the circled picture of one mode never reaches the other
+  }
+  // Is the circled image of this conversation still held? (The ask box then offers it.)
+  hasCrop(threadId) { return !!threadId && this.lastCircle?.threadId === threadId; }
+  forgetCrop(threadId) { if (this.hasCrop(threadId)) this.lastCircle = null; }
+  // A mid-lesson question runs on its own Brain: it sees what the main one holds (or no longer holds).
+  shareCrop(from) { this.lastCircle = from?.lastCircle || null; }
+
   cancel() {
     if (this.current) {
       this.current.cancelled = true;
+      this.current.settle?.('stopped'); // keep the question and what was written by now
       this.current.run?.cancel();
       this.current.warm?.kill();
       for (const p of this.current.pics || []) p.run.cancel();
@@ -144,12 +165,28 @@ class Brain {
     // Reader and chat use their own system prompt; a warm process with another prompt is useless.
     // input.screenshot = { data, mediaType, w, h, area } (main.js prepareShot): screen mode.
     const shot = input?.screenshot && typeof input.screenshot.data === 'string' && input.screenshot.data.length < 4_000_000 ? input.screenshot : null;
-    // Threads (desktop only): a follow-up in the same conversation as a circle, within 10 minutes,
-    // sees that circled image again (it holds the details: names, code, numbers).
+    // Threads (desktop only): the last circled image of a conversation is held in memory, never on
+    // disk, and sent again only when the user switches on "Previous circle" (I-36, D-024).
     const useThread = !!this.threads && !input?.reader && !input?.chat;
     const curThread = useThread ? this.threads.current() : null;
-    const lc = this.lastCircle;
-    const ctxImage = !shot && curThread && lc && lc.threadId === curThread.id && Date.now() - lc.at < 10 * 60 * 1000 ? lc : null;
+    const held = !shot && curThread && this.hasCrop(curThread.id) ? this.lastCircle : null;
+    const ctxImage = input?.usePrevious ? held : null;
+    // The question is saved now, before anything can fail or be stopped. settle() records how it
+    // ended, once: here, in cancel(), or when the script is complete.
+    const thread = useThread ? this.threads.prepare(String(input?.question || '')) : null;
+    const turnId = thread ? this.threads.begin(thread.id, { q: input?.question, kind: shot ? 'screen' : 'question' }) : null;
+    let ctx;
+    let script = []; // the answer's lines so far
+    if (turnId != null) {
+      req.settle = (status, error = '') => {
+        req.settle = null;
+        const c = makeCodeCollector();
+        const sum = summarizeScript([...script.flatMap((l) => c.push(l)), ...c.finish()]);
+        this.threads.finish(turnId, { status, error, q: ctx?.question, kind: ctx?.kind, title: ctx?.title, script, ...sum });
+        this.emit({ type: 'thread', id: req.id, thread: this.threads.info() });
+      };
+      this.emit({ type: 'thread', id: req.id, thread: this.threads.info() });
+    }
     // Screenshots used to be forced onto Sonnet (Haiku marked little on them, 2026-11-30). Owner,
     // 2026-12-02: the model slider decides for everything, Low = Haiku also for Circle it.
     // Desktop and Circle: one system prompt per answer form and settings (brain/prompt.js systemFor).
@@ -160,13 +197,13 @@ class Brain {
     req.warm = (taken && taken.system === earlySystem ? taken : null) || startModel({ system: earlySystem, tier, cwd: this.workDir });
     const dropReqWarm = () => { req.warm?.kill(); req.warm = null; };
 
-    let ctx;
     try {
       ctx = input?.chat ? chatContext(input.chat) : input?.reader ? readerContext(input.reader) : shot ? screenContext(input, shot) : await buildContext(input);
     } catch (err) {
       dropReqWarm();
       if (req.cancelled) return;
       const nothing = err.message === 'nothing to explain';
+      if (nothing) { this.threads?.drop(turnId); req.settle = null; } else req.settle?.('failed', err.message);
       this.emit({ type: nothing ? 'empty' : 'error', id: req.id, message: nothing ? '' : err.message });
       this.current = null;
       return;
@@ -189,18 +226,24 @@ class Brain {
     if (answer) ctx.answer = answer;
     // Voice on: Claude also writes the spoken lines (speak=); off, it writes none (no tokens spent).
     if (!isReader && !isChat && input?.voice) ctx.voice = true;
-    const thread = useThread ? this.threads.prepare() : null;
     if (thread) ctx.thread = thread.lines;
+    // Saved source text (M2). A question that brought text keeps a copy of all of it; one that
+    // did not gets the parts of the earlier text it needs, chosen here without an AI call.
+    if (thread) {
+      const brought = isScreen ? (ctx.selection ? { kind: 'selected text', title: '', text: String(input.text || '') } : null) : ctx.source;
+      if (brought) this.threads.addSource(thread.id, turnId, brought);
+      if (!ctx.text) {
+        const chosen = this.threads.recall(thread.id, ctx.question);
+        if (chosen) { ctx.recall = recallBlock(chosen); req.recall = { mode: chosen.mode, tokensApprox: approxTokens(ctx.recall) }; }
+      }
+    }
+    // A question about the user's own past chats ("what did we study last week?") also gets a
+    // short list of those chats, found locally. Other questions never see other chats.
+    if (thread) { const eps = this.threads.episodes(ctx.question, { exclude: thread.id }); if (eps) ctx.episodes = eps; }
     if (ctxImage) ctx.contextImage = { w: ctxImage.w, h: ctxImage.h };
-    if (shot && thread) this.lastCircle = { data: shot.data, mediaType: shot.mediaType, w: shot.w, h: shot.h, at: Date.now(), threadId: thread.id };
-    // After the answer: its turn in the thread (question + what was said and shown).
-    const recordTurn = (lines) => {
-      if (!thread || req.cancelled) return;
-      const c = makeCodeCollector();
-      const sum = summarizeScript([...lines.flatMap((l) => c.push(l)), ...c.finish()]);
-      const info = this.threads.addTurn(thread.id, { q: ctx.question || '', kind: ctx.kind, ...sum, title: ctx.title });
-      if (info) this.emit({ type: 'thread', id: req.id, thread: info });
-    };
+    else if (held) ctx.circleHeld = true;
+    if (thread && curThread?.turns.length && !ctx.text && wantsShorter(ctx.question)) ctx.shorter = true;
+    if (shot && thread) this.lastCircle = { data: shot.data, mediaType: shot.mediaType, w: shot.w, h: shot.h, threadId: thread.id };
     const memory = this.memory;
     const docKey = docKeyFor(ctx, input);
     const userAsked = isChat || !!ctx.question;
@@ -273,13 +316,14 @@ class Brain {
     const keyParts = isChat ? [version, ktier, 'chat', user] : isReader ? [version, ktier, 'reader', ctx.file, ctx.page, ctx.question, ctx.depth, user] : [version, ktier, user];
     const key = crypto.createHash('sha256').update(isReader || isChat ? keyParts.join('\n') : `${version}\n${ktier}\n${user}${shot ? `\n${sha(shot.data)}` : ''}${ctxImage ? `\nctx:${sha(ctxImage.data)}` : ''}`).digest('hex').slice(0, 32);
     const cacheFile = path.join(this.cacheDir, `${key}.json`);
-    const log = { at: new Date().toISOString(), kind: ctx.kind, ...(shot ? { screenshot: `${shot.w}x${shot.h}${shot.area ? ' circled' : ''}` } : {}), ...(isReader ? { file: ctx.file, page: ctx.page } : isChat ? { page: ctx.page } : {}), tier, depth: ctx.depth, contentTokensApprox: approxTokens(ctx.text) };
+    const log = { at: new Date().toISOString(), kind: ctx.kind, ...(shot ? { screenshot: `${shot.w}x${shot.h}${shot.area ? ' circled' : ''}` } : {}), ...(isReader ? { file: ctx.file, page: ctx.page } : isChat ? { page: ctx.page } : {}), tier, depth: ctx.depth, contentTokensApprox: approxTokens(ctx.text), ...(req.recall ? { recall: req.recall } : {}) };
 
     // 1) Cache hit: instant and free.
-    if (fs.existsSync(cacheFile)) {
+    if (!this.temp && fs.existsSync(cacheFile)) {
       try {
         const { lines, pics } = JSON.parse(fs.readFileSync(cacheFile, 'utf8'));
         fs.utimesSync(cacheFile, new Date(), new Date());
+        if (thread) this.tagLesson(cacheFile, thread.id);
         const code = makeCodeCollector();
         for (const line of [...lines.flatMap((l) => code.push(l)), ...code.finish()]) {
           if (takeRecipeLine(line) || takeMemoryLine(line, true) || isMemo(line)) continue;
@@ -295,7 +339,8 @@ class Brain {
           this.emit({ type: 'pic', id: req.id, pic: p.pic, ...m3d, done: true, ok: true });
         }
         this.emit({ type: 'end', id: req.id, cached: true });
-        recordTurn(lines);
+        script = lines;
+        req.settle?.('answered');
         if (lessonId) this.lessonLines = { lines, cached: true };
         dropReqWarm();
         this.logUsage({ ...log, cached: true, ms: Date.now() - t0 });
@@ -309,6 +354,7 @@ class Brain {
     const snapPx = shot ? validPixels(shot.pixels) : null;
     let pending = '';
     const lines = [];
+    script = lines;
     let firstLineMs = null;
     let scriptLines = 0;
     let textChars = 0; // every visible character the model wrote (see textChars in the usage log)
@@ -431,6 +477,8 @@ class Brain {
     const res = await req.run.done;
     if (req.cancelled) return;
     flush(true);
+    // The turn is complete once the script is: pictures may take much longer, or be stopped.
+    req.settle?.(res.ok ? 'answered' : 'failed', res.ok ? '' : res.error);
     // The script is done; its pictures may still be drawing. 'end' waits for them.
     const picResults = await Promise.all(req.pics.map(async (p) => ({ spec: p.spec, kind: p.kind, ptier: p.tier, r: await p.run.done })));
     // A part being fixed (repairModelPart) goes into the cached model too.
@@ -442,12 +490,11 @@ class Brain {
       this.emit({ type: 'error', id: req.id, message: friendlyError(res.error) });
     } else {
       this.emit({ type: 'end', id: req.id, cached: false });
-      recordTurn(lines);
       // Desktop lessons keep what was asked, for "My lessons" (listLessons): local only.
-      const meta = isReader || isChat || isScreen ? {} : { q: String(ctx.question || ctx.title || ctx.text || '').replace(/\s+/g, ' ').trim().slice(0, 90), kind: ctx.kind, depth: ctx.depth, tier, at: Date.now() };
+      const meta = isReader || isChat || isScreen ? {} : { ...(thread ? { threads: [thread.id] } : {}), q: String(ctx.question || ctx.title || ctx.text || '').replace(/\s+/g, ' ').trim().slice(0, 90), kind: ctx.kind, depth: ctx.depth, tier, at: Date.now() };
       // A picture or photo that never came is left out of the replay (its card would wait empty).
       const gotPic = (l) => { const s = parsePhotoLine(l) || parsePictureLine(l) || parseModelLine(l); return !s || pics.some((p) => p.pic === s.id); };
-      if (scriptLines >= 3) this.saveCache(cacheFile, lines.filter(gotPic), version, { ...meta, ...(pics.length ? { pics } : {}) });
+      if (scriptLines >= 3 && !this.temp) this.saveCache(cacheFile, lines.filter(gotPic), version, { ...meta, ...(pics.length ? { pics } : {}) });
       if (lessonId) this.lessonLines = { lines, cached: false };
     }
     this.logUsage({
@@ -583,6 +630,40 @@ class Brain {
       fs.utimesSync(file, new Date(), new Date());
       return d.lines;
     } catch { return null; }
+  }
+
+  // A saved lesson remembers which conversations used it, so deleting one can remove it (I-110).
+  tagLesson(file, threadId) {
+    try {
+      const d = JSON.parse(fs.readFileSync(file, 'utf8'));
+      if (!Array.isArray(d?.lines) || d.threads?.includes(threadId)) return;
+      d.threads = [...(Array.isArray(d.threads) ? d.threads : []), threadId];
+      const mtime = fs.statSync(file).mtime;
+      fs.writeFileSync(file, JSON.stringify(d));
+      fs.utimesSync(file, mtime, mtime);
+    } catch { /* an unreadable lesson is simply not tagged */ }
+  }
+  // A conversation was deleted: drop the saved lessons made only for it. Lessons from before the
+  // tags existed are matched on their question or text start (a lost lesson only costs a re-ask).
+  purgeThread({ id, keys = [] } = {}) {
+    let removed = 0;
+    let files = [];
+    try { files = fs.readdirSync(this.cacheDir).filter((f) => /^[0-9a-f]{32}\.json$/.test(f)); } catch { return 0; }
+    const known = new Set(keys);
+    for (const f of files) {
+      const file = path.join(this.cacheDir, f);
+      try {
+        const d = JSON.parse(fs.readFileSync(file, 'utf8'));
+        if (Array.isArray(d.threads) && d.threads.length) {
+          if (!d.threads.includes(id)) continue;
+          d.threads = d.threads.filter((t) => t !== id);
+          if (d.threads.length) { fs.writeFileSync(file, JSON.stringify(d)); continue; }
+        } else if (!known.has(String(d.q || '').replace(/\s+/g, ' ').trim().slice(0, 90).toLowerCase())) continue;
+        fs.rmSync(file, { force: true });
+        removed++;
+      } catch { /* leave a file we cannot read */ }
+    }
+    return removed;
   }
 
   clearCache() {

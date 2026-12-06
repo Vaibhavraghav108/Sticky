@@ -9,6 +9,13 @@ node --test brain/codex.test.mjs
 node brain/memory.test.mjs
 node brain/growth.test.mjs
 node brain/threads.test.mjs
+node --test brain/note.test.mjs           # the thread note and its budget
+node brain/history-wiring.test.mjs        # saving questions and answers, fake provider
+node tools/test-memory-recall.js --live   # real AI calls: see docs/working/short-term-memory.md
+node tools/test-memory-recall.js --live --long   # 4 real calls: numbers buried in a long document
+node tools/test-memory-recall.js --live --recap   # 12 real calls: five pages, then a recap
+node tools/test-memory-recall.js --live --circle   # 4 real calls; first run tools/render-fixtures.js in Electron
+node tools/test-memory-recall.js --live --shorter   # 6 real calls: is "shorter" shorter?
 node reader/quote.test.mjs
 node tools/test-memory-prompt.js
 node tools/test-memory-wiring.js
@@ -55,6 +62,16 @@ node tools/lesson-bench.js live --tier fast --limit 5   # real AI calls: costs u
 
 For a live Circle check without touching the app's real cache, usage log or settings, point the config folder at a temporary directory and use a fixture image (never a capture of a real desktop; `SHOT_SCREENSHOT` takes the file name in `shots/fixtures`, with or without `.png`, and a name that is not there stops the capture instead of using the real screen): `XDG_CONFIG_HOME=$(mktemp -d) SHOT_TIER=smart SHOT_SCREENSHOT=<name in shots/fixtures> SHOT_SCREEN="how does this work?" SHOT_CIRCLE="x,y,w,h" npm run shot` (Linux; costs usage). Composite the frames over `screen.png` in the shot folder to see the result. Without an AI call, replay a hand-written Circle script with `SHOT_CIRCLE="x,y,w,h" SHOT_SCRIPT=/absolute/path/to/lesson.txt npm run shot` (pixel coordinates are relative to the circle; the Whiteboard is off by default in a fresh config, so board lines log `whiteboard off: skipped`), and composite the frames over the fixture yourself.
 
+## Try the chat UI by hand
+
+```bash
+env -u ELECTRON_RUN_AS_NODE npx electron tools/chat-playground.js
+```
+
+The chat is the `#chat` element (text field `#chat-input`); the old `#ask` box and `#chat-dock` are gone. `tools/test-desktop-design.js` and the capture scripts drive `#chat`. `tools/test-ui-scenarios.js` and `tools/test-mac-selection.js` were changed to match but have not been run since (they need macOS and real input; I-117). The playground only needs the renderer files and the same IPC.
+
+A normal window with the real renderer and thread store, canned answers, a temporary data folder, no AI calls and no screen capture. The **Playground** menu makes the next answer fail, pretends 31 minutes passed, starts Circle it or starts over. It does not prove overlay focus, click-through or global Esc: check those in the real app.
+
 ## Replay without Claude
 
 ```bash
@@ -80,7 +97,30 @@ Default captures go to ignored `shots/`. Override `SHOT_DIR`, `SHOT_TOTAL` (mill
 
 Keep the screen awake: GNOME idle blanking previously reduced rendering to about 1 fps and invalidated timing and overlap conclusions. Real mouse input can change or stop an overlay capture (I-21). Run these when nobody uses the desktop. `--shot` isolates some state, not every cache/log write; see [data reference](../reference/settings-and-data.md#test-isolation).
 
-Useful modes: `SHOT_IDLE=1`, `SHOT_HOUR=8`, `SHOT_IDLE_MODE=lively`, `SHOT_SIZE=1.35`, `SHOT_SETTINGS=voice`, `SHOT_SETTINGS=fun`, `SHOT_SETTINGS=gear` (opens the ask box and clicks its ⚙ button), `SHOT_DRAG=place`, `SHOT_DRAG=high`, `SHOT_TIER=fast|smart|best` (model slider), `SHOT_ANSWER=quick|board|auto`, `SHOT_DEMO=dns SHOT_BOARD_MOVE=1` (drag, resize and reset the whiteboard). Friend-game checks must use Lively mode to exercise interruption behavior; Still mode previously hid a real bug.
+Useful modes: `SHOT_IDLE=1`, `SHOT_HOUR=8`, `SHOT_IDLE_MODE=lively`, `SHOT_SIZE=1.35`, `SHOT_SETTINGS=voice`, `SHOT_SETTINGS=fun`, `SHOT_SETTINGS=gear` (opens the chat and clicks its ⚙ button), `SHOT_DRAG=place`, `SHOT_DRAG=high`, `SHOT_TIER=fast|smart|best` (model slider), `SHOT_ANSWER=quick|board|auto`, `SHOT_DEMO=dns SHOT_BOARD_MOVE=1` (drag, resize and reset the whiteboard). Friend-game checks must use Lively mode to exercise interruption behavior; Still mode previously hid a real bug.
+
+## Test on the Mac from the Linux box
+
+Write and test on Linux, then run the same working tree (uncommitted edits included) on the Mac with one command:
+
+```bash
+npm run mac            # sync, npm ci only if package-lock.json changed, restart app, stream log
+npm run mac -- stop    # quit the Mac copy
+npm run mac -- log     # stream the log again
+npm run mac -- shell   # shell in the Mac folder
+npm run mac -- sync    # sync only
+```
+
+[tools/mac.sh](../../tools/mac.sh) uses rsync over SSH, not Git, so nothing is pushed. It skips `.git/`, `node_modules/` and everything in `.gitignore`. The Mac copy lives in `~/sticky-test`, separate from any Mac checkout.
+
+One-time setup:
+
+1. Mac: System Settings → General → Sharing → Remote Login on. Stay logged in to the desktop.
+2. Mac: install Node (same major as Linux) so `zsh -lc 'node -v'` works over SSH.
+3. Linux: `ssh-copy-id you@mac-address`, then add a `Host mac` entry to `~/.ssh/config`. Tailscale is the easy way to reach the Mac from anywhere.
+4. Optional: `~/.config/sticky-mac.env` (all worktrees) or `.env.mac` at the repo root (one worktree, ignored) with `STICKY_MAC_HOST=...` and `STICKY_MAC_DIR=...`.
+
+The app starts in the Mac's logged-in GUI session through `launchctl asuser`. macOS may ask for Screen Recording or Accessibility permission for Electron on first run; grant it on the Mac.
 
 `SHOT_TALK` needs `SHOT_VOICE=1` (Kokoro makes the audio) and the Whisper model already downloaded (or it downloads, about 490 MB); point `XDG_CONFIG_HOME` at a temporary folder with `stickman-tutor/voice` and `stickman-tutor/hear` linked to the real model folders to keep other state isolated. `SHOT_MUTE=1` mutes the overlay's audio. `node --test brain/talkkey.test.mjs` checks the hold key's down/up logic; the real key, the portal permission dialog and a real microphone need a person.
 

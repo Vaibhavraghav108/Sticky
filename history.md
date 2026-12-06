@@ -13,6 +13,59 @@ Alternatives: tap-to-talk with silence detection (no native module, but the owne
 Consequences: turning Talk on downloads 490 MB once and writes a hidden `.desktop` file on Linux; GNOME asks once to allow the shortcut. While Whisper works, a queued spoken sentence waits (one job at a time; hearing goes first). transformers.js does not detect the spoken language, so speech is read as English (I-123). uiohook-napi is a native dependency (prebuilt N-API binaries); macOS and Windows are untested and macOS needs Accessibility permission for it. Installing it with npm re-extracted Electron, which resets `chrome-sandbox`'s root ownership on Linux.
 References: [talkkey.js](brain/talkkey.js), [talkkey-portal.py](brain/talkkey-portal.py), [hear.js](brain/hear.js), [speech.js](brain/speech.js), [speech-worker.mjs](brain/speech-worker.mjs), [talk.js](renderer/talk.js), [app.js](renderer/app.js) `heardQuestion`, `askAside`; [main.js](main.js) `updateTalk`, `ask-aside`.
 
+## D-027 — One chat surface, built in two phases
+
+Date: 2026-12-06. Status: phase 1 implemented and verified by the owner on macOS 2026-12-06; phase 2 (old ask code deleted) on `main` since 2026-12-06 (`e81aebb`); the owner skipped the macOS check, so it is not user-verified.
+Context: the big ask box (first question) and the slim chat bar (D-025, follow-ups) repeated File, Circle, History, New and the conversation title, so a user met two surfaces for one conversation. An Astryx and Hallmark audit also found emoji used as icons, nested bordered cards, middle-dot strings, hard-coded colours and missing focus rings. The plan is [chat-unification-plan.md](docs/working/chat-unification-plan.md).
+Decision: one composer, one owner (`createChat` in `renderer/chat.js`), one text field that stays the same element from the first ask to follow-ups. The owner chose: Whiteboard and Model always visible in the chat on a row under File and Circle, with Temporary chat as a chip (design B, no Options popover); a split into phase 1 (one DOM, one owner, restyle with the Astryx tokens) and phase 2 (delete the old ask code in `app.js`, `desktop.css` and `index.html`); accepting that the chat can overlap a nearly full-screen whiteboard, reusing the existing placement rule (beside the board when 344 px or more is free); and keeping a small visual link from the stickman, now a nod instead of the speech-bubble tail. All D-025 and D-026 behaviours stay.
+Alternatives: Options popover for Whiteboard and Model (rejected: they change per question); a candidate-search placement (deferred); one large change (rejected: `app.js` ask code is entangled with idle, friend and part-menu guards).
+Consequences: `openAsk` and `closeAsk` in `app.js` now route to the chat; the old ask box code is unreachable but still present until phase 2. The desktop test harness and capture tools still look for `#ask` and `#chat-dock` and need adapting before they pass.
+
+## D-026 — Temporary chats, a visible history limit, and history questions
+
+Date: 2026-12-06. Status: implemented, verified by the owner 2026-12-06.
+Context: history held 30 conversations and silently dropped the oldest; there was no way to ask a question that leaves no trace; a question about the user's own past could not be answered; conversations could not be searched or renamed.
+Decision: the limit is chosen in Settings → Memory (30, 100, 300) with a count and the rule that the oldest goes when full. A temporary chat swaps the brain's stores for an in-memory database and drops the profile, lesson journal and lesson cache, so nothing is written and nothing about the user is read; switching it off puts the real ones back. A question that names the user, the past and something they did gets a short local list of other conversations (newest first, within the time asked for), and no other question sees other chats. Search is plain word matching; rename is one field.
+Alternatives: a flag on each question (a follow-up would not know the earlier private turn); sending all history to the model (cost, privacy); undo for a deleted conversation (the two-click delete already guards it; not built); preferences with evidence (not built).
+Consequences: a history question inside the current conversation finds nothing new, as that chat is already in the note. Wording-based detection can miss a history question phrased unusually. Search misses synonyms.
+
+## D-025 — A chat bar that stays, and questions as detours
+
+Date: 2026-12-05. Status: implemented, awaiting user verification. Written as D-023 on the `chat-ui` branch; renumbered at the merge of 2026-12-06.
+Context: the ask box closed as soon as an answer started, so every follow-up began with another tap; a follow-up during a lesson replaced it (I-74); the conversation could not be seen.
+Decision: a slim bar stays during the answer; typing pauses the lesson and the answer plays as a detour; History shows the stored turn summaries as short cards. The previous circled image is sent only on request (I-34, I-36; the rules are in D-024).
+Alternatives: keeping the big box open over the stickman (covers the explanation); a full transcript window (paragraph wall, needs full turn records).
+Consequences: a follow-up that needs details from the circle needs the switch. Stored turns (D-022) hold the answer, so History shows it, but not the pictures or board.
+Addition 2026-12-06 (verified by the owner the same day): the bar also carries File, Circle, Previous circle and + New. Without them the model asked for a switch that was not on screen, and attaching anything meant stopping the lesson to open the ask box. The mid-lesson brain is given the main brain's held circle (memory only) for each question.
+
+## D-024 — A fixed thread budget, and the circled picture only on request
+
+Date: 2026-12-06. Status: implemented, accepted by the owner 2026-12-06. Supersedes the automatic reuse of a circled image for ten minutes (owner, 2026-12-01).
+Context: the note grew to a character limit and then dropped whole old turns; repeated memos filled it (I-107); every follow-up within ten minutes of a circle resent the picture (I-36).
+Decision: hold the note near 1,250 estimated tokens. The newest turns go in full; older ones become one line each plus the exact figures they carried, derived from the saved turns without an AI call. The last circled image stays in memory and is sent only when the user switches on "Previous circle"; otherwise the model is told it is not attached.
+Alternatives: summarising old turns with a model call (spends the user's allowance, and tests did not show a need); a stored checkpoint table (a second copy to keep in step); guessing from the wording when to resend the picture.
+Consequences: a follow-up that needs a detail only the picture shows needs one extra tap. Older turns are shortened by length, so nuance in them is lost to the note, though saved source text can still be recalled.
+References: [note.js](brain/note.js), [tracker](docs/working/short-term-memory.md).
+
+## D-023 — Source text is saved, and follow-ups get matching parts
+
+Date: 2026-12-06. Status: implemented, user-verified 2026-12-06.
+Context: only a short memo of a page was kept, so an exact detail asked many turns later could be lost and the model then claimed the page did not contain it (I-106). The owner approved saving the text and sending matching parts again.
+Decision: keep the extracted text before trimming, as passages with an FTS5 word index, in the thread's database. A follow-up without content of its own gets nothing for pure rewording, everything if it fits about 1,100 tokens, otherwise a recap sample, the best word matches, the start of the latest source, or a note that nothing matched. Choosing is local. A conversation can be deleted with its text.
+Alternatives: resend the whole file every time (about 12,000 extra tokens for 20 pages, estimated); a local embedding model now (a 118 MB download without evidence it is needed; planned to be measured in M5); an AI call to choose passages (spends the user's allowance).
+Consequences: more of what the user reads stays on disk, unencrypted, and parts go to the provider again. Word matching can miss synonyms and cross-language wording.
+References: [retrieval.js](brain/retrieval.js), [tracker](docs/working/short-term-memory.md).
+
+
+## D-022 — Conversation history in SQLite, saved when asked
+
+Date: 2026-12-06. Status: accepted; user-verified 2026-12-06.
+Context: a turn was written to `threads.json` only after its answer and pictures finished, so stopped or failed questions vanished; text was clipped when stored; saving a late answer made its thread current again (I-108). The owner asked to save the entire thread.
+Decision: keep threads in `<userData>/history/history.sqlite` through Node's built-in `node:sqlite`, no new dependency. Save the question at Ask, record its ending once, store the whole answer script, and clip only when building the request. Only Ask, + New and picking a thread change the current one. Import `threads.json` once and leave it.
+Alternatives: keep one JSON file (rewritten whole on every save, no search); one append-only JSON-lines file per thread, as in the Pi agent (simple, but searching across threads and deleting derived data would be our own code). SQLite also carries the full-text search planned for stored source text.
+Consequences: more of each conversation stays on disk. The database is synchronous in the main process. Going back to an older build shows only what was in `threads.json` at import.
+References: [threads.js](brain/threads.js), [build plan](docs/working/memory-build-plan.md), I-106, I-108.
+
 ## D-021 — 3D models float on the screen, and the learner's zoom stays
 
 Date: 2026-12-05. Status: implemented, awaiting user verification (I-103). Supersedes the "3D card is a paper card" part of D-017 and the "lit backdrop" of D-019; the three.js renderer, the sandbox rule and the card's lesson verbs are unchanged.

@@ -43,15 +43,23 @@ contextBridge.exposeInMainWorld('overlay', {
   // Settings panel
   getSettings: () => ipcRenderer.invoke('get-settings'),
   setSetting: (key, value) => ipcRenderer.invoke('set-setting', key, value),
-  clearCache: () => ipcRenderer.send('clear-cache'),
+  clearCache: () => ipcRenderer.invoke('clear-cache'),
+  setProfileEnabled: (on) => ipcRenderer.invoke('set-profile-enabled', !!on),
   // AI providers: install the CLI, browser login (each returns the new status). Progress lines arrive via onProviderProgress.
   providerInstall: (id) => ipcRenderer.invoke('provider:install', String(id)),
   providerLogin: (id) => ipcRenderer.invoke('provider:login', String(id)),
   onProviderProgress: (fn) => ipcRenderer.on('provider-progress', (_e, p) => fn(p)),
   threadInfo: () => ipcRenderer.invoke('threads:info'),
+  threadTurns: () => ipcRenderer.invoke('threads:turns'),
+  // A question typed while a lesson plays: answered as a detour, the lesson goes on after.
+  explainAsk: (req) => ipcRenderer.send('explain-ask', req),
   threadList: () => ipcRenderer.invoke('threads:list'),
+  threadFind: (q) => ipcRenderer.invoke('threads:find', String(q || '')),
+  threadRename: (id, title) => ipcRenderer.invoke('threads:rename', String(id), String(title || '')),
+  setTemporary: (on) => ipcRenderer.invoke('threads:temporary', !!on),
   threadNew: () => ipcRenderer.invoke('threads:new'),
   threadSelect: (id) => ipcRenderer.invoke('threads:select', String(id)),
+  threadRemove: (id) => ipcRenderer.invoke('threads:remove', String(id)),
   // 3D model sandbox (D-019): three.js and the builder as text, for renderer/engine/sandbox3d.js.
   sandboxSources: () => ipcRenderer.invoke('sandbox-sources'),
   // A made model's part did not build in the sandbox: the brain may ask the modeller for it again.

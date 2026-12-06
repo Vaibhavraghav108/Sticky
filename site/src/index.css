@@ -1,0 +1,85 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "@fontsource-variable/inter";
+@import "@fontsource/patrick-hand";
+
+/* Light only: shadcn dark: styles apply only under a .dark class, which this site never sets. */
+@custom-variant dark (&:is(.dark *));
+
+/* Light theme only: warm notebook paper, graphite ink, yellow marker (site/design/DESIGN.md). */
+:root {
+  color-scheme: light;
+  --radius: 0.75rem;
+  --background: #fbf8ef;
+  --foreground: #222620;
+  --card: #fffdf7;
+  --card-foreground: #222620;
+  --popover: #fffdf7;
+  --popover-foreground: #222620;
+  --primary: #ffcf47;
+  --primary-foreground: #272018;
+  --secondary: #f2ede1;
+  --secondary-foreground: #222620;
+  --muted: #f2ede1;
+  --muted-foreground: #55584f;
+  --accent: #f2ede1;
+  --accent-foreground: #222620;
+  --destructive: #b3261e;
+  --border: #d8d3c6;
+  --input: #787567;
+  --ring: #245346;
+  --marker: #f4bf36;
+  --sage: #e9eee4;
+  --sage-ink: #245346;
+  --ink: #222620;
+  --blood-blue: #2d6093;
+  --blood-red: #ad4137;
+}
+
+@theme inline {
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-hand: "Patrick Hand", "Comic Sans MS", cursive;
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-marker: var(--marker);
+  --color-sage: var(--sage);
+  --color-sage-ink: var(--sage-ink);
+  --color-ink: var(--ink);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+@layer base {
+  * { @apply border-border outline-ring/50; }
+  html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+  body { @apply bg-background text-foreground font-sans antialiased; font-feature-settings: "ss01", "cv11"; }
+  :focus-visible { outline: 3px solid var(--ring); outline-offset: 2px; }
+  ::selection { background: #ffe58a; }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+}
+
+/* Faint ruled-paper lines, used only behind the hero. */
+.ruled {
+  background-image: linear-gradient(to bottom, transparent 31px, rgba(36, 83, 70, 0.07) 32px);
+  background-size: 100% 32px;
+}
