@@ -16,11 +16,12 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { DatabaseSync } = require('node:sqlite');
-const { normalize, splitPassages, choose } = require('./retrieval');
+const { normalize, splitPassages, choose, queryTerms } = require('./retrieval');
 const { threadNote } = require('./note');
 
 const IDLE_MS = 30 * 60 * 1000;   // no question for this long: the next one starts a new thread
-const MAX_THREADS = 30;
+const MAX_THREADS = 30;            // the default; Settings → Memory chooses (LIMITS)
+const LIMITS = [30, 100, 300];
 const MAX_QUESTION = 4000;         // a typed question is at most 500; this only stops abuse
 const MAX_SOURCE_CHARS = 200000;   // one source (a 40-page PDF is about 120,000)
 const MAX_SOURCES = 20;            // per thread, the oldest goes first
@@ -82,6 +83,12 @@ INSERT INTO passages_fts (passages_fts, rank) VALUES ('secure-delete', 1);
 // Opens the database, private to this user. A file that is not a database is set aside (never
 // deleted) and a new one started, like a damaged threads.json used to be.
 function openDb(file, now) {
+  // ':memory:' = a temporary conversation: nothing touches the disk and it ends with the process.
+  if (file === ':memory:') {
+    const db = new DatabaseSync(file);
+    db.exec(`PRAGMA foreign_keys = ON; ${SCHEMA} PRAGMA user_version = ${SCHEMA_VERSION};`);
+    return db;
+  }
   const made = fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
   if (made) fs.chmodSync(path.dirname(file), 0o700); // only a folder we made, never e.g. the temp dir
   const open = () => {
@@ -105,10 +112,19 @@ function openDb(file, now) {
   }
 }
 
+// A question about the user's own past chats: it names themselves, the past and what they did.
+const HISTORY_WORDS = /\b(what|which|did|do|have|had|was|were|i|we|my|our|us|me|the|a|an|about|study|studied|learn|learned|learnt|read|discuss|discussed|talk|talked|cover|covered|ask|asked|chat|chats|conversation|conversations|question|questions|lesson|lessons|yesterday|today|last|this|week|month|time|session|earlier|previous|previously|before|ago|history|past|old|remind|tell|show|list)\b/gi;
+function asksHistory(q) {
+  return /\b(i|we|my|our|us)\b/i.test(q)
+    && /\b(yesterday|last (week|month|time|session)|earlier|previous(ly)?|before|ago|history|past|old)\b/i.test(q)
+    && /\b(ask(ed)?|stud(y|ied)|learn(ed|t)?|read|discuss(ed)?|talk(ed)?|cover(ed)?|chats?|conversations?|questions?|lessons?)\b/i.test(q);
+}
+
 class Threads {
   /** file: the SQLite database. legacy: an old threads.json to import once. */
-  constructor(file, { now = () => Date.now(), legacy = null } = {}) {
+  constructor(file, { now = () => Date.now(), legacy = null, limit = MAX_THREADS } = {}) {
     this.now = now;
+    this.limit = LIMITS.includes(limit) ? limit : MAX_THREADS;
     this.legacy = legacy;
     this.db = openDb(file, now);
     if (legacy) this.importJson(legacy);
@@ -116,6 +132,9 @@ class Threads {
     this.write(() => this.db.prepare("UPDATE turns SET status = 'stopped' WHERE status = 'asked'").run());
   }
   close() { this.db.close(); }
+  // How many conversations are kept; the oldest goes when a new one would exceed it.
+  setLimit(n) { if (LIMITS.includes(n)) this.limit = n; }
+  stored() { return this.db.prepare('SELECT COUNT(*) AS n FROM threads WHERE id IN (SELECT thread_id FROM turns)').get().n; }
 
   // A failed write (disk full, locked file) must not break a lesson: log it and go on.
   write(fn) {
@@ -198,7 +217,7 @@ class Threads {
       this.write(() => {
         this.db.prepare('DELETE FROM threads WHERE id NOT IN (SELECT thread_id FROM turns)').run();
         this.db.prepare('INSERT INTO threads (id, created, updated) VALUES (?, ?, ?)').run(t.id, this.now(), this.now());
-        this.db.prepare('DELETE FROM threads WHERE id NOT IN (SELECT id FROM threads ORDER BY updated DESC, rowid DESC LIMIT ?)').run(MAX_THREADS);
+        this.db.prepare('DELETE FROM threads WHERE id NOT IN (SELECT id FROM threads ORDER BY updated DESC, rowid DESC LIMIT ?)').run(this.limit);
         this.setMeta('current', t.id);
       });
     }
@@ -254,8 +273,50 @@ class Threads {
   }
   list() {
     const cur = this.current()?.id;
-    return this.db.prepare('SELECT id, updated FROM threads WHERE id IN (SELECT thread_id FROM turns) ORDER BY updated DESC, rowid DESC LIMIT 20').all()
+    return this.db.prepare('SELECT id, updated FROM threads WHERE id IN (SELECT thread_id FROM turns) ORDER BY updated DESC, rowid DESC LIMIT ?').all(this.limit)
       .map((t) => ({ ...this.summary(t.id), updated: t.updated, current: t.id === cur }));
+  }
+  // The user renames a conversation.
+  rename(id, title) {
+    const name = clip(title, 48);
+    if (!name || !this.row(id)) return null;
+    this.write(() => this.db.prepare('UPDATE threads SET title = ? WHERE id = ?').run(name, id));
+    return this.summary(id);
+  }
+  // Search every conversation (title, questions, answers) by words: newest first.
+  find(query) {
+    const terms = queryTerms(String(query || '')).slice(0, 6);
+    if (!terms.length) return this.list();
+    const like = (t) => `%${t.replace(/[\\%_]/g, '\\$&')}%`;
+    const hit = terms.map(() => "(lower(t.title) LIKE ? ESCAPE '\\' OR lower(u.input) LIKE ? ESCAPE '\\' OR lower(u.q) LIKE ? ESCAPE '\\' OR lower(u.memo) LIKE ? ESCAPE '\\' OR lower(u.said) LIKE ? ESCAPE '\\')").join(' AND ');
+    const args = terms.flatMap((w) => Array(5).fill(like(w)));
+    const cur = this.current()?.id;
+    return this.db.prepare(`SELECT t.id, t.updated FROM threads t WHERE t.id IN (SELECT t2.id FROM threads t2 JOIN turns u ON u.thread_id = t2.id WHERE ${hit.replaceAll('t.', 't2.')}) ORDER BY t.updated DESC, t.rowid DESC LIMIT 20`).all(...args)
+      .map((t) => ({ ...this.summary(t.id), updated: t.updated, current: t.id === cur }));
+  }
+  // For a question about the user's own history ("what did we study last week?"): a short block
+  // about OTHER conversations, newest first, only those in the time asked for (and matching any
+  // topic words). '' when the question is not about history. Local; no AI call decides this.
+  episodes(question, { exclude = null, budget = 2200 } = {}) {
+    const q = String(question || '');
+    if (!asksHistory(q)) return '';
+    const now = this.now(), day = 86400000;
+    const since = /\b(yesterday)\b/i.test(q) ? now - 2 * day : /\b(today|earlier today)\b/i.test(q) ? now - day : /\b(last|this) week\b/i.test(q) ? now - 8 * day : /\blast month\b/i.test(q) ? now - 32 * day : 0;
+    const topic = queryTerms(q.replace(HISTORY_WORDS, ' ')).slice(0, 4);
+    let rows = this.list().filter((t) => t.id !== exclude && t.updated >= since);
+    if (topic.length) { const ids = new Set(this.find(topic.join(' ')).map((t) => t.id)); const m = rows.filter((t) => ids.has(t.id)); if (m.length) rows = m; }
+    const when = (at) => { const d = Math.floor((now - at) / day); return d < 1 ? 'today' : d === 1 ? 'yesterday' : `${d} days ago`; };
+    const lines = [];
+    let used = 0;
+    for (const t of rows.slice(0, 8)) {
+      const asked = this.db.prepare('SELECT q, input FROM turns WHERE thread_id = ? ORDER BY id').all(t.id).map((x) => clip(x.q || x.input, 70)).filter(Boolean);
+      const line = `- ${when(t.updated)}, "${t.title}" (${t.n} ${t.n === 1 ? 'question' : 'questions'}): ${asked.slice(0, 4).join(' | ')}`;
+      if (used + line.length > budget) break;
+      lines.push(line);
+      used += line.length;
+    }
+    if (!lines.length) return 'OTHER CONVERSATIONS: the user asks about their history, but nothing saved matches. Say so; never guess what they studied.';
+    return `OTHER CONVERSATIONS (the user asked about their own history; these are their earlier chats, newest first, possibly not all of them; answer from this list only, never guess):\n${lines.join('\n')}`;
   }
   // The user deletes a conversation: its turns, source text and search words go, and so does the
   // copy an earlier version left in threads.json. True = gone.
@@ -356,4 +417,4 @@ function summarizeScript(lines) {
   return { said: said.filter(Boolean).join(' / '), cards: cards.join(' | '), memo, board };
 }
 
-module.exports = { Threads, summarizeScript };
+module.exports = { Threads, summarizeScript, asksHistory, LIMITS };

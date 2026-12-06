@@ -33,6 +33,8 @@ let voice = null; // brain/voice.js: Kokoro text-to-speech on this computer (set
 let memory = null; // brain/memory.js: what the user knows, per domain (see AGENTS.md 3.8r)
 let growth = null; // brain/growth.js: lesson journal, learned moves, pace (grows with the user)
 let threads = null; // brain/threads.js: this conversation so far (follow-ups know what "this" is)
+let tempThreads = null; // the same in memory only, while a temporary conversation is on
+const store = () => tempThreads || threads;
 let lastShot = null; // screen mode: the last screenshot (full resolution, kept in main only)
 
 // --- Settings (stored in the per-user app data folder) ------------------------
@@ -46,7 +48,7 @@ const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
 // 'board' = a whiteboard lesson. Owner 2026-12-02: the board comes only when it is on ('auto',
 // where Claude picked, is gone; an old saved 'auto' becomes 'quick'). Tests may still use SHOT_ANSWER=auto.
 let settings = { tier: 'fast', depth: 'simple', speed: 1, pictures: false, photos: true, idle: 'lively', size: 1,
-  color: '#1f2328', friends: 0, climb: true, answer: 'quick', voice: false, voiceName: 'af_heart', board: null };
+  color: '#1f2328', friends: 0, climb: true, answer: 'quick', voice: false, voiceName: 'af_heart', board: null, historyLimit: 30 };
 // voice: the stickman speaks its bubbles (Kokoro, local, 0 tokens; AGENTS.md §3.8ad).
 // macOS window climbing (setting `climb`): where the other apps' windows are, so the stickman
 // can sit on top of one and ride along. A small JXA loop reads the window list (positions only:
@@ -128,6 +130,7 @@ const SETTING_OK = {
   friends: (v) => v === 0 || v === 1,
   climb: (v) => typeof v === 'boolean',
   voice: (v) => typeof v === 'boolean',
+  historyLimit: (v) => [30, 100, 300].includes(v), // how many conversations are kept (brain/threads.js LIMITS)
   voiceName: (v) => typeof v === 'string' && /^[ab][fm]_[a-z]+$/.test(v), // a Kokoro voice (renderer/voice.js VOICES)
 };
 // Voice on: start the worker (loads the model; downloads it the first time). Off: stop it.
@@ -154,6 +157,7 @@ function setSetting(key, value) {
   if (key === 'climb') updateWindowWatch();
   if (key === 'voice') updateVoice();
   if (key === 'voiceName') win?.webContents.send('command', `voicename:${value}`);
+  if (key === 'historyLimit') threads?.setLimit(value);
   if (key === 'tier') brain?.dropWarm(); // a pre-started process is for one model
   if (key === 'provider') { setProvider(value); brain?.dropWarm(); }
   win?.webContents.send('settings-changed', settings);
@@ -688,6 +692,7 @@ ipcMain.on('explain-ask', (e, req) => {
   askBrain ||= new Brain(app.getPath('userData'), (ev) => {
     if (win && !win.isDestroyed()) win.webContents.send('brain-part', ev);
   }, { memory, threads });
+  if (tempThreads) askBrain.setTemporary(tempThreads);
   askBrain.shareCrop(brain);
   askBrain.explain({ question, answer: req.answer === 'board' ? 'board' : 'quick', usePrevious: req.usePrevious === true }, { tier: settings.tier, depth: 'simple' });
 });
@@ -746,6 +751,7 @@ ipcMain.handle('get-settings', async () => ({
   mod: IS_MAC ? 'mac' : 'ctrl',
   canClearCache: true,
   profileEnabled: memory ? memory.enabled : null,
+  historyStored: threads ? threads.stored() : null,
   voiceStatus: voice?.status || { state: 'off' },
   voiceFiles: voiceFiles(app.getPath('userData')),
 }));
@@ -772,22 +778,36 @@ for (const kind of ['install', 'login']) {
 }
 // Threads for the ask box: which conversation a question joins, the list, + New, pick one.
 ipcMain.handle('threads:info', (e) => {
-  const t = fromOverlay(e) ? threads?.info() : null;
-  return t ? { ...t, crop: !!brain?.hasCrop(t.id) } : null; // crop: "Previous circle" can be offered
+  const t = fromOverlay(e) ? store()?.info() : null;
+  return t ? { ...t, crop: !!brain?.hasCrop(t.id), temp: !!tempThreads } : null; // crop: "Previous circle" can be offered
 });
-ipcMain.handle('threads:turns', (e) => (fromOverlay(e) ? threads?.turns() || null : null));
-ipcMain.handle('threads:list', (e) => (fromOverlay(e) ? threads?.list() || [] : []));
-ipcMain.handle('threads:new', (e) => { if (fromOverlay(e)) threads?.startNew(); return null; });
+ipcMain.handle('threads:turns', (e) => (fromOverlay(e) ? store()?.turns() || null : null));
+ipcMain.handle('threads:list', (e) => (fromOverlay(e) ? store()?.list() || [] : []));
+ipcMain.handle('threads:new', (e) => { if (fromOverlay(e)) store()?.startNew(); return null; });
 ipcMain.handle('threads:remove', (e, id) => {
   if (!fromOverlay(e) || !/^[0-9a-f]{12}$/.test(String(id))) return false;
   brain?.forgetCrop(String(id));
   // What the conversation left in other places goes too (I-110). Memory topics are not linked to one.
-  const left = threads?.footprint(String(id));
-  const ok = !!threads?.remove(String(id));
-  if (ok && left) { try { brain?.purgeThread(left); growth?.forgetQuestions(left.keys); } catch (err) { console.warn('[threads] could not purge a deleted conversation:', err?.message || err); } }
+  const left = store()?.footprint(String(id));
+  const ok = !!store()?.remove(String(id));
+  if (ok && left && !tempThreads) { try { brain?.purgeThread(left); growth?.forgetQuestions(left.keys); } catch (err) { console.warn('[threads] could not purge a deleted conversation:', err?.message || err); } }
   return ok;
 });
-ipcMain.handle('threads:select', (e, id) => (fromOverlay(e) && /^[0-9a-f]{12}$/.test(String(id)) ? threads?.select(String(id)) || null : null));
+ipcMain.handle('threads:select', (e, id) => (fromOverlay(e) && /^[0-9a-f]{12}$/.test(String(id)) ? store()?.select(String(id)) || null : null));
+ipcMain.handle('threads:find', (e, q) => (fromOverlay(e) ? store()?.find(String(q || '').slice(0, 100)) || [] : []));
+ipcMain.handle('threads:rename', (e, id, title) => (fromOverlay(e) && /^[0-9a-f]{12}$/.test(String(id)) ? store()?.rename(String(id), String(title || '')) || null : null));
+// Temporary conversation (Ask box → "Don't save"): a thread store in memory only, no profile, no
+// lesson journal, no saved lessons. Off again, or quitting, forgets it.
+ipcMain.handle('threads:temporary', (e, on) => {
+  if (!fromOverlay(e) || typeof on !== 'boolean') return !!tempThreads;
+  if (on === !!tempThreads) return !!tempThreads;
+  if (on) { try { tempThreads = new Threads(':memory:'); } catch (err) { console.warn('[threads] temporary mode unavailable:', err?.message || err); return false; } }
+  else { const old = tempThreads; tempThreads = null; setTimeout(() => { try { old?.close(); } catch { /* already closed */ } }, 1000); }
+  brain?.cancel();
+  brain?.setTemporary(tempThreads);
+  askBrain?.setTemporary(tempThreads);
+  return !!tempThreads;
+});
 // A code card's Copy button (overlay only).
 ipcMain.on('copy-text', (e, text) => { if (fromOverlay(e) && typeof text === 'string') clipboard.writeText(text.slice(0, 20000)); });
 // "My lessons" panel: saved lessons, replayed for free.
@@ -1144,7 +1164,7 @@ function initMemory() {
     legacy = null;
     if (!process.env.SHOT_THREADS) { try { fs.rmSync(tfile, { force: true }); } catch { /* a leftover test file: nothing to clean */ } }
   }
-  try { threads = new Threads(tfile, { legacy }); } catch (err) { console.warn('[threads] disabled:', err?.message || err); threads = null; }
+  try { threads = new Threads(tfile, { legacy, limit: settings.historyLimit }); } catch (err) { console.warn('[threads] disabled:', err?.message || err); threads = null; }
 }
 
 // First-launch onboarding: not in frame captures unless SHOT_ONBOARD=1.

@@ -861,6 +861,21 @@ const rowButton = (t) => threadRow.querySelector(`[data-t="${t}"]`);
 let lastThread = null; // the newest earlier conversation, offered when none is current
 // "Previous circle" (I-36): the earlier circled picture goes along only when switched on, and
 // only for the next question.
+// Temporary chat: nothing is saved (main.js 'threads:temporary'); it stays on until switched off.
+const askTemp = document.getElementById('ask-temp');
+let tempOn = false;
+function showTemp() {
+  askTemp.setAttribute('aria-pressed', String(tempOn));
+  askTemp.textContent = tempOn ? '🕶 Temporary: not saved' : '🕶 Temporary chat';
+  askEl.classList.toggle('temp', tempOn);
+}
+askTemp.addEventListener('click', async () => {
+  resetAskIdle();
+  tempOn = !!(await overlay.setTemporary?.(!tempOn));
+  showTemp();
+  await refreshThread();
+  askInput.focus();
+});
 const askPrev = document.getElementById('ask-prev');
 function showPrevCircle() {
   const can = !!threadInfo?.crop && !askArea;
@@ -889,8 +904,8 @@ function showThread() {
   const t = threadInfo;
   showPrevCircle();
   const resume = !t && !threadRow.dataset.fresh ? lastThread : null;
-  threadRow.hidden = !t && !resume && !threadRow.dataset.fresh;
-  threadRow.querySelector('.t-name').textContent = t ? `🧵 ${t.title} · ${t.n} ${t.n === 1 ? 'question' : 'questions'}` : '✨ New conversation';
+  threadRow.hidden = !t && !resume && !threadRow.dataset.fresh && !tempOn;
+  threadRow.querySelector('.t-name').textContent = t ? `${tempOn ? '🕶' : '🧵'} ${t.title} · ${t.n} ${t.n === 1 ? 'question' : 'questions'}` : tempOn ? '🕶 Temporary chat · not saved' : '✨ New conversation';
   rowButton('history').hidden = !t;
   rowButton('new').hidden = !t;
   rowButton('continue').hidden = !resume;
@@ -898,7 +913,12 @@ function showThread() {
   askInput.placeholder = t ? 'Ask a follow-up, or something new…' : 'e.g. how does a vaccine work?';
   if (askOpen) placeAsk();
 }
+async function refreshHeader() {
+  try { threadInfo = await overlay.threadInfo?.() || null; } catch { threadInfo = null; }
+  showThread();
+}
 async function refreshThread() {
+  threadFind.value = '';
   try { threadInfo = await overlay.threadInfo?.() || null; } catch { threadInfo = null; }
   try { lastThread = threadInfo ? null : (await overlay.threadList?.())?.[0] || null; } catch { lastThread = null; }
   delete threadRow.dataset.fresh;
@@ -933,11 +953,18 @@ threadRow.addEventListener('click', async (e) => {
     await showThreadList();
   }
 });
+// The ▾ list: a search box on top, then the conversations (or what the search found).
+threadsList.innerHTML = '<input class="t-find" type="search" placeholder="Search your conversations" aria-label="Search your conversations" maxlength="100"><div class="t-rows"></div>';
+const threadFind = threadsList.querySelector('.t-find');
+const threadRows = threadsList.querySelector('.t-rows');
+threadFind.addEventListener('input', () => { resetAskIdle(); showThreadList(); });
+threadFind.addEventListener('keydown', (e) => { if (e.key === 'Escape' && threadFind.value) { e.preventDefault(); e.stopPropagation(); threadFind.value = ''; showThreadList(); } });
 async function showThreadList() {
-  const list = await overlay.threadList?.() || [];
-  threadsList.replaceChildren(...(list.length ? list : [{ none: true }]).map((t) => {
+  const q = threadFind.value.trim();
+  const list = (q ? await overlay.threadFind?.(q) : await overlay.threadList?.()) || [];
+  threadRows.replaceChildren(...(list.length ? list : [{ none: true, q }]).map((t) => {
     const el = document.createElement('button');
-    if (t.none) { el.textContent = 'No earlier conversations yet'; el.disabled = true; return el; }
+    if (t.none) { el.textContent = t.q ? 'Nothing found' : 'No earlier conversations yet'; el.disabled = true; return el; }
     el.dataset.id = t.id;
     el.className = t.current ? 'on' : '';
     el.innerHTML = '<span></span><small></small>';
@@ -949,15 +976,45 @@ async function showThreadList() {
     del.textContent = '🗑';
     del.title = 'Delete this conversation';
     del.setAttribute('aria-label', `Delete conversation: ${t.title}`);
+    const edit = document.createElement('button');
+    edit.className = 't-edit';
+    edit.dataset.rename = t.id;
+    edit.textContent = '✎';
+    edit.title = 'Rename this conversation';
+    edit.setAttribute('aria-label', `Rename conversation: ${t.title}`);
     const row = document.createElement('div');
     row.className = 't-row';
-    row.append(el, del);
+    row.append(el, edit, del);
     return row;
   }));
   threadsList.hidden = false;
   placeAsk();
 }
 threadsList.addEventListener('click', async (e) => {
+  const edit = e.target.closest('button[data-rename]');
+  if (edit) {
+    resetAskIdle();
+    const row = edit.closest('.t-row'), name = row.querySelector('button[data-id] span');
+    const field = document.createElement('input');
+    field.className = 't-rename';
+    field.maxLength = 48;
+    field.value = name.textContent;
+    field.setAttribute('aria-label', 'New name');
+    let finished = false;
+    const done = async (save) => {
+      if (finished) return;
+      finished = true;
+      const title = field.value.trim();
+      if (save && title && title !== name.textContent) { const r = await overlay.threadRename?.(edit.dataset.rename, title); if (r) await refreshHeader(); }
+      await showThreadList();
+    };
+    field.addEventListener('keydown', (k) => { if (k.key === 'Enter') { k.preventDefault(); done(true); } else if (k.key === 'Escape') { k.preventDefault(); k.stopPropagation(); done(false); } });
+    field.addEventListener('blur', () => done(true));
+    row.replaceChildren(field);
+    field.focus();
+    field.select();
+    return;
+  }
   const del = e.target.closest('button[data-del]');
   if (del) {
     resetAskIdle();

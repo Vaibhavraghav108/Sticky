@@ -17,7 +17,13 @@ app.whenReady().then(async () => {
     let current = null; // the conversation the ask box joins
     ipcMain.handle('threads:info', () => current);
     const removed = [];
-    ipcMain.handle('threads:list', () => [{ id: 'aaaaaaaaaaaa', title: 'How DNS finds an address, a long title', n: 3, updated: Date.now(), current: false }].filter((t) => !removed.includes(t.id)));
+    let listed = null; // a list the test picks
+    ipcMain.handle('threads:find', (_e, q) => (listed || []).filter((t) => t.title.toLowerCase().includes(String(q).toLowerCase())));
+    const renamed = [];
+    ipcMain.handle('threads:rename', (_e, id, title) => { renamed.push([id, title]); if (listed) listed[0].title = title; return { id, title, n: 2 }; });
+    let temporary = false;
+    ipcMain.handle('threads:temporary', (_e, on) => { temporary = !!on; return temporary; });
+    ipcMain.handle('threads:list', () => listed || [{ id: 'aaaaaaaaaaaa', title: 'How DNS finds an address, a long title', n: 3, updated: Date.now(), current: false }].filter((t) => !removed.includes(t.id)));
     ipcMain.handle('threads:remove', (_e, id) => { removed.push(id); return true; });
     ipcMain.on('explain', (_e, data) => inputs.push(data));
     const asides = []; // mid-lesson questions
@@ -160,6 +166,41 @@ app.whenReady().then(async () => {
     await check(`document.querySelector('#ask').classList.contains('open') && document.querySelector('#chat-dock').hidden`, '+ New opens an empty ask box');
     await command('ask');
     await wait(600);
+    await command('ask');
+    // M4: search and rename conversations, temporary chat.
+    listed = [{ id: 'dddddddddddd', title: 'Tides and the moon', n: 2, updated: Date.now(), current: false }, { id: 'eeeeeeeeeeee', title: 'How DNS works', n: 1, updated: Date.now() - 1000, current: false }];
+    if (!(await js(`document.querySelector('#ask').classList.contains('open')`))) await command('ask');
+    await wait(900);
+    await check(`document.querySelector('#ask').classList.contains('open')`, 'ask box is open for the history steps');
+    await js(`document.querySelector('#ask-thread [data-t=list]').click()`);
+    await wait(300);
+    await check(`document.querySelectorAll('#ask-threads .t-row').length === 2`, 'list shows both');
+    await js(`(()=>{const f=document.querySelector('#ask-threads .t-find');f.value='dns';f.dispatchEvent(new Event('input'))})()`);
+    await wait(300);
+    await check(`document.querySelectorAll('#ask-threads .t-row').length === 1 && document.querySelector('#ask-threads .t-row').textContent.includes('DNS')`, 'search narrows the list');
+    await js(`(()=>{const f=document.querySelector('#ask-threads .t-find');f.value='zzzz';f.dispatchEvent(new Event('input'))})()`);
+    await wait(300);
+    await check(`document.querySelector('#ask-threads .t-rows').textContent.includes('Nothing found')`, 'nothing found says so');
+    await js(`(()=>{const f=document.querySelector('#ask-threads .t-find');f.value='';f.dispatchEvent(new Event('input'))})()`);
+    await wait(300);
+    await js(`document.querySelector('#ask-threads [data-rename]').click()`);
+    await js(`(()=>{const f=document.querySelector('#ask-threads .t-rename');f.value='Moon notes';f.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}))})()`);
+    await wait(400);
+    assert.deepEqual(renamed, [['dddddddddddd', 'Moon notes']]);
+    await check(`document.querySelector('#ask-threads').textContent.includes('Moon notes')`, 'renamed in the list');
+    await shot('design-history-search');
+    await js(`document.querySelector('#ask-temp').click()`);
+    await wait(500);
+    assert.equal(temporary, true);
+    await check(`document.querySelector('#ask-temp').getAttribute('aria-pressed') === 'true' && document.querySelector('#ask').classList.contains('temp') && document.querySelector('#ask-thread .t-name').textContent.includes('Temporary')`, 'temporary chat is shown');
+    await shot('design-temporary');
+    await js(`document.querySelector('#ask-temp').click()`);
+    await wait(500);
+    assert.equal(temporary, false);
+    await check(`document.querySelector('#ask-temp').getAttribute('aria-pressed') === 'false'`, 'temporary chat switches off');
+    listed = null;
+    await command('ask');
+    await wait(500);
     await command('ask');
     await js(`document.querySelector('#ask-chip-x').click()`);
     await check(`document.querySelector('#ask-submit').disabled && document.querySelector('#ask-preview').hidden`, 'removing selection disables empty submit');

@@ -112,6 +112,19 @@ class Brain {
     }
   }
 
+  // Temporary conversation: a memory-only thread store, no profile, no lesson journal, no saved
+  // lessons. Nothing is written anywhere; switching it off (store = null) puts the real ones back.
+  setTemporary(store) {
+    if (store) {
+      if (!this.temp) this.temp = { threads: this.threads, memory: this.memory, growth: this.growth };
+      this.threads = store; this.memory = null; this.growth = null;
+    } else if (this.temp) {
+      ({ threads: this.threads, memory: this.memory, growth: this.growth } = this.temp);
+      this.temp = null;
+    }
+    this.lastAudience = null;
+    this.lastCircle = null; // the circled picture of one mode never reaches the other
+  }
   // Is the circled image of this conversation still held? (The ask box then offers it.)
   hasCrop(threadId) { return !!threadId && this.lastCircle?.threadId === threadId; }
   forgetCrop(threadId) { if (this.hasCrop(threadId)) this.lastCircle = null; }
@@ -221,6 +234,9 @@ class Brain {
         if (chosen) { ctx.recall = recallBlock(chosen); req.recall = { mode: chosen.mode, tokensApprox: approxTokens(ctx.recall) }; }
       }
     }
+    // A question about the user's own past chats ("what did we study last week?") also gets a
+    // short list of those chats, found locally. Other questions never see other chats.
+    if (thread) { const eps = this.threads.episodes(ctx.question, { exclude: thread.id }); if (eps) ctx.episodes = eps; }
     if (ctxImage) ctx.contextImage = { w: ctxImage.w, h: ctxImage.h };
     else if (held) ctx.circleHeld = true;
     if (thread && curThread?.turns.length && !ctx.text && wantsShorter(ctx.question)) ctx.shorter = true;
@@ -300,7 +316,7 @@ class Brain {
     const log = { at: new Date().toISOString(), kind: ctx.kind, ...(shot ? { screenshot: `${shot.w}x${shot.h}${shot.area ? ' circled' : ''}` } : {}), ...(isReader ? { file: ctx.file, page: ctx.page } : isChat ? { page: ctx.page } : {}), tier, depth: ctx.depth, contentTokensApprox: approxTokens(ctx.text), ...(req.recall ? { recall: req.recall } : {}) };
 
     // 1) Cache hit: instant and free.
-    if (fs.existsSync(cacheFile)) {
+    if (!this.temp && fs.existsSync(cacheFile)) {
       try {
         const { lines, pics } = JSON.parse(fs.readFileSync(cacheFile, 'utf8'));
         fs.utimesSync(cacheFile, new Date(), new Date());
@@ -465,7 +481,7 @@ class Brain {
       const meta = isReader || isChat || isScreen ? {} : { ...(thread ? { threads: [thread.id] } : {}), q: String(ctx.question || ctx.title || ctx.text || '').replace(/\s+/g, ' ').trim().slice(0, 90), kind: ctx.kind, depth: ctx.depth, tier, at: Date.now() };
       // A picture or photo that never came is left out of the replay (its card would wait empty).
       const gotPic = (l) => { const s = parsePhotoLine(l) || parsePictureLine(l) || parseModelLine(l); return !s || pics.some((p) => p.pic === s.id); };
-      if (scriptLines >= 3) this.saveCache(cacheFile, lines.filter(gotPic), version, { ...meta, ...(pics.length ? { pics } : {}) });
+      if (scriptLines >= 3 && !this.temp) this.saveCache(cacheFile, lines.filter(gotPic), version, { ...meta, ...(pics.length ? { pics } : {}) });
       if (lessonId) this.lessonLines = { lines, cached: false };
     }
     this.logUsage({

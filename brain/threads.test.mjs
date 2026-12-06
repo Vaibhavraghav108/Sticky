@@ -4,7 +4,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 const require = createRequire(import.meta.url);
-const { Threads, summarizeScript } = require('./threads.js');
+const { Threads, summarizeScript, asksHistory } = require('./threads.js');
 const { makeCodeCollector } = require('./codeblock.js');
 
 let n = 0, failed = 0;
@@ -150,6 +150,41 @@ ok(new Threads(path.join(dir, 'broken.sqlite'), { now: () => 7 }).list().length 
 const s = summarizeScript(['meta domain=tech', 'memo text="CodeDojo 27: Number to Roman"', 'say who=me text="Biggest value first."', '+note id=n1 title="Steps" items="List: pairs; Loop: subtract"', '{"do":"code","id":"c1","lang":"python","title":"Solution","code":"class Solution:\\n    pass"}', 'board']);
 ok(s.memo === 'CodeDojo 27: Number to Roman', 'memo read');
 ok(/Biggest value first/.test(s.said) && /Steps: List/.test(s.cards) && /class Solution/.test(s.cards) && s.board, 'said, cards, code, board');
+
+// M4: a visible limit, search, rename, a temporary store and "what did we study" recall.
+{
+  const day = 86400000;
+  let at = 5_000_000_000;
+  const m4 = new Threads(path.join(dir, 'm4.sqlite'), { now: () => at, limit: 100 });
+  ok(m4.limit === 100, 'limit chosen');
+  for (const [q, memo] of [['how does DNS work?', 'DNS page'], ['what is a tide?', 'Tides and the moon'], ['why is the sky blue?', 'Blue sky']]) {
+    const x = m4.prepare(); m4.addTurn(x.id, { q, memo, said: 'An answer about it.' }); m4.startNew(); at += 3 * day;
+  }
+  ok(m4.stored() === 3 && m4.list().length === 3, 'stored count');
+  ok(m4.find('tide').map((x) => x.title).join() === 'Tides and the moon' && m4.find('zzzz').length === 0 && m4.find('').length === 3, 'search by words, empty search lists all');
+  ok(m4.find('50% _ blue').length === 0 && m4.find('answer about').length === 3, 'search is safe with % and _ and also reads answers');
+  const id = m4.list()[0].id;
+  ok(m4.rename(id, '  My   sky notes  ').title === 'My sky notes' && m4.list()[0].title === 'My sky notes' && m4.rename(id, '   ') === null && m4.rename('nope', 'x') === null, 'rename');
+  m4.setLimit(30);
+  for (let i = 0; i < 32; i++) { const x = m4.prepare(); m4.addTurn(x.id, { q: `q${i}`, memo: `m${i}` }); m4.startNew(); at += 1000; }
+  ok(m4.stored() === 30, 'the chosen limit keeps 30');
+  m4.setLimit(7); ok(m4.limit === 30, 'a limit that is not offered is ignored');
+  ok(asksHistory('what did we study last week?') && asksHistory('what did I ask about DNS before?') && !asksHistory('what is the history of Rome?') && !asksHistory('how do I learn python') && !asksHistory('explain this'), 'history questions are told apart');
+  const e = new Threads(':memory:', { now: () => at });
+  const x = e.prepare(); e.addTurn(x.id, { q: 'how does DNS work?', memo: 'DNS page' });
+  e.startNew(); at += 2 * day;
+  const y = e.prepare(); e.addTurn(y.id, { q: 'what is a tide?', memo: 'Tides' });
+  e.startNew(); at += 10 * day;
+  ok(e.episodes('what is DNS?') === '', 'no list for other questions');
+  const week = e.episodes('what did we study last week?');
+  ok(week === 'OTHER CONVERSATIONS: the user asks about their history, but nothing saved matches. Say so; never guess what they studied.', 'older than a week: says nothing matches');
+  at -= 8 * day;
+  const wk = e.episodes('what did we study last week?');
+  ok(wk.includes('Tides') && wk.includes('DNS page') && wk.indexOf('Tides') < wk.indexOf('DNS page'), 'newest first');
+  ok(/DNS page/.test(e.episodes('what did I ask about DNS before?', { exclude: y.id })) && !/Tides/.test(e.episodes('what did I ask about DNS before?', { exclude: y.id })), 'topic words narrow it, the current chat is left out');
+  ok(!fs.existsSync(':memory:'), 'the temporary store wrote no file');
+  e.close(); m4.close();
+}
 
 // code blocks
 const cc = makeCodeCollector();

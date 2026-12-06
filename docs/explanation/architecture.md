@@ -68,7 +68,7 @@ During a desktop lesson, a tap on a board thing opens [partmenu.js](../../render
 | [partmenu.js](../../renderer/partmenu.js) | Tap menu for one board thing: show again or explain (I-74) |
 | [lesson-controls.js](../../renderer/lesson-controls.js), [settings.js](../../renderer/settings.js), [lessons.js](../../renderer/lessons.js) | Lesson controls, settings panel, cached-lesson browser |
 | [memory.js](../../brain/memory.js), [growth.js](../../brain/growth.js), [threads.js](../../brain/threads.js) | Learner profile, outcomes/reusable moves, conversation summaries |
-| [threads.js](../../brain/threads.js) | Conversation history in SQLite (`node:sqlite`): questions saved when asked, status and script per turn ([D-022](../../history.md#d-022--conversation-history-in-sqlite-saved-when-asked)) |
+| [threads.js](../../brain/threads.js) | Conversation history in SQLite (`node:sqlite`): questions saved when asked, status and script per turn, search, rename, a memory-only store for temporary chats, and the list of other chats for history questions ([D-026](../../history.md#d-026--temporary-chats-a-visible-history-limit-and-history-questions), [D-022](../../history.md#d-022--conversation-history-in-sqlite-saved-when-asked)) |
 | [note.js](../../brain/note.js) | Builds the "thread so far" note within its budget: latest turns in full, older turns as lines and exact figures |
 | [retrieval.js](../../brain/retrieval.js) | Splits saved source text into passages and picks what a follow-up sends, without an AI call |
 | [usage.js](../../brain/usage.js) | Settings usage summary from `usage.jsonl`: lessons, cost, 3D models, average cost a lesson |

@@ -63,9 +63,9 @@ Done when: a 20-turn, multi-page fixture recap still includes the first topic; i
 
 Built differently: no checkpoint table (derived from saved turns on each question), and unused space is not given to passages. Details in the [tracker](short-term-memory.md).
 
-## M4: long-term memory and control (3–5 days) — started 2026-12-06
+## M4: long-term memory and control (3–5 days) — built 2026-12-06, awaiting verification
 
-Built so far, by the owner's choice to fix only the top issues first: memory off sends no "about me" line (I-109); deleting a conversation also removes its saved lessons and journal entries (I-110, memory entries excepted). Everything in the table below is still to do.
+Built: past chats listed for history questions only; search, rename and delete in the ▾ list; a temporary chat that writes nothing; a visible, chosen history limit; memory off sends no "about me" line (I-109); deleting a conversation also removes its saved lessons and journal entries (I-110, memory entries excepted). Not built: preferences with origin and evidence; undo for a deleted conversation (the two-click delete stays). [D-026](../../history.md#d-026--temporary-chats-a-visible-history-limit-and-history-questions).
 
 | Task |
 |---|

@@ -136,7 +136,11 @@ export function createSettings({ overlay, stage, me, voice = null, isBusy = () =
       <div class="foot"><button class="link" data-act="profile">Edit learning profile</button></div>`, pe === null ? 'The profile could not be read right now.' : '', 'wide');
     const conv = card('Desktop conversations', `<div class="note">Sticky saves your questions, answers, and source text on this device. A follow-up can send a conversation summary and relevant passages to your AI provider. This also works when your learning profile is off.</div>
       <div class="note">To reopen or delete a conversation, open the ask box and choose ▾. Deleting one also removes the saved explanations made only for it and its entries in the lesson journal. Your learning profile is not tied to one conversation and stays.</div>
-      <details><summary class="note">History limits</summary><div class="note">Up to 30 conversations · a new one starts after 30 minutes idle · about 1,250 tokens for the conversation note · up to about 1,100 for saved passages. A previous circle is sent again only when you choose Previous circle or retry a circle question.</div></details>`, '', 'wide');
+      <div class="name">Conversations kept</div><div class="opts small">${[30, 100, 300].map((n) => `<button class="opt${(s.historyLimit || 30) === n ? ' on' : ''}" data-key="historyLimit" data-val="${n}"><b>${n}</b></button>`).join('')}</div>
+      <div class="note">${state.historyStored == null ? 'History is unavailable.' : `${state.historyStored} of ${s.historyLimit || 30} saved.`} When it is full, saving a new conversation removes the oldest one.</div>
+      <div class="note">Want one that is never saved? In the ask box choose “🕶 Temporary chat”: nothing is saved and your learning profile is not used until you switch it off.</div>
+      <div class="note">Ask “what did we study last week?” and Sticky sends a short list of your other chats to your AI provider for that question only. Searching and renaming are in the ask box (▾).</div>
+      <details><summary class="note">More limits</summary><div class="note">A new conversation starts after 30 minutes idle · about 1,250 tokens for the conversation note · up to about 1,100 for saved passages. A previous circle is sent again only when you choose Previous circle or retry a circle question.</div></details>`, '', 'wide');
     const status = { done: 'done ✓', failed: 'could not clear, try again' }[cacheMsg] || '';
     const cache = card('Saved explanations', cacheMsg === 'confirm'
       ? `<div class="note">Remove cached explanations, including the replays in My lessons? Your conversations and learning profile stay saved.</div>
@@ -280,7 +284,7 @@ export function createSettings({ overlay, stage, me, voice = null, isBusy = () =
     }
     let key = b.dataset.key, val = b.dataset.val;
     if (b.dataset.toggle) { key = b.dataset.toggle; val = !state.settings[key]; if (key === 'friends') val = val ? 1 : 0; }
-    else if (key === 'speed' || key === 'size') val = Number(val);
+    else if (key === 'speed' || key === 'size' || key === 'historyLimit') val = Number(val);
     if (key === 'voiceName') voice?.preview(val); // hear it, also when it was already picked
     if (!key) return;
     state.settings[key] = val; // show it at once; the main process confirms

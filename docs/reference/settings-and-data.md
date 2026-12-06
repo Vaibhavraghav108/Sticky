@@ -37,11 +37,13 @@ Default user-data roots: `~/.config/stickman-tutor` on Linux and `~/Library/Appl
 | `missing.jsonl` | Unknown actions/icons/quotes encountered during playback |
 | `memory.json` | Structured learner profile, domains, topics, terms, notes, Undo log |
 | `growth.json` | Bounded lesson outcome journal, reusable moves, pace and depth preferences |
-| `history/history.sqlite` | Up to 30 desktop threads. Every question from the moment it is asked, its status (answered, stopped, failed), the whole answer script and short summaries, and the text that was selected, attached or read from a link, split into passages (up to 200,000 characters per source, 20 sources per thread), unencrypted. No screenshots. The ask box's history list deletes a conversation with its text, also from an old `threads.json`; it also removes the saved lessons made only for it and its questions from the lesson journal; memory entries (`memory.json`) are not tied to one conversation and stay (I-110). With memory switched off the "about me" line is not sent (I-109). A damaged file is renamed `.damaged-<time>`, not deleted |
+| `history/history.sqlite` | Up to 30, 100 or 300 desktop threads (Settings → Memory, `historyLimit`; the oldest goes when full). Every question from the moment it is asked, its status (answered, stopped, failed), the whole answer script and short summaries, and the text that was selected, attached or read from a link, split into passages (up to 200,000 characters per source, 20 sources per thread), unencrypted. No screenshots. The ask box's history list deletes a conversation with its text, also from an old `threads.json`; it also removes the saved lessons made only for it and its questions from the lesson journal; memory entries (`memory.json`) are not tied to one conversation and stay (I-110). With memory switched off the "about me" line is not sent (I-109). A damaged file is renamed `.damaged-<time>`, not deleted |
 | `threads.json` | Written by earlier versions; imported into the history database once and left in place |
 | `voice/` | Downloaded Kokoro model cache |
 
 Settings → Memory holds the memory controls: the learning-profile switch (`memory.json` `enabled`, set through the overlay-only `set-profile-enabled` call), an explanation of desktop conversations and their limits, **Clear saved explanations** (lesson cache only) and a note on lesson habits. The detailed profile editor stays in its own window.
+
+A temporary chat (ask box, "Temporary chat") keeps its thread in memory only and is gone when switched off or when the app quits; it writes no history, lesson, journal or profile entry. 
 
 Memory, growth, and threads are local files, but selected audience facts and thread summaries are included in relevant Claude requests. Local storage does not mean no content is sent to Claude. Cached scripts and conversation summaries may contain user-provided content.
 

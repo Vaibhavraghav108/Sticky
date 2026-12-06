@@ -68,7 +68,17 @@ function explainAsk(req) {
   stream('brain-part', partTimers, reqId, lines, () => turn.end());
 }
 
-const info = () => { const t = threads.info(); return t && { ...t, crop: cropThread === t.id }; };
+// Search, rename and a temporary chat (an in-memory store, as in main.js).
+let realThreads = null;
+ipcMain.handle('threads:find', (_e, q) => threads.find(q));
+ipcMain.handle('threads:rename', (_e, tid, title) => threads.rename(tid, title));
+ipcMain.handle('threads:temporary', (_e, on) => {
+  cancel(); cancelPart(); cropThread = null;
+  if (on && !realThreads) { realThreads = threads; threads = new Threads(':memory:', { now: () => Date.now() + now }); }
+  else if (!on && realThreads) { threads.close(); threads = realThreads; realThreads = null; }
+  return !!realThreads;
+});
+const info = () => { const t = threads.info(); return t && { ...t, crop: cropThread === t.id, temp: !!realThreads }; };
 ipcMain.handle('threads:info', info);
 ipcMain.handle('threads:list', () => threads.list());
 ipcMain.handle('threads:turns', () => threads.turns());

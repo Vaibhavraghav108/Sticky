@@ -71,6 +71,10 @@ button:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px
 .ask-threads button { text-align: left; border-radius: 8px; margin: 0; padding: 5px 9px; display: flex; justify-content: space-between; gap: 8px; }
 .ask-threads button small { color: #8c959f; white-space: nowrap; }
 .ask-threads button.on { background: #ffe887; border-color: #d1b956; }
+.ask-threads .t-find, .ask-threads .t-rename { box-sizing: border-box; width: 100%; flex: none; font: 12px system-ui, sans-serif; padding: 5px 9px; border: 1px solid #d0d0c7; border-radius: 8px; background: #fff; color: #1f2328; outline: none; }
+.ask-threads .t-find:focus, .ask-threads .t-rename:focus { border-color: #1f2328; box-shadow: 0 0 0 2px #fff3bf; }
+.ask-threads .t-rows { display: flex; flex-direction: column; gap: 4px; }
+.ask-threads button.t-edit { flex: none; justify-content: center; align-items: center; }
 .ask-threads .t-row { display: flex; gap: 4px; flex: none; }
 .ask-threads .t-row button[data-id] { flex: 1; min-width: 0; }
 .ask-threads .t-row button[data-id] span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -116,3 +120,6 @@ button:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px
 #ask .ask-prev { align-self: flex-start; margin-top: 6px; padding: 3px 9px; border: 1px dashed #b9b29a; border-radius: 999px; background: none; font: 12px/1.5 system-ui, sans-serif; color: #4d493a; cursor: pointer; }
 #ask .ask-prev[aria-pressed="true"] { border-style: solid; border-color: #d4b94a; background: #fbe99a; }
 #ask .ask-prev[hidden] { display: none; }
+#ask .ask-temp { align-self: flex-start; margin: 6px 0 0 6px; padding: 3px 9px; border: 1px dashed #b9b29a; border-radius: 999px; background: none; font: 12px/1.5 system-ui, sans-serif; color: #4d493a; cursor: pointer; }
+#ask .ask-temp[aria-pressed="true"] { border-style: solid; border-color: #1f2328; background: #1f2328; color: #fffdf6; }
+#ask.temp { background: #f3f1ea; }
