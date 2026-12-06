@@ -19,13 +19,13 @@ This is a development app, not a packaged release. Linux launch uses XWayland. m
 
 ![Sticky ask box with a sample DNS question and selected text](docs/images/ask.png)
 
-Type a question, attach a file, or use selected/copied text. The ask box follows the stickman. Threads retain concise context for follow-up questions.
+Type a question, attach a file, or use selected/copied text. The chat sits at the bottom of the screen (beside the whiteboard when there is room). Threads retain concise context for follow-up questions.
 
 ## Watch an explanation
 
 ![A whiteboard scene showing a browser asking DNS for a website address](docs/images/whiteboard.png)
 
-Turn the Whiteboard on or off and pick a model (Low/Medium/High) in the ask box; the whiteboard can be moved and resized. Lessons offer pause, speed, stop, replay, and feedback. Brief/Detailed controls depth; the learning profile separately tracks knowledge by field.
+Turn the Whiteboard on or off and pick a model (Low/Medium/High) in the chat; the whiteboard can be moved and resized. Lessons offer pause, speed, stop, replay, and feedback. Brief/Detailed controls depth; the learning profile separately tracks knowledge by field.
 
 ## Circle part of the screen
 
@@ -39,9 +39,9 @@ Screenshots show the real renderer with canned lessons and sample content, captu
 
 | Action | Result |
 | --- | --- |
-| Tap the stickman | Open the ask box; during a lesson, pause for a follow-up |
+| Tap the stickman | Open the chat; during a lesson, pause for a follow-up |
 | Close the follow-up box | Resume the paused lesson |
-| Esc outside the ask box | Stop the lesson; global-key behavior has a Wayland limitation |
+| Esc outside the chat | Stop the lesson; global-key behavior has a Wayland limitation |
 | Drag / release quickly | Place / throw the stickman |
 | Drop text, a URL, or a file | Explain the supplied content |
 | Right-click → Read a PDF together | Open the app's PDF reader and chat |

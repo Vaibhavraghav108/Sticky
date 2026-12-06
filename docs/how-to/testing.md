@@ -65,7 +65,7 @@ For a live Circle check without touching the app's real cache, usage log or sett
 env -u ELECTRON_RUN_AS_NODE npx electron tools/chat-playground.js
 ```
 
-After the chat unification (phase 1) the chat is the `#chat` element; the harnesses `tools/test-desktop-design.js`, `tools/test-ui-scenarios.js` and the capture scripts still look for `#ask` and `#chat-dock` and need adapting first (I-117). The playground only needs the renderer files and the same IPC.
+The chat is the `#chat` element (text field `#chat-input`); the old `#ask` box and `#chat-dock` are gone. `tools/test-desktop-design.js` and the capture scripts drive `#chat`. `tools/test-ui-scenarios.js` and `tools/test-mac-selection.js` were changed to match but have not been run since (they need macOS and real input; I-117). The playground only needs the renderer files and the same IPC.
 
 A normal window with the real renderer and thread store, canned answers, a temporary data folder, no AI calls and no screen capture. The **Playground** menu makes the next answer fail, pretends 31 minutes passed, starts Circle it or starts over. It does not prove overlay focus, click-through or global Esc: check those in the real app.
 
@@ -93,7 +93,7 @@ Default captures go to ignored `shots/`. Override `SHOT_DIR`, `SHOT_TOTAL` (mill
 
 Keep the screen awake: GNOME idle blanking previously reduced rendering to about 1 fps and invalidated timing and overlap conclusions. Real mouse input can change or stop an overlay capture (I-21). Run these when nobody uses the desktop. `--shot` isolates some state, not every cache/log write; see [data reference](../reference/settings-and-data.md#test-isolation).
 
-Useful modes: `SHOT_IDLE=1`, `SHOT_HOUR=8`, `SHOT_IDLE_MODE=lively`, `SHOT_SIZE=1.35`, `SHOT_SETTINGS=voice`, `SHOT_SETTINGS=fun`, `SHOT_SETTINGS=gear` (opens the ask box and clicks its ⚙ button), `SHOT_DRAG=place`, `SHOT_DRAG=high`, `SHOT_TIER=fast|smart|best` (model slider), `SHOT_ANSWER=quick|board|auto`, `SHOT_DEMO=dns SHOT_BOARD_MOVE=1` (drag, resize and reset the whiteboard). Friend-game checks must use Lively mode to exercise interruption behavior; Still mode previously hid a real bug.
+Useful modes: `SHOT_IDLE=1`, `SHOT_HOUR=8`, `SHOT_IDLE_MODE=lively`, `SHOT_SIZE=1.35`, `SHOT_SETTINGS=voice`, `SHOT_SETTINGS=fun`, `SHOT_SETTINGS=gear` (opens the chat and clicks its ⚙ button), `SHOT_DRAG=place`, `SHOT_DRAG=high`, `SHOT_TIER=fast|smart|best` (model slider), `SHOT_ANSWER=quick|board|auto`, `SHOT_DEMO=dns SHOT_BOARD_MOVE=1` (drag, resize and reset the whiteboard). Friend-game checks must use Lively mode to exercise interruption behavior; Still mode previously hid a real bug.
 
 ## Test on the Mac from the Linux box
 

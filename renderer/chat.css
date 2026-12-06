@@ -98,9 +98,6 @@
 .turn-body pre { margin: var(--spacing-1-5) 0; padding: var(--spacing-1-5) var(--spacing-2); background: var(--color-background-muted); border-radius: var(--radius-inner); font: var(--font-size-sm)/1.45 var(--font-family-code); white-space: pre-wrap; overflow-wrap: anywhere; }
 .turn-none { margin: var(--spacing-1) 0; color: var(--color-text-secondary); }
 
-/* Dev and the old ask box still use the history rows until phase 2 removes them. */
-#ask-history { display: flex; flex-direction: column; max-height: min(220px, 30vh); overflow: auto; margin-bottom: 8px; user-select: text; }
-#ask-history[hidden] { display: none; }
 
 @media (prefers-reduced-motion: reduce) {
   #chat { animation: none; }

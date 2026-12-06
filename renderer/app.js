@@ -8,7 +8,7 @@
 //   Ctrl+Alt+E                 → explain the selection without clicking
 //   Ctrl+Alt+Q                 → quit
 
-import { createChat, fillHistory } from './chat.js';
+import { createChat } from './chat.js';
 import { Stage } from './engine/stage.js';
 import { Stickman } from './engine/stickman.js';
 import { ScreenRunner, ScreenMark, PICTURE_CSS, CODE_CSS, mergeCodeBlocks } from './screen.js';
@@ -42,7 +42,9 @@ stage.clock.speed = Number(params.get('speed')) || 1;
 const [hx, hy] = stage.homePoint();
 const me = stage.addActor(new Stickman({ id: 'me', x: hx, y: hy, main: true }));
 // Test hook (tools/test-mac-selection.js): lets the e2e test find the stickman on screen.
-if (params.get('debug') === '1') window.__sticky = { me, stage, get runner() { return runner; }, closeAsk: () => closeAsk(), chat: () => chat.debug(), state: () => ({ askOpen, askPending, askSource, askSelection, askTimes, chip: askChipText.textContent || '' }) };
+if (params.get('debug') === '1') window.__sticky = { me, stage, get runner() { return runner; }, closeAsk: () => closeAsk(), chat: () => chat.debug(),
+  // The old ask box's test hook, answered from the chat (tools/test-ui-scenarios.js, test-mac-selection.js).
+  state: () => { const d = chat.debug(); return { askOpen: chat.isOpen(), askPending: !!d.pending, askSelection: d.selection || '', askSource: /^with copied/.test(d.source) ? 'copied' : 'selected', askTimes: {}, chip: d.source || '' }; } };
 me.facing = me.facingVis = -1;
 // Pictures Claude draws itself live in a DOM layer over the canvas (renderer/screen.js).
 const picStyle = document.createElement('style');
@@ -159,7 +161,7 @@ const lessonsPanel = createLessons({ overlay, stage, me, isBusy: () => runner.pl
 
 // The one chat surface: first ask, mid-lesson questions and follow-ups (renderer/chat.js, D-027).
 // A question is being written (not just a finished answer's bar showing): the stickman stays put.
-function askUp() { return askOpen || chat.composing(); }
+function askUp() { return chat.composing(); }
 const chat = createChat({
   overlay, runner, stage,
   askDetour: (q, extra) => askDetour(q, extra),
@@ -227,7 +229,7 @@ overlay.onBrain((ev) => {
   // Circle it failed before a lesson started: say so and drop the glowing circle.
   if (ev.type === 'screen-error') { chat.failed(); const c = stage.props.get('circ'); if (c && !runner.playing) runner.fadeRemove(c, 250); runner.remark(ev.message || "I couldn't read that part of the screen."); return; }
   if (ev.type === 'memoryUndone') { markChipUndone(ev.id); return; }
-  if (ev.type === 'thread') { threadInfo = ev.thread || null; chat.recorded(); return; }
+  if (ev.type === 'thread') { chat.recorded(); return; }
   if (ev.type === 'start') {
     activeId = ev.id;
     chat.started();
@@ -297,7 +299,7 @@ function startPart(kind, thing) {
   runner.requestPart('explain', thing.id, partQueue);
 }
 overlay.onBrainPart?.((ev) => {
-  if (ev.type === 'thread') { threadInfo = ev.thread || null; chat.recorded(); return; }
+  if (ev.type === 'thread') { chat.recorded(); return; }
   if (!partQueue) return;
   if (ev.type === 'line') { const item = parseLine(ev.line); if (item) partQueue.push(item); }
   else if (ev.type === 'end') partQueue.end();
@@ -346,8 +348,8 @@ runner.onPlaying = (on) => {
 };
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && partMenu.isOpen()) { e.preventDefault(); closePartMenu(); return; }
-  if (e.key === 'Escape' && !askOpen && chat.escape()) { e.preventDefault(); return; }
-  if (e.key === 'Escape' && runner.playing && !askOpen) { e.preventDefault(); stopEverything(); }
+  if (e.key === 'Escape' && chat.escape()) { e.preventDefault(); return; }
+  if (e.key === 'Escape' && runner.playing) { e.preventDefault(); stopEverything(); }
 });
 
 async function stopEverything() {
@@ -390,7 +392,7 @@ canvas.addEventListener('pointerdown', (e) => {
     try { canvas.setPointerCapture(e.pointerId); } catch { /* synthetic test events have no real pointer */ }
     return;
   }
-  if (runner.playing && !askOpen && !runner.inPart && !stage.hitActor(me, e.clientX, e.clientY)) {
+  if (runner.playing && !runner.inPart && !stage.hitActor(me, e.clientX, e.clientY)) {
     const t = runner.thingAt(e.clientX, e.clientY);
     if (t) { openPartMenu(t, e.clientX, e.clientY); return; }
   }
@@ -493,7 +495,7 @@ function endTurning(e) {
   const at = { x: e.clientX, y: e.clientY };
   const timer = setTimeout(() => {
     lastCardTap = null;
-    if (runner.playing && !askOpen && !runner.inPart) openPartMenu(card, at.x, at.y);
+    if (runner.playing && !runner.inPart) openPartMenu(card, at.x, at.y);
   }, 330);
   lastCardTap = { card, at: now, timer };
 }
@@ -535,93 +537,8 @@ canvas.addEventListener('pointerup', async () => {
   else openAsk();
 });
 
-// --- Ask box: type a question (optionally about the selected text) ------------------
-const askEl = document.getElementById('ask');
-const askInput = document.getElementById('ask-input');
-const askChip = document.getElementById('ask-chip');
-const askChipText = document.getElementById('ask-chip-text');
-const askHint = document.getElementById('ask-hint');
-let askOpen = false;
-let askSelection = '';
-let askFile = null;
-let askArea = null;     // ✎ the part the user circled (overlay px); its screenshot is in main
-let circling = null;    // drawing the loop right now
-let attaching = false;
-const askPreview = document.getElementById('ask-preview');
-const askSubmit = document.getElementById('ask-submit');
-let askSource = 'selected'; // where askSelection came from: 'selected' | 'copied'
-let askReading = false; // main process is reading the selection (it may activate another app)
-let askToken = 0; // guards the async fill against a closed/reopened box
-let askPending = false; // tapped: reading the selection before the box appears
-let askTimes = { readMs: 0, late: false }; // last open: how long the read took (test hook)
-// The box waits this long for the selected text, so it appears complete instead of
-// opening empty and then growing a chip. A slower read opens it with "reading…".
-const ASK_WAIT_MS = 900;
-const askAllow = document.getElementById('ask-allow');
-
-const ASK_IDLE_MS = 30000; // an empty box with no typing goes back into the stickman
-let askIdleTimer = 0;
-let askClosing = null; // { rect } while the vanish animation plays
-let askFollow = 0;
-
-// The box sits above the stickman's head (or below its feet if there's no room above).
-function placeAsk() {
-  const [hx, hy] = me.headPoint();
-  const sx = hx * stage.s + stage.ox, sy = hy * stage.s + stage.oy;
-  const feetY = me.y * stage.s + stage.oy;
-  const w = askEl.offsetWidth || 360, h = askEl.offsetHeight || 120;
-  const left = Math.max(12, Math.min(window.innerWidth - w - 12, sx - w + 70));
-  const below = sy - h - 34 < 12;
-  const top = Math.max(12, Math.min(window.innerHeight - h - 12, below ? feetY + 24 : sy - h - 34));
-  askEl.classList.toggle('below', below);
-  askEl.style.left = `${left}px`;
-  askEl.style.top = `${top}px`;
-  askEl.style.setProperty('--tail', `${Math.max(16, Math.min(w - 34, sx - left - 9))}px`);
-}
-
-window.addEventListener('resize', () => { if (askOpen) placeAsk(); });
-
-// Keep the box glued to the stickman while it's dragged or lands (every frame while open).
-function followAsk() {
-  cancelAnimationFrame(askFollow);
-  const tick = () => {
-    if (!askOpen) return;
-    placeAsk();
-    askFollow = requestAnimationFrame(tick);
-  };
-  askFollow = requestAnimationFrame(tick);
-}
-
-function resetAskIdle() {
-  clearTimeout(askIdleTimer);
-  askIdleTimer = setTimeout(() => {
-    // Only when nothing is typed: never throw away a half-written question.
-    if (askOpen && !attaching && !askFile && !askArea && !askInput.value.trim() && askHistory.hidden) closeAsk();
-  }, ASK_IDLE_MS);
-}
-
-function updateAskHint() {
-  const q = askInput.value.trim();
-  askSubmit.disabled = !q && !askSelection && !askFile && !askArea;
-  askSubmit.innerHTML = !q && (askSelection || askFile || askArea) ? 'Explain <i>↵</i>' : 'Ask <i>↵</i>';
-  askHint.textContent = !q && askArea ? 'Enter to explain the circled part · Esc to close' : !q && askFile ? 'Enter to explain the file · Esc to close' : !q && askSelection ? `Enter to explain the ${askSource} text · Esc to close` : 'Enter to ask · Esc to close';
-}
-
-function showAskChip() {
-  const reading = askEl.classList.contains('reading');
-  askChipText.textContent = reading ? 'reading the text you selected…'
-    : askArea ? '✎ the part you circled' : askFile ? askFile.name : askSelection ? `with ${askSource} text: "${askSelection.replace(/\s+/g, ' ').slice(0, 60)}"` : '';
-  askChip.classList.toggle('show', reading || !!askSelection || !!askFile || !!askArea);
-  askPreview.textContent = askFile ? askFile.name : askSelection;
-  if (!askSelection || askFile) { askPreview.hidden = true; askChipText.setAttribute('aria-expanded', 'false'); }
-  document.getElementById('ask-chip-x').title = askFile ? 'Remove attached file' : `Don't use the ${askSource} text`;
-  document.getElementById('ask-chip-x').setAttribute('aria-label', document.getElementById('ask-chip-x').title);
-  updateAskHint();
-  placeAsk();
-}
-
-// openAsk / closeAsk route to the one chat surface. The old big ask box below (openAskLegacy,
-// closeAskLegacy and the handlers on #ask) is no longer reachable; phase 2 deletes it.
+// --- Opening and closing the chat (the old ask box was removed in phase 2, D-027) -----
+// openAsk / closeAsk route to the one chat surface (renderer/chat.js).
 async function openAsk(opts = {}) {
   userBack();
   // The composer starts something new. During a lesson a tap goes to chat.askDuringLesson() instead.
@@ -635,224 +552,12 @@ async function openAsk(opts = {}) {
 }
 function closeAsk({ keepFocus = false } = {}) { chat.hide(keepFocus); }
 
-async function openAskLegacy(opts = {}) {
-  userBack();
-  // The big box starts something new. During a lesson the chat bar takes questions instead.
-  if (runner.playing) await stopEverything();
-  refreshThread();
-  if (askOpen || askPending) return;
-  lessonControls.hide();
-  if (settingsPanel.isOpen()) settingsPanel.close();
-  // Start Claude now: its ~1 s start-up overlaps the typing (costs nothing if unused).
-  if (!SHOT_MODE || params.get('ask')) overlay.prewarm?.(opts.area ? 'screen' : '');
-  const token = ++askToken;
-  const t0 = performance.now();
-  askSelection = '';
-  askSource = 'selected';
-  askArea = opts.area || null;
-  if (opts.question) askInput.value = opts.question;
-  askPreview.hidden = true;
-  askChipText.setAttribute('aria-expanded', 'false');
-  askAllow.classList.remove('show');
-  askAllow.textContent = 'Allow reading selected text';
-  // Instant feedback on the tap, while the text is read (on macOS that can take a moment).
-  me.setPose('think');
-  me.squish(0.5);
-  // (Test mode never attaches the real selection, except SHOT_ASK=__open__ which only opens the box.)
-  let read = null;
-  if (!(SHOT_MODE && params.get('ask') !== '__open__') && !askArea) {
-    askReading = true;
-    askPending = true;
-    read = Promise.resolve(overlay.peekSelection?.()).catch((err) => {
-      console.warn('could not read selection:', err?.message || err);
-      return null;
-    });
-  }
-  const LATE = Symbol('late');
-  const first = read ? await Promise.race([read, sleep(ASK_WAIT_MS).then(() => LATE)]) : null;
-  if (token !== askToken) return; // tapped again / closed while reading
-  askPending = false;
-  const late = first === LATE;
-  askTimes = { readMs: late ? -1 : Math.round(performance.now() - t0), late };
-  const apply = (r) => {
-    askSelection = String(r?.text || '');
-    askSource = r?.source === 'copied' ? 'copied' : 'selected';
-    askAllow.classList.toggle('show', !!r?.needsAccess);
-  };
-  if (!late) apply(first);
-  askEl.classList.toggle('reading', late);
-  showAskChip();
-  askTimes.chipAtOpen = askChipText.textContent || '';
-  askOpen = true;
-  askClosing = null;
-  askEl.classList.remove('closing');
-  askEl.classList.add('open');
-  placeAsk();
-  followAsk();
-  resetAskIdle();
-  if (late) {
-    // Keyboard focus follows the read so the text is read from the app the user was in.
-    const r = await read;
-    if (token !== askToken || !askOpen) return;
-    askTimes.readMs = Math.round(performance.now() - t0);
-    askEl.classList.remove('reading');
-    apply(r);
-    showAskChip();
-  }
-  askReading = false;
-  if (token !== askToken || !askOpen) return;
-  overlay.focusWindow?.();
-  setTimeout(() => askInput.focus(), 40);
-}
+let circling = null;    // drawing the loop right now
 
-document.getElementById('ask-submit').addEventListener('click', submitAsk);
-askChipText.addEventListener('click', () => {
-  if (!askSelection || askFile) return;
-  askPreview.hidden = !askPreview.hidden;
-  askChipText.setAttribute('aria-expanded', String(!askPreview.hidden));
-  resetAskIdle();
-});
-document.getElementById('ask-attach').addEventListener('click', async () => {
-  if (attaching) return;
-  attaching = true;
-  clearTimeout(askIdleTimer);
-  const token = askToken;
-  try {
-    const file = await overlay.attachFile?.();
-    if (file && token === askToken && askOpen) {
-      askFile = file;
-      askSelection = '';
-      showAskChip();
-    }
-  } finally {
-    attaching = false;
-    if (askOpen) { resetAskIdle(); overlay.focusWindow?.(); askInput.focus(); }
-  }
-});
-document.addEventListener('keydown', (e) => {
-  if (askOpen && e.key === 'Escape' && !attaching && !e.defaultPrevented) { e.preventDefault(); escapeAsk(); }
-});
-
-askAllow.addEventListener('click', (e) => {
-  e.preventDefault();
-  overlay.requestAccessibility?.();
-  askAllow.textContent = 'Switch it on in System Settings, then restart me';
-});
-
-// Closing: the box shrinks and flies into the stickman's head, which gives a little nod.
-// keepFocus: handing over to another panel (Settings) that needs the window focused; blurring
-// here made the window's blur event close that panel while it was still opening.
-function closeAskLegacy({ keepFocus = false } = {}) {
-  if (!askOpen) {
-    if (askPending) { // tapped again before the box appeared: cancel quietly
-      askPending = false;
-      askReading = false;
-      askToken++;
-      if (me.pose === 'think') me.setPose('stand');
-    }
-    return;
-  }
-  askOpen = false;
-  askReading = false;
-  askToken++;
-  threadsList.hidden = true;
-  showAskHistory(false);
-  if (askArea) { const c = stage.props.get('circ'); if (c && !runner.playing) runner.fadeRemove(c, 250); overlay.dropScreen?.(); }
-  askArea = null;
-  clearTimeout(askIdleTimer);
-  cancelAnimationFrame(askFollow);
-  askInput.blur();
-  const r = askEl.getBoundingClientRect();
-  const [hx, hy] = me.headPoint();
-  const sx = hx * stage.s + stage.ox, sy = hy * stage.s + stage.oy;
-  askEl.style.setProperty('--dx', `${sx - (r.left + r.width / 2)}px`);
-  askEl.style.setProperty('--dy', `${sy - (r.top + r.height / 2)}px`);
-  // Keep the whole path inside the click/draw region until it's gone (Linux clips
-  // drawing to that region).
-  askClosing = { rect: { x: Math.min(r.left, sx) - 8, y: Math.min(r.top, sy) - 8,
-    width: Math.max(r.right, sx) - Math.min(r.left, sx) + 16,
-    height: Math.max(r.bottom, sy) - Math.min(r.top, sy) + 24 } };
-  const mine = askClosing;
-  askEl.classList.add('closing');
-  me.setPose('catch');
-  setTimeout(() => {
-    if (askClosing !== mine) return; // reopened meanwhile
-    askClosing = null;
-    askEl.classList.remove('open', 'closing');
-    if (!runner.playing && me.pose === 'catch') {
-      me.setPose('stand');
-      stage.clock.tween(220, (k) => { me.yOff = -5 * Math.sin(k * Math.PI); }).then(() => { me.yOff = 0; });
-    }
-  }, 380);
-  if (!keepFocus) overlay.blurWindow?.();
-}
-
-function submitAsk() {
-  const question = askInput.value.trim();
-  if (askArea) return submitCircled(question);
-  if (!question && !askSelection && !askFile) {
-    askEl.classList.remove('shake');
-    void askEl.offsetWidth;
-    askEl.classList.add('shake');
-    return;
-  }
-  sendExplain({ question, ...(askFile ? { file: askFile.path } : { text: askSelection || undefined }), ...(usingPrevCircle() ? { usePrevious: true } : {}) });
-  askFile = null;
-  overlay.selectionUsed?.();
-  askInput.value = '';
-  closeAsk();
-}
-
-askInput.addEventListener('keydown', (e) => {
-  resetAskIdle();
-  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); submitAsk(); }
-  else if (e.key === 'Escape') { e.preventDefault(); escapeAsk(); }
-});
-askInput.addEventListener('input', () => {
-  resetAskIdle();
-  askInput.style.height = 'auto';
-  askInput.style.height = `${Math.min(120, askInput.scrollHeight)}px`;
-  updateAskHint();
-  placeAsk();
-});
-document.getElementById('ask-chip-x').addEventListener('click', () => {
-  if (askArea) { const c = stage.props.get('circ'); if (c) runner.fadeRemove(c, 250); }
-  askArea = null;
-  askSelection = '';
-  askFile = null;
-  askPreview.hidden = true;
-  askChipText.setAttribute('aria-expanded', 'false');
-  overlay.selectionUsed?.(); // don't offer this one again
-  askChip.classList.remove('show');
-  updateAskHint();
-  askInput.focus();
-});
-// Not while the selection is being read: on macOS the Cmd+C fallback briefly activates the
-// other app (so we blur), and closing here would throw the text away.
-window.addEventListener('blur', () => { if (askOpen && !askReading && !attaching && !askFile && !askArea && !askInput.value.trim() && askHistory.hidden) closeAsk(); });
-// Clicking back into the box after using another app: the click reaches our window, but
-// on macOS (no Dock icon, accessory app) that doesn't make it key again, so the textarea
-// looks focused and typing goes nowhere (found by tools/test-ui-scenarios.js, scenario D).
-// Ask the main process to take focus, then put the caret back.
-askEl.addEventListener('pointerdown', (e) => {
-  if (!askOpen) return;
-  resetAskIdle();
-  if (!document.hasFocus() || document.activeElement !== askInput) {
-    overlay.focusWindow?.();
-    if (e.target !== askInput && !e.target.closest('button, a')) e.preventDefault();
-    if (!e.target.closest('button, a')) setTimeout(() => { if (askOpen && document.activeElement !== askInput) askInput.focus(); }, 30);
-  }
-});
-window.addEventListener('focus', () => { if (askOpen && !askReading) setTimeout(() => askOpen && askInput.focus(), 0); });
-// The box is HTML on top of the canvas, so it must be part of the click region too.
-askEl.addEventListener('pointermove', () => { if (askOpen) resetAskIdle(); });
+// The chat, menus and panels are HTML on top of the canvas, so they are part of the click region too.
 stage.extraScreenRects = () => {
   if (circling) return [{ x: 0, y: 0, width: innerWidth, height: innerHeight }];
-  const out = [...chat.rects(), ...partMenu.rects(), ...lessonControls.rects(), ...settingsPanel.rects(), ...lessonsPanel.rects(), ...memChipRects(), ...runner.pinnedRects(), ...boardHandles.rects()]; // settings panel + memory chips are clickable too
-  if (askClosing) return [...out, askClosing.rect];
-  if (!askOpen) return out;
-  const r = askEl.getBoundingClientRect();
-  return [...out, { x: r.left - 8, y: r.top - 8, width: r.width + 16, height: r.height + 24 }];
+  return [...chat.rects(), ...partMenu.rects(), ...lessonControls.rects(), ...settingsPanel.rects(), ...lessonsPanel.rects(), ...memChipRects(), ...runner.pinnedRects(), ...boardHandles.rects()]; // settings panel + memory chips are clickable too
 };
 
 // --- Circle it: circle a part of the screen and ask about it ----------------------------
@@ -869,250 +574,15 @@ async function grabScreen(fixture = null) {
   return r || { ok: false, error: 'no screenshot support' };
 }
 
-// Only the circled part goes to Claude (owner: "only the circle", never the whole screen).
-function submitCircled(question) {
-  const area = askArea;
-  askArea = null; // keep the circle mark: the lesson points at it
-  overlay.selectionUsed?.();
-  askInput.value = '';
-  closeAsk();
-  sendExplain({ question, screen: { area } });
-}
-document.getElementById('ask-circle').addEventListener('click', () => startCircle());
-document.getElementById('ask-gear').addEventListener('click', () => { closeAsk({ keepFocus: true }); settingsPanel.toggle(); }); // same as menu → Settings…
-
-// Threads (brain/threads.js): the ask box shows which conversation the question joins. Follow-ups
-// ("help me write the code") are answered with everything said in it so far; + New starts over,
-// ▾ picks an earlier one. A conversation ends by itself after 30 minutes without a question;
-// the box then offers to continue it with one tap.
-let threadInfo = null;
-const threadRow = document.getElementById('ask-thread');
-const threadsList = document.getElementById('ask-threads');
-const askHistory = document.getElementById('ask-history');
-const rowButton = (t) => threadRow.querySelector(`[data-t="${t}"]`);
-let lastThread = null; // the newest earlier conversation, offered when none is current
-// "Previous circle" (I-36): the earlier circled picture goes along only when switched on, and
-// only for the next question.
-// Temporary chat: nothing is saved (main.js 'threads:temporary'); it stays on until switched off.
-const askTemp = document.getElementById('ask-temp');
-let tempOn = false;
-function showTemp() {
-  askTemp.setAttribute('aria-pressed', String(tempOn));
-  askTemp.textContent = tempOn ? '🕶 Temporary: not saved' : '🕶 Temporary chat';
-  askEl.classList.toggle('temp', tempOn);
-}
-askTemp.addEventListener('click', async () => {
-  resetAskIdle();
-  tempOn = !!(await overlay.setTemporary?.(!tempOn));
-  showTemp();
-  await refreshThread();
-  askInput.focus();
-});
-const askPrev = document.getElementById('ask-prev');
-function showPrevCircle() {
-  const can = !!threadInfo?.crop && !askArea;
-  askPrev.hidden = !can;
-  if (!can) askPrev.setAttribute('aria-pressed', 'false');
-}
-const usingPrevCircle = () => !askPrev.hidden && askPrev.getAttribute('aria-pressed') === 'true';
-askPrev.addEventListener('click', () => {
-  askPrev.setAttribute('aria-pressed', String(!usingPrevCircle()));
-  resetAskIdle();
-  askInput.focus();
-});
-function showAskHistory(on) {
-  askHistory.hidden = !on;
-  rowButton('history').setAttribute('aria-expanded', String(on));
-  if (on) fillHistory(askHistory, overlay).then(() => { if (askOpen) placeAsk(); });
-  else if (askOpen) placeAsk();
-}
-// Esc closes the innermost thing first: history or the list, then the box.
-function escapeAsk() {
-  if (!askHistory.hidden) showAskHistory(false);
-  else if (!threadsList.hidden) { threadsList.hidden = true; placeAsk(); }
-  else closeAsk();
-}
-function showThread() {
-  const t = threadInfo;
-  showPrevCircle();
-  const resume = !t && !threadRow.dataset.fresh ? lastThread : null;
-  threadRow.hidden = !t && !resume && !threadRow.dataset.fresh && !tempOn;
-  threadRow.querySelector('.t-name').textContent = t ? `${tempOn ? '🕶' : '🧵'} ${t.title} · ${t.n} ${t.n === 1 ? 'question' : 'questions'}` : tempOn ? '🕶 Temporary chat · not saved' : '✨ New conversation';
-  rowButton('history').hidden = !t;
-  rowButton('new').hidden = !t;
-  rowButton('continue').hidden = !resume;
-  rowButton('continue').textContent = resume ? `↩ Continue “${resume.title}”` : '';
-  askInput.placeholder = t ? 'Ask a follow-up, or something new…' : 'e.g. how does a vaccine work?';
-  if (askOpen) placeAsk();
-}
-async function refreshHeader() {
-  try { threadInfo = await overlay.threadInfo?.() || null; } catch { threadInfo = null; }
-  showThread();
-}
-async function refreshThread() {
-  threadFind.value = '';
-  try { threadInfo = await overlay.threadInfo?.() || null; } catch { threadInfo = null; }
-  try { lastThread = threadInfo ? null : (await overlay.threadList?.())?.[0] || null; } catch { lastThread = null; }
-  delete threadRow.dataset.fresh;
-  askPrev.setAttribute('aria-pressed', 'false');
-  // With no current conversation the row still shows when there are earlier ones (lastThread):
-  // it offers to continue the newest, and is the way back to the others and to deleting them.
-  threadsList.hidden = true;
-  showAskHistory(false);
-  showThread();
-}
-const ago = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'now' : m < 60 ? `${m} min` : m < 1440 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} d`; };
-threadRow.addEventListener('click', async (e) => {
-  const b = e.target.closest('button');
-  if (!b) return;
-  resetAskIdle();
-  if (b.dataset.t === 'history') { threadsList.hidden = true; showAskHistory(askHistory.hidden); askInput.focus(); }
-  else if (b.dataset.t === 'continue' && lastThread) {
-    threadInfo = await overlay.threadSelect?.(lastThread.id) || null;
-    showThread();
-    askInput.focus();
-  } else if (b.dataset.t === 'new') {
-    await overlay.threadNew?.();
-    threadInfo = null;
-    threadRow.dataset.fresh = '1';
-    threadsList.hidden = true;
-    showAskHistory(false);
-    showThread();
-    askInput.focus();
-  } else if (b.dataset.t === 'list') {
-    if (!threadsList.hidden) { threadsList.hidden = true; placeAsk(); return; }
-    showAskHistory(false);
-    await showThreadList();
-  }
-});
-// The ▾ list: a search box on top, then the conversations (or what the search found).
-threadsList.innerHTML = '<input class="t-find" type="search" placeholder="Search your conversations" aria-label="Search your conversations" maxlength="100"><div class="t-rows"></div>';
-const threadFind = threadsList.querySelector('.t-find');
-const threadRows = threadsList.querySelector('.t-rows');
-threadFind.addEventListener('input', () => { resetAskIdle(); showThreadList(); });
-threadFind.addEventListener('keydown', (e) => { if (e.key === 'Escape' && threadFind.value) { e.preventDefault(); e.stopPropagation(); threadFind.value = ''; showThreadList(); } });
-async function showThreadList() {
-  const q = threadFind.value.trim();
-  const list = (q ? await overlay.threadFind?.(q) : await overlay.threadList?.()) || [];
-  threadRows.replaceChildren(...(list.length ? list : [{ none: true, q }]).map((t) => {
-    const el = document.createElement('button');
-    if (t.none) { el.textContent = t.q ? 'Nothing found' : 'No earlier conversations yet'; el.disabled = true; return el; }
-    el.dataset.id = t.id;
-    el.className = t.current ? 'on' : '';
-    el.innerHTML = '<span></span><small></small>';
-    el.firstChild.textContent = t.title;
-    el.lastChild.textContent = `${t.n} · ${ago(t.updated)}`;
-    const del = document.createElement('button');
-    del.className = 't-del';
-    del.dataset.del = t.id;
-    del.textContent = '🗑';
-    del.title = 'Delete this conversation';
-    del.setAttribute('aria-label', `Delete conversation: ${t.title}`);
-    const edit = document.createElement('button');
-    edit.className = 't-edit';
-    edit.dataset.rename = t.id;
-    edit.textContent = '✎';
-    edit.title = 'Rename this conversation';
-    edit.setAttribute('aria-label', `Rename conversation: ${t.title}`);
-    const row = document.createElement('div');
-    row.className = 't-row';
-    row.append(el, edit, del);
-    return row;
-  }));
-  threadsList.hidden = false;
-  placeAsk();
-}
-threadsList.addEventListener('click', async (e) => {
-  const edit = e.target.closest('button[data-rename]');
-  if (edit) {
-    resetAskIdle();
-    const row = edit.closest('.t-row'), name = row.querySelector('button[data-id] span');
-    const field = document.createElement('input');
-    field.className = 't-rename';
-    field.maxLength = 48;
-    field.value = name.textContent;
-    field.setAttribute('aria-label', 'New name');
-    let finished = false;
-    const done = async (save) => {
-      if (finished) return;
-      finished = true;
-      const title = field.value.trim();
-      if (save && title && title !== name.textContent) { const r = await overlay.threadRename?.(edit.dataset.rename, title); if (r) await refreshHeader(); }
-      await showThreadList();
-    };
-    field.addEventListener('keydown', (k) => { if (k.key === 'Enter') { k.preventDefault(); done(true); } else if (k.key === 'Escape') { k.preventDefault(); k.stopPropagation(); done(false); } });
-    field.addEventListener('blur', () => done(true));
-    row.replaceChildren(field);
-    field.focus();
-    field.select();
-    return;
-  }
-  const del = e.target.closest('button[data-del]');
-  if (del) {
-    resetAskIdle();
-    // Deleting cannot be undone: the first click only asks.
-    if (!del.classList.contains('sure')) { del.classList.add('sure'); del.textContent = 'Delete?'; return; }
-    await overlay.threadRemove?.(del.dataset.del);
-    try { threadInfo = await overlay.threadInfo?.() || null; } catch { threadInfo = null; }
-    try { lastThread = threadInfo ? null : (await overlay.threadList?.())?.[0] || null; } catch { lastThread = null; }
-    showAskHistory(false);
-    showThread();
-    await showThreadList();
-    askInput.focus();
-    return;
-  }
-  const b = e.target.closest('button[data-id]');
-  if (!b) return;
-  await overlay.threadSelect?.(b.dataset.id);
-  try { threadInfo = await overlay.threadInfo?.() || null; } catch { threadInfo = null; }
-  threadsList.hidden = true;
-  showThread();
-  askInput.focus();
-});
-
-// Whiteboard banner (settings.answer: 'quick' = off, the stickman explains on the screen only;
-// 'board' = a whiteboard lesson) and the model slider (settings.tier). Owner, 2026-12-02: the
-// board comes only when this is on; Low/Medium/High = Haiku/Sonnet/Opus for everything.
-const askBoard = document.getElementById('ask-board');
-const askModel = document.getElementById('ask-model');
-const MODEL_STOPS = [{ tier: 'fast', level: 'Low', name: 'Haiku' }, { tier: 'smart', level: 'Medium', name: 'Sonnet' }, { tier: 'best', level: 'High', name: 'Opus' }];
-let answerMode = params.get('answer') === 'board' ? 'board' : 'quick';
-let tierNow = 'fast';
-let providerNow = 'claude'; // Codex has no Haiku/Sonnet/Opus: the slider names its effort instead
-const CODEX_NAMES = { fast: 'Low effort', smart: 'Medium effort', best: 'High effort' };
-function showAskOpts() {
-  askBoard.setAttribute('aria-pressed', String(answerMode === 'board'));
-  const i = Math.max(0, MODEL_STOPS.findIndex((m) => m.tier === tierNow));
-  askModel.value = String(i);
-  askModel.style.setProperty('--fill', `${i * 50}%`);
-  document.getElementById('ask-model-level').textContent = MODEL_STOPS[i].level;
-  document.getElementById('ask-model-name').textContent = providerNow === 'codex' ? CODEX_NAMES[MODEL_STOPS[i].tier] : MODEL_STOPS[i].name;
-}
+// The whiteboard's saved size and place (boardhandles.js); not while it is being dragged. The chat
+// reads the other settings (answer mode, model) itself.
 function takeSettings(s) {
   if (!s) return;
-  if (s.answer) answerMode = s.answer === 'board' ? 'board' : 'quick';
-  if (s.tier) tierNow = s.tier;
-  if (s.provider) providerNow = s.provider;
-  // The whiteboard's saved size and place (boardhandles.js); not while it is being dragged.
   if ('board' in s && !boardHandles.dragging() && JSON.stringify(s.board || null) !== JSON.stringify(stage.userBoard || null)) stage.setUserBoard(s.board);
-  showAskOpts();
 }
-showAskOpts();
 overlay.getSettings?.().then((st) => takeSettings(st?.settings)).catch(() => {});
 overlay.onSettings?.((s) => takeSettings(s));
-askBoard.addEventListener('click', () => {
-  answerMode = answerMode === 'board' ? 'quick' : 'board';
-  showAskOpts();
-  overlay.setSetting?.('answer', answerMode);
-  resetAskIdle();
-  askInput.focus();
-});
-askModel.addEventListener('input', () => {
-  tierNow = MODEL_STOPS[Number(askModel.value)]?.tier || 'fast';
-  showAskOpts();
-  resetAskIdle();
-});
-askModel.addEventListener('change', () => { overlay.setSetting?.('tier', tierNow); askInput.focus(); });
+
 
 // ✎ Circle it: the screen is taken first (frozen as it is now), then the user draws a loop
 // on a see-through layer over everything; that part of the screenshot goes with the question.
@@ -1308,10 +778,6 @@ function isInteractive(x, y) {
   if (runner.pinnedContains(x, y)) return true; // code cards: Copy, ×
   if (lessonsPanel.contains(x, y)) return true;
   if (settingsPanel.contains(x, y)) return true;
-  if (askOpen) {
-    const r = askEl.getBoundingClientRect();
-    if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return true;
-  }
   for (const c of memChips.values()) {
     const r = c.el.getBoundingClientRect();
     if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return true;
