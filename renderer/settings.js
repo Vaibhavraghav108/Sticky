@@ -172,7 +172,7 @@ export function createSettings({ overlay, stage, me, voice = null, isBusy = () =
         ${card('Size', `<div class="opts small">${SIZES.map((v) => opt('size', v, `<b>${v.name}</b>`)).join('')}</div>`, 'On the board during a lesson it is always the normal size.')}
         ${card("When I'm not busy", `<div class="opts small">${IDLES.map((v) => opt('idle', v, `<b>${v.name}</b>`)).join('')}</div>`, 'Lively: little acts and naps. Still: just breathes.')}
         ${card('My colour', `<div class="swatches">${COLOURS.map((c) => `<button class="sw${(s.color || '#1f2328').toLowerCase() === c ? ' on' : ''}" data-key="color" data-val="${c}" style="--c:${c}" aria-label="colour ${c}"></button>`).join('')}</div>`)}
-        ${sw('pictures', 'Colour pictures', 'cartoon pictures instead of line drawings', ' <span style="color:#8c959f">(beta)</span>')}
+        ${sw('pictures', 'Colour pictures', 'cartoon pictures instead of line drawings', ' <span style="color:var(--color-text-disabled)">(beta)</span>')}
         ${FUN_SWITCHES.filter(([, , , only]) => !only || only === platform).map(([k, name, sub]) => sw(k, name, sub)).join('')}`,
       voice: `
         ${card('', `<div class="row${s.voice ? ' on' : ''}" data-toggle="voice" role="switch" tabindex="0" aria-checked="${!!s.voice}">
