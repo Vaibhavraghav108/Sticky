@@ -1,0 +1,35 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+:root{color-scheme:light dark;--s:light-dark(#fff,#1f1f22);--pop:light-dark(#fff,#28292c);--t1:light-dark(#0a1317,#dfe2e5);--t2:light-dark(#445564,#b0b5bb);--b:light-dark(#0536591f,#dfe2e533);--bc:light-dark(#05365959,#dfe2e58c);--ac:#0064e0;--am:light-dark(#0082fb33,#0082fb3f);--m:light-dark(#0536590c,#1111127f)}
+body{margin:0;font:14px/1.4 -apple-system,system-ui,sans-serif;color:var(--t1)}
+h3{margin:18px 0 4px;font-size:15px}p.c{margin:0 0 10px;color:var(--t2);font-size:13px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
+.desk{background:light-dark(#e9edf2,#16171a);border-radius:12px;padding:14px;min-height:190px;display:flex;flex-direction:column;justify-content:flex-end;position:relative}
+.dock{background:var(--pop);border:1px solid var(--b);border-radius:12px;box-shadow:0 2px 2px #0001,0 8px 24px #0002;padding:10px;display:grid;gap:8px}
+.hd{display:flex;gap:8px;align-items:center;font-size:12px;color:var(--t2)}.hd b{color:var(--t1);font-weight:600;font-size:13px;flex:1}
+.btn{border:1px solid var(--bc);background:var(--s);color:var(--t1);border-radius:8px;height:26px;padding:0 9px;font:inherit;font-size:12px;display:inline-flex;align-items:center;gap:5px}
+.btn.ghost{border-color:transparent;background:none;color:var(--t2)}
+.inp{border:1px solid var(--bc);border-radius:8px;background:var(--s);padding:8px 10px;color:var(--t2);display:flex;justify-content:space-between;align-items:center}
+.send{background:var(--ac);color:#fff;border-radius:8px;padding:3px 12px;font-weight:600;font-size:13px}
+.row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.sw{width:30px;height:17px;border-radius:99px;background:var(--bc);position:relative;display:inline-block}.sw.on{background:var(--ac)}.sw:after{content:"";position:absolute;top:2px;left:2px;width:13px;height:13px;border-radius:50%;background:#fff}.sw.on:after{left:15px}
+.seg{display:inline-flex;background:var(--m);border-radius:99px;padding:2px}.seg i{font-style:normal;padding:2px 9px;border-radius:99px;font-size:12px;color:var(--t2)}.seg i.on{background:var(--s);color:var(--t1);box-shadow:0 1px 2px #0002}
+.pop{background:var(--pop);border:1px solid var(--b);border-radius:12px;box-shadow:0 8px 24px #0003;padding:10px;display:grid;gap:8px;width:230px;margin-bottom:6px;margin-left:auto}
+.lbl{display:flex;justify-content:space-between;align-items:center;font-size:13px}
+.board{position:absolute;inset:14px 14px auto 14px;height:92px;border:1px dashed var(--bc);border-radius:10px;display:grid;place-items:center;color:var(--t2);font-size:12px}
+.over{outline:2px solid #e3193b;outline-offset:2px}
+</style></head><body>
+<h3>A. Options popover (Astra's plan)</h3><p class="c">Compact dock stays small. Whiteboard, Model and Temporary chat open from one button that shows the current model.</p>
+<div class="desk"><div class="pop"><div class="lbl">Whiteboard <span class="sw"></span></div><div class="lbl">Temporary chat <span class="sw"></span></div><div class="lbl">Model <span class="seg"><i>Low</i><i class="on">Medium</i><i>High</i></span></div><div class="note" style="font-size:11px;color:var(--t2)">Medium = Sonnet</div></div>
+<div class="dock"><div class="hd"><b>DNS lookup</b><span class="btn ghost">History</span><span class="btn">Options: Medium</span><span class="btn ghost">✕</span></div>
+<div class="inp">Ask a follow-up… <span class="send">Ask</span></div><div class="row"><span class="btn">File</span><span class="btn">Circle</span><span class="btn ghost">Previous circle</span></div></div></div>
+
+<h3>B. Always visible</h3><p class="c">Whiteboard and Model sit in the dock all the time, as in today's ask box. Taller dock, no extra click.</p>
+<div class="desk"><div class="dock"><div class="hd"><b>DNS lookup</b><span class="btn ghost">History</span><span class="btn ghost">New</span><span class="btn ghost">✕</span></div>
+<div class="inp">Ask a follow-up… <span class="send">Ask</span></div>
+<div class="row"><span class="btn">File</span><span class="btn">Circle</span><span class="btn ghost">Previous circle</span></div>
+<div class="row" style="justify-content:space-between;border-top:1px solid var(--b);padding-top:8px"><span class="lbl" style="gap:8px">Whiteboard <span class="sw"></span></span><span class="seg"><i>Low</i><i class="on">Medium</i><i>High</i></span></div></div></div>
+
+<h3>Crowded desktop: what "overlap" means</h3><p class="c">When a whiteboard fills most of the screen, there is no free strip for the dock. Left: the dock covers the board's bottom edge (input stays usable, a few board lines are hidden). Right: the dock moves beside or under the board when 344 px or more is free.</p>
+<div class="grid"><div class="desk"><div class="board" style="inset:14px;height:auto;bottom:14px">whiteboard (nearly full screen)</div><div class="dock over" style="position:relative;z-index:1"><div class="inp">Ask a follow-up… <span class="send">Ask</span></div></div></div>
+<div class="desk" style="flex-direction:row;align-items:flex-end;gap:10px"><div class="board" style="inset:14px auto 14px 14px;width:55%;height:auto">whiteboard</div><div style="flex:1"></div><div class="dock" style="width:40%;position:relative;z-index:1"><div class="inp">Ask… <span class="send">Ask</span></div></div></div></div>
+</body></html>
