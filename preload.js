@@ -54,6 +54,9 @@ contextBridge.exposeInMainWorld('overlay', {
   // A question typed while a lesson plays: answered as a detour, the lesson goes on after.
   explainAsk: (req) => ipcRenderer.send('explain-ask', req),
   threadList: () => ipcRenderer.invoke('threads:list'),
+  threadFind: (q) => ipcRenderer.invoke('threads:find', String(q || '')),
+  threadRename: (id, title) => ipcRenderer.invoke('threads:rename', String(id), String(title || '')),
+  setTemporary: (on) => ipcRenderer.invoke('threads:temporary', !!on),
   threadNew: () => ipcRenderer.invoke('threads:new'),
   threadSelect: (id) => ipcRenderer.invoke('threads:select', String(id)),
   threadRemove: (id) => ipcRenderer.invoke('threads:remove', String(id)),

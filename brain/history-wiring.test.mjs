@@ -264,6 +264,42 @@ test('deleting a conversation removes the lessons made for it (I-110)', async ()
   m.close();
 });
 
+test('a question about past chats gets the list, others do not (M4)', async () => {
+  const m = mk();
+  await answer(m, { question: 'how do tides work?' });
+  m.threads.startNew();
+  const asked = await answer(m, { question: 'what did we study before about tides?' });
+  assert.match(asked, /OTHER CONVERSATIONS \(the user asked about their own history/);
+  assert.match(asked, /how do tides work\?/);
+  m.threads.startNew();
+  assert.doesNotMatch(await answer(m, { question: 'explain gravity' }), /OTHER CONVERSATIONS/);
+  m.close();
+});
+
+test('a temporary conversation writes nothing and the real history comes back (M4)', async () => {
+  const m = mk();
+  const { Threads: T } = require('./threads.js');
+  await answer(m, { question: 'a real question' });
+  const real = m.threads.stored();
+  const temp = new T(':memory:');
+  m.brain.setTemporary(temp);
+  const first = await answer(m, { question: 'a private question' });
+  assert.doesNotMatch(first, /real question/);
+  const second = await answer(m, { question: 'and a follow-up' });
+  assert.match(second, /private question/, 'the follow-up knows the temporary chat');
+  assert.equal(temp.stored(), 1);
+  assert.equal(m.threads.stored(), 1, 'the brain now uses the temporary store');
+  m.brain.setTemporary(null);
+  temp.close();
+  const real2 = new T(path.join(m.dir, 'history.sqlite'));
+  assert.equal(real2.stored(), real, 'the real history has no trace of it');
+  assert.equal(JSON.stringify(real2.list()).includes('private'), false);
+  assert.equal(fs.existsSync(path.join(m.dir, 'cache')) ? fs.readdirSync(path.join(m.dir, 'cache')).length : 0, 0, 'no lesson saved');
+  real2.close();
+  assert.match(await answer(m, { question: 'back to normal' }), /real question/);
+  m.close();
+});
+
 test('trimmed code is labelled as an excerpt; whole code is not', async () => {
   const m = mk();
   const big = Array.from({ length: 300 }, (_, i) => `def step_${i}(value):\n    return value + ${i}`).join('\n\n');

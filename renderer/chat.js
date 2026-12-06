@@ -134,7 +134,7 @@ export function createChat({ overlay, runner, stage, askDetour, askNew, stop, ci
     btn('unfile').hidden = !file;
     btn('unfile').textContent = file ? `📄 ${clip(file.name, 22)} ×` : '';
     btn('unfile').setAttribute('aria-label', file ? `Remove attached file ${file.name}` : '');
-    $('.cd-thread').textContent = thread ? `🧵 ${thread.title}` : '';
+    $('.cd-thread').textContent = thread ? `${thread.temp ? '🕶' : '🧵'} ${thread.title}` : '';
     $('.cd-thread').title = thread ? `${thread.title} · ${thread.n} ${thread.n === 1 ? 'question' : 'questions'}` : '';
     const quiet = !busy && !input.value.trim() && !file && !attaching && !hovered && log.hidden && document.activeElement !== input;
     if (!quiet) idleSince = performance.now();

@@ -8,6 +8,13 @@ Every task producing a lasting result belongs here: code, docs, or useful invest
 - Verification (macOS, 2026-12-06, agent checks only): `tools/test-desktop-design.js` passes (memory section check replaces the old storage check); `node brain/memory.test.mjs` 26/26. Not done: mouse clicks in the real app, profile-switch round trip with a real store, Linux, Windows.
 - User verification: the owner replied "confirmed" on 2026-12-06 after trying it in the real app.
 
+## 2026-12-06T04:30:00+05:30 — M4 rest: temporary chat, visible history limit, search and rename, history questions (awaiting user verification)
+
+- Changed: **Temporary chat** in the ask box (nothing saved, profile not used, follow-ups still work; off puts the real stores back); Settings → Memory chooses 30, 100 or 300 conversations and shows how many are used; the ▾ list searches and renames (✎); a question like "what did we study last week?" carries a short local list of other conversations, other questions never do. Decision [D-026](history.md#d-026--temporary-chats-a-visible-history-limit-and-history-questions). Not built: preferences with evidence, undo for a deleted conversation.
+- Verification (macOS 26.6, 2026-12-06, agent checks only): all `node --test` files 103/103 one at a time, `threads.test.mjs` 60/60, memory prompt and wiring scripts, moves; desktop harness with search, rename and temporary steps (screens viewed: `shots/design-history-search.png`, `design-temporary.png`); real app with temporary data and a canned provider, 5/5: a normal chat saved, a temporary chat and its follow-up left no row in history, no lesson file and no trace in the data folder, after switching off a history question listed the real chats and the history grew by one turn. Not done: real AI, real clicks, Linux, Windows, a 300-conversation database.
+- User verification: pending.
+- Reference: commit `feat(memory): M4 rest — temporary chat, history limit, search and rename, history questions`.
+
 ## 2026-12-06T03:25:00+05:30 — M4 start: memory off sends nothing about you; deleting a chat purges its lessons (awaiting user verification)
 
 - Changed: I-109 and I-110, the two top issues the owner chose ("fix top issues for now, remaining later"). With memory off the "about me" line is no longer sent. Deleting a conversation also removes the saved lessons made only for it (each lesson now records which conversations used it; older ones are matched on their question or text start) and its questions from `growth.json`. Memory entries stay, as they belong to no single conversation. The rest of M4 is not started.

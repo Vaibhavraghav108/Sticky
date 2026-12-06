@@ -536,7 +536,7 @@ function buildUserMessage(ctx) {
 // The parts of earlier source text a follow-up needs (brain/retrieval.js recallBlock, which
 // also carries the rule for using it: only messages with saved text pay for it).
 function savedText(ctx) {
-  return ctx.recall ? `\n\n${ctx.recall}` : '';
+  return `${ctx.recall ? `\n\n${ctx.recall}` : ''}${ctx.episodes ? `\n\n${ctx.episodes}` : ''}`;
 }
 
 // ---------------------------------------------------------------------------------
