@@ -97,6 +97,60 @@
     <div class="hint" id="ask-hint">Enter to ask · Shift+Enter new line · Esc to close</div>
     <a class="allow" id="ask-allow" href="#">Allow reading selected text</a>
   </div>
+  <!-- The one chat surface (renderer/chat.js owns it; chat.css styles it). The old #ask box above
+       stays only until phase 2 deletes it. -->
+  <section id="chat" role="group" aria-label="Chat with the stickman" hidden>
+    <div class="ch-drawer" hidden>
+      <div class="ch-drawer-bar">
+        <button type="button" data-tab="this" aria-pressed="false">This chat</button>
+        <button type="button" data-tab="all" aria-pressed="false">All chats</button>
+        <button type="button" data-act="new" data-icon="plus" title="Start a new conversation"><span class="ch-lbl">New</span></button>
+      </div>
+      <div class="ch-log" role="log" aria-label="This conversation" hidden></div>
+      <div class="ch-all" hidden>
+        <input class="ch-find" type="search" placeholder="Search your conversations" aria-label="Search your conversations" maxlength="100" />
+        <div class="ch-rows"></div>
+      </div>
+    </div>
+    <div class="ch-head">
+      <div class="ch-name"><b class="ch-title">New conversation</b><span class="ch-count"></span></div>
+      <button type="button" data-act="continue" data-icon="arrow-back-up" hidden><span class="ch-lbl"></span></button>
+      <button type="button" data-act="history" data-icon="history" aria-expanded="false" title="This conversation and earlier ones"><span class="ch-lbl">History</span></button>
+      <button type="button" data-act="settings" data-icon="settings" class="ch-iconbtn" title="Settings" aria-label="Settings"></button>
+      <button type="button" data-act="close" data-icon="x" class="ch-iconbtn" title="Close chat" aria-label="Close chat"></button>
+    </div>
+    <div class="ch-state-row" hidden>
+      <span class="ch-state" role="status"></span><span class="ch-q"></span>
+      <button type="button" data-act="pause" data-icon="player-pause"><span class="ch-lbl">Pause</span></button>
+      <button type="button" data-act="stop" data-icon="player-stop"><span class="ch-lbl">Stop</span></button>
+      <button type="button" data-act="retry" data-icon="refresh"><span class="ch-lbl">Retry</span></button>
+    </div>
+    <div class="ch-source" hidden>
+      <button type="button" class="ch-source-text" aria-expanded="false" aria-controls="chat-preview"></button>
+      <button type="button" data-act="unsource" data-icon="x" class="ch-iconbtn" title="Don’t use this" aria-label="Don’t use this"></button>
+    </div>
+    <div class="ch-preview" id="chat-preview" hidden></div>
+    <button type="button" data-act="allow" class="ch-allow" hidden><span class="ch-lbl">Allow reading selected text</span></button>
+    <div class="ch-compose">
+      <textarea id="chat-input" rows="1" maxlength="500" aria-label="Your question" placeholder="Ask anything, or paste a link…"></textarea>
+      <button type="button" data-act="replace" title="Drop this lesson and start a new answer" hidden><span class="ch-lbl">New answer</span></button>
+      <button type="button" data-act="send" class="ch-primary"><span class="ch-send-label">Ask</span></button>
+    </div>
+    <div class="ch-tools">
+      <button type="button" data-act="file" data-icon="paperclip" title="Attach a file to the next question"><span class="ch-lbl">File</span></button>
+      <button type="button" data-act="circle" data-icon="lasso"><span class="ch-lbl">Circle</span></button>
+      <button type="button" data-act="prev" data-icon="lasso" aria-pressed="false" title="Send the part you circled earlier with this question" hidden><span class="ch-lbl">Previous circle</span></button>
+      <button type="button" data-act="temp" data-icon="ghost-2" class="ch-chip" aria-pressed="false" title="Temporary chat: nothing is saved and your learning profile is not used. Switch it off to go back to normal."><span class="ch-lbl">Temporary chat</span></button>
+    </div>
+    <div class="ch-opts">
+      <button type="button" data-act="board" role="switch" aria-checked="false" class="ch-switch" title="Off: I explain right here on your screen. On: a full lesson on the whiteboard."><span class="ch-lbl">Whiteboard</span><span class="ch-track" aria-hidden="true"></span></button>
+      <span class="ch-opt-label" id="chat-model-label">Model</span>
+      <div class="ch-model" role="radiogroup" aria-labelledby="chat-model-label">
+        <button type="button" role="radio" data-tier="fast" aria-checked="false">Low</button><button type="button" role="radio" data-tier="smart" aria-checked="false">Medium</button><button type="button" role="radio" data-tier="best" aria-checked="false">High</button>
+      </div>
+      <span class="ch-model-name"></span>
+    </div>
+  </section>
   <script type="module" src="app.js"></script>
 </body>
 </html>
