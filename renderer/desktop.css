@@ -21,13 +21,12 @@
 #ask-submit { background: #ffe887; border-color: #d1b956; font-weight: 600; }
 #ask button:disabled { opacity: .5; cursor: default; }
 button:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px solid #0969da; outline-offset: 2px; }
-#settings { max-width: calc(100vw - 24px); max-height: calc(100vh - 24px); overflow: auto; font: 13px/1.4 system-ui, sans-serif; border-width: 1.5px; box-shadow: 0 0 0 2px #ffffffb3, 0 8px 24px #00000026; }
-#settings h2 { font-family: 'Patrick Hand', cursive; }
+#settings { max-width: calc(100vw - 24px); max-height: calc(100vh - 24px); overflow: auto; font-size: 13px; line-height: 1.4; }
 #settings .sec > .name { font-size: 13px; font-weight: 600; }
 #settings .opt b, #settings .opts.small .opt b { font-size: 14px; line-height: 1.6; }
-#settings .opt small, #settings .row .txt small, #settings .note { font-size: 11px; line-height: 1.5; color: #656e77; }
+#settings .opt small, #settings .row .txt small, #settings .note { font-size: 11px; line-height: 1.5; color: var(--color-text-secondary); }
 #settings .usage, #settings .keys, #settings .link, #settings kbd { font-size: 12px; }
-#settings details { margin-top: 12px; border-top: 1px solid #dfdcd1; padding-top: 8px; }
+#settings details { margin-top: 12px; border-top: var(--border-width) solid var(--color-border); padding-top: 8px; }
 #settings summary { cursor: pointer; }
 #lesson-controls { position: fixed; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px; max-width: min(560px, calc(100vw - 40px)); background: #fffdf6; color: #30363d; border: 1px solid #a1a3a1; border-radius: 12px; box-shadow: 0 3px 12px #0002; font: 12px system-ui, sans-serif; }
 #lesson-controls[hidden], #lesson-controls [hidden] { display: none; }
