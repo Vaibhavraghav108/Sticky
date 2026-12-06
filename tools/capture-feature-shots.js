@@ -54,7 +54,7 @@ app.whenReady().then(async () => {
     await page(`<small style="font:600 12px system-ui;letter-spacing:.08em;color:#7a8190">FINDER</small><p style="font:17px system-ui;margin-top:14px">📄 Q3-board-report.pdf<br>📄 lease-agreement.docx<br>🔗 arxiv.org/abs/2406.01234</p>`, 'left:420px;top:50px;width:300px');
     win.webContents.send('command', 'ask');
     await wait(700);
-    await js(`document.querySelector('#ask-attach').click()`);
+    await js(`document.querySelector('#chat [data-act=file]').click()`);
     await wait(500);
     await shot('file', R);
 
@@ -87,7 +87,7 @@ app.whenReady().then(async () => {
     win.webContents.sendInputEvent({ type: 'mouseMove', x: Math.round(hit.x), y: Math.round(hit.y) });
     for (const type of ['mouseDown', 'mouseUp']) { win.webContents.sendInputEvent({ type, x: Math.round(hit.x), y: Math.round(hit.y), button: 'left', clickCount: 1 }); await wait(80); }
     await wait(900);
-    await js(`document.querySelector('#ask-input').value = 'wait, why not violet?'; document.querySelector('#ask-input').dispatchEvent(new Event('input'));`);
+    await js(`document.querySelector('#chat-input').value = 'wait, why not violet?'; document.querySelector('#chat-input').dispatchEvent(new Event('input'));`);
     await wait(300);
     await shot('followup', R);
 

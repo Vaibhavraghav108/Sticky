@@ -36,7 +36,7 @@ app.whenReady().then(async () => {
     await open();
     win.webContents.send('command', 'ask');
     await wait(600);
-    await js(`document.querySelector('#ask-input').value='Explain how DNS works'; document.querySelector('#ask-input').dispatchEvent(new Event('input'));`);
+    await js(`document.querySelector('#chat-input').value='Explain how DNS works'; document.querySelector('#chat-input').dispatchEvent(new Event('input'));`);
     await shot('ask', { x: 770, y: 330, width: 430, height: 470 });
     await open();
     stream(['title text="1. Find the address"', 'icon id=browser kind=laptop label="Your browser" at=250,310', 'icon id=dns kind=book label="DNS directory" at=560,310', 'icon id=server kind=server label="Website server" at=820,310', 'arrow from=browser to=dns label="asks for address"', 'arrow from=dns to=server label="address for"', 'say who=me text="DNS finds the address for a website name." ms=30000', '+ point who=me at=dns', 'wait ms=30000']);

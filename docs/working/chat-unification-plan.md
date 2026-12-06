@@ -102,6 +102,10 @@ Design only. The dimensions and control placements are proposed defaults. Runtim
 - **Crowded desktop:** accept the dock overlapping a nearly full-screen whiteboard; reuse the existing `place()` logic in `renderer/chat.js` (side of the board when 344 px or more is free). The fancy candidate search is deferred.
 - **Keep a visual link** between the stickman and the composer (a small nod), since the tail goes away.
 
+## Phase 2 status
+
+Built 2026-12-06: the old `#ask` markup, styles and handlers are deleted, the desktop harness runs against `#chat`, docs say "chat". Awaiting owner verification. Open: macOS tools unrun and README screenshots stale (I-117).
+
 ## Phase 1 status
 
 Built 2026-12-06 on branch `t3/chat-phase1-one-surface`; verified by the owner on macOS ("looks ok proceed", 2026-12-06; items tried not recorded). Agent checks were syntax only. Recorded in [D-027](../../history.md#d-027--one-chat-surface-phased) and the changelog.

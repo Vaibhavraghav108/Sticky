@@ -9,9 +9,9 @@ Settings live in `<userData>/settings.json`; main validates updates and broadcas
 | Key | Accepted values / behavior |
 | --- | --- |
 | `provider` | `claude` (default) or `codex`: which installed CLI answers. Changed in Settings → AI |
-| `tier` | `fast`, `smart`, `best` (shown as Low, Medium, High in the ask box) select Haiku, Sonnet, Opus in Claude Code or low, medium, high effort on the model selected by Codex. This applies to all requests, including Circle it and pictures. |
+| `tier` | `fast`, `smart`, `best` (shown as Low, Medium, High in the chat) select Haiku, Sonnet, Opus in Claude Code or low, medium, high effort on the model selected by Codex. This applies to all requests, including Circle it and pictures. |
 | `depth` | `simple`, `deep` |
-| `answer` | `quick` (default: explain on the screen, drawings on the bare dimmed screen) or `board` (paper whiteboard). The ask box's Whiteboard toggle. `auto` exists only for tests (`SHOT_ANSWER`); a saved `auto` becomes `quick` |
+| `answer` | `quick` (default: explain on the screen, drawings on the bare dimmed screen) or `board` (paper whiteboard). The chat's Whiteboard switch. `auto` exists only for tests (`SHOT_ANSWER`); a saved `auto` becomes `quick` |
 | `board` | `null` or `{ fx, fy, fs }`: the whiteboard's saved left/top (screen fractions) and scale, set by dragging its handles |
 | `speed` | `0.6`, `1`, `1.3`; animation speed, not speech rate |
 | `size` | `0.7`, `1`, `1.35`, `1.7`; lessons use size 1 |
@@ -43,7 +43,7 @@ Default user-data roots: `~/.config/stickman-tutor` on Linux and `~/Library/Appl
 
 Settings → Memory holds the memory controls: the learning-profile switch (`memory.json` `enabled`, set through the overlay-only `set-profile-enabled` call), an explanation of desktop conversations and their limits, **Clear saved explanations** (lesson cache only) and a note on lesson habits. The detailed profile editor stays in its own window.
 
-A temporary chat (ask box, "Temporary chat") keeps its thread in memory only and is gone when switched off or when the app quits; it writes no history, lesson, journal or profile entry. 
+A temporary chat (chat, "Temporary chat") keeps its thread in memory only and is gone when switched off or when the app quits; it writes no history, lesson, journal or profile entry. 
 
 Memory, growth, and threads are local files, but selected audience facts and thread summaries are included in relevant Claude requests. Local storage does not mean no content is sent to Claude. Cached scripts and conversation summaries may contain user-provided content.
 
