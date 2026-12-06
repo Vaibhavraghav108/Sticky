@@ -104,7 +104,7 @@ Design only. The dimensions and control placements are proposed defaults. Runtim
 
 ## Phase 1 status
 
-Built 2026-12-06 on branch `t3/chat-phase1-one-surface`; not run, not verified by the owner. Recorded in [D-027](../../history.md#d-027--one-chat-surface-phased) and the changelog.
+Built 2026-12-06 on branch `t3/chat-phase1-one-surface`; verified by the owner on macOS ("looks ok proceed", 2026-12-06; items tried not recorded). Agent checks were syntax only. Recorded in [D-027](../../history.md#d-027--one-chat-surface-phased) and the changelog.
 
 | Item | State |
 |---|---|

@@ -2,12 +2,18 @@
 
 Every task producing a lasting result belongs here: code, docs, or useful investigation findings. Skip routine Q&A/status checks. Major decisions get a summary here and full reasoning in [history.md](history.md). New entries use timestamps with timezone; historical imports retain only known dates.
 
-## 2026-12-06T13:29:04+05:30 — One chat surface, phase 1 (built, unverified)
+## 2026-12-06T17:00:00+05:30 — `npm run mac`: start the app with `open`, not `launchctl asuser`
+
+- Changed: `start()` in [tools/mac.sh](tools/mac.sh) writes `.run.command` on the Mac and opens it with `open -g`, so Electron runs in the logged-in GUI session. `launchctl asuser` failed with "Could not switch to audit session" without root, so the app never started and no `sticky.log` appeared. A Terminal window now opens on the Mac at each start.
+- Verification (2026-12-06, Linux to macOS): the same commands run by hand started Electron and wrote `sticky.log`; the owner then ran the app. Not re-run through the edited script end to end.
+- User verification: the owner used the Mac app started this way and replied "looks ok proceed".
+
+## 2026-12-06T13:29:04+05:30 — One chat surface, phase 1 (user-verified)
 
 - Changed: the big ask box and the slim chat bar are replaced by one composer, `#chat` in `renderer/index.html`, owned by `createChat` in `renderer/chat.js`. One text field stays the same element from the first ask through mid-lesson questions and follow-ups. The module now holds the selected-text chip, File, Circle, Previous circle, Temporary chat, the Whiteboard switch, Model Low/Medium/High, History, All chats (search, rename, two-click delete), Continue and the 30 s / 60 s dismissal timers. Restyled with the Astryx tokens and Hallmark rules (local Tabler icons from `renderer/chat-icons.js`, built by `tools/build-chat-icons.js`; no emoji icons or middle-dot strings; one primary button; focus ring on every control; opacity and transform animation only, with a reduced-motion path). `openAsk` and `closeAsk` in `renderer/app.js` route to the chat; the stickman nods when it opens and goes away. Reasoning in [D-027](history.md#d-027--one-chat-surface-phased).
 - Not changed: the old ask box markup, its handlers and `desktop.css` rules are still in the code but unreachable (phase 2 deletes them). Placement reuses the existing rule; there is no candidate search.
 - Verification: `node --check` on `renderer/chat.js`, `renderer/app.js` and `renderer/chat-icons.js` passes, and a script confirmed every selector `chat.js` uses exists in `index.html`. Nothing was run in the app: no tests, no `npm run shot`, no Electron (the owner asked for none). The desktop harness and capture tools still target `#ask` and `#chat-dock` (I-117).
-- User verification: pending. Checks to run are listed in [chat-unification-plan.md](docs/working/chat-unification-plan.md#phase-1-status).
+- User verification: the owner ran the app on macOS (`npm run mac`) and replied "looks ok proceed" on 2026-12-06. Which items of the checklist in [chat-unification-plan.md](docs/working/chat-unification-plan.md#phase-1-status) were tried was not recorded. Linux and Windows not checked.
 - Reference: commits on branch `t3/chat-phase1-one-surface`.
 
 ## 2026-12-06T07:00:00+05:30 — Settings: one Memory tab with sub-sections (user-verified)

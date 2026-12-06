@@ -4,7 +4,7 @@ Sticky helps users understand what they read through an original animated deskto
 
 ## Asking and following up
 
-Tap the stickman to open the **chat**: one composer at the bottom of the desktop (beside the whiteboard when at least 344 px is free there; on a crowded desktop it may overlap the board). The first question, a question asked halfway through a lesson and a follow-up after it all use the same text field, which stays the same element from the first ask on. The stickman gives a small nod when the chat opens and again when it goes away, as its link to the composer. Implemented in phase 1 of the chat unification ([D-027](../../history.md#d-027--one-chat-surface-phased), plan in [chat-unification-plan.md](../working/chat-unification-plan.md)); the old ask box is unreachable but still in the code until phase 2. Not yet verified by the owner.
+Tap the stickman to open the **chat**: one composer at the bottom of the desktop (beside the whiteboard when at least 344 px is free there; on a crowded desktop it may overlap the board). The first question, a question asked halfway through a lesson and a follow-up after it all use the same text field, which stays the same element from the first ask on. The stickman gives a small nod when the chat opens and again when it goes away, as its link to the composer. Implemented in phase 1 of the chat unification ([D-027](../../history.md#d-027--one-chat-surface-phased), plan in [chat-unification-plan.md](../working/chat-unification-plan.md)); the old ask box is unreachable but still in the code until phase 2. Verified by the owner on macOS on 2026-12-06.
 
 What the chat shows, top to bottom:
 
