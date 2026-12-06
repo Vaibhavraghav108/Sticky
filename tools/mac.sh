@@ -50,10 +50,13 @@ stop() { remote 'pkill -f "$PWD/node_modules/electron" || true'; }
 start() {
   stop
   echo "→ starting Sticky on $HOST"
-  # launchctl asuser runs it in the logged-in GUI session, not the ssh session,
-  # so windows, the tray and screen-capture permission prompts appear on the Mac.
-  remote 'launchctl asuser "$(id -u)" zsh -lc "cd $PWD && exec npx electron . > sticky.log 2>&1" &
-    sleep 1; echo "  running. Ctrl-C stops the log, not the app."'
+  # `open` of a .command file runs it in the logged-in GUI session (a Terminal
+  # window opens), not the ssh session, so windows, the tray and screen-capture
+  # permission prompts appear on the Mac. launchctl asuser did this before, but
+  # it fails with "Could not switch to audit session" without root.
+  remote 'printf "#!/bin/zsh -l\ncd %q && exec npx electron . > sticky.log 2>&1\n" "$PWD" > .run.command
+    chmod +x .run.command && open -g .run.command
+    sleep 2; echo "  running. Ctrl-C stops the log, not the app."'
 }
 
 log() { remote 'tail -n 50 -F sticky.log'; }
