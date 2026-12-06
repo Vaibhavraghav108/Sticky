@@ -1338,9 +1338,11 @@ export class ScreenRunner extends Runner {
   }
 
   async runPendingPart() {
+    // One detour at a time: a part asked for during a detour waits for the next step boundary.
+    if (this.inPart) return;
     const part = this.pendingPart;
     this.pendingPart = null;
-    if (!part || this.stopRequested || this.inPart) return;
+    if (!part || this.stopRequested) return;
     this.inPart = true;
     // Read the lesson's steps now: the detour sets the history aside while it plays.
     const steps = part.kind === 'again' ? this.partSteps(part.id) : null;

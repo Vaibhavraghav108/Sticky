@@ -62,6 +62,12 @@ contextBridge.exposeInMainWorld('overlay', {
   voiceSay: (text, voice, speed = 1) => ipcRenderer.invoke('voice:say', String(text || '').slice(0, 400), String(voice || ''), Number(speed) || 1),
   voiceCancel: () => ipcRenderer.send('voice:cancel'),
   onVoiceStatus: (fn) => ipcRenderer.on('voice-status', (_e, s) => fn(s)),
+  // Hold-to-talk (setting `talk`): the key went 'down' / 'up'; the recorded question → its text ('' = nothing heard).
+  onTalk: (fn) => ipcRenderer.on('talk', (_e, what) => fn(what === 'down' ? 'down' : 'up')),
+  onTalkStatus: (fn) => ipcRenderer.on('talk-status', (_e, s) => fn(s)),
+  hearText: (pcm) => ipcRenderer.invoke('hear:text', pcm instanceof Float32Array ? pcm : new Float32Array(0)),
+  // A question asked out loud during a lesson: a short detour answer arrives through onBrainPart.
+  askAside: (req) => ipcRenderer.send('ask-aside', req),
   onSettings: (fn) => ipcRenderer.on('settings-changed', (_e, s) => fn(s)),
   onWindows: (fn) => ipcRenderer.on('windows', (_e, w) => fn(w)),
 });

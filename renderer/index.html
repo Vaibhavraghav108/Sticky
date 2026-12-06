@@ -66,6 +66,17 @@
     .memchip a { color: #0969da; text-decoration: underline; cursor: pointer; white-space: nowrap; }
     .memchip.undone { background: #eee9dc; color: #77736a; }
     .memchip.out { opacity: 0; transform: translateY(6px); pointer-events: none; }
+    /* Hold-to-talk chip above the stickman's head (renderer/talk.js positions it). */
+    #talkchip { position: fixed; z-index: 6; display: flex; align-items: center; gap: 8px; max-width: 360px; background: #fffdf6; border: 2px solid #1f2328; border-radius: 13px 11px 14px 12px; padding: 5px 12px; font-family: 'Patrick Hand', 'Comic Sans MS', sans-serif; font-size: 17px; line-height: 1.25; color: #1f2328; box-shadow: 2px 3px 0 rgba(0,0,0,.18); pointer-events: none; animation: pop 0.18s ease-out; }
+    #talkchip[hidden] { display: none; }
+    #talkchip .mic { width: 10px; height: 10px; border-radius: 50%; background: #d1242f; flex: none; display: none; }
+    #talkchip .bars { display: none; gap: 2px; align-items: center; height: 16px; flex: none; }
+    #talkchip .bars i { display: block; width: 3px; height: 16px; background: #1f2328; border-radius: 2px; transform: scaleY(.15); transition: transform 60ms linear; }
+    #talkchip.listening .mic { display: block; animation: blink 1s ease-in-out infinite; }
+    #talkchip.listening .bars { display: flex; }
+    #talkchip.heard .txt { font-style: italic; }
+    #talkchip.note { background: #f6f1e4; }
+    @keyframes blink { 50% { opacity: .35; } }
     #circle-layer { position: fixed; inset: 0; z-index: 20; cursor: crosshair; background: rgba(20, 22, 30, 0.10); }
     #circle-layer svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
     #circle-layer path { fill: rgba(255, 214, 10, 0.12); stroke: #f08c00; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 0 6px rgba(255, 196, 0, 0.9)); }

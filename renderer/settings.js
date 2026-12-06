@@ -121,6 +121,7 @@ export function createSettings({ overlay, stage, me, voice = null, isBusy = () =
       ${k(...m, 'Space')}<span>ask a question</span>
       ${k(...m, 'E')}<span>explain the selected text</span>
       ${k(...m, 'Q')}<span>quit</span>
+      ${k(...m, 'V')}<span>hold and talk (Settings → Voice → Talk to me)</span>
       <span><kbd>tap</kbd></span><span>ask · during a lesson: pause it and ask a follow-up</span>
       ${k('Esc')}<span>stop a lesson</span>`;
   }
@@ -150,7 +151,9 @@ export function createSettings({ overlay, stage, me, voice = null, isBusy = () =
       voice: `
         ${card('', `<div class="row${s.voice ? ' on' : ''}" data-toggle="voice" role="switch" tabindex="0" aria-checked="${!!s.voice}">
           <div class="txt">Read aloud<small>${voiceNote(state.voiceStatus, s.voice)}</small></div><div class="switch" aria-hidden="true"></div></div>${voiceFilesBlock()}`, '', 'wide')}
-        ${s.voice ? card('', voicePicker(s.voiceName, opt), '', 'wide') : ''}`,
+        ${s.voice ? card('', voicePicker(s.voiceName, opt), '', 'wide') : ''}
+        ${card('', `<div class="row${s.talk ? ' on' : ''}" data-toggle="talk" role="switch" tabindex="0" aria-checked="${!!s.talk}">
+          <div class="txt">Talk to me<small>${talkNote(state.talkStatus, s.talk)}</small></div><div class="switch" aria-hidden="true"></div></div>${talkFilesBlock()}`, '', 'wide')}`,
       about: `
         ${card('Usage', `<div class="usage">Today: <b>${u.today.lessons} ${u.today.lessons === 1 ? 'lesson' : 'lessons'} · ${money(u.today.cost)}</b><br>All time: <b>${u.total.lessons} ${u.total.lessons === 1 ? 'lesson' : 'lessons'} · ${money(u.total.cost)}</b>${models(u)}</div>`, 'Prices are what Claude Code reports. Repeats are free: they replay from memory.')}
         ${card('Storage', `<div class="foot"><button class="link" data-act="clear">Forget saved explanations</button><span class="done" role="status"></span></div>`)}
@@ -171,6 +174,30 @@ export function createSettings({ overlay, stage, me, voice = null, isBusy = () =
     if (st?.state === 'loading') return 'getting my voice ready…';
     if (st?.state === 'error') return "my voice didn't load, try turning it off and on";
     return 'it reads its bubbles aloud · runs on your computer, free';
+  }
+  // Hold-to-talk (setting `talk`): the key that works on this computer, and what isn't ready.
+  function talkNote(st, on) {
+    const key = st?.key?.key || (state.mod === 'mac' ? '⌘+⌥+V' : 'Ctrl+Alt+V');
+    if (!on) return `hold ${key} and ask out loud · runs on your computer, free`;
+    if (st?.key?.state === 'error') return `the talk key doesn't work: ${st.key.message}`;
+    if (st?.hear?.state === 'error') return "my ears didn't load, try turning it off and on";
+    if (st?.hear?.state === 'loading') return 'getting my ears ready…';
+    if (st?.key?.how === 'toggle') return `press ${key}, ask, press it again · the microphone is on only then`;
+    return `hold ${key}, ask, let go · the microphone is on only while you hold it`;
+  }
+  function talkFilesBlock() {
+    const f = state.hearFiles;
+    if (!f || !state.settings.talk) return '';
+    const st = state.talkStatus?.hear || {};
+    if (f.model.have || st.state === 'ready') return st.state === 'loading' ? '' : `<div class="vfiles"><div class="vf ok"><span class="sym">✓</span><span class="what">Ears ready <small>Whisper small · ${mb(f.model.bytes)}</small></span></div></div>`;
+    let mark = 'no', sym = '○', what = 'not downloaded yet', bar = '';
+    if (st.state === 'loading') {
+      mark = 'dl'; sym = '↓';
+      const total = st.total || f.model.bytes, done = st.loaded || (total * (st.progress || 0)) / 100;
+      what = st.progress ? `downloading… ${mb(done)} of ${mb(total)} (${st.progress}%)` : 'starting the download…';
+      bar = `<div class="vbar"><i style="width:${Math.max(0, Math.min(100, st.progress || 0))}%"></i></div>`;
+    } else if (st.state === 'error') { mark = 'err'; sym = '✗'; what = 'download failed · turn Talk off and on to try again'; }
+    return `<div class="vfiles tfiles"><div class="name">Downloads</div><div class="vf ${mark}"><span class="sym">${sym}</span><span class="what">Speech recognition <small>Whisper small · ${mb(f.model.bytes)} · ${what}</small></span></div>${bar}</div>`;
   }
   // What is downloaded and what isn't: the model (downloaded once) and the voices (come with
   // the app). While the model downloads: a bar with how many MB are done.
@@ -201,8 +228,18 @@ export function createSettings({ overlay, stage, me, voice = null, isBusy = () =
     state.voiceStatus = st;
     if (!isOpen) return;
     // Download progress comes every 1%: swap just the Downloads block, not the whole panel.
-    const box = el.querySelector('.vfiles');
+    const box = el.querySelector('.vfiles:not(.tfiles)');
     if (st.state === 'loading' && st.progress && box) box.outerHTML = voiceFilesBlock();
+    else render();
+  });
+
+  overlay.onTalkStatus?.((st) => {
+    if (!state) return;
+    if (st?.hear?.state === 'ready' && state.hearFiles) state.hearFiles.model.have = true;
+    state.talkStatus = st;
+    if (!isOpen) return;
+    const box = el.querySelector('.tfiles');
+    if (st?.hear?.state === 'loading' && st.hear.progress && box) box.outerHTML = talkFilesBlock();
     else render();
   });
 

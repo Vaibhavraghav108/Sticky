@@ -64,6 +64,7 @@ SHOT_SCRIPT=/absolute/path/to/lesson.txt npm run shot
 SHOT_SETTINGS=1 npm run shot
 SHOT_MOVES='backflip;wave' npm run shot
 SHOT_DRAG=throw npm run shot
+SHOT_VOICE=1 SHOT_MUTE=1 SHOT_ANSWER=board SHOT_SCRIPT=/absolute/path/to/lesson.txt SHOT_ASIDE=/absolute/path/to/aside.txt SHOT_TALK='Wait, why do they swap?@9000' npm run shot   # hold-to-talk without a microphone: the question is spoken by Kokoro, heard by the real Whisper, answered with the canned aside (no AI call); logs [talk] heard and [talk] aside
 SHOT_DRAG=turn3d SHOT_SCRIPT=/absolute/path/to/3d-lesson.txt npm run shot   # drags the first 3D card after 9 s; logs [turn3d] yaw before -> after
 SHOT_DRAG=zoom3d SHOT_ANSWER=quick SHOT_TOTAL=95000 SHOT_PICS=$PWD/tools/lessons/jet-3d.pics.json SHOT_SCRIPT=$PWD/tools/lessons/jet-3d.txt npm run shot   # 8 wheel notches in over the model after 9 s, its zoom logged every 4 s through the lesson, after it, then 8 notches out
 SHOT_PICS=/absolute/path/to/name.pics.json SHOT_SCRIPT=/absolute/path/to/name.txt npm run shot   # a lesson with its saved pictures or photos, no calls
@@ -80,6 +81,8 @@ Default captures go to ignored `shots/`. Override `SHOT_DIR`, `SHOT_TOTAL` (mill
 Keep the screen awake: GNOME idle blanking previously reduced rendering to about 1 fps and invalidated timing and overlap conclusions. Real mouse input can change or stop an overlay capture (I-21). Run these when nobody uses the desktop. `--shot` isolates some state, not every cache/log write; see [data reference](../reference/settings-and-data.md#test-isolation).
 
 Useful modes: `SHOT_IDLE=1`, `SHOT_HOUR=8`, `SHOT_IDLE_MODE=lively`, `SHOT_SIZE=1.35`, `SHOT_SETTINGS=voice`, `SHOT_SETTINGS=fun`, `SHOT_SETTINGS=gear` (opens the ask box and clicks its ⚙ button), `SHOT_DRAG=place`, `SHOT_DRAG=high`, `SHOT_TIER=fast|smart|best` (model slider), `SHOT_ANSWER=quick|board|auto`, `SHOT_DEMO=dns SHOT_BOARD_MOVE=1` (drag, resize and reset the whiteboard). Friend-game checks must use Lively mode to exercise interruption behavior; Still mode previously hid a real bug.
+
+`SHOT_TALK` needs `SHOT_VOICE=1` (Kokoro makes the audio) and the Whisper model already downloaded (or it downloads, about 490 MB); point `XDG_CONFIG_HOME` at a temporary folder with `stickman-tutor/voice` and `stickman-tutor/hear` linked to the real model folders to keep other state isolated. `SHOT_MUTE=1` mutes the overlay's audio. `node --test brain/talkkey.test.mjs` checks the hold key's down/up logic; the real key, the portal permission dialog and a real microphone need a person.
 
 ## Live AI checks
 
