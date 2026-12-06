@@ -72,6 +72,11 @@ Every task producing a lasting result belongs here: code, docs, or useful invest
 - Follow-up: read the Pi, Gemini CLI and Aider compaction source (not run); Pi mapping added to the tracker.
 - Reference: pending (not committed).
 
+## 2026-12-06T00:00:00+05:30 — One-command Mac testing from Linux (awaiting user verification)
+
+Result: `npm run mac` ([tools/mac.sh](tools/mac.sh)) rsyncs the working tree to the Mac over SSH, runs `npm ci` only when the lockfile changes, restarts Sticky in the Mac GUI session and streams its log. Setup in [Testing](docs/how-to/testing.md#test-on-the-mac-from-the-linux-box).
+Verification: `bash -n` syntax check only. Not yet run against a real Mac.
+
 ## 2026-12-05T23:50:29+05:30 — Continuous chat UI (awaiting user verification)
 
 - Result: chat bar during answers with states, Retry and History; mid-lesson questions answered as a detour; ask box gains History, Continue and Previous circle; empty box now closes after 30 s ([D-025](history.md#d-025--a-chat-bar-that-stays-and-questions-as-detours)). Data layer: only a read of the current thread's turns; no `threads.json` format change. New hand-test window `tools/chat-playground.js`. Updated 2026-12-06 onto the SQLite history (M1): History now shows saved answers with stopped and failed marks.
