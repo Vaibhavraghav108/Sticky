@@ -78,6 +78,29 @@ Keep the screen awake: GNOME idle blanking previously reduced rendering to about
 
 Useful modes: `SHOT_IDLE=1`, `SHOT_HOUR=8`, `SHOT_IDLE_MODE=lively`, `SHOT_SIZE=1.35`, `SHOT_SETTINGS=voice`, `SHOT_SETTINGS=fun`, `SHOT_SETTINGS=gear` (opens the ask box and clicks its ⚙ button), `SHOT_DRAG=place`, `SHOT_DRAG=high`, `SHOT_TIER=fast|smart|best` (model slider), `SHOT_ANSWER=quick|board|auto`, `SHOT_DEMO=dns SHOT_BOARD_MOVE=1` (drag, resize and reset the whiteboard). Friend-game checks must use Lively mode to exercise interruption behavior; Still mode previously hid a real bug.
 
+## Test on the Mac from the Linux box
+
+Write and test on Linux, then run the same working tree (uncommitted edits included) on the Mac with one command:
+
+```bash
+npm run mac            # sync, npm ci only if package-lock.json changed, restart app, stream log
+npm run mac -- stop    # quit the Mac copy
+npm run mac -- log     # stream the log again
+npm run mac -- shell   # shell in the Mac folder
+npm run mac -- sync    # sync only
+```
+
+[tools/mac.sh](../../tools/mac.sh) uses rsync over SSH, not Git, so nothing is pushed. It skips `.git/`, `node_modules/` and everything in `.gitignore`. The Mac copy lives in `~/sticky-test`, separate from any Mac checkout.
+
+One-time setup:
+
+1. Mac: System Settings → General → Sharing → Remote Login on. Stay logged in to the desktop.
+2. Mac: install Node (same major as Linux) so `zsh -lc 'node -v'` works over SSH.
+3. Linux: `ssh-copy-id you@mac-address`, then add a `Host mac` entry to `~/.ssh/config`. Tailscale is the easy way to reach the Mac from anywhere.
+4. Optional: `~/.config/sticky-mac.env` (all worktrees) or `.env.mac` at the repo root (one worktree, ignored) with `STICKY_MAC_HOST=...` and `STICKY_MAC_DIR=...`.
+
+The app starts in the Mac's logged-in GUI session through `launchctl asuser`. macOS may ask for Screen Recording or Accessibility permission for Electron on first run; grant it on the Mac.
+
 ## Live AI checks
 
 These use the selected CLI and can consume allowance:

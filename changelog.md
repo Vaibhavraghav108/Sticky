@@ -2,6 +2,11 @@
 
 Every task producing a lasting result belongs here: code, docs, or useful investigation findings. Skip routine Q&A/status checks. Major decisions get a summary here and full reasoning in [history.md](history.md). New entries use timestamps with timezone; historical imports retain only known dates.
 
+## 2026-12-06T00:00:00+05:30 — One-command Mac testing from Linux (awaiting user verification)
+
+Result: `npm run mac` ([tools/mac.sh](tools/mac.sh)) rsyncs the working tree to the Mac over SSH, runs `npm ci` only when the lockfile changes, restarts Sticky in the Mac GUI session and streams its log. Setup in [Testing](docs/how-to/testing.md#test-on-the-mac-from-the-linux-box).
+Verification: `bash -n` syntax check only. Not yet run against a real Mac.
+
 ## 2026-12-05T22:45:35+05:30 — Whole-branch check before pushing lesson-quality
 
 - Result: no blocking problems found in the uncommitted lesson-quality work (3D cards and models, real pictures, usage, cleanup). Removed a trailing blank line in `renderer/demos.js`. The entries below stay marked as awaiting user verification.
