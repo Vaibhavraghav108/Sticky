@@ -2,6 +2,12 @@
 
 Every task producing a lasting result belongs here: code, docs, or useful investigation findings. Skip routine Q&A/status checks. Major decisions get a summary here and full reasoning in [history.md](history.md). New entries use timestamps with timezone; historical imports retain only known dates.
 
+## 2026-12-06T07:00:00+05:30 — Settings: one Memory tab with sub-sections (user-verified)
+
+- Changed: Settings gets a **Memory** tab after Lessons. Sub-sections: Learning profile (new "Use my learning profile" switch plus Edit learning profile), Desktop conversations (what is saved and sent, fixed limits), Saved explanations (moved from Usage; now a confirm step with success/failure feedback), Lesson habits (info). Lesson depth and Usage now point to Memory. New overlay-only IPC `set-profile-enabled`; `clear-cache` is now an acknowledged invoke; `get-settings` adds `profileEnabled`. No new stored settings; `memory.json.enabled` stays the source of truth. Plan by GPT 6.2 Astra, implemented by Claude.
+- Verification (macOS, 2026-12-06, agent checks only): `tools/test-desktop-design.js` passes (memory section check replaces the old storage check); `node brain/memory.test.mjs` 26/26. Not done: mouse clicks in the real app, profile-switch round trip with a real store, Linux, Windows.
+- User verification: the owner replied "confirmed" on 2026-12-06 after trying it in the real app.
+
 ## 2026-12-06T03:25:00+05:30 — M4 start: memory off sends nothing about you; deleting a chat purges its lessons (awaiting user verification)
 
 - Changed: I-109 and I-110, the two top issues the owner chose ("fix top issues for now, remaining later"). With memory off the "about me" line is no longer sent. Deleting a conversation also removes the saved lessons made only for it (each lesson now records which conversations used it; older ones are matched on their question or text start) and its questions from `growth.json`. Memory entries stay, as they belong to no single conversation. The rest of M4 is not started.

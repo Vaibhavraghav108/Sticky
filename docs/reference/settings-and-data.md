@@ -41,6 +41,8 @@ Default user-data roots: `~/.config/stickman-tutor` on Linux and `~/Library/Appl
 | `threads.json` | Written by earlier versions; imported into the history database once and left in place |
 | `voice/` | Downloaded Kokoro model cache |
 
+Settings → Memory holds the memory controls: the learning-profile switch (`memory.json` `enabled`, set through the overlay-only `set-profile-enabled` call), an explanation of desktop conversations and their limits, **Clear saved explanations** (lesson cache only) and a note on lesson habits. The detailed profile editor stays in its own window.
+
 Memory, growth, and threads are local files, but selected audience facts and thread summaries are included in relevant Claude requests. Local storage does not mean no content is sent to Claude. Cached scripts and conversation summaries may contain user-provided content.
 
 A follow-up with no content of its own can also carry up to about 1,100 tokens of the saved text, chosen locally ([retrieval.js](../../brain/retrieval.js)); rewording requests carry none. The thread note is held near 1,250 estimated tokens ([note.js](../../brain/note.js)): newest turns in full, older ones shortened without an AI call. The last circled image is held in memory, never in the history database, until another circle, deletion of its conversation or quitting; it is sent again only when "Previous circle" is switched on, or on Retry of a circle question. A full captured desktop image is dropped after cropping. Learned-move batch scripts are held in memory until a batch is processed.

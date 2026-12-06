@@ -43,7 +43,8 @@ contextBridge.exposeInMainWorld('overlay', {
   // Settings panel
   getSettings: () => ipcRenderer.invoke('get-settings'),
   setSetting: (key, value) => ipcRenderer.invoke('set-setting', key, value),
-  clearCache: () => ipcRenderer.send('clear-cache'),
+  clearCache: () => ipcRenderer.invoke('clear-cache'),
+  setProfileEnabled: (on) => ipcRenderer.invoke('set-profile-enabled', !!on),
   // AI providers: install the CLI, browser login (each returns the new status). Progress lines arrive via onProviderProgress.
   providerInstall: (id) => ipcRenderer.invoke('provider:install', String(id)),
   providerLogin: (id) => ipcRenderer.invoke('provider:login', String(id)),

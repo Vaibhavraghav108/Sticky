@@ -745,6 +745,7 @@ ipcMain.handle('get-settings', async () => ({
   usage: usageSummary(),
   mod: IS_MAC ? 'mac' : 'ctrl',
   canClearCache: true,
+  profileEnabled: memory ? memory.enabled : null,
   voiceStatus: voice?.status || { state: 'off' },
   voiceFiles: voiceFiles(app.getPath('userData')),
 }));
@@ -752,7 +753,13 @@ ipcMain.handle('get-settings', async () => ({
 ipcMain.handle('voice:say', (e, text, who, speed) => (fromOverlay(e) && voice ? voice.say(String(text || ''), String(who || ''), Number(speed) || 1) : null));
 ipcMain.on('voice:cancel', (e) => { if (fromOverlay(e)) voice?.cancel(); });
 ipcMain.handle('set-setting', (_e, key, value) => setSetting(String(key), value));
-ipcMain.on('clear-cache', () => brain?.clearCache());
+ipcMain.handle('clear-cache', (e) => { if (!fromOverlay(e) || !brain) return false; try { brain.clearCache(); return true; } catch { return false; } });
+// Settings → Memory: the learning-profile switch (memory.json `enabled` stays the single source of truth).
+ipcMain.handle('set-profile-enabled', (e, on) => {
+  if (!fromOverlay(e) || !memory || typeof on !== 'boolean') return null;
+  memory.edit({ op: 'setEnabled', on });
+  return memory.enabled;
+});
 // AI providers (Settings → AI): install the CLI or log in; each answer carries the fresh status.
 // Progress lines go to the overlay. Only the overlay can start these; each press is one explicit user action.
 for (const kind of ['install', 'login']) {

@@ -83,8 +83,8 @@ app.whenReady().then(async () => {
     await command('settings');
     await check(`document.querySelector('#settings').textContent.includes('Brief') && !document.querySelector('#settings').textContent.includes('10-year-old')`, 'depth labels');
     await check(`document.querySelectorAll('#settings .tabs [data-tab]').length >= 5`, 'settings tabs');
-    await js(`document.querySelector('#settings [data-tab="about"]').click()`);
-    await check(`!!document.querySelector('#settings [data-act="clear"]')`, 'storage section');
+    await js(`document.querySelector('#settings [data-tab="memory"]').click()`);
+    await check(`!!document.querySelector('#settings [data-act="clear"]') && !!document.querySelector('#settings [data-act="profile"]') && document.querySelector('#settings').textContent.includes('Lesson habits')`, 'memory section');
     await js(`document.querySelector('#settings [data-tab="ai"]').click()`);
     await shot('design-settings');
     await command('settings');
