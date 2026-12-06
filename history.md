@@ -4,6 +4,14 @@ This file records why major choices were made. Current behavior lives in [docs](
 
 Historical entries below were extracted from the former AGENTS.md. Their dates are known; exact times were not recorded. Full original notes are recoverable with `git show 37bb0fa:AGENTS.md`. Historical measurements are observations from those runs, not current price or performance guarantees.
 
+## D-027 — One chat surface, built in two phases
+
+Date: 2026-12-06. Status: phase 1 implemented, not verified by the owner; phase 2 not started.
+Context: the big ask box (first question) and the slim chat bar (D-025, follow-ups) repeated File, Circle, History, New and the conversation title, so a user met two surfaces for one conversation. An Astryx and Hallmark audit also found emoji used as icons, nested bordered cards, middle-dot strings, hard-coded colours and missing focus rings. The plan is [chat-unification-plan.md](docs/working/chat-unification-plan.md).
+Decision: one composer, one owner (`createChat` in `renderer/chat.js`), one text field that stays the same element from the first ask to follow-ups. The owner chose: Whiteboard and Model always visible in the chat on a row under File and Circle, with Temporary chat as a chip (design B, no Options popover); a split into phase 1 (one DOM, one owner, restyle with the Astryx tokens) and phase 2 (delete the old ask code in `app.js`, `desktop.css` and `index.html`); accepting that the chat can overlap a nearly full-screen whiteboard, reusing the existing placement rule (beside the board when 344 px or more is free); and keeping a small visual link from the stickman, now a nod instead of the speech-bubble tail. All D-025 and D-026 behaviours stay.
+Alternatives: Options popover for Whiteboard and Model (rejected: they change per question); a candidate-search placement (deferred); one large change (rejected: `app.js` ask code is entangled with idle, friend and part-menu guards).
+Consequences: `openAsk` and `closeAsk` in `app.js` now route to the chat; the old ask box code is unreachable but still present until phase 2. The desktop test harness and capture tools still look for `#ask` and `#chat-dock` and need adapting before they pass.
+
 ## D-026 — Temporary chats, a visible history limit, and history questions
 
 Date: 2026-12-06. Status: implemented, verified by the owner 2026-12-06.

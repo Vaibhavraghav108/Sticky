@@ -200,6 +200,7 @@ node --test brain/note.test.mjs                       # free
 - Tell the model what it no longer has, so it asks for the page again instead of guessing. Small prompt change, useful before M2.
 - Debug switch that prints the note sent with each request.
 - Show source chips and "delete this conversation" in the ask box (with the chat redesign).
+  - 2026-12-06: built in phase 1 of the [chat unification](chat-unification-plan.md) (unverified): source chip, delete and History now live in the one chat. Memory behaviour is unchanged.
 - Summarise old turns with a cheap model call, only if M3 tests show local notes are not enough.
 
 ## Open-source reference: Pi
