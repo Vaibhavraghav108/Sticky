@@ -17,7 +17,7 @@ import { Voice } from './voice.js';
 import { DEMOS, TEXT_DEMOS } from './demos.js';
 import { setPictures } from './engine/iconlib.js';
 import { createLessonControls } from './lesson-controls.js';
-import { createSettings } from './settings.js';
+import { createSettings, applyTheme } from './settings.js';
 import { createLessons } from './lessons.js';
 import { Idle } from './idle.js';
 import { loadMoves, findMove, playMove } from './engine/moves.js';
@@ -100,6 +100,7 @@ runner.onMissing = (type, name) => overlay.reportMissing?.(type, name);
 runner.setRecipes(params.get('recipes') || '');
 // Colour pictures are a beta setting (off = line icons, the default).
 setPictures(params.get('pictures') === '1');
+applyTheme(params.get('theme'));
 const settingsPanel = createSettings({ overlay, stage, me, voice, isBusy: () => runner.playing || askOpen });
 // Idle life (renderer/idle.js): small cute acts when nobody needs it, sleeps after a while.
 // Dev: SHOT_IDLE=1 plays every act once; SHOT_HOUR=8 pretends it's 8 in the morning.
