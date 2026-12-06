@@ -63,7 +63,9 @@ Done when: a 20-turn, multi-page fixture recap still includes the first topic; i
 
 Built differently: no checkpoint table (derived from saved turns on each question), and unused space is not given to passages. Details in the [tracker](short-term-memory.md).
 
-## M4: long-term memory and control (3–5 days)
+## M4: long-term memory and control (3–5 days) — started 2026-12-06
+
+Built so far, by the owner's choice to fix only the top issues first: memory off sends no "about me" line (I-109); deleting a conversation also removes its saved lessons and journal entries (I-110, memory entries excepted). Everything in the table below is still to do.
 
 | Task |
 |---|

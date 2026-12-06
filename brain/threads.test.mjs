@@ -79,6 +79,8 @@ ok(re.get(a.id).turns.length === 2, 'dropped');
 re.begin(a.id, { q: 'then the app quit' });
 const after = new Threads(file, { now: () => now });
 ok(after.get(a.id).turns.at(-1).status === 'stopped', 'unfinished turn marked stopped on start');
+const fp = after.footprint(a.id);
+ok(fp.id === a.id && fp.keys.includes('then the app quit') && fp.keys.every((k) => k === k.toLowerCase() && k.length <= 90), 'footprint lists the questions, tidied');
 after.remove(a.id);
 ok(!after.get(a.id) && after.current() === null && after.db.prepare('SELECT COUNT(*) AS n FROM turns WHERE thread_id = ?').get(a.id).n === 0, 'removing a thread removes its turns');
 

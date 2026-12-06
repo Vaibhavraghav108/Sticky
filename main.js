@@ -774,7 +774,11 @@ ipcMain.handle('threads:new', (e) => { if (fromOverlay(e)) threads?.startNew(); 
 ipcMain.handle('threads:remove', (e, id) => {
   if (!fromOverlay(e) || !/^[0-9a-f]{12}$/.test(String(id))) return false;
   brain?.forgetCrop(String(id));
-  return !!threads?.remove(String(id));
+  // What the conversation left in other places goes too (I-110). Memory topics are not linked to one.
+  const left = threads?.footprint(String(id));
+  const ok = !!threads?.remove(String(id));
+  if (ok && left) { try { brain?.purgeThread(left); growth?.forgetQuestions(left.keys); } catch (err) { console.warn('[threads] could not purge a deleted conversation:', err?.message || err); } }
+  return ok;
 });
 ipcMain.handle('threads:select', (e, id) => (fromOverlay(e) && /^[0-9a-f]{12}$/.test(String(id)) ? threads?.select(String(id)) || null : null));
 // A code card's Copy button (overlay only).

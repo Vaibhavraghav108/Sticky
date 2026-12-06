@@ -158,7 +158,7 @@ test('disabled mode', () => {
   m.edit({ op: 'setEnabled', on: false });
   assert.equal(m.enabled, false);
   const r = m.select({ text: LAW + ' tort', docKey: 'd' });
-  assert.deepEqual(r.lines, ['AUDIENCE: domain=law level=learning about="a lawyer"']);
+  assert.deepEqual(r.lines, ['AUDIENCE: domain=law level=learning']); // memory off: no "about me" line (I-109)
   assert.deepEqual(r.topics, []);
   assert.deepEqual(m.applyLine({ do: 'learn', note: 'x y' }, { userAsked: true }), []);
   assert.deepEqual(m.signal('lessonDone', { domain: 'law' }), []);

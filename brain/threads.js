@@ -268,6 +268,15 @@ class Threads {
     if (ok && this.legacy) this.removeFromJson(this.legacy, id);
     return !!ok;
   }
+  // What a conversation left behind elsewhere, to find it again when the conversation is deleted:
+  // its questions and the starts of its saved texts, in the form lessons are filed under
+  // (whitespace tidied, 90 characters, lower case).
+  footprint(id) {
+    const tidy = (s) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, 90).toLowerCase();
+    const questions = this.db.prepare('SELECT q, input FROM turns WHERE thread_id = ?').all(id).flatMap((t) => [tidy(t.q), tidy(t.input)]);
+    const starts = this.db.prepare('SELECT p.text FROM passages p JOIN sources s ON s.id = p.source_id WHERE s.thread_id = ? AND p.ord = 0').all(id).map((r) => tidy(r.text));
+    return { id, keys: [...new Set([...questions, ...starts].filter(Boolean))] };
+  }
   removeFromJson(file, id) {
     try {
       const d = JSON.parse(fs.readFileSync(file, 'utf8'));
