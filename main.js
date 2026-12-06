@@ -38,6 +38,8 @@ let talkKey = { state: 'off' }; // the key's status for Settings: { state, how, 
 let memory = null; // brain/memory.js: what the user knows, per domain (see AGENTS.md 3.8r)
 let growth = null; // brain/growth.js: lesson journal, learned moves, pace (grows with the user)
 let threads = null; // brain/threads.js: this conversation so far (follow-ups know what "this" is)
+let tempThreads = null; // the same in memory only, while a temporary conversation is on
+const store = () => tempThreads || threads;
 let lastShot = null; // screen mode: the last screenshot (full resolution, kept in main only)
 
 // --- Settings (stored in the per-user app data folder) ------------------------
@@ -51,7 +53,7 @@ const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
 // 'board' = a whiteboard lesson. Owner 2026-12-02: the board comes only when it is on ('auto',
 // where Claude picked, is gone; an old saved 'auto' becomes 'quick'). Tests may still use SHOT_ANSWER=auto.
 let settings = { tier: 'fast', depth: 'simple', speed: 1, pictures: false, photos: true, idle: 'lively', size: 1,
-  color: '#1f2328', friends: 0, climb: true, answer: 'quick', voice: false, voiceName: 'af_heart', board: null, talk: false };
+  color: '#1f2328', friends: 0, climb: true, answer: 'quick', voice: false, voiceName: 'af_heart', board: null, historyLimit: 30, theme: 'auto', talk: false };
 // voice: the stickman speaks its bubbles (Kokoro, local, 0 tokens; AGENTS.md §3.8ad).
 // talk: hold Ctrl+Alt+V and ask out loud (Whisper, local; brain/hear.js, brain/talkkey.js). Off by default.
 // macOS window climbing (setting `climb`): where the other apps' windows are, so the stickman
@@ -126,6 +128,7 @@ const SETTING_OK = {
   // The whiteboard's size and place (renderer/boardhandles.js): fractions of the screen, or null = default.
   board: (v) => v === null || (v && typeof v === 'object' && Object.keys(v).length === 3 && v.fx >= -0.5 && v.fx <= 1 && v.fy >= -0.5 && v.fy <= 1 && v.fs >= 0.1 && v.fs <= 4),
   speed: (v) => SPEEDS.includes(v),
+  theme: (v) => ['auto', 'light', 'dark'].includes(v), // Settings look (renderer/astryx-tokens.css)
   size: (v) => SIZES.includes(v),
   pictures: (v) => typeof v === 'boolean',
   photos: (v) => typeof v === 'boolean', // real pictures from Wikimedia Commons in whiteboard lessons
@@ -134,6 +137,7 @@ const SETTING_OK = {
   friends: (v) => v === 0 || v === 1,
   climb: (v) => typeof v === 'boolean',
   voice: (v) => typeof v === 'boolean',
+  historyLimit: (v) => [30, 100, 300].includes(v), // how many conversations are kept (brain/threads.js LIMITS)
   voiceName: (v) => typeof v === 'string' && /^[ab][fm]_[a-z]+$/.test(v), // a Kokoro voice (renderer/voice.js VOICES)
   talk: (v) => typeof v === 'boolean',
 };
@@ -192,6 +196,7 @@ function setSetting(key, value) {
   if (key === 'voice') updateVoice();
   if (key === 'talk') updateTalk();
   if (key === 'voiceName') win?.webContents.send('command', `voicename:${value}`);
+  if (key === 'historyLimit') threads?.setLimit(value);
   if (key === 'tier') brain?.dropWarm(); // a pre-started process is for one model
   if (key === 'provider') { setProvider(value); brain?.dropWarm(); }
   win?.webContents.send('settings-changed', settings);
@@ -268,7 +273,7 @@ function createWindow() {
   setHitRects([]);
   if (!IS_LINUX) win.setIgnoreMouseEvents(true, { forward: true });
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'), {
-    query: { shot: SHOT_MODE ? '1' : '0', ...(process.env.STICKY_DEBUG ? { debug: '1' } : {}), speed: String(settings.speed), answer: settings.answer, voice: settings.voice || process.env.SHOT_VOICE ? '1' : '0', voicename: process.env.SHOT_VOICE_NAME || settings.voiceName || 'af_heart', talk: settings.talk && !SHOT_MODE ? '1' : '0', ...(process.env.SHOT_TALK ? { talktest: process.env.SHOT_TALK } : {}), size: String(process.env.SHOT_SIZE || settings.size || 1), pictures: settings.pictures || process.env.SHOT_PICTURES ? '1' : '0', idle: SHOT_MODE ? (process.env.SHOT_IDLE_MODE || 'still') : (settings.idle || 'lively'), ...(process.env.SHOT_IDLE ? { idleshow: '1' } : {}), fun: JSON.stringify(Object.fromEntries(FUN_KEYS.map((k) => [k, process.env.SHOT_FUN && k in JSON.parse(process.env.SHOT_FUN) ? JSON.parse(process.env.SHOT_FUN)[k] : settings[k]]))), ...(process.env.SHOT_MOVES ? { moves: process.env.SHOT_MOVES } : {}), ...(process.env.SHOT_WINDOWS ? { windows: process.env.SHOT_WINDOWS } : {}), ...(process.env.SHOT_GAMES ? { games: process.env.SHOT_GAMES } : {}), ...(process.env.SHOT_HOUR ? { hour: process.env.SHOT_HOUR } : {}), ...(process.env.SHOT_SETTINGS ? { settings: process.env.SHOT_SETTINGS } : {}), ...(process.env.SHOT_LESSONS ? { lessons: process.env.SHOT_LESSONS } : {}), ...(process.env.SHOT_BOARD_MOVE ? { boardmove: '1' } : {}), recipes: readRecipes(), ...(process.env.SHOT_EXPLAIN ? { explain: '1' } : {}), ...(process.env.SHOT_DEMO ? { demo: process.env.SHOT_DEMO } : {}), ...(process.env.SHOT_DRAG ? { drag: process.env.SHOT_DRAG } : {}), ...(process.env.SHOT_EYES ? { eyes: '1' } : {}), ...(process.env.SHOT_ASK ? { ask: process.env.SHOT_ASK } : {}), ...(process.env.SHOT_SCREEN != null ? { screenask: process.env.SHOT_SCREEN } : {}), ...(process.env.SHOT_CIRCLE ? { circle: process.env.SHOT_CIRCLE } : {}), ...(process.env.SHOT_SEQ ? { seq: process.env.SHOT_SEQ } : {}), ...(process.env.SHOT_SCRIPT ? { script: fs.readFileSync(process.env.SHOT_SCRIPT, 'utf8') } : {}), ...(process.env.SHOT_PART ? { part: process.env.SHOT_PART } : {}) },
+    query: { shot: SHOT_MODE ? '1' : '0', theme: settings.theme || 'auto', ...(process.env.STICKY_DEBUG ? { debug: '1' } : {}), speed: String(settings.speed), answer: settings.answer, voice: settings.voice || process.env.SHOT_VOICE ? '1' : '0', voicename: process.env.SHOT_VOICE_NAME || settings.voiceName || 'af_heart', talk: settings.talk && !SHOT_MODE ? '1' : '0', ...(process.env.SHOT_TALK ? { talktest: process.env.SHOT_TALK } : {}), size: String(process.env.SHOT_SIZE || settings.size || 1), pictures: settings.pictures || process.env.SHOT_PICTURES ? '1' : '0', idle: SHOT_MODE ? (process.env.SHOT_IDLE_MODE || 'still') : (settings.idle || 'lively'), ...(process.env.SHOT_IDLE ? { idleshow: '1' } : {}), fun: JSON.stringify(Object.fromEntries(FUN_KEYS.map((k) => [k, process.env.SHOT_FUN && k in JSON.parse(process.env.SHOT_FUN) ? JSON.parse(process.env.SHOT_FUN)[k] : settings[k]]))), ...(process.env.SHOT_MOVES ? { moves: process.env.SHOT_MOVES } : {}), ...(process.env.SHOT_WINDOWS ? { windows: process.env.SHOT_WINDOWS } : {}), ...(process.env.SHOT_GAMES ? { games: process.env.SHOT_GAMES } : {}), ...(process.env.SHOT_HOUR ? { hour: process.env.SHOT_HOUR } : {}), ...(process.env.SHOT_SETTINGS ? { settings: process.env.SHOT_SETTINGS } : {}), ...(process.env.SHOT_LESSONS ? { lessons: process.env.SHOT_LESSONS } : {}), ...(process.env.SHOT_BOARD_MOVE ? { boardmove: '1' } : {}), recipes: readRecipes(), ...(process.env.SHOT_EXPLAIN ? { explain: '1' } : {}), ...(process.env.SHOT_DEMO ? { demo: process.env.SHOT_DEMO } : {}), ...(process.env.SHOT_DRAG ? { drag: process.env.SHOT_DRAG } : {}), ...(process.env.SHOT_EYES ? { eyes: '1' } : {}), ...(process.env.SHOT_ASK ? { ask: process.env.SHOT_ASK } : {}), ...(process.env.SHOT_SCREEN != null ? { screenask: process.env.SHOT_SCREEN } : {}), ...(process.env.SHOT_CIRCLE ? { circle: process.env.SHOT_CIRCLE } : {}), ...(process.env.SHOT_SEQ ? { seq: process.env.SHOT_SEQ } : {}), ...(process.env.SHOT_SCRIPT ? { script: fs.readFileSync(process.env.SHOT_SCRIPT, 'utf8') } : {}), ...(process.env.SHOT_PART ? { part: process.env.SHOT_PART } : {}) },
   });
   win.once('ready-to-show', () => win.showInactive());
   if (SHOT_MODE && process.env.SHOT_MUTE) win.webContents.setAudioMuted(true); // test runs with the voice on, unheard
@@ -724,8 +729,22 @@ ipcMain.on('explain-part', (e, req) => {
   ].filter(Boolean).join('\n\n');
   partBrain.explain({ question, answer: 'board' }, { tier: settings.tier, depth: 'simple' });
 });
-ipcMain.on('cancel-part', () => partBrain?.cancel());
-app.on('will-quit', () => partBrain?.dispose());
+// A question typed while a lesson plays (renderer/chat.js): same detour, but it belongs to the
+// conversation, so this brain gets the threads. Own instance: the lesson's stream keeps going.
+let askBrain = null;
+ipcMain.on('explain-ask', (e, req) => {
+  if (!fromOverlay(e) || !req || typeof req !== 'object') return;
+  const question = String(req.question || '').trim().slice(0, 500);
+  if (!question) return;
+  askBrain ||= new Brain(app.getPath('userData'), (ev) => {
+    if (win && !win.isDestroyed()) win.webContents.send('brain-part', ev);
+  }, { memory, threads });
+  if (tempThreads) askBrain.setTemporary(tempThreads);
+  askBrain.shareCrop(brain);
+  askBrain.explain({ question, answer: req.answer === 'board' ? 'board' : 'quick', usePrevious: req.usePrevious === true }, { tier: settings.tier, depth: 'simple' });
+});
+ipcMain.on('cancel-part', () => { partBrain?.cancel(); askBrain?.cancel(); });
+app.on('will-quit', () => { partBrain?.dispose(); askBrain?.dispose(); });
 // A question asked out loud while a lesson plays: answered as a short detour (the same brain and
 // event channel as "Explain this part"; renderer/app.js plays it, then the lesson goes on).
 ipcMain.on('ask-aside', (e, req) => {
@@ -805,6 +824,8 @@ ipcMain.handle('get-settings', async () => ({
   usage: usageSummary(),
   mod: IS_MAC ? 'mac' : 'ctrl',
   canClearCache: true,
+  profileEnabled: memory ? memory.enabled : null,
+  historyStored: threads ? threads.stored() : null,
   voiceStatus: voice?.status || { state: 'off' },
   voiceFiles: voiceFiles(app.getPath('userData')),
   talkStatus: { hear: hear?.status || { state: 'off' }, key: talkKey },
@@ -820,7 +841,13 @@ ipcMain.handle('hear:text', async (e, pcm) => {
   return cleanHeard(await hear.hear(pcm));
 });
 ipcMain.handle('set-setting', (_e, key, value) => setSetting(String(key), value));
-ipcMain.on('clear-cache', () => brain?.clearCache());
+ipcMain.handle('clear-cache', (e) => { if (!fromOverlay(e) || !brain) return false; try { brain.clearCache(); return true; } catch { return false; } });
+// Settings → Memory: the learning-profile switch (memory.json `enabled` stays the single source of truth).
+ipcMain.handle('set-profile-enabled', (e, on) => {
+  if (!fromOverlay(e) || !memory || typeof on !== 'boolean') return null;
+  memory.edit({ op: 'setEnabled', on });
+  return memory.enabled;
+});
 // AI providers (Settings → AI): install the CLI or log in; each answer carries the fresh status.
 // Progress lines go to the overlay. Only the overlay can start these; each press is one explicit user action.
 for (const kind of ['install', 'login']) {
@@ -832,10 +859,37 @@ for (const kind of ['install', 'login']) {
   });
 }
 // Threads for the ask box: which conversation a question joins, the list, + New, pick one.
-ipcMain.handle('threads:info', (e) => (fromOverlay(e) ? threads?.info() || null : null));
-ipcMain.handle('threads:list', (e) => (fromOverlay(e) ? threads?.list() || [] : []));
-ipcMain.handle('threads:new', (e) => { if (fromOverlay(e)) threads?.startNew(); return null; });
-ipcMain.handle('threads:select', (e, id) => (fromOverlay(e) && /^[0-9a-f]{12}$/.test(String(id)) ? threads?.select(String(id)) || null : null));
+ipcMain.handle('threads:info', (e) => {
+  const t = fromOverlay(e) ? store()?.info() : null;
+  return t ? { ...t, crop: !!brain?.hasCrop(t.id), temp: !!tempThreads } : null; // crop: "Previous circle" can be offered
+});
+ipcMain.handle('threads:turns', (e) => (fromOverlay(e) ? store()?.turns() || null : null));
+ipcMain.handle('threads:list', (e) => (fromOverlay(e) ? store()?.list() || [] : []));
+ipcMain.handle('threads:new', (e) => { if (fromOverlay(e)) store()?.startNew(); return null; });
+ipcMain.handle('threads:remove', (e, id) => {
+  if (!fromOverlay(e) || !/^[0-9a-f]{12}$/.test(String(id))) return false;
+  brain?.forgetCrop(String(id));
+  // What the conversation left in other places goes too (I-110). Memory topics are not linked to one.
+  const left = store()?.footprint(String(id));
+  const ok = !!store()?.remove(String(id));
+  if (ok && left && !tempThreads) { try { brain?.purgeThread(left); growth?.forgetQuestions(left.keys); } catch (err) { console.warn('[threads] could not purge a deleted conversation:', err?.message || err); } }
+  return ok;
+});
+ipcMain.handle('threads:select', (e, id) => (fromOverlay(e) && /^[0-9a-f]{12}$/.test(String(id)) ? store()?.select(String(id)) || null : null));
+ipcMain.handle('threads:find', (e, q) => (fromOverlay(e) ? store()?.find(String(q || '').slice(0, 100)) || [] : []));
+ipcMain.handle('threads:rename', (e, id, title) => (fromOverlay(e) && /^[0-9a-f]{12}$/.test(String(id)) ? store()?.rename(String(id), String(title || '')) || null : null));
+// Temporary conversation (Ask box → "Don't save"): a thread store in memory only, no profile, no
+// lesson journal, no saved lessons. Off again, or quitting, forgets it.
+ipcMain.handle('threads:temporary', (e, on) => {
+  if (!fromOverlay(e) || typeof on !== 'boolean') return !!tempThreads;
+  if (on === !!tempThreads) return !!tempThreads;
+  if (on) { try { tempThreads = new Threads(':memory:'); } catch (err) { console.warn('[threads] temporary mode unavailable:', err?.message || err); return false; } }
+  else { const old = tempThreads; tempThreads = null; setTimeout(() => { try { old?.close(); } catch { /* already closed */ } }, 1000); }
+  brain?.cancel();
+  brain?.setTemporary(tempThreads);
+  askBrain?.setTemporary(tempThreads);
+  return !!tempThreads;
+});
 // A code card's Copy button (overlay only).
 ipcMain.on('copy-text', (e, text) => { if (fromOverlay(e) && typeof text === 'string') clipboard.writeText(text.slice(0, 20000)); });
 // "My lessons" panel: saved lessons, replayed for free.
@@ -1184,13 +1238,15 @@ function initMemory() {
     if (!process.env.SHOT_GROWTH) { try { fs.rmSync(gfile, { force: true }); } catch { /* a leftover test file: nothing to clean */ } }
   }
   try { growth = new Growth(gfile); growth.tidy(); } catch (err) { console.warn('[growth] disabled:', err?.message || err); growth = null; }
-  // Threads: same rule (SHOT_THREADS=<path> to keep one across test runs).
-  let tfile = path.join(app.getPath('userData'), 'threads.json');
+  // Threads: same rule (SHOT_THREADS=<path.sqlite> to keep one across test runs).
+  let tfile = path.join(app.getPath('userData'), 'history', 'history.sqlite');
+  let legacy = path.join(app.getPath('userData'), 'threads.json'); // earlier versions: imported once
   if (SHOT_MODE || READER_SHOT) {
-    tfile = process.env.SHOT_THREADS || path.join(os.tmpdir(), `sticky-shot-threads-${process.pid}.json`);
+    tfile = process.env.SHOT_THREADS || path.join(os.tmpdir(), `sticky-shot-history-${process.pid}.sqlite`);
+    legacy = null;
     if (!process.env.SHOT_THREADS) { try { fs.rmSync(tfile, { force: true }); } catch { /* a leftover test file: nothing to clean */ } }
   }
-  try { threads = new Threads(tfile); } catch (err) { console.warn('[threads] disabled:', err?.message || err); threads = null; }
+  try { threads = new Threads(tfile, { legacy, limit: settings.historyLimit }); } catch (err) { console.warn('[threads] disabled:', err?.message || err); threads = null; }
 }
 
 // First-launch onboarding: not in frame captures unless SHOT_ONBOARD=1.

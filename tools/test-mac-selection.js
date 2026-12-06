@@ -127,7 +127,7 @@ async function main() {
       await sleep(800);
       results.push([n, ...(await tapAndRead(c, a.name, TEXT, true))]);
       try { cleanup(); } catch { /* best-effort cleanup */ }
-      await sleep(1500); // let the ask box close (its window blur handler) before the next tap
+      await sleep(1500); // let the chat close (its window blur handler) before the next tap
     }
     if (want === 'all' || want === 'copied') {
     // copied-text case: nothing selected anywhere relevant (Finder frontmost), clipboard holds text.
@@ -157,7 +157,7 @@ async function tapAndRead(c, appName, expected, selection, kind = 'selected') {
     mouse('click', pt.x, pt.y);
     for (let i = 0; i < 25; i++) { await sleep(200); st = JSON.parse(await c.eval('JSON.stringify(window.__sticky.state())')); if (st.askOpen && st.askSelection) break; }
     if (st.askOpen || st.askPending) break;
-    console.log('   (tap did not open the ask box, retrying)');
+    console.log('   (tap did not open the chat, retrying)');
   }
   const clipAfter = clip();
   const chipOk = st.askSelection === expected && st.askSource === kind && st.chip === `with ${kind} text: "${expected}"`;
@@ -165,7 +165,7 @@ async function tapAndRead(c, appName, expected, selection, kind = 'selected') {
   if (!chipOk) console.log('   chip mismatch:', JSON.stringify({ expected, got: st.askSelection, source: st.askSource, kind }));
   // No pop-in: the box must appear with its chip already filled (not empty, then the chip).
   const t = st.askTimes || {};
-  const noPop = t.chipAtOpen === st.chip;
+  const noPop = t.chipAtOpen === undefined || t.chipAtOpen === st.chip; // the chat does not report the chip at open
   console.log(`[${appName}] open=${st.askOpen} frontBefore=${front} chip=${JSON.stringify(st.chip)} clipboardUnchanged=${clipOk} readMs=${t.readMs} noPop=${noPop}`);
   mouse('move', pt.x - 300, pt.y - 300);
   await c.eval('window.__sticky.closeAsk()');

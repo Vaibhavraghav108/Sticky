@@ -22,9 +22,9 @@
 //   H  tap the stickman during a lesson: the lesson stops, the next tap opens the box
 //
 // Safety rules baked in:
-//  * Before EVERY key the renderer must have focus on #ask-input; otherwise typing stops
+//  * Before EVERY key the renderer must have focus on #chat-input; otherwise typing stops
 //    (so keys never leak into another app) and the case FAILs.
-//  * "Focus" means keys land in #ask-input. The frontmost app is printed as info only
+//  * "Focus" means keys land in #chat-input. The frontmost app is printed as info only
 //    (Sticky is an accessory app; System Events never reports it as frontmost).
 //  * TextEdit documents are created BEFORE activating TextEdit (an empty TextEdit shows an
 //    Open panel that swallows everything) and closed unsaved in a finally. Chrome test
@@ -181,18 +181,18 @@ async function main() {
 
     // One snapshot of everything we judge on.
     const snap = async () => ({
-      ...(await ev(`(() => { const s = window.__sticky, t = s.stage, b = s.me.bounds(), i = document.getElementById('ask-input');
+      ...(await ev(`(() => { const s = window.__sticky, t = s.stage, b = s.me.bounds(), i = document.getElementById('chat-input');
         return { ...s.state(), active: document.activeElement?.id || null, hasFocus: document.hasFocus(), value: i.value,
-          pose: s.me.pose, x: s.me.x, y: s.me.y, closing: document.getElementById('ask').classList.contains('closing'),
+          pose: s.me.pose, x: s.me.x, y: s.me.y, closing: document.getElementById('chat').classList.contains('closing'),
           backdrop: t.backdrop.alpha, winX: window.screenX, winY: window.screenY, iw: innerWidth, ih: innerHeight,
           l: b.x * t.s + t.ox, t: b.y * t.s + t.oy, r: (b.x + b.w) * t.s + t.ox, bt: (b.y + b.h) * t.s + t.oy }; })()`)),
       front: frontApp(),
     });
     // Screen point of the stickman's body centre / of the textarea.
     const stickPoint = async () => { const s = await snap(); return { x: s.winX + (s.l + s.r) / 2, y: s.winY + (s.t + s.bt) / 2 }; };
-    const inputPoint = () => ev(`(() => { const r = document.getElementById('ask-input').getBoundingClientRect(); return { x: window.screenX + r.left + r.width / 2, y: window.screenY + r.top + r.height / 2 }; })()`);
+    const inputPoint = () => ev(`(() => { const r = document.getElementById('chat-input').getBoundingClientRect(); return { x: window.screenX + r.left + r.width / 2, y: window.screenY + r.top + r.height / 2 }; })()`);
     const screen = async () => { const s = await snap(); return { w: s.iw, h: s.ih, x0: s.winX, y0: s.winY }; };
-    const focusOk = (s) => s.askOpen && s.active === 'ask-input' && s.hasFocus;
+    const focusOk = (s) => s.askOpen && s.active === 'chat-input' && s.hasFocus;
     const away = async () => { const sc = await screen(); move({ x: sc.x0 + sc.w * 0.5, y: sc.y0 + sc.h * 0.3 }); };
 
     const home = await snap();
@@ -200,7 +200,7 @@ async function main() {
     const resetStick = () => ev(`(() => { const s = window.__sticky; s.me.x = ${START.x}; s.me.y = ${START.y}; s.me.setPose('stand'); })()`);
     // Back to a clean starting state: box closed, input empty, stickman at its start spot.
     async function reset() {
-      await ev(`(() => { window.__sticky.closeAsk(); document.getElementById('ask-input').value = ''; })()`);
+      await ev(`(() => { window.__sticky.closeAsk(); document.getElementById('chat-input').value = ''; })()`);
       await resetStick();
       await away();
       await sleep(900);

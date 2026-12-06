@@ -1,0 +1,105 @@
+/* The one chat surface (renderer/chat.js, markup in index.html #chat).
+   Astryx tokens (astryx-tokens.css) for colour, space, radius and focus, so it follows the
+   system or chosen Light/Dark theme. Hallmark rules: labels in the body face and sentence case,
+   one surface with hairlines (no card in a card), one primary button, a focus ring on every
+   control, only transform and opacity animate, and a reduced-motion path. */
+#chat { position: fixed; z-index: 4; left: 50%; bottom: 14px; transform: translateX(-50%); width: 520px; max-width: calc(100vw - 24px); box-sizing: border-box; padding: var(--spacing-3); display: flex; flex-direction: column; gap: var(--spacing-2); background: var(--color-background-popover); color: var(--color-text-primary); border: var(--border-width) solid var(--color-border-emphasized); border-radius: var(--radius-container); box-shadow: var(--shadow-high); font: var(--font-size-sm)/1.4 var(--font-family-body); animation: ch-in var(--duration-fast) var(--ease-standard); }
+@keyframes ch-in { from { opacity: 0; transform: translateX(-50%) translateY(8px); } }
+#chat[hidden], #chat [hidden] { display: none !important; }
+
+/* Every control: same shape, quiet until hovered, one visible focus ring. */
+#chat button { font: inherit; display: inline-flex; align-items: center; gap: var(--spacing-1); min-height: var(--size-element-sm); padding: 0 var(--spacing-2); border: var(--border-width) solid transparent; border-radius: var(--radius-element); background: transparent; color: var(--color-text-secondary); cursor: pointer; white-space: nowrap; }
+#chat button:hover:not(:disabled) { background: var(--color-overlay-hover); color: var(--color-text-primary); }
+#chat button:active:not(:disabled) { background: var(--color-overlay-pressed); }
+#chat button:disabled { color: var(--color-text-disabled); cursor: default; }
+#chat :focus-visible { outline: var(--focus-outline-width) var(--focus-outline-style) var(--focus-outline-color); outline-offset: 1px; }
+#chat .ch-ico { display: inline-flex; flex: none; }
+#chat .ch-iconbtn { width: var(--size-element-sm); padding: 0; justify-content: center; }
+
+/* Header: the conversation. */
+.ch-head { display: flex; align-items: center; gap: var(--spacing-1); }
+.ch-name { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: var(--spacing-2); }
+.ch-title { font-size: var(--font-size-base); font-weight: var(--font-weight-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ch-count { color: var(--color-text-secondary); white-space: nowrap; }
+#chat [data-act="continue"] { max-width: 220px; }
+#chat [data-act="continue"] .ch-lbl { display: block; overflow: hidden; text-overflow: ellipsis; }
+#chat [data-act="history"][aria-expanded="true"] { background: var(--color-overlay-hover); color: var(--color-text-primary); }
+
+/* Status: one line, text only. */
+.ch-state-row { display: flex; align-items: center; gap: var(--spacing-2); }
+.ch-state { font-weight: var(--font-weight-medium); white-space: nowrap; }
+#chat[data-state="error"] .ch-state { color: var(--color-text-error); }
+.ch-q { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-text-secondary); }
+
+/* What goes with the next question: selected text, a file or the circled part. */
+.ch-source { display: flex; align-items: center; gap: var(--spacing-1); padding-left: var(--spacing-1); border-left: 2px solid var(--color-accent); }
+#chat .ch-source-text { flex: 1; min-width: 0; display: block; text-align: left; overflow: hidden; text-overflow: ellipsis; color: var(--color-text-primary); }
+#chat .ch-source-text:disabled { color: var(--color-text-primary); cursor: default; }
+.ch-source.reading .ch-source-text { color: var(--color-text-secondary); font-style: italic; }
+.ch-preview { max-height: 96px; overflow: auto; padding: var(--spacing-2); background: var(--color-background-muted); border-radius: var(--radius-element); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+#chat .ch-allow { align-self: flex-start; color: var(--color-text-accent); text-decoration: underline; }
+
+/* The one field and its one primary button. */
+.ch-compose { display: flex; align-items: flex-end; gap: var(--spacing-2); }
+#chat textarea { flex: 1; min-width: 0; box-sizing: border-box; resize: none; min-height: var(--size-element-lg); max-height: 120px; padding: 7px var(--spacing-3); font: var(--font-size-base)/1.4 var(--font-family-body); color: var(--color-text-primary); background: var(--color-background-surface); border: var(--border-width) solid var(--color-border-control); border-radius: var(--radius-element); }
+#chat textarea::placeholder { color: var(--color-text-secondary); }
+#chat textarea:focus-visible { outline-offset: 0; border-color: var(--color-accent); }
+#chat .ch-primary { min-height: var(--size-element-lg); padding: 0 var(--spacing-3); background: var(--color-accent); color: var(--color-on-accent); font-weight: var(--font-weight-semibold); }
+#chat .ch-primary:hover:not(:disabled) { background: var(--color-accent); color: var(--color-on-accent); filter: brightness(1.1); }
+#chat .ch-primary:disabled { background: var(--color-neutral); color: var(--color-text-disabled); }
+#chat [data-act="replace"] { min-height: var(--size-element-lg); border-color: var(--color-border-control); color: var(--color-text-primary); }
+
+/* Tools and answer options: two quiet rows under the field. */
+.ch-tools, .ch-opts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--spacing-1); }
+.ch-opts { gap: var(--spacing-2); padding-top: var(--spacing-2); border-top: var(--border-width) solid var(--color-border); }
+#chat [data-act="prev"], #chat .ch-chip { border-color: var(--color-border-control); border-style: dashed; }
+#chat [aria-pressed="true"][data-act="prev"], #chat .ch-chip[aria-pressed="true"] { border-style: solid; border-color: var(--color-accent); background: var(--color-accent-muted); color: var(--color-text-primary); }
+#chat .ch-chip { margin-left: auto; }
+.ch-opt-label { color: var(--color-text-secondary); }
+#chat .ch-switch { padding-right: var(--spacing-1); }
+.ch-track { position: relative; width: 28px; height: 16px; border-radius: var(--radius-full); background: var(--color-border-control); }
+.ch-track::after { content: ''; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--color-background-surface); transition: transform var(--duration-fast) var(--ease-standard); }
+.ch-switch[aria-checked="true"] .ch-track { background: var(--color-accent); }
+.ch-switch[aria-checked="true"] .ch-track::after { transform: translateX(12px); }
+.ch-model { display: inline-flex; border: var(--border-width) solid var(--color-border-control); border-radius: var(--radius-element); overflow: hidden; }
+#chat .ch-model button { border: none; border-radius: 0; min-height: calc(var(--size-element-sm) - 2px); }
+#chat .ch-model button[aria-checked="true"] { background: var(--color-accent); color: var(--color-on-accent); }
+#chat .ch-model button:focus-visible { outline-offset: -2px; }
+.ch-model-name { color: var(--color-text-secondary); }
+
+/* Drawer above the field: History, All chats. Flat rows and hairlines, never cards. */
+.ch-drawer { display: flex; flex-direction: column; gap: var(--spacing-2); padding-bottom: var(--spacing-2); border-bottom: var(--border-width) solid var(--color-border); }
+.ch-drawer-bar { display: flex; align-items: center; gap: var(--spacing-1); }
+.ch-drawer-bar [data-tab][aria-pressed="true"] { background: var(--color-overlay-pressed); color: var(--color-text-primary); font-weight: var(--font-weight-medium); }
+.ch-drawer-bar [data-act="new"] { margin-left: auto; }
+.ch-log, .ch-rows { display: flex; flex-direction: column; max-height: min(320px, 45vh); overflow: auto; user-select: text; }
+.ch-all { display: flex; flex-direction: column; gap: var(--spacing-2); }
+#chat .ch-find, #chat .ch-rename { box-sizing: border-box; width: 100%; min-height: var(--size-element-md); padding: 0 var(--spacing-3); font: inherit; color: var(--color-text-primary); background: var(--color-background-surface); border: var(--border-width) solid var(--color-border-control); border-radius: var(--radius-element); }
+.ch-row { display: flex; align-items: center; gap: var(--spacing-0-5); border-top: var(--border-width) solid var(--color-border); }
+.ch-row:first-child { border-top: none; }
+#chat .ch-pick { flex: 1; min-width: 0; display: grid; grid-template-columns: 1fr auto auto; gap: var(--spacing-3); justify-content: stretch; text-align: left; color: var(--color-text-primary); }
+#chat .ch-pick[aria-current="true"] { font-weight: var(--font-weight-semibold); box-shadow: inset 2px 0 0 var(--color-accent); }
+.ch-r-title { overflow: hidden; text-overflow: ellipsis; }
+.ch-r-n, .ch-r-ago { color: var(--color-text-secondary); text-align: right; }
+.ch-r-n { min-width: 2ch; }
+.ch-r-ago { min-width: 5ch; }
+#chat .ch-icon { width: var(--size-element-sm); padding: 0; justify-content: center; }
+#chat .ch-del.sure { width: auto; padding: 0 var(--spacing-2); color: var(--color-text-error); border-color: var(--color-error); font-weight: var(--font-weight-semibold); }
+
+/* History turns: one flat row each, the rest on a click. */
+.turn { flex: none; border-top: var(--border-width) solid var(--color-border); }
+.turn:first-child { border-top: none; }
+.turn .turn-head, #chat .turn .turn-head { width: 100%; display: flex; flex-direction: column; align-items: stretch; gap: 1px; padding: var(--spacing-1-5) var(--spacing-1); text-align: left; white-space: normal; color: var(--color-text-primary); }
+.turn-head b { font-weight: var(--font-weight-semibold); overflow-wrap: anywhere; }
+.turn-head span { color: var(--color-text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.turn-head[aria-expanded="true"] span { display: none; }
+.turn-body { padding: 0 var(--spacing-1) var(--spacing-2); }
+.turn-body p { margin: 0 0 var(--spacing-1); padding-left: var(--spacing-2); border-left: 2px solid var(--color-accent); }
+.turn-body pre { margin: var(--spacing-1-5) 0; padding: var(--spacing-1-5) var(--spacing-2); background: var(--color-background-muted); border-radius: var(--radius-inner); font: var(--font-size-sm)/1.45 var(--font-family-code); white-space: pre-wrap; overflow-wrap: anywhere; }
+.turn-none { margin: var(--spacing-1) 0; color: var(--color-text-secondary); }
+
+
+@media (prefers-reduced-motion: reduce) {
+  #chat { animation: none; }
+  .ch-track::after { transition: none; }
+}

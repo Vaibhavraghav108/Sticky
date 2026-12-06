@@ -1,76 +1,25 @@
-/* Paper and ink for the character; familiar controls for the person using it. */
-#ask { width: 380px; max-width: calc(100vw - 24px); padding: 14px 16px 12px;
-  border-width: 1.5px; border-radius: 16px; box-shadow: 0 0 0 2px #ffffffb3, 0 6px 18px #00000022;
-  font-family: system-ui, sans-serif; }
-#ask label { font: 21px 'Patrick Hand', cursive; color: #3d444d; margin-bottom: 10px; }
-#ask textarea { font: 15px/1.5 system-ui, sans-serif; min-height: 58px; padding: 8px 10px;
-  border: 1px solid #d5d4cb; border-radius: 8px; background: #ffffffaa; caret-color: #1f2328; }
-#ask textarea:focus { border-color: #727b85; box-shadow: 0 0 0 2px #fff3bf; }
-#ask textarea::placeholder { color: #737d86; }
-#ask::after { width: 12px; height: 12px; bottom: -8px; border-width: 1.5px; }
-#ask.below::after { top: -8px; }
-#ask .hint { font: 11px/1.4 system-ui, sans-serif; color: #656e77; margin-top: 8px; }
-#ask .allow { font: 12px system-ui, sans-serif; }
-#ask .chip { border: 1px solid #ded4a7; padding: 4px 7px; border-radius: 7px; gap: 5px; width: 100%; }
-#ask .chip button { font: 12px/1.5 system-ui, sans-serif; }
-#ask #ask-chip-text { text-align: left; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; color: #4d493a; }
-#ask #ask-chip-x { font-size: 18px; }
-#ask-preview { font: 12px/1.5 system-ui, sans-serif; max-height: 96px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 6px; padding: 8px; background: #f3efe3; border-radius: 6px; user-select: text; }
-.ask-actions { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; gap: 8px; }
-.ask-actions button, #lesson-controls button, #lesson-controls select { font: 12px system-ui, sans-serif; border: 1px solid #d0d0c7; border-radius: 7px; padding: 7px 10px; color: #30363d; background: #fffdf6; cursor: pointer; }
-#ask-submit { background: #ffe887; border-color: #d1b956; font-weight: 600; }
-#ask button:disabled { opacity: .5; cursor: default; }
+#lesson-controls button, #lesson-controls select { font: 12px system-ui, sans-serif; border: 1px solid #d0d0c7; border-radius: 7px; padding: 7px 10px; color: #30363d; background: #fffdf6; cursor: pointer; }
+
 button:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px solid #0969da; outline-offset: 2px; }
-#settings { max-width: calc(100vw - 24px); max-height: calc(100vh - 24px); overflow: auto; font: 13px/1.4 system-ui, sans-serif; border-width: 1.5px; box-shadow: 0 0 0 2px #ffffffb3, 0 8px 24px #00000026; }
-#settings h2 { font-family: 'Patrick Hand', cursive; }
+#settings { max-width: calc(100vw - 24px); max-height: calc(100vh - 24px); overflow: auto; font-size: 13px; line-height: 1.4; }
 #settings .sec > .name { font-size: 13px; font-weight: 600; }
 #settings .opt b, #settings .opts.small .opt b { font-size: 14px; line-height: 1.6; }
-#settings .opt small, #settings .row .txt small, #settings .note { font-size: 11px; line-height: 1.5; color: #656e77; }
+#settings .opt small, #settings .row .txt small, #settings .note { font-size: 11px; line-height: 1.5; color: var(--color-text-secondary); }
 #settings .usage, #settings .keys, #settings .link, #settings kbd { font-size: 12px; }
-#settings details { margin-top: 12px; border-top: 1px solid #dfdcd1; padding-top: 8px; }
+#settings details { margin-top: 12px; border-top: var(--border-width) solid var(--color-border); padding-top: 8px; }
 #settings summary { cursor: pointer; }
 #lesson-controls { position: fixed; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px; max-width: min(560px, calc(100vw - 40px)); background: #fffdf6; color: #30363d; border: 1px solid #a1a3a1; border-radius: 12px; box-shadow: 0 3px 12px #0002; font: 12px system-ui, sans-serif; }
 #lesson-controls[hidden], #lesson-controls [hidden] { display: none; }
 #lesson-controls .lesson-status { padding: 0 5px; color: #656e77; }
 #lesson-controls label { display: flex; align-items: center; gap: 4px; }
-#lesson-controls button:hover, .ask-actions button:hover { background: #fff3bf; }
-#lesson-controls button:disabled { opacity: .5; cursor: default; }
+#lesson-controls button:hover { background: #fff3bf; }
 
-#ask.reading #ask-chip-text { display: block; }
+#lesson-controls button:disabled { opacity: .5; cursor: default; }
 
 /* The finished-lesson bar fades away after a while (lesson-controls.js hideLater). */
 #lesson-controls { transition: opacity 0.4s; }
 #lesson-controls.fading { opacity: 0; }
-
-/* Ask box: the Whiteboard banner (settings.answer: quick = off, board = on) and the model
-   slider (settings.tier: Low = Haiku, Medium = Sonnet, High = Opus). */
-.ask-opts { display: flex; align-items: stretch; gap: 8px; margin-top: 10px; font: 12px system-ui, sans-serif; }
-.board-toggle { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; font: 12px system-ui, sans-serif; border: 1px solid #d0d0c7; border-radius: 10px; padding: 6px 9px; color: #30363d; background: #fffdf6; cursor: pointer; }
-.board-toggle:hover { background: #fff3bf; }
-.board-toggle .b-sw { width: 26px; height: 15px; border-radius: 999px; background: #d0d0c7; position: relative; transition: background .15s; }
-.board-toggle .b-sw::after { content: ''; position: absolute; top: 2px; left: 2px; width: 11px; height: 11px; border-radius: 50%; background: #fff; transition: left .15s; }
-.board-toggle[aria-pressed="true"] { background: #ffe887; border-color: #d1b956; font-weight: 600; }
-.board-toggle[aria-pressed="true"] .b-sw { background: #2f6fdb; }
-.board-toggle[aria-pressed="true"] .b-sw::after { left: 13px; }
-.ask-model { flex: 1; min-width: 0; border: 1px solid #d0d0c7; border-radius: 10px; padding: 4px 10px 6px; background: #fffdf6; position: relative; }
-.ask-model .m-head { display: flex; gap: 6px; align-items: baseline; color: #30363d; }
-.ask-model .m-head span { color: #656e77; }
-.ask-model input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 14px; margin: 4px 0 0; background: transparent; position: relative; z-index: 1; cursor: pointer; }
-.ask-model input[type=range]::-webkit-slider-runnable-track { height: 10px; border-radius: 999px; background: linear-gradient(90deg, #2f6fdb var(--fill, 0%), #e3e1d8 var(--fill, 0%)); }
-.ask-model input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; margin-top: -4px; border-radius: 50%; background: #fff; border: 1px solid #a1a3a1; box-shadow: 0 1px 3px #0003; }
-.ask-model .m-dots { position: absolute; left: 19px; right: 19px; bottom: 11px; display: flex; justify-content: space-between; pointer-events: none; z-index: 2; }
-.ask-model .m-dots i { width: 4px; height: 4px; border-radius: 50%; background: #ffffffcc; }
 #lesson-controls.quiet { display: none; }
-
-/* Ask box: the conversation (thread) this question joins: 🧵 title · n · + New · ▾ */
-.ask-thread { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin: -4px 0 8px; font: 12px system-ui, sans-serif; color: #57606a; }
-.ask-thread .t-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.ask-thread button, .ask-threads button { font: 12px system-ui, sans-serif; border: 1px solid #d0d0c7; border-radius: 999px; padding: 2px 9px; color: #30363d; background: #fffdf6; cursor: pointer; margin-left: 4px; }
-.ask-thread button:hover, .ask-threads button:hover { background: #fff3bf; }
-.ask-threads { display: flex; flex-direction: column; gap: 4px; margin: 0 0 8px; max-height: 160px; overflow: auto; }
-.ask-threads button { text-align: left; border-radius: 8px; margin: 0; padding: 5px 9px; display: flex; justify-content: space-between; gap: 8px; }
-.ask-threads button small { color: #8c959f; white-space: nowrap; }
-.ask-threads button.on { background: #ffe887; border-color: #d1b956; }
 
 /* Whiteboard handles (renderer/boardhandles.js): move it, resize it, ↺ back to normal. */
 .board-grip { position: fixed; z-index: 3; display: flex; align-items: center; gap: 6px; padding: 3px 6px 3px 10px; background: #fffdf6; color: #30363d; border: 1px solid #a1a3a1; border-radius: 999px; box-shadow: 0 2px 8px #0002; font: 12px system-ui, sans-serif; cursor: grab; user-select: none; touch-action: none; }
@@ -84,27 +33,3 @@ button:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px
 .board-corner.se { cursor: nwse-resize; }
 .board-corner:hover::after { background: #ffe887; }
 .board-grip[hidden], .board-corner[hidden] { display: none; }
-
-/* Ask box redesign: header · composer (text + tools + Ask) · answer mode · hint. */
-#ask { width: 400px; padding: 14px 16px 12px; }
-.ask-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
-#ask .ask-head label { margin: 0; font-size: 22px; line-height: 1.1; }
-.ask-gear { flex: none; width: 28px; height: 28px; border: none; border-radius: 50%; background: none; color: #656e77; font-size: 17px; line-height: 1; cursor: pointer; padding: 0; }
-.ask-gear:hover { background: #fff3bf; color: #1f2328; }
-.ask-field { border: 1.5px solid #cfd2d8; border-radius: 12px; background: #fff; padding: 8px 10px 8px; transition: border-color .12s, box-shadow .12s; }
-.ask-field:focus-within { border-color: #1f2328; box-shadow: 0 0 0 3px #fff3bf; }
-#ask .ask-field textarea { border: none; background: transparent; padding: 2px 0; min-height: 52px; box-shadow: none; font-size: 15.5px; }
-#ask .ask-field textarea:focus { box-shadow: none; }
-.ask-field .ask-actions { margin-top: 6px; }
-.ask-actions .tools { display: flex; gap: 2px; }
-.ask-actions .tools button { display: inline-flex; align-items: center; gap: 4px; border: none; background: none; padding: 4px 8px; border-radius: 8px; color: #57606a; }
-.ask-actions .tools button i { font-style: normal; font-size: 14px; }
-.ask-actions .tools button b { font-weight: 500; font-size: 12px; }
-.ask-actions .tools button:hover { background: #f1efe4; color: #1f2328; }
-#ask-submit { display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border-radius: 9px; background: #ffd33d; border: 1.5px solid #1f2328; color: #1f2328; font-weight: 600; font-size: 13px; }
-#ask-submit i { font-style: normal; opacity: .6; }
-#ask-submit:hover { background: #ffdc66; }
-#ask-submit:disabled { background: #f6f1d9; border-color: #d9d4b5; color: #8c959f; opacity: 1; }
-#ask .chip { margin-top: 6px; }
-#ask .hint { margin-top: 8px; text-align: center; }
-.ask-thread { margin: 0 0 10px; }

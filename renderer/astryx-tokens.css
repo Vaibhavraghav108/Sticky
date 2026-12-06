@@ -1,0 +1,57 @@
+/* Astryx design tokens (core 0.7.19 defaults), ported to plain CSS variables.
+   Same names as `astryx docs tokens`, so the UI can move to real Astryx components later.
+   Colours use light-dark(): they follow the system light/dark setting. No React, no runtime.
+   Source: astryx docs tokens/tokens-color, -spacing, -radius, -shadow, -size, -focus, -typography. */
+:root {
+  color-scheme: light dark;
+
+  --color-accent: light-dark(#0064E0, #0171E3);
+  --color-accent-muted: light-dark(#0082FB33, #0082FB3F);
+  --color-on-accent: #FFFFFF;
+  --color-neutral: light-dark(rgba(5, 54, 89, 0.1), rgba(223, 226, 229, 0.2));
+  --color-background-surface: light-dark(#FFFFFF, #1F1F22);
+  --color-background-body: light-dark(#F1F4F7, #111112);
+  --color-background-card: light-dark(#FFFFFF, #1F1F22);
+  --color-background-popover: light-dark(#FFFFFF, #28292C);
+  --color-background-muted: light-dark(#0536590C, #1111127F);
+  --color-overlay-hover: light-dark(#0536590C, #FFFFFF0C);
+  --color-overlay-pressed: light-dark(#05365919, #FFFFFF19);
+  --color-text-primary: light-dark(#0A1317, #DFE2E5);
+  --color-text-secondary: light-dark(#445564, #B0B5BB);
+  --color-text-disabled: light-dark(#A4B0BC, #6F747C);
+  --color-text-accent: light-dark(#0064E0, #3E9EFB);
+  --color-border: light-dark(#0536591F, #DFE2E533);
+  --color-border-emphasized: light-dark(#05365940, #DFE2E566);
+  --color-border-control: light-dark(#05365959, #DFE2E58C);
+  --color-success: #0D8626;
+  --color-success-muted: light-dark(#0B991F33, #0B991F3F);
+  --color-text-success: light-dark(#0D8626, #4CC264);
+  --color-warning: light-dark(#E9AF08, #F2C00B);
+  --color-warning-muted: light-dark(#E2A40033, #E2A4003F);
+  --color-text-warning: light-dark(#8A6500, #F2C00B);
+  --color-error: light-dark(#E3193B, #F5394F);
+  --color-text-error: light-dark(#C41230, #FF6B7E);
+
+  --spacing-0-5: 0.125rem; --spacing-1: 0.25rem; --spacing-1-5: 0.375rem; --spacing-2: 0.5rem;
+  --spacing-3: 0.75rem; --spacing-4: 1rem; --spacing-5: 1.25rem; --spacing-6: 1.5rem;
+
+  --radius-inner: 4px; --radius-element: 8px; --radius-container: 12px; --radius-page: 28px; --radius-full: 9999px;
+
+  --shadow-low: 0 1px 1px light-dark(rgba(0,0,0,.1), rgba(0,0,0,.2)), 0 2px 8px light-dark(rgba(0,0,0,.1), rgba(0,0,0,.2));
+  --shadow-med: 0 1px 2px light-dark(rgba(0,0,0,.1), rgba(0,0,0,.2)), 0 2px 12px light-dark(rgba(0,0,0,.1), rgba(0,0,0,.2));
+  --shadow-high: 0 2px 2px light-dark(rgba(0,0,0,.1), rgba(0,0,0,.2)), 0 8px 24px light-dark(rgba(0,0,0,.1), rgba(0,0,0,.3));
+  --shadow-inset-selected: inset 0 0 0 2px rgba(1, 113, 227, 0.5);
+
+  --size-element-sm: 28px; --size-element-md: 32px; --size-element-lg: 36px;
+  --border-width: 1px;
+  --focus-outline-width: 2px; --focus-outline-style: solid; --focus-outline-color: var(--color-accent); --focus-outline-offset: 3px;
+
+  --font-family-body: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-family-code: "SF Mono", Monaco, Consolas, monospace;
+  --font-size-xs: 0.625rem; --font-size-sm: 0.75rem; --font-size-base: 0.875rem; --font-size-lg: 1.0625rem;
+  --font-size-xl: 1.25rem; --font-size-2xl: 1.5rem;
+  --font-weight-normal: 400; --font-weight-medium: 500; --font-weight-semibold: 600;
+
+  --duration-fast: 175ms; --duration-medium: 410ms;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+}

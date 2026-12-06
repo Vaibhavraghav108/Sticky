@@ -1,0 +1,18 @@
+How the Marlow resolver finds an address
+
+The Marlow resolver turns a service name into an address. A program asks it for a name, and the resolver answers from its own memory when it can. When it cannot, it asks a directory server, which points it to the zone keeper that owns the name.
+
+Looking in memory first
+Every answer the resolver learns is kept in a local table. The table holds at most 3,200 entries. When it is full, the entry that has gone unused the longest is thrown out. Each entry also carries a lifetime, and an entry past its lifetime is never served.
+
+Asking the directory
+The directory server does not know addresses. It only knows which zone keeper is responsible for which ending of a name. This keeps the directory small, because thousands of names share one ending.
+
+Waiting and retrying
+Networks lose messages. After sending a question, the resolver waits 4.7 seconds for a reply. If nothing comes back, it tries the next zone keeper in its list. It makes 6 attempts in total before it reports a failure to the program.
+
+Remembering failures
+A failure is remembered too, for 45 seconds, so that a broken name does not flood the zone keeper with the same question again and again.
+
+Safety
+Each question carries a random tag. A reply with the wrong tag is dropped, which makes forged replies much harder.

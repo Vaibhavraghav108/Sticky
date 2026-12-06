@@ -32,6 +32,18 @@ const SIZES = [
   { id: 1.7, name: 'Huge' },
 ];
 
+const THEMES = [
+  { id: 'auto', name: 'Auto' },
+  { id: 'light', name: 'Light' },
+  { id: 'dark', name: 'Dark' },
+];
+
+// Light/dark: Astryx tokens use light-dark(), which follows the page's color-scheme.
+// Auto = follow the system; otherwise force it. Also called at start-up (app.js).
+export function applyTheme(t) {
+  document.documentElement.style.colorScheme = t === 'light' || t === 'dark' ? t : 'light dark';
+}
+
 const IDLES = [
   { id: 'lively', name: 'Lively' },
   { id: 'calm', name: 'Calm' },
@@ -47,7 +59,7 @@ const FUN_SWITCHES = [
   ['climb', 'Climbs your windows', 'sits on top of your windows, rides along (macOS)', 'darwin'],
 ];
 
-const TABS = [['ai', '✦', 'AI'], ['lessons', '✎', 'Lessons'], ['look', '☺', 'Stickman'], ['voice', '♪', 'Voice'], ['about', 'ⓘ', 'Usage']];
+const TABS = [['ai', '✦', 'AI'], ['lessons', '✎', 'Lessons'], ['memory', '❖', 'Memory'], ['look', '☺', 'Stickman'], ['voice', '♪', 'Voice'], ['about', 'ⓘ', 'Usage']];
 const perLesson = (v) => (v < 0.001 ? 'under $0.001' : v < 0.01 ? `~$${v.toFixed(3)}` : `~$${v.toFixed(2)}`);
 // 3D models (already inside the totals above): how many, what they cost, their output tokens.
 const models = (u) => {
@@ -67,7 +79,8 @@ export function createSettings({ overlay, stage, me, voice = null, isBusy = () =
   let isOpen = false;
   let closing = null; // { rect } while the close animation plays
   let follow = 0;
-  let cleared = false;
+  let cacheMsg = ''; // '', 'confirm', 'done', 'failed'
+  let profileBusy = false;
   let funOpen = false;
   let tab = 'lessons';
   const busy = {}; // provider id → { kind: 'install'|'login', log: string, error?: string } while a button works
@@ -126,6 +139,31 @@ export function createSettings({ overlay, stage, me, voice = null, isBusy = () =
       ${k('Esc')}<span>stop a lesson</span>`;
   }
 
+  // Everything memory-related lives here: profile, conversations, saved explanations, lesson habits.
+  function memoryPane(s, card) {
+    const pe = state.profileEnabled; // true | false | null (store unavailable)
+    const profile = card('Learning profile', `<div class="row${pe ? ' on' : ''}" data-profile-toggle role="switch" tabindex="0" aria-checked="${!!pe}"${pe === null || profileBusy ? ' aria-disabled="true"' : ''}>
+        <div class="txt">Use my learning profile<small>${pe === false
+          ? 'Automatic profile updates are paused. Sticky keeps your saved profile and leaves its details out of new requests.'
+          : 'Sticky learns from your questions and can send your About you note, level, and relevant learning details to your AI provider.'}</small></div><div class="switch" aria-hidden="true"></div></div>
+      <div class="foot"><button class="link" data-act="profile">Edit learning profile</button></div>`, pe === null ? 'The profile could not be read right now.' : '', 'wide');
+    const conv = card('Desktop conversations', `<div class="note">Sticky saves your questions, answers, and source text on this device. A follow-up can send a conversation summary and relevant passages to your AI provider. This also works when your learning profile is off.</div>
+      <div class="note">To reopen or delete a conversation, open the ask box and choose ▾. Deleting one also removes the saved explanations made only for it and its entries in the lesson journal. Your learning profile is not tied to one conversation and stays.</div>
+      <div class="name">Conversations kept</div><div class="opts small">${[30, 100, 300].map((n) => `<button class="opt${(s.historyLimit || 30) === n ? ' on' : ''}" data-key="historyLimit" data-val="${n}"><b>${n}</b></button>`).join('')}</div>
+      <div class="note">${state.historyStored == null ? 'History is unavailable.' : `${state.historyStored} of ${s.historyLimit || 30} saved.`} When it is full, saving a new conversation removes the oldest one.</div>
+      <div class="note">Want one that is never saved? In the ask box choose “🕶 Temporary chat”: nothing is saved and your learning profile is not used until you switch it off.</div>
+      <div class="note">Ask “what did we study last week?” and Sticky sends a short list of your other chats to your AI provider for that question only. Searching and renaming are in the ask box (▾).</div>
+      <details><summary class="note">More limits</summary><div class="note">A new conversation starts after 30 minutes idle · about 1,250 tokens for the conversation note · up to about 1,100 for saved passages. A previous circle is sent again only when you choose Previous circle or retry a circle question.</div></details>`, '', 'wide');
+    const status = { done: 'done ✓', failed: 'could not clear, try again' }[cacheMsg] || '';
+    const cache = card('Saved explanations', cacheMsg === 'confirm'
+      ? `<div class="note">Remove cached explanations, including the replays in My lessons? Your conversations and learning profile stay saved.</div>
+         <div class="foot"><button class="link" data-act="clear-yes">Clear saved explanations</button> <button class="link" data-act="clear-no">Cancel</button></div>`
+      : `<div class="note">Sticky saves explanations so you can replay them without another AI request.</div>
+         <div class="foot"><button class="link" data-act="clear">Clear saved explanations</button><span class="done" role="status">${status}</span></div>`, '', 'wide');
+    const habits = card('Lesson habits', '<div class="note">Sticky also remembers repeated questions, preferred pace and depth, and familiar animation moves. These can guide future desktop lessons even when your learning profile is off.</div>', '', 'wide');
+    return profile + conv + cache + habits;
+  }
+
   function render() {
     if (!state) return;
     const { settings: s, usage: u, mod } = state;
@@ -139,14 +177,16 @@ export function createSettings({ overlay, stage, me, voice = null, isBusy = () =
       lessons: `
         ${card('Model', group('tier', TIERS, (t) => `<b>${t.name}</b><small>${(provInfo(s.provider)?.tierLabels || {})[t.id] || t.model}</small>${s.provider === 'codex' ? '' : `<small class="cost">${perLesson(u.perLesson[t.id])} a lesson</small>`}`), s.provider === 'codex' ? 'Higher quality thinks longer, so the first step comes later.' : 'Used for everything, also Circle it. Low is fine for most things; High draws clearer lessons but costs ~40x more.', 'wide')}
         ${card('Answers', group('answer', ANSWERS, (d) => `<b>${d.name}</b><small>${d.sub}</small>`), 'The whiteboard comes only when you turn it on (here or in the ask box).', 'wide')}
-        ${card('Lesson depth', group('depth', DEPTHS, (d) => `<b>${d.name}</b><small>${d.sub}</small>`), 'Your level is set in your <button class="link" data-act="profile">Learning profile</button>.')}
+        ${card('Lesson depth', group('depth', DEPTHS, (d) => `<b>${d.name}</b><small>${d.sub}</small>`), 'Your level is set in Memory → Learning profile.')}
         ${card('Speed', `<div class="opts small">${SPEEDS.map((v) => opt('speed', v, `<b>${v.name}</b>`)).join('')}</div>`)}
         ${sw('photos', 'Real pictures', 'whiteboard lessons may show a real photo or diagram from Wikimedia Commons; only the topic words are sent there')}`,
+      memory: memoryPane(s, card),
       look: `
+        ${card('Theme', `<div class="opts small">${THEMES.map((v) => opt('theme', v, `<b>${v.name}</b>`)).join('')}</div>`, 'Auto follows your computer.')}
         ${card('Size', `<div class="opts small">${SIZES.map((v) => opt('size', v, `<b>${v.name}</b>`)).join('')}</div>`, 'On the board during a lesson it is always the normal size.')}
         ${card("When I'm not busy", `<div class="opts small">${IDLES.map((v) => opt('idle', v, `<b>${v.name}</b>`)).join('')}</div>`, 'Lively: little acts and naps. Still: just breathes.')}
         ${card('My colour', `<div class="swatches">${COLOURS.map((c) => `<button class="sw${(s.color || '#1f2328').toLowerCase() === c ? ' on' : ''}" data-key="color" data-val="${c}" style="--c:${c}" aria-label="colour ${c}"></button>`).join('')}</div>`)}
-        ${sw('pictures', 'Colour pictures', 'cartoon pictures instead of line drawings', ' <span style="color:#8c959f">(beta)</span>')}
+        ${sw('pictures', 'Colour pictures', 'cartoon pictures instead of line drawings', ' <span style="color:var(--color-text-disabled)">(beta)</span>')}
         ${FUN_SWITCHES.filter(([, , , only]) => !only || only === platform).map(([k, name, sub]) => sw(k, name, sub)).join('')}`,
       voice: `
         ${card('', `<div class="row${s.voice ? ' on' : ''}" data-toggle="voice" role="switch" tabindex="0" aria-checked="${!!s.voice}">
@@ -155,8 +195,7 @@ export function createSettings({ overlay, stage, me, voice = null, isBusy = () =
         ${card('', `<div class="row${s.talk ? ' on' : ''}" data-toggle="talk" role="switch" tabindex="0" aria-checked="${!!s.talk}">
           <div class="txt">Talk to me<small>${talkNote(state.talkStatus, s.talk)}</small></div><div class="switch" aria-hidden="true"></div></div>${talkFilesBlock()}`, '', 'wide')}`,
       about: `
-        ${card('Usage', `<div class="usage">Today: <b>${u.today.lessons} ${u.today.lessons === 1 ? 'lesson' : 'lessons'} · ${money(u.today.cost)}</b><br>All time: <b>${u.total.lessons} ${u.total.lessons === 1 ? 'lesson' : 'lessons'} · ${money(u.total.cost)}</b>${models(u)}</div>`, 'Prices are what Claude Code reports. Repeats are free: they replay from memory.')}
-        ${card('Storage', `<div class="foot"><button class="link" data-act="clear">Forget saved explanations</button><span class="done" role="status"></span></div>`)}
+        ${card('Usage', `<div class="usage">Today: <b>${u.today.lessons} ${u.today.lessons === 1 ? 'lesson' : 'lessons'} · ${money(u.today.cost)}</b><br>All time: <b>${u.total.lessons} ${u.total.lessons === 1 ? 'lesson' : 'lessons'} · ${money(u.total.cost)}</b>${models(u)}</div>`, 'Prices are what Claude Code reports. Repeats are free: see Memory → Saved explanations.')}
         ${card('Shortcuts', `<div class="keys">${keys(mod)}</div>`, '', 'wide')}`,
     };
     el.innerHTML = `
@@ -250,10 +289,10 @@ export function createSettings({ overlay, stage, me, voice = null, isBusy = () =
   }
 
   el.addEventListener('keydown', (e) => {
-    if (e.target.matches('[data-toggle]') && [' ', 'Enter'].includes(e.key)) { e.preventDefault(); e.target.click(); }
+    if (e.target.matches('[data-toggle], [data-profile-toggle]') && [' ', 'Enter'].includes(e.key)) { e.preventDefault(); e.target.click(); }
   });
   el.addEventListener('click', async (e) => {
-    const b = e.target.closest('button, [data-toggle]');
+    const b = e.target.closest('button, [data-toggle], [data-profile-toggle]');
     if (!b || !state) return;
     if (b.dataset.tab) { tab = b.dataset.tab; render(); return; }
     if (b.dataset.vtab) { voiceTab = b.dataset.vtab; render(); return; }
@@ -272,25 +311,40 @@ export function createSettings({ overlay, stage, me, voice = null, isBusy = () =
       return;
     }
     if (b.dataset.act === 'profile') { close(); overlay.openProfile?.(); return; }
-    if (b.dataset.act === 'clear') {
-      overlay.clearCache?.();
-      cleared = true;
-      el.querySelector('.done').textContent = 'done ✓';
+    if (b.hasAttribute('data-profile-toggle')) {
+      if (state.profileEnabled == null || profileBusy) return;
+      profileBusy = true;
+      const want = !state.profileEnabled;
+      state.profileEnabled = want; render();
+      let got = null;
+      try { got = await overlay.setProfileEnabled?.(want); } catch { /* keep null */ }
+      profileBusy = false;
+      if (typeof got === 'boolean') state.profileEnabled = got; else state.profileEnabled = !want; // failed: undo
+      render();
+      return;
+    }
+    if (b.dataset.act === 'clear') { cacheMsg = 'confirm'; render(); return; }
+    if (b.dataset.act === 'clear-no') { cacheMsg = ''; render(); return; }
+    if (b.dataset.act === 'clear-yes') {
+      let ok = false;
+      try { ok = !!(await overlay.clearCache?.()); } catch { ok = false; }
+      cacheMsg = ok ? 'done' : 'failed';
+      render();
       return;
     }
     let key = b.dataset.key, val = b.dataset.val;
     if (b.dataset.toggle) { key = b.dataset.toggle; val = !state.settings[key]; if (key === 'friends') val = val ? 1 : 0; }
-    else if (key === 'speed' || key === 'size') val = Number(val);
+    else if (key === 'speed' || key === 'size' || key === 'historyLimit') val = Number(val);
     if (key === 'voiceName') voice?.preview(val); // hear it, also when it was already picked
     if (!key) return;
     state.settings[key] = val; // show it at once; the main process confirms
+    if (key === 'theme') applyTheme(val);
     render();
-    if (cleared) el.querySelector('.done').textContent = 'done ✓';
     me.squish?.(0.25); // a little nod
     await overlay.setSetting?.(key, val);
   });
   // The menu (or the other panel) changed something while we're open.
-  overlay.onSettings?.((s) => { if (state) { state.settings = s; if (isOpen) render(); } });
+  overlay.onSettings?.((s) => { if (state) { state.settings = s; applyTheme(s.theme); if (isOpen) render(); } });
 
   function place() {
     const [hx, hy] = me.headPoint();
@@ -315,7 +369,7 @@ export function createSettings({ overlay, stage, me, voice = null, isBusy = () =
     isOpen = true;
     openedAt = performance.now();
     closing = null;
-    cleared = false;
+    cacheMsg = '';
     await refresh();
     if (!isOpen) return;
     el.classList.remove('closing');

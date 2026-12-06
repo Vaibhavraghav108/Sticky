@@ -11,6 +11,7 @@ Use this guide when a task changes behavior, architecture, setup, testing, or pr
 | Look up a contract | `docs/reference/` | Settings, formats, interfaces, limits |
 | Understand the current design | `docs/explanation/` | Structure, interactions, design tradeoffs |
 | Learn through a guided example | `docs/tutorials/`, when needed | A tested, complete learning exercise |
+| Follow work in progress | `docs/working/` | Decisions, build status, test log, ideas for one ongoing effort |
 | Understand a past decision | [history.md](../../history.md) | Why a major choice was made or reversed |
 | Find what changed | [changelog.md](../../changelog.md) | Timestamped task results and verification |
 | Find remaining work | [issues.md](../../issues.md) | Bugs, unresolved questions, planned work |

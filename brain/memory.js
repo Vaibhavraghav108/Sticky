@@ -227,7 +227,7 @@ class Memory {
     const level = asks && LEVELS.indexOf(asks) < LEVELS.indexOf(stored) ? asks : stored;
     const aud = ['domain=' + domain, 'level=' + level];
     if (dom?.focus) aud.push('focus=' + q(dom.focus));
-    if (s.profile.about) aud.push('about=' + q(s.profile.about));
+    if (on && s.profile.about) aud.push('about=' + q(s.profile.about)); // memory off: nothing about the user is sent (I-109)
 
     const topics = [];  // [name, level]
     let known = [], struggled = [], notes = [];
