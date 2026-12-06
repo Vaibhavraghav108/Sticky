@@ -42,7 +42,7 @@ stage.clock.speed = Number(params.get('speed')) || 1;
 const [hx, hy] = stage.homePoint();
 const me = stage.addActor(new Stickman({ id: 'me', x: hx, y: hy, main: true }));
 // Test hook (tools/test-mac-selection.js): lets the e2e test find the stickman on screen.
-if (params.get('debug') === '1') window.__sticky = { me, stage, get runner() { return runner; }, closeAsk: () => closeAsk(), state: () => ({ askOpen, askPending, askSource, askSelection, askTimes, chip: askChipText.textContent || '' }) };
+if (params.get('debug') === '1') window.__sticky = { me, stage, get runner() { return runner; }, closeAsk: () => closeAsk(), chat: () => chat.debug(), state: () => ({ askOpen, askPending, askSource, askSelection, askTimes, chip: askChipText.textContent || '' }) };
 me.facing = me.facingVis = -1;
 // Pictures Claude draws itself live in a DOM layer over the canvas (renderer/screen.js).
 const picStyle = document.createElement('style');
@@ -101,14 +101,14 @@ runner.setRecipes(params.get('recipes') || '');
 // Colour pictures are a beta setting (off = line icons, the default).
 setPictures(params.get('pictures') === '1');
 applyTheme(params.get('theme'));
-const settingsPanel = createSettings({ overlay, stage, me, voice, isBusy: () => runner.playing || askOpen });
+const settingsPanel = createSettings({ overlay, stage, me, voice, isBusy: () => runner.playing || askUp() });
 // Idle life (renderer/idle.js): small cute acts when nobody needs it, sleeps after a while.
 // Dev: SHOT_IDLE=1 plays every act once; SHOT_HOUR=8 pretends it's 8 in the morning.
 const idle = new Idle({
   stage, me, runner,
   mode: params.get('idle') || (SHOT_MODE ? 'still' : 'lively'), // captures: no surprise acts
   hour: params.get('hour') != null ? Number(params.get('hour')) : null,
-  canAct: () => !runner.playing && !askOpen && !askPending && !dragging && !press && !isFlying(me) && !settingsPanel.isOpen()
+  canAct: () => !runner.playing && !askUp() && !dragging && !press && !isFlying(me) && !settingsPanel.isOpen()
     && !lessonsPanel.isOpen() && !memChips.size
     // Ours talks in games with the friend ("Kick off!"): its bubble must not cancel the game (it
     // did in Lively mode: the idle timer saw "not free" and stopped it right after the talking).
@@ -134,7 +134,7 @@ try { fun = JSON.parse(params.get('fun') || '{}'); } catch { /* no or bad test v
 let lastUser = performance.now();
 function userBack() { lastUser = performance.now(); friends.userBack(); }
 const friends = createFriends({ stage, runner, me, borrowMe: (fn) => idle.borrow(fn),
-  aloneFor: () => (runner.playing || idle.asleep || askOpen || askPending ? 0 : (performance.now() - lastUser) / 1000),
+  aloneFor: () => (runner.playing || idle.asleep || askUp() ? 0 : (performance.now() - lastUser) / 1000),
   // Ours lost a game (sword fight, boxing…): it's knocked over, flies a little and gets up.
   knockMe: (vx, vy) => { idle.interrupt(); return throwMe({ stage, me, vx, vy, gentle: true }).then(() => idle.poke()); } });
 window.friends = friends; // DevTools: friends.play('football')
@@ -150,14 +150,16 @@ overlay.onSettings?.((s) => applyFun(s));
 // macOS: where the other windows are (front to back), for climbing onto them.
 overlay.onWindows?.((list) => { idle.windows = Array.isArray(list) ? list : []; });
 // 30 fps outside lessons and drags (friends and idle moves look fine; half the CPU).
-stage.capFps = () => (runner.playing || dragging || press || isFlying() || askOpen ? 0 : 30);
+stage.capFps = () => (runner.playing || dragging || press || isFlying() || askUp() ? 0 : 30);
 
 const lessonControls = createLessonControls({ runner, stage, overlay, stop: stopEverything });
 // "My lessons": watch a past lesson again, free (renderer/lessons.js).
 const boardHandles = createBoardHandles({ stage, runner, overlay }); // move / resize the whiteboard
-const lessonsPanel = createLessons({ overlay, stage, me, isBusy: () => runner.playing || askOpen, play: (text) => { overlay.cancel(); chat.hide(); closeAsk(); activeId = null; runner.nextAnswer = 'auto'; return window.playText(text); } });
+const lessonsPanel = createLessons({ overlay, stage, me, isBusy: () => runner.playing || askUp(), play: (text) => { overlay.cancel(); chat.hide(); closeAsk(); activeId = null; runner.nextAnswer = 'auto'; return window.playText(text); } });
 
-// The slim bar that stays while an answer plays (renderer/chat.js).
+// The one chat surface: first ask, mid-lesson questions and follow-ups (renderer/chat.js, D-027).
+// A question is being written (not just a finished answer's bar showing): the stickman stays put.
+function askUp() { return askOpen || chat.composing(); }
 const chat = createChat({
   overlay, runner, stage,
   askDetour: (q, extra) => askDetour(q, extra),
@@ -165,7 +167,6 @@ const chat = createChat({
   newThread: async () => {
     await stopEverything();
     await overlay.threadNew?.();
-    openAsk();
   },
   askNew: (data) => {
     // Drop a detour still waiting or streaming, or it would play inside the next lesson.
@@ -176,7 +177,21 @@ const chat = createChat({
     sendExplain(data);
   },
   stop: () => stopEverything(),
-  isAskOpen: () => askOpen,
+  // The stickman's small visual link to the composer (the old speech-bubble tail is gone):
+  // a think-and-squish when it opens, a nod and a hop when it goes away.
+  acknowledge: () => { me.setPose('think'); me.squish(0.5); },
+  settle: () => {
+    if (runner.playing) return;
+    me.setPose('catch');
+    setTimeout(() => {
+      if (!runner.playing && me.pose === 'catch') {
+        me.setPose('stand');
+        stage.clock.tween(220, (k) => { me.yOff = -5 * Math.sin(k * Math.PI); }).then(() => { me.yOff = 0; });
+      }
+    }, 380);
+  },
+  dropCircle: () => { const c = stage.props.get('circ'); if (c && !runner.playing) runner.fadeRemove(c, 250); },
+  openSettings: () => settingsPanel.toggle(), // same as menu → Settings…
   lessonBarShown: () => { const bar = document.getElementById('lesson-controls'); return !!bar && !bar.hidden && !bar.classList.contains('quiet'); },
 });
 // Eyes follow the mouse anywhere on screen (the main process sends the cursor).
@@ -190,7 +205,7 @@ function lookAtScreen(x, y) {
   if (idle.asleep) return; // asleep: eyes closed, it doesn't turn to look
   me.watchPoint(pt, 4);
   // Idle and the mouse goes behind it: it turns around to look.
-  if (!runner.playing && !askOpen && !me.moving && Math.abs(pt[0] - me.x) > 70) me.face(pt[0]);
+  if (!runner.playing && !askUp() && !me.moving && Math.abs(pt[0] - me.x) > 70) me.face(pt[0]);
 }
 window.lookAtScreen = lookAtScreen; // DevTools / tests
 overlay.onCursor?.((p) => lookAtScreen(p.x, p.y));
@@ -214,7 +229,6 @@ overlay.onBrain((ev) => {
   if (ev.type === 'memoryUndone') { markChipUndone(ev.id); return; }
   if (ev.type === 'thread') { threadInfo = ev.thread || null; chat.recorded(); return; }
   if (ev.type === 'start') {
-    closeAsk();
     activeId = ev.id;
     chat.started();
     queue?.end();
@@ -515,7 +529,9 @@ canvas.addEventListener('pointerup', async () => {
   if (runner.playing && chat.holding()) chat.escape(); // tapped again: back to the lesson
   else if (runner.playing) chat.askDuringLesson();
   else if (settingsPanel.isOpen()) settingsPanel.close();
-  else if (askOpen || askPending) closeAsk();
+  else if (chat.isPending()) chat.cancelOpen(); // tapped again before the text was read: cancel quietly
+  else if (chat.isOpen() && chat.composing()) chat.hide();
+  else if (chat.isOpen()) chat.focus(); // a finished answer's bar: tap to follow up
   else openAsk();
 });
 
@@ -604,7 +620,22 @@ function showAskChip() {
   placeAsk();
 }
 
+// openAsk / closeAsk route to the one chat surface. The old big ask box below (openAskLegacy,
+// closeAskLegacy and the handlers on #ask) is no longer reachable; phase 2 deletes it.
 async function openAsk(opts = {}) {
+  userBack();
+  // The composer starts something new. During a lesson a tap goes to chat.askDuringLesson() instead.
+  if (runner.playing) await stopEverything();
+  lessonControls.hide();
+  if (settingsPanel.isOpen()) settingsPanel.close();
+  // Start Claude now: its ~1 s start-up overlaps the typing (costs nothing if unused).
+  if (!SHOT_MODE || params.get('ask')) overlay.prewarm?.(opts.area ? 'screen' : '');
+  // (Test mode never attaches the real selection, except SHOT_ASK=__open__ which only opens it.)
+  return chat.open({ area: opts.area || null, question: opts.question || '', read: !(SHOT_MODE && params.get('ask') !== '__open__') && !opts.area });
+}
+function closeAsk({ keepFocus = false } = {}) { chat.hide(keepFocus); }
+
+async function openAskLegacy(opts = {}) {
   userBack();
   // The big box starts something new. During a lesson the chat bar takes questions instead.
   if (runner.playing) await stopEverything();
@@ -711,7 +742,7 @@ askAllow.addEventListener('click', (e) => {
 // Closing: the box shrinks and flies into the stickman's head, which gives a little nod.
 // keepFocus: handing over to another panel (Settings) that needs the window focused; blurring
 // here made the window's blur event close that panel while it was still opening.
-function closeAsk({ keepFocus = false } = {}) {
+function closeAskLegacy({ keepFocus = false } = {}) {
   if (!askOpen) {
     if (askPending) { // tapped again before the box appeared: cancel quietly
       askPending = false;
@@ -1092,13 +1123,13 @@ async function startCircle(typed = '') {
   try { await circleNow(typed); } finally { grabbing = false; }
 }
 async function circleNow(typed) {
-  const question = typed || (askOpen ? askInput.value : '');
+  const question = typed || chat.draft();
   if (runner.playing) await stopEverything();
-  if (askOpen) { closeAsk(); await sleep(420); }
+  chat.suspend(); // the composer steps aside for the capture and the drawing; the draft stays
   const old = stage.props.get('circ');
   if (old) stage.props.delete('circ');
   const r = await grabScreen();
-  if (!r.ok) { runner.remark(`I couldn't see your screen (${String(r.error || '').slice(0, 60)}).`); return; }
+  if (!r.ok) { chat.resume(); runner.remark(`I couldn't see your screen (${String(r.error || '').slice(0, 60)}).`); return; }
   // Linux: the click region updates every other frame; the layer must catch the first press.
   stage._lastHitKey = null;
   const layer = document.createElement('div');
@@ -1118,11 +1149,11 @@ async function circleNow(typed) {
     window.removeEventListener('keydown', onKey, true);
     overlay.setInteractive(false);
     lastInteractive = false;
-    if (!ok) { overlay.dropScreen?.(); if (typed) chat.type(typed); return; }
+    if (!ok) { overlay.dropScreen?.(); chat.resume(); if (typed) chat.type(typed); return; }
     const xs = c.pts.map((p) => p[0]), ys = c.pts.map((p) => p[1]);
     const x0 = Math.max(0, Math.min(...xs) - 6), y0 = Math.max(0, Math.min(...ys) - 6);
     const rect = { x: x0, y: y0, w: Math.min(innerWidth, Math.max(...xs) + 6) - x0, h: Math.min(innerHeight, Math.max(...ys) + 6) - y0 };
-    if (c.pts.length < 5 || rect.w < 24 || rect.h < 24) { overlay.dropScreen?.(); runner.remark('Draw a bigger circle around it, then ask!'); return; }
+    if (c.pts.length < 5 || rect.w < 24 || rect.h < 24) { overlay.dropScreen?.(); chat.resume(); runner.remark('Draw a bigger circle around it, then ask!'); return; }
     const m = stage.addProp(new ScreenMark({ id: 'circ', stage, rect, style: 'loop', loop: c.pts }));
     m.glow(3000);
     openAsk({ area: rect, question: c.question });
@@ -1290,7 +1321,7 @@ function isInteractive(x, y) {
 
 // --- menu commands -----------------------------------------------------------
 overlay.onCommand(async (cmd) => {
-  if (cmd === 'ask') { if (askOpen) closeAsk(); else if (runner.playing) chat.askDuringLesson(); else openAsk(); }
+  if (cmd === 'ask') { if (runner.playing) chat.askDuringLesson(); else if (chat.isOpen() && chat.composing()) chat.hide(); else openAsk(); }
   else if (cmd.startsWith('demo:')) { overlay.cancel(); chat.hide(); closeAsk(); activeId = null; playDemo(cmd.slice(5)); }
   else if (cmd === 'replay') lessonControls.replay();
   else if (cmd === 'lessons') lessonsPanel.toggle();
@@ -1298,7 +1329,7 @@ overlay.onCommand(async (cmd) => {
   else if (cmd.startsWith('game:')) { if (!runner.playing) { closeAsk(); idle.interrupt(); friends.play(cmd.slice(5)); } }
   else if (cmd === 'stop') { if (!chat.escape()) stopEverything(); } // global Esc: close the chat's own layer first
   else if (cmd === 'wave') { // say hello (the About me window opened); never over a lesson
-    if (runner.playing || dragging || askOpen) return;
+    if (runner.playing || dragging || askUp()) return;
     me.setPose('wave');
     me.setMood('happy', 1.5);
     hop();
@@ -1340,15 +1371,14 @@ if (SHOT_MODE && params.has('screenask') && params.get('circle')) setTimeout(asy
 //   { "tap": true }                         a tap on the stickman
 //   { "key": "Escape" }
 async function typeAndSubmit(q) {
-  if (runner.playing && !askOpen) { chat.askDuringLesson(); await sleep(200); chat.type(q); await sleep(300); chat.submit(); return; }
-  if (!askOpen) await openAsk();
+  if (runner.playing) { chat.askDuringLesson(); await sleep(200); chat.type(q); await sleep(300); chat.submit(); return; }
+  if (!chat.isOpen()) await openAsk();
   for (let i = 1; i <= q.length; i++) {
-    askInput.value = q.slice(0, i);
-    askInput.dispatchEvent(new Event('input'));
+    chat.type(q.slice(0, i));
     await sleep(12);
   }
   await sleep(300);
-  submitAsk();
+  chat.submit();
 }
 async function waitLessonEnd() {
   const t0 = performance.now();
@@ -1395,7 +1425,7 @@ if (SHOT_MODE && params.get('seq')) setTimeout(() => {
 }, 1500);
 
 // Dev: SHOT_SETTINGS=1 npm run shot → opens the settings panel (for frame captures).
-if (SHOT_MODE && params.get('settings') === 'gear') setTimeout(async () => { await openAsk(); setTimeout(() => document.getElementById('ask-gear').click(), 900); }, 700); // SHOT_SETTINGS=gear: the real ⚙ click from the ask box
+if (SHOT_MODE && params.get('settings') === 'gear') setTimeout(async () => { await openAsk(); setTimeout(() => document.querySelector('#chat [data-act="settings"]').click(), 900); }, 700); // SHOT_SETTINGS=gear: the real gear click from the chat
 else if (SHOT_MODE && params.get('settings')) setTimeout(async () => { await settingsPanel.open(); if (params.get('settings') === 'fun') document.querySelector('#settings details.fun')?.setAttribute('open', ''); if (params.get('settings').startsWith('tab:')) document.querySelector(`#settings [data-tab="${params.get('settings').slice(4)}"]`)?.click(); if (params.get('settings') === 'voice') setTimeout(() => document.querySelector('#settings [data-val="am_puck"]')?.click(), 2500); }, 700); // SHOT_SETTINGS=1|fun|voice (voice: clicks Puck, hear the sample)
 // SHOT_BOARD_MOVE=1: 9 s into the lesson, drag the board's handle up-left, then its bottom-right
 // corner smaller, then press ↺ at 21 s (real pointer events on the handles).
@@ -1435,12 +1465,11 @@ if (SHOT_MODE && params.get('ask')) {
     if (params.get('ask') === '__open__') return; // just show the box
     const q = params.get('ask');
     for (let i = 1; i <= q.length; i++) {
-      askInput.value = q.slice(0, i);
-      askInput.dispatchEvent(new Event('input'));
+      chat.type(q.slice(0, i));
       await new Promise((r) => setTimeout(r, 35));
     }
     await new Promise((r) => setTimeout(r, 500));
-    submitAsk();
+    chat.submit();
   }, 700);
 }
 
