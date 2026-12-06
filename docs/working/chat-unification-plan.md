@@ -104,7 +104,7 @@ Design only. The dimensions and control placements are proposed defaults. Runtim
 
 ## Phase 2 status
 
-Built 2026-12-06: the old `#ask` markup, styles and handlers are deleted, the desktop harness runs against `#chat`, docs say "chat". Awaiting owner verification. Open: macOS tools unrun and README screenshots stale (I-117).
+Built 2026-12-06: the old `#ask` markup, styles and handlers are deleted, the desktop harness runs against `#chat`, docs say "chat". On `main` as `e81aebb`. The owner skipped the macOS check on 2026-12-06 and pushed anyway, so it is not user-verified. Open: macOS tools unrun and README screenshots stale (I-117).
 
 ## Phase 1 status
 

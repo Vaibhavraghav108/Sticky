@@ -2,13 +2,13 @@
 
 Every task producing a lasting result belongs here: code, docs, or useful investigation findings. Skip routine Q&A/status checks. Major decisions get a summary here and full reasoning in [history.md](history.md). New entries use timestamps with timezone; historical imports retain only known dates.
 
-## 2026-12-06T18:00:00+05:30 — One chat surface, phase 2: the old ask box is removed (built, awaiting verification)
+## 2026-12-06T18:00:00+05:30 — One chat surface, phase 2: the old ask box is removed (on main, macOS check skipped)
 
 - Changed: deleted the old `#ask` markup and styles from `renderer/index.html` and `renderer/desktop.css`, and about 580 lines of ask-box code from `renderer/app.js` (open and close, placement and follow, idle timer, chip, thread row and list, Whiteboard and Model controls, Circle and File handlers; `renderer/app.js` goes from 1,662 to about 1,130 lines). Kept in `app.js`: `openAsk` and `closeAsk` (route to the chat), Circle it, the click region, and a small `takeSettings` that applies the whiteboard's saved size. `__sticky.state()` now answers from the chat. `tools/test-desktop-design.js` was rewritten for `#chat`; the capture and macOS scripts were edited to match (I-117). Docs updated to say "chat" instead of "ask box".
 - Behaviour note: New conversation keeps any words already typed in the field.
 - Verification (Linux, 2026-12-06, agent checks only): `node --check` on `renderer/app.js` and the edited tools; `SHOT_ASK=__open__ npm run shot` shows the chat with no console errors; `npx electron tools/test-desktop-design.js` passes (chat open, selection preview, history list, two-click delete, search, rename, temporary chat, previous circle, file, Circle cancel keeping the draft, pause, replay, feedback, small-window fit). Not run: `tools/test-ui-scenarios.js` and `tools/test-mac-selection.js` (macOS and real input), `tools/capture-docs.js`, `tools/capture-feature-shots.js`, any real AI call, Windows.
-- User verification: pending. README screenshots of the old ask box are stale (I-117).
-- Reference: uncommitted on branch `t3/chat-phase1-one-surface`.
+- User verification: not done. The owner chose on 2026-12-06 to push phase 2 to `main` without the macOS check, so it stays unverified; the Mac check was skipped on purpose. README screenshots of the old ask box are stale (I-117).
+- Reference: commit `e81aebb` (`feat(chat): remove the old ask box (phase 2 of the one chat surface)`), on `main`.
 
 ## 2026-12-06T17:00:00+05:30 — `npm run mac`: start the app with `open`, not `launchctl asuser`
 
