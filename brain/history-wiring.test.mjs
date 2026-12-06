@@ -244,6 +244,26 @@ test('the circled picture goes again only when asked for (I-36)', async () => {
   m.close();
 });
 
+test('deleting a conversation removes the lessons made for it (I-110)', async () => {
+  const m = mk();
+  await answer(m, { question: 'how do tides work?' });
+  const a = m.threads.current().id;
+  const files = () => fs.readdirSync(path.join(m.dir, 'cache')).filter((f) => f.endsWith('.json'));
+  assert.equal(files().length, 0, 'a one-line answer is not cached');
+  const lesson = (name, extra) => fs.writeFileSync(path.join(m.dir, 'cache', name + '.json'), JSON.stringify({ v: 'v1', lines: ['say text="x"'], q: 'how do tides work?', ...extra }));
+  const mine = 'a'.repeat(32), shared = 'b'.repeat(32), other = 'c'.repeat(32), old = 'd'.repeat(32), unrelated = 'e'.repeat(32);
+  lesson(mine, { threads: [a] });
+  lesson(shared, { threads: [a, 'ffffffffffff'] });
+  lesson(other, { q: 'what is a tide?', threads: ['ffffffffffff'] });
+  lesson(old, {}); // saved before lessons were tagged: matched on its question
+  lesson(unrelated, { q: 'something else' });
+  const fp = m.threads.footprint(a);
+  assert.equal(m.brain.purgeThread(fp), 2);
+  assert.deepEqual(files().sort(), [shared, other, unrelated].map((f) => f + '.json').sort());
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(m.dir, 'cache', shared + '.json'), 'utf8')).threads, ['ffffffffffff']);
+  m.close();
+});
+
 test('trimmed code is labelled as an excerpt; whole code is not', async () => {
   const m = mk();
   const big = Array.from({ length: 300 }, (_, i) => `def step_${i}(value):\n    return value + ${i}`).join('\n\n');

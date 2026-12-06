@@ -304,6 +304,7 @@ class Brain {
       try {
         const { lines, pics } = JSON.parse(fs.readFileSync(cacheFile, 'utf8'));
         fs.utimesSync(cacheFile, new Date(), new Date());
+        if (thread) this.tagLesson(cacheFile, thread.id);
         const code = makeCodeCollector();
         for (const line of [...lines.flatMap((l) => code.push(l)), ...code.finish()]) {
           if (takeRecipeLine(line) || takeMemoryLine(line, true) || isMemo(line)) continue;
@@ -461,7 +462,7 @@ class Brain {
     } else {
       this.emit({ type: 'end', id: req.id, cached: false });
       // Desktop lessons keep what was asked, for "My lessons" (listLessons): local only.
-      const meta = isReader || isChat || isScreen ? {} : { q: String(ctx.question || ctx.title || ctx.text || '').replace(/\s+/g, ' ').trim().slice(0, 90), kind: ctx.kind, depth: ctx.depth, tier, at: Date.now() };
+      const meta = isReader || isChat || isScreen ? {} : { ...(thread ? { threads: [thread.id] } : {}), q: String(ctx.question || ctx.title || ctx.text || '').replace(/\s+/g, ' ').trim().slice(0, 90), kind: ctx.kind, depth: ctx.depth, tier, at: Date.now() };
       // A picture or photo that never came is left out of the replay (its card would wait empty).
       const gotPic = (l) => { const s = parsePhotoLine(l) || parsePictureLine(l) || parseModelLine(l); return !s || pics.some((p) => p.pic === s.id); };
       if (scriptLines >= 3) this.saveCache(cacheFile, lines.filter(gotPic), version, { ...meta, ...(pics.length ? { pics } : {}) });
@@ -580,6 +581,40 @@ class Brain {
       fs.utimesSync(file, new Date(), new Date());
       return d.lines;
     } catch { return null; }
+  }
+
+  // A saved lesson remembers which conversations used it, so deleting one can remove it (I-110).
+  tagLesson(file, threadId) {
+    try {
+      const d = JSON.parse(fs.readFileSync(file, 'utf8'));
+      if (!Array.isArray(d?.lines) || d.threads?.includes(threadId)) return;
+      d.threads = [...(Array.isArray(d.threads) ? d.threads : []), threadId];
+      const mtime = fs.statSync(file).mtime;
+      fs.writeFileSync(file, JSON.stringify(d));
+      fs.utimesSync(file, mtime, mtime);
+    } catch { /* an unreadable lesson is simply not tagged */ }
+  }
+  // A conversation was deleted: drop the saved lessons made only for it. Lessons from before the
+  // tags existed are matched on their question or text start (a lost lesson only costs a re-ask).
+  purgeThread({ id, keys = [] } = {}) {
+    let removed = 0;
+    let files = [];
+    try { files = fs.readdirSync(this.cacheDir).filter((f) => /^[0-9a-f]{32}\.json$/.test(f)); } catch { return 0; }
+    const known = new Set(keys);
+    for (const f of files) {
+      const file = path.join(this.cacheDir, f);
+      try {
+        const d = JSON.parse(fs.readFileSync(file, 'utf8'));
+        if (Array.isArray(d.threads) && d.threads.length) {
+          if (!d.threads.includes(id)) continue;
+          d.threads = d.threads.filter((t) => t !== id);
+          if (d.threads.length) { fs.writeFileSync(file, JSON.stringify(d)); continue; }
+        } else if (!known.has(String(d.q || '').replace(/\s+/g, ' ').trim().slice(0, 90).toLowerCase())) continue;
+        fs.rmSync(file, { force: true });
+        removed++;
+      } catch { /* leave a file we cannot read */ }
+    }
+    return removed;
   }
 
   clearCache() {

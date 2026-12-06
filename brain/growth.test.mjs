@@ -41,6 +41,15 @@ test('parseBlock: refuses reserved names, scenes, too short', () => {
   assert.equal(parseBlock('recipe example_move a\n| x\nsay who=me text=hi\nwalk who=me to=1,1\nend'), null);
 });
 
+test('a deleted conversation leaves the lesson journal (I-110)', () => {
+  const g = mk();
+  g.finish(g.prepare({ question: 'how does a secret vault work?' }).id, { stopped: false, played: 1 });
+  g.finish(g.prepare({ question: 'what is a tide?' }).id, { stopped: false, played: 1 });
+  assert.equal(g.forgetQuestions(['how does a secret vault work?']), 1);
+  assert.deepEqual(g.s.lessons.map((l) => l.q), ['what is a tide?']);
+  assert.equal(mk(g.file).s.lessons.length, 1, 'saved');
+});
+
 test('similar questions', () => {
   assert.ok(similar('how does DNS work?', 'how does dns work') >= 0.99);
   assert.ok(similar('how do vaccines work', 'how does a vaccine work') >= 0.7);

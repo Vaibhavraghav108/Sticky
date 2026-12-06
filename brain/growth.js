@@ -262,6 +262,17 @@ class Growth {
   // Lesson ended without the app knowing how (window closed, a new lesson replaced it).
   abandon(id) { this.open.delete(id); }
 
+  // A conversation was deleted: its questions leave the lesson journal (I-110). keys come from
+  // Threads.footprint (lower case, 90 characters); the journal keeps 80.
+  forgetQuestions(keys = []) {
+    const known = new Set(keys.map((k) => String(k).slice(0, 80)));
+    const before = this.s.lessons.length;
+    this.s.lessons = this.s.lessons.filter((l) => !known.has(String(l.q || '').replace(/\s+/g, ' ').trim().slice(0, 80).toLowerCase()));
+    const n = before - this.s.lessons.length;
+    if (n) this.save();
+    return n;
+  }
+
   // --- tidy (start-up): drop moves nobody used for 60 days, keep the list small ---------------
   tidy() {
     const now = this.now();

@@ -70,7 +70,7 @@ question + scope -> find passages, turns, profile -> build request within budget
 | M1 | Durable turns in SQLite, save at Ask, import, I-108 | **Done: owner-verified 2026-12-06** |
 | M2 | Source text and retrieval, delete a conversation (I-106) | **Done, owner-verified 2026-12-06** |
 | M3 | Context budget, older facts, recap (I-107, I-36, I-111) | **Done 2026-12-06, accepted by owner on agent tests** |
-| M4 | Long-term memory and controls | Planned |
+| M4 | Long-term memory and controls | **Started 2026-12-06 (owner: "fix top issues for now")**: I-109 and I-110 done, awaiting verification. Episodes, preferences, history view, temporary chat and storage limit not started |
 | M5 | Evaluation, then maybe a local model | Planned |
 
 ### What a follow-up sends (M2)
