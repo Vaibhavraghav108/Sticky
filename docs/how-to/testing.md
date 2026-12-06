@@ -65,6 +65,8 @@ For a live Circle check without touching the app's real cache, usage log or sett
 env -u ELECTRON_RUN_AS_NODE npx electron tools/chat-playground.js
 ```
 
+After the chat unification (phase 1) the chat is the `#chat` element; the harnesses `tools/test-desktop-design.js`, `tools/test-ui-scenarios.js` and the capture scripts still look for `#ask` and `#chat-dock` and need adapting first (I-117). The playground only needs the renderer files and the same IPC.
+
 A normal window with the real renderer and thread store, canned answers, a temporary data folder, no AI calls and no screen capture. The **Playground** menu makes the next answer fail, pretends 31 minutes passed, starts Circle it or starts over. It does not prove overlay focus, click-through or global Esc: check those in the real app.
 
 ## Replay without Claude

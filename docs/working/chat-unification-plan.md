@@ -101,3 +101,25 @@ Design only. The dimensions and control placements are proposed defaults. Runtim
 - **Phasing: split.** Phase 1 = one chat DOM and one owner (`createChat`), restyled with Astryx tokens and Hallmark rules (real icons, no emoji, one surface, focus rings, reduced motion). Phase 2 = delete the old ask paths in `renderer/app.js`, `desktop.css`, `index.html`.
 - **Crowded desktop:** accept the dock overlapping a nearly full-screen whiteboard; reuse the existing `place()` logic in `renderer/chat.js` (side of the board when 344 px or more is free). The fancy candidate search is deferred.
 - **Keep a visual link** between the stickman and the composer (a small nod), since the tail goes away.
+
+## Phase 1 status
+
+Built 2026-12-06 on branch `t3/chat-phase1-one-surface`; not run, not verified by the owner. Recorded in [D-027](../../history.md#d-027--one-chat-surface-phased) and the changelog.
+
+| Item | State |
+|---|---|
+| One root `#chat`, one owner `createChat`, one textarea `#chat-input` for first ask, detour and follow-up | Built. Syntax-checked only. |
+| Selection chip, File, Circle (composer steps aside, draft kept), Previous circle, Temporary chat, History, All chats, Continue, New | Moved into `chat.js`. Not run. |
+| Whiteboard switch and Model Low/Medium/High always visible (design B) | Built. Not run. |
+| Astryx tokens, local Tabler icons, Hallmark rules, reduced motion | Built. Not seen in either theme. |
+| Placement | Existing `place()` kept; overlap on a crowded desktop accepted. |
+| Stickman link | A nod on open and on close. The tail is gone. |
+| Old ask box, `desktop.css` ask rules, `#ask` markup | Still present, unreachable. Phase 2. |
+| Harness and capture tools | Still target `#ask` and `#chat-dock` (I-117). Phase 2. |
+| Idle, friend and part-menu guards | Use `chat.composing()` (typing or a first prompt), not "chat visible". The full separation of "composing" from "dock visible" is not done. |
+
+Not done from the migration list: the shaped hit region for Linux and macOS reuses `chat.rects()` as before; the candidate-search placement; replacing the harness; refreshed README screenshots.
+
+### Checks for the owner
+
+Manual, in the real app (the owner runs them): tap the stickman with text selected and confirm the chip and that the field takes focus; send, and confirm the same field is used for a follow-up; type mid-lesson and confirm the lesson pauses, Ask then resume detours, and it resumes; Whiteboard switch and Model change the next answer; File, Circle (cancel keeps the draft), Previous circle; Temporary chat on and off; History, All chats search, rename, delete (two clicks), Continue after the 30-minute break; Esc order; the finished chat goes away after a minute; Auto, Light and Dark over light and dark desktop content; Tab order and focus rings. Compare with `tools/chat-playground.js` (which uses the real renderer) after its page hooks are checked.

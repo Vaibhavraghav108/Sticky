@@ -87,6 +87,7 @@ notice), **low** (cosmetic or rare).
 | I-114 | voice / testing | low | `npm run shot` with voice on aborted at quit (`Napi::Error`, SIGABRT) while the voice was speaking, twice. With a throwaway data folder (voice off) it exited cleanly. Voice code was not changed by M3; not checked on an earlier build. | 2026-12-06, macOS | Open. |
 | I-115 | quick answers / note card | medium | Two note items with the same name: `pick=<name>` marks the first. In "etanol vs methanol" the card marked "Methanol: wood alcohol, used in solvents" while the stickman said methanol is very toxic. The mark is also a green tick, which reads as "correct / recommended" even on a danger. | 2026-12-05, owner screenshot and cached script | |
 | I-116 | quick answers / forms | medium | Whiteboard off has no comparison form: only say, note, code (and 3D when asked), so "A vs B" becomes a flat list with uneven rows. Proposal: a side-by-side compare card. Owner decision needed. | 2026-12-05, owner screenshot and prompt review | |
+| I-117 | tests / docs | medium | After the chat unification (phase 1) `tools/test-desktop-design.js`, `tools/test-ui-scenarios.js`, `tools/capture-docs.js` and `tools/capture-feature-shots.js` still drive `#ask`, `#ask-input` and `#chat-dock`, which are no longer used; they fail until adapted to `#chat` and `#chat-input`. The README screenshots of the ask box are stale. | 2026-12-06 | Phase 1 was built without running tests, as instructed. Adapt in phase 2. |
 
 ## Planned work
 
