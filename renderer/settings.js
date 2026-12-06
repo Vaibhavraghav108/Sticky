@@ -135,7 +135,7 @@ export function createSettings({ overlay, stage, me, voice = null, isBusy = () =
           : 'Sticky learns from your questions and can send your About you note, level, and relevant learning details to your AI provider.'}</small></div><div class="switch" aria-hidden="true"></div></div>
       <div class="foot"><button class="link" data-act="profile">Edit learning profile</button></div>`, pe === null ? 'The profile could not be read right now.' : '', 'wide');
     const conv = card('Desktop conversations', `<div class="note">Sticky saves your questions, answers, and source text on this device. A follow-up can send a conversation summary and relevant passages to your AI provider. This also works when your learning profile is off.</div>
-      <div class="note">To reopen or delete a conversation, open the ask box and choose ▾.</div>
+      <div class="note">To reopen or delete a conversation, open the ask box and choose ▾. Deleting one also removes the saved explanations made only for it and its entries in the lesson journal. Your learning profile is not tied to one conversation and stays.</div>
       <details><summary class="note">History limits</summary><div class="note">Up to 30 conversations · a new one starts after 30 minutes idle · about 1,250 tokens for the conversation note · up to about 1,100 for saved passages. A previous circle is sent again only when you choose Previous circle or retry a circle question.</div></details>`, '', 'wide');
     const status = { done: 'done ✓', failed: 'could not clear, try again' }[cacheMsg] || '';
     const cache = card('Saved explanations', cacheMsg === 'confirm'

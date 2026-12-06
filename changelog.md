@@ -13,6 +13,7 @@ Every task producing a lasting result belongs here: code, docs, or useful invest
 - Changed: I-109 and I-110, the two top issues the owner chose ("fix top issues for now, remaining later"). With memory off the "about me" line is no longer sent. Deleting a conversation also removes the saved lessons made only for it (each lesson now records which conversations used it; older ones are matched on their question or text start) and its questions from `growth.json`. Memory entries stay, as they belong to no single conversation. The rest of M4 is not started.
 - Verification (macOS 26.6, 2026-12-06, agent checks only): all `node --test` files 101/101 one at a time, `threads.test.mjs` 47/47, memory prompt and wiring scripts, moves; real app with temporary data and a canned provider: a lesson was cached with its conversation, deleting the conversation in the ask box removed it (3/3; the journal check there was weak, the journal purge is covered by a unit test). Not done: real AI, mouse clicks, Linux, Windows.
 - User verification: pending. The owner asked to commit M4 before verifying.
+- Settings → Memory → Desktop conversations now says what deleting a conversation removes and what stays (follow-up commit).
 - Reference: commit `feat(memory): M4 start — memory off sends nothing; deleting a chat removes its lessons`.
 
 ## 2026-12-06T02:48:00+05:30 — Chat window: chat-ui merged, tools added to the chat bar (user-verified)
