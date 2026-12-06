@@ -32,6 +32,18 @@ const SIZES = [
   { id: 1.7, name: 'Huge' },
 ];
 
+const THEMES = [
+  { id: 'auto', name: 'Auto' },
+  { id: 'light', name: 'Light' },
+  { id: 'dark', name: 'Dark' },
+];
+
+// Light/dark: Astryx tokens use light-dark(), which follows the page's color-scheme.
+// Auto = follow the system; otherwise force it. Also called at start-up (app.js).
+export function applyTheme(t) {
+  document.documentElement.style.colorScheme = t === 'light' || t === 'dark' ? t : 'light dark';
+}
+
 const IDLES = [
   { id: 'lively', name: 'Lively' },
   { id: 'calm', name: 'Calm' },
@@ -169,6 +181,7 @@ export function createSettings({ overlay, stage, me, voice = null, isBusy = () =
         ${sw('photos', 'Real pictures', 'whiteboard lessons may show a real photo or diagram from Wikimedia Commons; only the topic words are sent there')}`,
       memory: memoryPane(s, card),
       look: `
+        ${card('Theme', `<div class="opts small">${THEMES.map((v) => opt('theme', v, `<b>${v.name}</b>`)).join('')}</div>`, 'Auto follows your computer.')}
         ${card('Size', `<div class="opts small">${SIZES.map((v) => opt('size', v, `<b>${v.name}</b>`)).join('')}</div>`, 'On the board during a lesson it is always the normal size.')}
         ${card("When I'm not busy", `<div class="opts small">${IDLES.map((v) => opt('idle', v, `<b>${v.name}</b>`)).join('')}</div>`, 'Lively: little acts and naps. Still: just breathes.')}
         ${card('My colour', `<div class="swatches">${COLOURS.map((c) => `<button class="sw${(s.color || '#1f2328').toLowerCase() === c ? ' on' : ''}" data-key="color" data-val="${c}" style="--c:${c}" aria-label="colour ${c}"></button>`).join('')}</div>`)}
@@ -288,12 +301,13 @@ export function createSettings({ overlay, stage, me, voice = null, isBusy = () =
     if (key === 'voiceName') voice?.preview(val); // hear it, also when it was already picked
     if (!key) return;
     state.settings[key] = val; // show it at once; the main process confirms
+    if (key === 'theme') applyTheme(val);
     render();
     me.squish?.(0.25); // a little nod
     await overlay.setSetting?.(key, val);
   });
   // The menu (or the other panel) changed something while we're open.
-  overlay.onSettings?.((s) => { if (state) { state.settings = s; if (isOpen) render(); } });
+  overlay.onSettings?.((s) => { if (state) { state.settings = s; applyTheme(s.theme); if (isOpen) render(); } });
 
   function place() {
     const [hx, hy] = me.headPoint();
