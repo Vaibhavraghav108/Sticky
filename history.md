@@ -6,7 +6,7 @@ Historical entries below were extracted from the former AGENTS.md. Their dates a
 
 ## D-026 — Temporary chats, a visible history limit, and history questions
 
-Date: 2026-12-06. Status: implemented, awaiting user verification (owner: "go" on the rest of M4).
+Date: 2026-12-06. Status: implemented, verified by the owner 2026-12-06.
 Context: history held 30 conversations and silently dropped the oldest; there was no way to ask a question that leaves no trace; a question about the user's own past could not be answered; conversations could not be searched or renamed.
 Decision: the limit is chosen in Settings → Memory (30, 100, 300) with a count and the rule that the oldest goes when full. A temporary chat swaps the brain's stores for an in-memory database and drops the profile, lesson journal and lesson cache, so nothing is written and nothing about the user is read; switching it off puts the real ones back. A question that names the user, the past and something they did gets a short local list of other conversations (newest first, within the time asked for), and no other question sees other chats. Search is plain word matching; rename is one field.
 Alternatives: a flag on each question (a follow-up would not know the earlier private turn); sending all history to the model (cost, privacy); undo for a deleted conversation (the two-click delete already guards it; not built); preferences with evidence (not built).
