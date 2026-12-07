@@ -425,6 +425,21 @@ export class Stage {
           ctx.restore();
           continue;
         }
+        if (p.style === 'glide') {
+          // Glide to ask: the glided part is lit with soft edges, so no box outline shows
+          // (owner, 2026-12-07). The part itself fully lit, then rings that each lift 15 % of what
+          // dim is left, so the light fades out over ~36 px instead of ending at an edge.
+          const r = p.rect, RINGS = 12, STEP = 3;
+          ctx.save();
+          ctx.beginPath(); ctx.roundRect(r.x - 2, r.y - 2, r.w + 4, r.h + 4, 12); ctx.fill();
+          ctx.globalAlpha = 0.15;
+          for (let i = 1; i <= RINGS; i++) {
+            const m = 2 + i * STEP;
+            ctx.beginPath(); ctx.roundRect(r.x - m, r.y - m, r.w + 2 * m, r.h + 2 * m, 12 + m); ctx.fill();
+          }
+          ctx.restore();
+          continue;
+        }
         ctx.beginPath();
         if (p.loop?.length > 2) { p.loop.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.closePath(); }
         else { const r = p.rect, m = 8; ctx.rect(r.x - m, r.y - m, r.w + 2 * m, r.h + 2 * m); }

@@ -2,6 +2,14 @@
 
 Every task producing a lasting result belongs here: code, docs, or useful investigation findings. Skip routine Q&A/status checks. Major decisions get a summary here and full reasoning in [history.md](history.md). New entries use timestamps with timezone; historical imports retain only known dates.
 
+## 2026-12-07T13:20:00+05:30 — Glide to ask, Phase 1: hold the key, glide, ask (owner-verified on Linux)
+
+- Added: glide to ask. While the talk key is held, moving the cursor draws a glowing trail with a fading tail ([renderer/glide.js](renderer/glide.js), cursor polled by [main.js](main.js) `startGlideWatch`). On release the trail's box plus 48 px is cropped from a local screenshot and sent with the spoken question through the Circle path; with no words, the glided part is explained. A hold without a glide is an ordinary spoken question, as before. Details: [glide-ask tracker](docs/working/glide-ask.md).
+- Changed (I-141): a glided lesson leaves no outline: its mark (`circ`, style `glide`) is never drawn; the dim lights it with a soft fade at the edge. Circle it is unchanged.
+- Added: `SHOT_GLIDE` test hook, `--glide` in [tools/visual-run.py](tools/visual-run.py), [renderer/glide.test.mjs](renderer/glide.test.mjs); `onMiss` and `canListen` in [renderer/talk.js](renderer/talk.js).
+- Fixed (I-142): after a glide, Esc and typing in the chat went to the glided app; the overlay now takes the keyboard when a glide is asked, and a click in the chat's text field asks for window focus ([renderer/chat.js](renderer/chat.js)).
+- Verification (Linux, 2026-12-07, agent only, zero AI calls): unit tests (glide 3, related 25) pass; canned replay over `blog-1` with `--glide`: trail drawn, area as requested, glided part fully lit (dim alpha 0 inside, 115 outside), marks and pointing on it, no outline; the same replay as a Circle runs without errors. Owner's first live glide sent the crop and played the lesson (Esc and chat typing failed: I-142, fixed after). `tools/test-desktop-design.js` fails at "circle from the chat" with and without this work. Owner re-tested on Linux Wayland after the I-142 fix (2026-12-07): the glide, Esc and chat typing work. Not checked: macOS, Windows, multi-monitor.
+
 ## 2026-12-07T12:37:00+05:30 — Glide to ask, Phase 0: reading a cursor glide on Linux Wayland (spike, branch `glide-ask`)
 
 - Context: the owner wants Clicky-style asking: hold the talk key, glide the cursor over what you mean, ask; no circle to draw and nothing left on screen (I-141). Decisions and open questions: [glide-ask tracker](docs/working/glide-ask.md).

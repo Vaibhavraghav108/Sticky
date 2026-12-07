@@ -27,6 +27,7 @@ import { startOverlapCheck } from './overlapcheck.js';
 import { createBoardHandles } from './boardhandles.js';
 import { createPartMenu } from './partmenu.js';
 import { createTalk } from './talk.js';
+import { createGlide } from './glide.js';
 
 const overlay = window.overlay || {
   setHitRects() {}, setInteractive() {}, holdPointer() {}, showMenu() {}, onCommand() {}, explain() {}, cancel() {}, onBrain() {},
@@ -108,7 +109,23 @@ const settingsPanel = createSettings({ overlay, stage, me, voice, isBusy: () => 
 // Hold-to-talk (setting `talk`, renderer/talk.js): a question asked out loud. With the chat
 // open for writing the words go into it (to edit or send); during a lesson they are answered as a detour and
 // the lesson goes on (askAside); otherwise they are asked like a typed question.
-const talk = createTalk({ overlay, stage, me, shouldPause: () => runner.playing, onHeard: heardQuestion });
+// Glide to ask (renderer/glide.js, docs/working/glide-ask.md): moving the cursor while the key is
+// held draws a glowing trail; on release the glided part of the screen goes with the question,
+// like a Circle crop, and no outline is left on screen. Registered before createTalk so it sees
+// whether this press starts listening (listeners run in the order they were added).
+const glide = createGlide({ overlay });
+let glidePending = null; // { area, trail, at, shot: Promise } from the key going up until the question is known
+overlay.onTalk?.((what) => {
+  if (what === 'down') { if (talk.canListen()) glide.start(); return; }
+  const g = glide.stop();
+  if (!g) return;
+  if (glidePending) overlay.dropScreen?.();
+  // The screen is taken now, after the glide: the overlay hides for it (grabScreen), so neither
+  // the stickman nor the trail is in the picture.
+  glidePending = { ...g, at: Date.now(), shot: grabScreen() };
+  if (!SHOT_MODE) overlay.prewarm?.('screen'); // start Claude while the words are worked out
+});
+const talk = createTalk({ overlay, stage, me, shouldPause: () => runner.playing, onHeard: heardQuestion, onMiss: glideMiss });
 talk.setOn(params.get('talk') === '1');
 overlay.getSettings?.().then((s) => talk.setStatus(s?.talkStatus)).catch(() => {});
 // Idle life (renderer/idle.js): small cute acts when nobody needs it, sleeps after a while.
@@ -348,6 +365,8 @@ function spokenTag(question) {
 }
 function heardQuestion(text, language = 'en') {
   heard = { text, language: language === 'hi' ? 'hi' : 'en' };
+  const g = takeGlide();
+  if (g) { askGlide(g, text); return; }
   // The chat is open for writing: the words go into it, to edit or send.
   if (chat.composing()) {
     const draft = chat.draft();
@@ -357,6 +376,41 @@ function heardQuestion(text, language = 'en') {
   idle.interrupt();
   if (runner.playing && askAside(text)) return;
   sendExplain({ question: text }); // through the chat, so its bar knows what it is answering
+}
+// A glide waiting for its question (a stale one, from a hold whose words never came, is dropped).
+function takeGlide() {
+  const g = glidePending;
+  glidePending = null;
+  if (g && Date.now() - g.at < 45000) return g;
+  if (g) overlay.dropScreen?.();
+  return null;
+}
+// Nothing was said (or it was not understood) but the cursor glided: explain the glided part.
+function glideMiss() {
+  const g = takeGlide();
+  if (!g) return false;
+  askGlide(g, '');
+  return true;
+}
+async function askGlide(g, text) {
+  const r = await g.shot;
+  if (!r?.ok) { runner.remark(`I couldn't see your screen (${String(r?.error || '').slice(0, 60)}).`); return; }
+  idle.interrupt();
+  if (runner.playing) await stopEverything();
+  closePartMenu();
+  partQueue?.end();
+  partQueue = null;
+  runner.pendingPart = null;
+  overlay.cancelPart?.();
+  // The lesson places itself round this invisible mark as round a drawn circle (screen.js 'glide').
+  stage.props.delete('circ');
+  stage.addProp(new ScreenMark({ id: 'circ', stage, rect: g.area, style: 'glide' }));
+  // Take the keyboard, as Circle does when the loop is drawn: with the glided app still focused,
+  // Esc never reached the lesson on GNOME Wayland (I-14) and the chat bar took no typing
+  // (owner, 2026-12-07).
+  overlay.focusWindow?.();
+  console.log(`[glide] ask ${JSON.stringify({ area: g.area, words: !!text })}`);
+  sendExplain({ question: text, screen: { area: g.area } });
 }
 // The question plays as a detour at the next step boundary (like "Explain this part"): the
 // stickman finishes the sentence it was on while the answer is being written, answers, and the
@@ -675,7 +729,7 @@ let circling = null;    // drawing the loop right now
 
 // The chat, menus and panels are HTML on top of the canvas, so they are part of the click region too.
 stage.extraScreenRects = () => {
-  if (circling) return [{ x: 0, y: 0, width: innerWidth, height: innerHeight }];
+  if (circling || glide.busy()) return [{ x: 0, y: 0, width: innerWidth, height: innerHeight }];
   return [...chat.rects(), ...partMenu.rects(), ...lessonControls.rects(), ...settingsPanel.rects(), ...lessonsPanel.rects(), ...memChipRects(), ...runner.pinnedRects(), ...boardHandles.rects(), ...talk.rects()]; // settings panel + memory chips are clickable too
 };
 
@@ -1117,13 +1171,35 @@ if (SHOT_MODE && params.get('moves')) setTimeout(async () => {
     await stage.clock.wait(500);
   }
 }, 800);
+// Test runs: a glide over r (overlay px) without a key or a mouse. The points stay PAD (48) inside
+// r, so the padded box glide.js returns is r itself. → the area, or null.
+async function fakeGlide(r) {
+  const PAD = 48, N = 60;
+  glide.start();
+  for (let i = 0; i <= N; i++) {
+    const k = i / N;
+    glide.feed({ x: r.x + PAD + (r.w - 2 * PAD) * (0.5 - 0.5 * Math.cos(k * Math.PI * 3)), y: r.y + PAD + (r.h - 2 * PAD) * k });
+    await sleep(25);
+  }
+  return glide.stop()?.area || null;
+}
 window.playMove = async (name) => { await loadMoves(); const m = findMove(name); if (m) await playMove(me, m); return m?.n; }; // DevTools
 
-if (SHOT_MODE && params.get('script')) setTimeout(() => {
+if (SHOT_MODE && params.get('script')) setTimeout(async () => {
   // SHOT_CIRCLE="x,y,w,h" with SHOT_SCRIPT: replay a circle lesson as if that part had been
   // circled (screenshot px = overlay px, no Claude call).
+  // SHOT_GLIDE="x,y,w,h" instead: a glide zigzags over that part for 1.5 s (the trail drawn as if the
+  // key were held), then the lesson plays on the glided part (renderer/glide.js, no outline).
   const c = params.get('circle')?.split(',').map(Number);
-  if (c?.length === 4 && c.every(Number.isFinite)) {
+  const gl = params.get('glide')?.split(',').map(Number);
+  if (gl?.length === 4 && gl.every(Number.isFinite)) {
+    const area = await fakeGlide({ x: gl[0], y: gl[1], w: gl[2], h: gl[3] });
+    console.log(`[glide] test area ${JSON.stringify(area)}`);
+    if (area) {
+      stage.addProp(new ScreenMark({ id: 'circ', stage, rect: area, style: 'glide' }));
+      runner.nextScreenMap = { ...area, sentW: area.w, sentH: area.h };
+    }
+  } else if (c?.length === 4 && c.every(Number.isFinite)) {
     const area = { x: c[0], y: c[1], w: c[2], h: c[3] };
     const n = 24, loop = Array.from({ length: n + 1 }, (_, i) => [area.x + area.w / 2 + Math.cos(i / n * 6.283) * area.w / 2, area.y + area.h / 2 + Math.sin(i / n * 6.283) * area.h / 2]);
     stage.addProp(new ScreenMark({ id: 'circ', stage, rect: area, style: 'loop', loop }));

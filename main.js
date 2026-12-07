@@ -172,8 +172,8 @@ function updateTalk() {
   if (on && !stopTalkKey) {
     stopTalkKey = startTalkKey({
       globalShortcut,
-      onDown: () => { showStickman(); win?.webContents.send('talk', 'down'); },
-      onUp: () => win?.webContents.send('talk', 'up'),
+      onDown: () => { showStickman(); win?.webContents.send('talk', 'down'); startGlideWatch(); },
+      onUp: () => { stopGlideWatch(); win?.webContents.send('talk', 'up'); },
       onStatus: (st) => { talkKey = st; console.log('[talk] key', JSON.stringify(st)); sendTalkStatus(); },
     });
   } else if (!on && stopTalkKey) {
@@ -274,7 +274,7 @@ function createWindow() {
   setHitRects([]);
   if (!IS_LINUX) win.setIgnoreMouseEvents(true, { forward: true });
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'), {
-    query: { shot: SHOT_MODE ? '1' : '0', theme: settings.theme || 'auto', ...(process.env.STICKY_DEBUG ? { debug: '1' } : {}), speed: String(settings.speed), answer: settings.answer, voice: settings.voice || process.env.SHOT_VOICE ? '1' : '0', voicename: process.env.SHOT_VOICE_NAME || settings.voiceName || 'af_heart', talk: settings.talk && !SHOT_MODE ? '1' : '0', ...(process.env.SHOT_TALK ? { talktest: process.env.SHOT_TALK } : {}), size: String(process.env.SHOT_SIZE || settings.size || 1), pictures: settings.pictures || process.env.SHOT_PICTURES ? '1' : '0', idle: SHOT_MODE ? (process.env.SHOT_IDLE_MODE || 'still') : (settings.idle || 'lively'), ...(process.env.SHOT_IDLE ? { idleshow: '1' } : {}), fun: JSON.stringify(Object.fromEntries(FUN_KEYS.map((k) => [k, process.env.SHOT_FUN && k in JSON.parse(process.env.SHOT_FUN) ? JSON.parse(process.env.SHOT_FUN)[k] : settings[k]]))), ...(process.env.SHOT_MOVES ? { moves: process.env.SHOT_MOVES } : {}), ...(process.env.SHOT_WINDOWS ? { windows: process.env.SHOT_WINDOWS } : {}), ...(process.env.SHOT_GAMES ? { games: process.env.SHOT_GAMES } : {}), ...(process.env.SHOT_HOUR ? { hour: process.env.SHOT_HOUR } : {}), ...(process.env.SHOT_SETTINGS ? { settings: process.env.SHOT_SETTINGS } : {}), ...(process.env.SHOT_LESSONS ? { lessons: process.env.SHOT_LESSONS } : {}), ...(process.env.SHOT_BOARD_MOVE ? { boardmove: '1' } : {}), recipes: readRecipes(), ...(process.env.SHOT_EXPLAIN ? { explain: '1' } : {}), ...(process.env.SHOT_DEMO ? { demo: process.env.SHOT_DEMO } : {}), ...(process.env.SHOT_DRAG ? { drag: process.env.SHOT_DRAG } : {}), ...(process.env.SHOT_EYES ? { eyes: '1' } : {}), ...(process.env.SHOT_ASK ? { ask: process.env.SHOT_ASK } : {}), ...(process.env.SHOT_SCREEN != null ? { screenask: process.env.SHOT_SCREEN } : {}), ...(process.env.SHOT_CIRCLE ? { circle: process.env.SHOT_CIRCLE } : {}), ...(process.env.SHOT_SEQ ? { seq: process.env.SHOT_SEQ } : {}), ...(process.env.SHOT_SCRIPT ? { script: fs.readFileSync(process.env.SHOT_SCRIPT, 'utf8') } : {}), ...(process.env.SHOT_PART ? { part: process.env.SHOT_PART } : {}) },
+    query: { shot: SHOT_MODE ? '1' : '0', theme: settings.theme || 'auto', ...(process.env.STICKY_DEBUG ? { debug: '1' } : {}), speed: String(settings.speed), answer: settings.answer, voice: settings.voice || process.env.SHOT_VOICE ? '1' : '0', voicename: process.env.SHOT_VOICE_NAME || settings.voiceName || 'af_heart', talk: settings.talk && !SHOT_MODE ? '1' : '0', ...(process.env.SHOT_TALK ? { talktest: process.env.SHOT_TALK } : {}), size: String(process.env.SHOT_SIZE || settings.size || 1), pictures: settings.pictures || process.env.SHOT_PICTURES ? '1' : '0', idle: SHOT_MODE ? (process.env.SHOT_IDLE_MODE || 'still') : (settings.idle || 'lively'), ...(process.env.SHOT_IDLE ? { idleshow: '1' } : {}), fun: JSON.stringify(Object.fromEntries(FUN_KEYS.map((k) => [k, process.env.SHOT_FUN && k in JSON.parse(process.env.SHOT_FUN) ? JSON.parse(process.env.SHOT_FUN)[k] : settings[k]]))), ...(process.env.SHOT_MOVES ? { moves: process.env.SHOT_MOVES } : {}), ...(process.env.SHOT_WINDOWS ? { windows: process.env.SHOT_WINDOWS } : {}), ...(process.env.SHOT_GAMES ? { games: process.env.SHOT_GAMES } : {}), ...(process.env.SHOT_HOUR ? { hour: process.env.SHOT_HOUR } : {}), ...(process.env.SHOT_SETTINGS ? { settings: process.env.SHOT_SETTINGS } : {}), ...(process.env.SHOT_LESSONS ? { lessons: process.env.SHOT_LESSONS } : {}), ...(process.env.SHOT_BOARD_MOVE ? { boardmove: '1' } : {}), recipes: readRecipes(), ...(process.env.SHOT_EXPLAIN ? { explain: '1' } : {}), ...(process.env.SHOT_DEMO ? { demo: process.env.SHOT_DEMO } : {}), ...(process.env.SHOT_DRAG ? { drag: process.env.SHOT_DRAG } : {}), ...(process.env.SHOT_EYES ? { eyes: '1' } : {}), ...(process.env.SHOT_ASK ? { ask: process.env.SHOT_ASK } : {}), ...(process.env.SHOT_SCREEN != null ? { screenask: process.env.SHOT_SCREEN } : {}), ...(process.env.SHOT_CIRCLE ? { circle: process.env.SHOT_CIRCLE } : {}), ...(process.env.SHOT_GLIDE ? { glide: process.env.SHOT_GLIDE } : {}), ...(process.env.SHOT_SEQ ? { seq: process.env.SHOT_SEQ } : {}), ...(process.env.SHOT_SCRIPT ? { script: fs.readFileSync(process.env.SHOT_SCRIPT, 'utf8') } : {}), ...(process.env.SHOT_PART ? { part: process.env.SHOT_PART } : {}) },
   });
   win.once('ready-to-show', () => win.showInactive());
   if (SHOT_MODE && process.env.SHOT_MUTE) win.webContents.setAudioMuted(true); // test runs with the voice on, unheard
@@ -339,6 +339,28 @@ function fitToWorkArea() {
 // under XWayland, which only knows the cursor while it is over X11 windows (like
 // ours, or apps started with X11); over native Wayland apps the position is stale.
 let cursorTimer = null;
+// Glide to ask (docs/working/glide-ask.md): while the talk key is held, the cursor is polled
+// every 16 ms and sent to the overlay, which draws the glowing trail and crops round it on
+// release. Polling, not the overlay's pointer events: on GNOME XWayland those started ~650 ms
+// after the key went down and the start of a glide was lost; polling starts within ~30 ms
+// (tools/spike-glide.js, 2026-12-07).
+let glideTimer = null, glideLimit = null;
+function startGlideWatch() {
+  if (glideTimer || !win || win.isDestroyed()) return;
+  let last = '';
+  glideTimer = setInterval(() => {
+    if (!win || win.isDestroyed()) return stopGlideWatch();
+    const p = screen.getCursorScreenPoint();
+    const key = `${p.x},${p.y}`;
+    if (key === last) return;
+    last = key;
+    const b = win.getBounds();
+    win.webContents.send('glide', { x: p.x - b.x, y: p.y - b.y });
+  }, 16);
+  glideLimit = setTimeout(stopGlideWatch, 31000); // a key-up that never comes (HoldKey ends a hold at 30 s)
+}
+function stopGlideWatch() { clearInterval(glideTimer); clearTimeout(glideLimit); glideTimer = null; }
+
 function startCursorWatch() {
   if (cursorTimer || SHOT_MODE) return;
   let last = '';

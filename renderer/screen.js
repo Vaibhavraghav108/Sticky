@@ -70,7 +70,7 @@ export class ScreenMark {
   // Linux click region: just the outline strips (and the label), so the app under the box
   // still gets its clicks during a lesson.
   screenRects() {
-    if (this.hidden || this.alpha <= 0.02) return [];
+    if (this.hidden || this.style === 'glide' || this.alpha <= 0.02) return [];
     if (this.underBoard && this.stage.boardOpaque && this.stage.backdrop.alpha > 0.3) return [];
     const { x, y, w, h } = this.rect, t = 16;
     const out = [
@@ -106,7 +106,9 @@ export class ScreenMark {
     return out;
   }
   draw(ctx) {
-    if (this.hidden || this.alpha <= 0) return;
+    // 'glide' (glide to ask): the part the user glided over. Never drawn: only its soft spotlight
+    // in the dim shows (stage.js), and lessons place things round it as round a circle.
+    if (this.hidden || this.style === 'glide' || this.alpha <= 0) return;
     if (this.underBoard && this.stage.boardOpaque && this.stage.backdrop.alpha > 0.3) return; // under the board's sheet
     const b = this.bounds();
     const s = this.stage.s || 1, u = 1 / s;
@@ -1319,8 +1321,8 @@ export class ScreenRunner extends Runner {
     this.skipped3d.clear();
     let circ = this.stage.props.get('circ');
     // Replay / Go deeper of a circle lesson: the circle and its map come back.
-    if (!circ && this.screenMap && this.lastScreen?.circ) circ = this.stage.addProp(new ScreenMark({ id: 'circ', stage: this.stage, ...this.lastScreen.circ, style: 'loop' }));
-    if (this.screenMap && circ?.rect) this.lastScreen = { map: this.screenMap, circ: { rect: circ.rect, loop: circ.loop } };
+    if (!circ && this.screenMap && this.lastScreen?.circ) circ = this.stage.addProp(new ScreenMark({ id: 'circ', stage: this.stage, ...this.lastScreen.circ, style: this.lastScreen.circ.style || 'loop' }));
+    if (this.screenMap && circ?.rect) this.lastScreen = { map: this.screenMap, circ: { rect: circ.rect, loop: circ.loop, style: circ.style } };
     else if (!this.screenMap) this.lastScreen = null;
     if (this.screenMap && circ?.rect) {
       // Circle lesson: dim the screen, run to the circle, explain there.

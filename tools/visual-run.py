@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Replay a canned Circle script over a fixture and composite the frames (zero AI cost).
 
-  python3 tools/visual-run.py <fixture> "<x,y,w,h in the 1920x1080 fixture>" <script.txt> [out-name] [--no-composite]
+  python3 tools/visual-run.py <fixture> "<x,y,w,h in the 1920x1080 fixture>" <script.txt> [out-name] [--no-composite] [--glide]
+
+--glide: the part is glided over (SHOT_GLIDE: a glowing trail for 1.5 s, then the lesson on it with
+no outline) instead of circled (SHOT_CIRCLE).
 
 Why scaling: Sticky resizes the fixture PNG to the work area of the machine, so a point in
 the 1920x1080 page is at (x*W/1920, y*H/1080) in the overlay. Scripts here are written in
@@ -32,11 +35,12 @@ text = re.sub(r'(px:)(-?[\d.]+),(-?[\d.]+)', scale, text)
 text = re.sub(r'(at=)(\d+),(\d+)', scale, text)
 tmp = tempfile.NamedTemporaryFile('w', suffix='.txt', delete=False); tmp.write(text); tmp.close()
 c = f'{round(circle[0]*sx)},{round(circle[1]*sy)},{round(circle[2]*sx)},{round(circle[3]*sy)}'
-env = dict(os.environ, SHOT_DIR=outdir, SHOT_SCREENSHOT=fixture, SHOT_CIRCLE=c, SHOT_SCRIPT=tmp.name,
+env = dict(os.environ, SHOT_DIR=outdir, SHOT_SCREENSHOT=fixture, SHOT_SCRIPT=tmp.name,
+           **{('SHOT_GLIDE' if '--glide' in sys.argv else 'SHOT_CIRCLE'): c},
            SHOT_TOTAL=os.environ.get('SHOT_TOTAL', '32000'), SHOT_EVERY=os.environ.get('SHOT_EVERY', '1500'),
            XDG_CONFIG_HOME=tempfile.mkdtemp())
 env.pop('ELECTRON_RUN_AS_NODE', None)
-for k in ('SHOT_ASK', 'SHOT_EXPLAIN', 'SHOT_SCREEN'): env.pop(k, None)  # never a real AI call
+for k in ('SHOT_ASK', 'SHOT_EXPLAIN', 'SHOT_SCREEN', 'SHOT_GLIDE' if '--glide' not in sys.argv else 'SHOT_CIRCLE'): env.pop(k, None)  # never a real AI call
 r = subprocess.run(['npm', 'run', 'shot', '--', '--no-sandbox'], cwd=root, env=env, capture_output=True, text=True, timeout=300)
 open(os.path.join(root, 'shots', out + '.log'), 'w').write(r.stdout + r.stderr)
 frames = sorted(glob.glob(os.path.join(outdir, 'frame-*.png')))

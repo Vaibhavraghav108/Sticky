@@ -87,6 +87,7 @@ SHOT_SETTINGS=1 npm run shot
 SHOT_MOVES='backflip;wave' npm run shot
 SHOT_DRAG=throw npm run shot
 SHOT_VOICE=1 SHOT_MUTE=1 SHOT_ANSWER=board SHOT_SCRIPT=/absolute/path/to/lesson.txt SHOT_ASIDE=/absolute/path/to/aside.txt SHOT_TALK='Wait, why do they swap?@9000' npm run shot   # hold-to-talk without a microphone: the question is spoken by Kokoro, heard by the real Whisper, answered with the canned aside (no AI call); logs [talk] heard and [talk] aside
+SHOT_GLIDE="x,y,w,h" SHOT_SCREENSHOT=blog-1 SHOT_SCRIPT=/absolute/path/to/lesson.txt npm run shot   # glide to ask without a key or mouse: a fake glide over that part (glowing trail, 1.5 s), then the lesson on it with no outline; logs [glide] test area. Or: python3 tools/visual-run.py blog-1 "530,100,860,540" tools/lessons/visual-light.txt glide-light --glide
 SHOT_DRAG=turn3d SHOT_SCRIPT=/absolute/path/to/3d-lesson.txt npm run shot   # drags the first 3D card after 9 s; logs [turn3d] yaw before -> after
 SHOT_DRAG=zoom3d SHOT_ANSWER=quick SHOT_TOTAL=95000 SHOT_PICS=$PWD/tools/lessons/jet-3d.pics.json SHOT_SCRIPT=$PWD/tools/lessons/jet-3d.txt npm run shot   # 8 wheel notches in over the model after 9 s, its zoom logged every 4 s through the lesson, after it, then 8 notches out
 SHOT_DRAG=spin3d SHOT_ANSWER=board SHOT_EVERY=1000 SHOT_TOTAL=50000 SHOT_PICS=$PWD/tools/lessons/pi-3d.pics.json SHOT_SCRIPT=$PWD/tools/lessons/pi-3d.txt npm run shot   # once the model shows 4 parts, a slow 8 s drag turns it about a full turn (part names while turning); logs [spin3d]
