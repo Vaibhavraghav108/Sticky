@@ -6,3 +6,4 @@ shots/
 *.log
 .env.mac
 .lock-hash
+__pycache__/
