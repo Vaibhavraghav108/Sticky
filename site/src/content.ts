@@ -119,7 +119,7 @@ export const showcase = [
 export const receipt = [
   { item: 'Sticky’s instructions', detail: 'the same every time, so they’re read from the prompt cache at a fraction of the price', cost: '≈7.3k cached' },
   { item: 'Your question + the page', detail: 'page text trimmed to about 1,100 tokens, not the whole page', cost: '≈1.7k new' },
-  { item: 'A circled picture', detail: 'only the crop you drew, never the full screen', cost: '1 small image' },
+  { item: 'A circled picture', detail: 'only the part you circled or glided over, never the full screen', cost: '1 small image' },
   { item: 'Sticky’s answer', detail: 'a short script of moves and bubbles, not video or images', cost: '≈800 out' },
   { item: 'Animation, moves and idle play', detail: 'drawn on your computer', cost: '0' },
   { item: 'Voice', detail: 'generated on your computer', cost: '0' },
@@ -146,7 +146,7 @@ export const pace = [
 ] as const
 
 export const privacy = [
-  { title: 'Only what you circle', body: 'Circle sends just the region you drew around. Never your full screen.' },
+  { title: 'Only what you point at', body: 'Circle or glide sends just that part. Step-by-step guidance sees only the one window you picked. Never your full screen.' },
   { title: 'Your lessons stay with you', body: 'Saved lessons, your learning levels and your threads are files on your computer. No Sticky account, no Sticky server.' },
   { title: 'Voice stays local', body: 'Voice is off by default. Turn it on and speech is generated on your machine after a one-time model download (about 326 MB).' },
 ] as const

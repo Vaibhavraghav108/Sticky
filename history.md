@@ -4,6 +4,15 @@ This file records why major choices were made. Current behavior lives in [docs](
 
 Historical entries below were extracted from the former AGENTS.md. Their dates are known; exact times were not recorded. Full original notes are recoverable with `git show 37bb0fa:AGENTS.md`. Historical measurements are observations from those runs, not current price or performance guarantees.
 
+## D-030 — Guidance sends only the one window the user picked
+
+Date: 2026-12-07. Status: approved by the owner; implemented, owner-verified on Linux 2026-12-07. Linux only so far: on macOS and Windows a "how do I…" is answered as an ordinary question.
+Context: the owner asked for step-by-step help with "how do I…" questions in other apps (for example ordering on Swiggy): the stickman runs to the thing to tap, waits for the tap, then shows the next step, like Clicky but better. Each step needs a fresh picture of the app, and a glided crop is too small to plan from. The product rule was "send only the selected region; never the full screen". Clicky sends every monitor on each key release.
+Decision: guidance sends a picture of the one window the user picked in the desktop's share dialog (ScreenCast portal, window type, cursor hidden), at each step, never the whole screen or other windows. The choice is remembered with a restore token in the app's data folder until the user revokes it. Steps that would show passwords, OTPs, PINs, card, UPI or bank details are "private": the stickman says what to do and no picture is taken until the user says done or presses Next. Sticky never presses pay, place order, delete or send for the user; it does not click at all. The window is found on screen by matching it against a local screenshot that is never sent.
+Alternatives: the whole screen each step (Clicky's way; sends unrelated windows); a glided crop each step (misses the rest of the app, needs a glide per step); the accessibility tree instead of pictures (not available for most web content on Linux Wayland); continuous video to the model (cost, and the whole time on camera).
+Consequences: one model call per step on the user's allowance (a 1280 px picture). Linux only for now (portal and PipeWire through the system Python with GStreamer); macOS and Windows need their own window capture. The window is assumed not to move after it is located. AGENTS.md's privacy constraint and the landing page now name the window rule.
+References: [brain/guidance.js](brain/guidance.js), [brain/windowcast.js](brain/windowcast.js), [brain/windowcast.py](brain/windowcast.py), [brain/winlocate.js](brain/winlocate.js), [brain/guide.js](brain/guide.js), [renderer/guide.js](renderer/guide.js), [glide-ask tracker](docs/working/glide-ask.md).
+
 ## D-029 — Clicks pass through the dim on Linux
 
 Date: 2026-12-07. Status: implemented, awaiting user verification (I-136).

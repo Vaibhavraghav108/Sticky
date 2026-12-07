@@ -13,6 +13,8 @@ const { Memory } = require('./brain/memory');
 const { Growth } = require('./brain/growth');
 const { Threads } = require('./brain/threads');
 const { captureScreen, prepareShot } = require('./brain/screenshot');
+const { Guidance } = require('./brain/guidance');
+const { startEscKey } = require('./brain/esckey');
 const { Voice, voiceFiles } = require('./brain/voice');
 const { Hear, hearFiles, cleanHeard } = require('./brain/hear');
 const { startTalkKey } = require('./brain/talkkey');
@@ -274,7 +276,7 @@ function createWindow() {
   setHitRects([]);
   if (!IS_LINUX) win.setIgnoreMouseEvents(true, { forward: true });
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'), {
-    query: { shot: SHOT_MODE ? '1' : '0', theme: settings.theme || 'auto', ...(process.env.STICKY_DEBUG ? { debug: '1' } : {}), speed: String(settings.speed), answer: settings.answer, voice: settings.voice || process.env.SHOT_VOICE ? '1' : '0', voicename: process.env.SHOT_VOICE_NAME || settings.voiceName || 'af_heart', talk: settings.talk && !SHOT_MODE ? '1' : '0', ...(process.env.SHOT_TALK ? { talktest: process.env.SHOT_TALK } : {}), size: String(process.env.SHOT_SIZE || settings.size || 1), pictures: settings.pictures || process.env.SHOT_PICTURES ? '1' : '0', idle: SHOT_MODE ? (process.env.SHOT_IDLE_MODE || 'still') : (settings.idle || 'lively'), ...(process.env.SHOT_IDLE ? { idleshow: '1' } : {}), fun: JSON.stringify(Object.fromEntries(FUN_KEYS.map((k) => [k, process.env.SHOT_FUN && k in JSON.parse(process.env.SHOT_FUN) ? JSON.parse(process.env.SHOT_FUN)[k] : settings[k]]))), ...(process.env.SHOT_MOVES ? { moves: process.env.SHOT_MOVES } : {}), ...(process.env.SHOT_WINDOWS ? { windows: process.env.SHOT_WINDOWS } : {}), ...(process.env.SHOT_GAMES ? { games: process.env.SHOT_GAMES } : {}), ...(process.env.SHOT_HOUR ? { hour: process.env.SHOT_HOUR } : {}), ...(process.env.SHOT_SETTINGS ? { settings: process.env.SHOT_SETTINGS } : {}), ...(process.env.SHOT_LESSONS ? { lessons: process.env.SHOT_LESSONS } : {}), ...(process.env.SHOT_BOARD_MOVE ? { boardmove: '1' } : {}), recipes: readRecipes(), ...(process.env.SHOT_EXPLAIN ? { explain: '1' } : {}), ...(process.env.SHOT_DEMO ? { demo: process.env.SHOT_DEMO } : {}), ...(process.env.SHOT_DRAG ? { drag: process.env.SHOT_DRAG } : {}), ...(process.env.SHOT_EYES ? { eyes: '1' } : {}), ...(process.env.SHOT_ASK ? { ask: process.env.SHOT_ASK } : {}), ...(process.env.SHOT_SCREEN != null ? { screenask: process.env.SHOT_SCREEN } : {}), ...(process.env.SHOT_CIRCLE ? { circle: process.env.SHOT_CIRCLE } : {}), ...(process.env.SHOT_GLIDE ? { glide: process.env.SHOT_GLIDE } : {}), ...(process.env.SHOT_SEQ ? { seq: process.env.SHOT_SEQ } : {}), ...(process.env.SHOT_SCRIPT ? { script: fs.readFileSync(process.env.SHOT_SCRIPT, 'utf8') } : {}), ...(process.env.SHOT_PART ? { part: process.env.SHOT_PART } : {}) },
+    query: { shot: SHOT_MODE ? '1' : '0', theme: settings.theme || 'auto', ...(process.env.STICKY_DEBUG ? { debug: '1' } : {}), speed: String(settings.speed), answer: settings.answer, voice: settings.voice || process.env.SHOT_VOICE ? '1' : '0', voicename: process.env.SHOT_VOICE_NAME || settings.voiceName || 'af_heart', talk: settings.talk && !SHOT_MODE ? '1' : '0', ...(process.env.SHOT_TALK ? { talktest: process.env.SHOT_TALK } : {}), size: String(process.env.SHOT_SIZE || settings.size || 1), pictures: settings.pictures || process.env.SHOT_PICTURES ? '1' : '0', idle: SHOT_MODE ? (process.env.SHOT_IDLE_MODE || 'still') : (settings.idle || 'lively'), ...(process.env.SHOT_IDLE ? { idleshow: '1' } : {}), fun: JSON.stringify(Object.fromEntries(FUN_KEYS.map((k) => [k, process.env.SHOT_FUN && k in JSON.parse(process.env.SHOT_FUN) ? JSON.parse(process.env.SHOT_FUN)[k] : settings[k]]))), ...(process.env.SHOT_MOVES ? { moves: process.env.SHOT_MOVES } : {}), ...(process.env.SHOT_WINDOWS ? { windows: process.env.SHOT_WINDOWS } : {}), ...(process.env.SHOT_GAMES ? { games: process.env.SHOT_GAMES } : {}), ...(process.env.SHOT_HOUR ? { hour: process.env.SHOT_HOUR } : {}), ...(process.env.SHOT_SETTINGS ? { settings: process.env.SHOT_SETTINGS } : {}), ...(process.env.SHOT_LESSONS ? { lessons: process.env.SHOT_LESSONS } : {}), ...(process.env.SHOT_BOARD_MOVE ? { boardmove: '1' } : {}), recipes: readRecipes(), ...(process.env.SHOT_EXPLAIN ? { explain: '1' } : {}), ...(process.env.SHOT_DEMO ? { demo: process.env.SHOT_DEMO } : {}), ...(process.env.SHOT_DRAG ? { drag: process.env.SHOT_DRAG } : {}), ...(process.env.SHOT_EYES ? { eyes: '1' } : {}), ...(process.env.SHOT_ASK ? { ask: process.env.SHOT_ASK } : {}), ...(process.env.SHOT_SCREEN != null ? { screenask: process.env.SHOT_SCREEN } : {}), ...(process.env.SHOT_CIRCLE ? { circle: process.env.SHOT_CIRCLE } : {}), ...(process.env.SHOT_GLIDE ? { glide: process.env.SHOT_GLIDE } : {}), ...(process.env.SHOT_GUIDE ? { guide: '1' } : {}), guidesupport: require('./brain/windowcast').WindowCast.supported() ? '1' : '0', ...(process.env.SHOT_SEQ ? { seq: process.env.SHOT_SEQ } : {}), ...(process.env.SHOT_SCRIPT ? { script: fs.readFileSync(process.env.SHOT_SCRIPT, 'utf8') } : {}), ...(process.env.SHOT_PART ? { part: process.env.SHOT_PART } : {}) },
   });
   win.once('ready-to-show', () => win.showInactive());
   if (SHOT_MODE && process.env.SHOT_MUTE) win.webContents.setAudioMuted(true); // test runs with the voice on, unheard
@@ -747,6 +749,50 @@ ipcMain.handle('screen:capture', async (e, fixture) => {
 
 ipcMain.on('screen:drop', (e) => { if (fromOverlay(e)) lastShot = null; });
 
+// Guidance (D-030, brain/guidance.js): "how do I…" one step at a time. The overlay takes a
+// screenshot first (grabScreen, overlay hidden) so the shared window can be found on it; that
+// screenshot is only searched here and dropped, never sent. Only the shared window goes out.
+let guidance = null;
+ipcMain.handle('guide:start', async (e, req) => {
+  if (!fromOverlay(e)) return { ok: false };
+  const shot = lastShot;
+  lastShot = null;
+  const goal = String(req?.goal || '').trim();
+  if (!goal) return { ok: false, error: 'no goal' };
+  if (SHOT_MODE && process.env.SHOT_GUIDE) return fakeGuide(process.env.SHOT_GUIDE), { ok: true };
+  guidance ||= new Guidance({
+    dataDir: app.getPath('userData'),
+    emit: (ev) => { if (win && !win.isDestroyed()) win.webContents.send('guide', ev); },
+    workDir: brain?.workDir,
+    logUsage: (entry) => brain?.logUsage(entry),
+    overlayBounds: () => (win && !win.isDestroyed() ? win.getBounds() : null),
+  });
+  console.log(`[guide] start: ${JSON.stringify(goal)}`);
+  guidance.start({ goal, language: req?.spoken === 'hi' ? 'hi' : 'en', screenshot: shot });
+  return { ok: true };
+});
+ipcMain.on('guide:next', (e) => { if (fromOverlay(e)) guidance?.next(); });
+ipcMain.on('guide:stop', (e) => { if (fromOverlay(e)) guidance?.stop(); });
+// Test runs: SHOT_GUIDE=<file of reply lines> plays them as steps 4 s apart, over the whole work
+// area as if it were the shared window (no portal, no AI call).
+function fakeGuide(file) {
+  const { parseGuideReply } = require('./brain/guide');
+  const wa = screen.getPrimaryDisplay().workArea;
+  const send = (ev) => win?.webContents.send('guide', ev);
+  const lines = fs.readFileSync(file, 'utf8').split('\n').filter((l) => l.trim());
+  send({ type: 'starting' });
+  lines.forEach((line, i) => setTimeout(() => {
+    send({ type: 'thinking' });
+    setTimeout(() => {
+      const step = parseGuideReply(line, { w: wa.width, h: wa.height });
+      if (!step) return;
+      const rect = { x: 0, y: 0, w: wa.width, h: wa.height };
+      send({ type: 'step', step: { ...step, n: step.n || i + 1 }, map: { ...rect, sentW: wa.width, sentH: wa.height }, rect });
+      if (step.kind === 'done' || step.kind === 'lost') send({ type: 'end', message: null });
+    }, 600);
+  }, 1500 + i * 4000));
+}
+
 function explainScreen(input) {
   const fail = (message) => win?.webContents.send('brain', { type: 'screen-error', message });
   if (!lastShot || Date.now() - lastShot.at > 10 * 60 * 1000) return fail('Circle it again, please: I lost the picture.');
@@ -807,7 +853,7 @@ ipcMain.on('explain-ask', (e, req) => {
   askBrain.explain({ question, answer: req.answer === 'board' ? 'board' : 'quick', usePrevious: req.usePrevious === true, ...(req.spoken === 'hi' || req.spoken === 'en' ? { spoken: req.spoken } : {}) }, { tier: settings.tier, depth: 'simple' });
 });
 ipcMain.on('cancel-part', () => { partBrain?.cancel(); askBrain?.cancel(); });
-app.on('will-quit', () => { partBrain?.dispose(); askBrain?.dispose(); });
+app.on('will-quit', () => { partBrain?.dispose(); askBrain?.dispose(); escPortalStop?.(); });
 // A question asked out loud while a lesson plays: answered as a short detour (the same brain and
 // event channel as "Explain this part"; renderer/app.js plays it, then the lesson goes on).
 ipcMain.on('ask-aside', (e, req) => {
@@ -868,14 +914,25 @@ ipcMain.on('lesson-outcome', (e, o) => {
 // click-through and rarely has keyboard focus, so Esc is a global shortcut, but ONLY while a
 // lesson plays: the rest of the time Esc belongs to the user's other apps.
 let escRegistered = false;
+let escPortalStop = null; // Linux Wayland: Esc through the shortcut portal (brain/esckey.js)
+let lastEscAt = 0;
+// Both routes can report the same press (X11 grab while Sticky has the keyboard, portal always).
+function escPressed(how) {
+  if (Date.now() - lastEscAt < 400) return;
+  lastEscAt = Date.now();
+  console.log(`[esc] stop (${how})`);
+  win?.webContents.send('command', 'stop');
+}
 ipcMain.on('lesson-playing', (_e, on) => {
   if (on && !escRegistered) {
-    escRegistered = globalShortcut.register('Escape', () => { console.log('[esc] stop the lesson'); win?.webContents.send('command', 'stop'); });
+    escRegistered = globalShortcut.register('Escape', () => escPressed('grab'));
     if (!escRegistered) console.warn('[esc] could not register Escape (another app owns it)');
   } else if (!on && escRegistered) {
     globalShortcut.unregister('Escape');
     escRegistered = false;
   }
+  if (on && !escPortalStop && !SHOT_MODE) escPortalStop = startEscKey(() => escPressed('portal'));
+  else if (!on && escPortalStop) { escPortalStop(); escPortalStop = null; }
 });
 // The ask box opened: start Claude now so its ~1 s start-up overlaps the typing.
 // kind 'screen': a circle question (Sonnet + the circle prompt) is coming.

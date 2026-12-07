@@ -1,6 +1,9 @@
 // Glide to ask (docs/working/glide-ask.md): while the talk key is held, main sends the cursor
-// (overlay px, polled every 16 ms) and this draws a glowing trail whose tail fades out behind it.
-// On release, a hold that really moved is a glide: the box round the whole trail, padded, is the
+// (overlay px, polled every 16 ms). Only while the mouse (or trackpad) button is also held down
+// does it count and draw a glowing trail whose tail fades out behind it (owner, 2026-12-07: just
+// moving the mouse while asking must never glide). While the key is held the overlay takes the
+// mouse, so that press and drag do not select or drag things in the app below.
+// On release, a press that really moved is a glide: the box round the whole trail, padded, is the
 // part of the screen to explain (cropped and sent like a Circle crop). The box itself is never
 // drawn (owner, 2026-12-07): only the trail shows, and it fades away.
 const FADE_MS = 650;          // how long a bit of tail stays lit
@@ -8,7 +11,6 @@ const GLOW = '255,196,72';    // warm gold
 const PAD = 48;               // px round the trail: a glide along one line must not cut letters
 const MIN_PATH = 80;          // shorter than this (px travelled) is a nudge, not a glide
 const MIN_SIDE = 40;          // the trail's box must be at least this long on one side
-
 // The box to send for a trail ([x, y] overlay px) on a W×H overlay, or null when the hold did
 // not glide (an ordinary spoken question).
 export function glideArea(pts, W, H) {
@@ -42,6 +44,7 @@ export function createGlide({ overlay }) {
   let all = [];    // every point of this glide: [x, y]
   let comet = [];  // what is still lit: [x, y, time]
   let raf = 0;
+  let pressed = false; // the mouse button is down: this part of the hold is the glide
 
   function draw(now) {
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -94,28 +97,42 @@ export function createGlide({ overlay }) {
   const kick = () => { if (!raf) raf = requestAnimationFrame(frame); };
 
   function add(p) {
-    if (!active) return;
+    if (!active || !pressed) return;
     all.push([p.x, p.y]);
     comet.push([p.x, p.y, performance.now()]);
     kick();
   }
   overlay.onGlide?.(add);
+  // The press is read on the overlay (main cannot see mouse buttons on Wayland), in the capture
+  // phase so the stickman, the chat or the board never treat it as their own tap or drag. A new
+  // press during the same hold starts the glide again.
+  addEventListener('pointerdown', (e) => {
+    if (!active || e.button !== 0) return;
+    e.preventDefault(); e.stopPropagation();
+    pressed = true; all = []; comet = [];
+    add({ x: e.clientX, y: e.clientY });
+  }, true);
+  const lift = (e) => { if (!active || !pressed) return; e.stopPropagation(); pressed = false; };
+  addEventListener('pointerup', lift, true);
+  addEventListener('pointercancel', lift, true);
 
 
   return {
-    start() { active = true; all = []; comet = []; kick(); },
+    start() { active = true; pressed = false; all = []; comet = []; },
     // Ends the glide; the tail finishes fading on its own. → { area, trail } or null.
     stop() {
       if (!active) return null;
       active = false;
+      pressed = false;
       kick();
       const area = glideArea(all, innerWidth, innerHeight);
       return area ? { area, trail: all.slice() } : null;
     },
-    // While the trail is drawn the overlay must cover the screen (Linux clips drawing to the
-    // window's shape), which also keeps a click during the glide from reaching the app below.
+    // While the key is held and while the trail is drawn the overlay covers the screen: Linux
+    // clips drawing to the window's shape, and the press that starts a glide must land on Sticky,
+    // not select text in the app below.
     busy: () => active || raf !== 0,
     hide() { active = false; comet = []; kick(); },
-    feed: add, // test runs (SHOT_GLIDE): points as if main had polled them
+    feed: (p) => { pressed = true; add(p); }, // test runs (SHOT_GLIDE): points as if pressed and polled
   };
 }

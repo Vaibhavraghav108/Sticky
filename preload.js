@@ -76,6 +76,11 @@ contextBridge.exposeInMainWorld('overlay', {
   onTalkStatus: (fn) => ipcRenderer.on('talk-status', (_e, s) => fn(s)),
   // Glide to ask: the cursor (overlay px) while the talk key is held, from main's polling.
   onGlide: (fn) => ipcRenderer.on('glide', (_e, p) => fn({ x: Number(p?.x) || 0, y: Number(p?.y) || 0 })),
+  // Guidance (D-030): "how do I…" one step at a time in the ONE window the user shares.
+  guideStart: (req) => ipcRenderer.invoke('guide:start', { goal: String(req?.goal || '').slice(0, 300), spoken: req?.spoken === 'hi' ? 'hi' : 'en' }),
+  guideNext: () => ipcRenderer.send('guide:next'),
+  guideStop: () => ipcRenderer.send('guide:stop'),
+  onGuide: (fn) => ipcRenderer.on('guide', (_e, ev) => fn(ev)),
   hearText: (pcm) => ipcRenderer.invoke('hear:text', pcm instanceof Float32Array ? pcm : new Float32Array(0)),
   // A question asked out loud during a lesson: a short detour answer arrives through onBrainPart.
   askAside: (req) => ipcRenderer.send('ask-aside', req),

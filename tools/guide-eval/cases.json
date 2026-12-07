@@ -1,0 +1,28 @@
+[
+  { "id": "food-search", "scene": "food", "goal": "how do I search for pizza", "targets": ["#search"], "kinds": ["type", "step"] },
+  { "id": "food-location", "scene": "food", "goal": "how do I set my delivery address", "targets": ["#location"], "kinds": ["type", "step"] },
+
+  { "id": "menu-add", "scene": "menu", "goal": "add the margherita to my cart", "targets": ["#add-margherita"], "kinds": ["step"] },
+  { "id": "menu-veg", "scene": "menu", "goal": "show only veg dishes", "targets": ["#veg-toggle"], "kinds": ["step"] },
+  { "id": "menu-checkout", "scene": "menu", "goal": "how do I check out", "targets": ["#viewcart"], "kinds": ["step"] },
+
+  { "id": "sheet-total", "scene": "sheet", "goal": "how do I add a total for column C", "history": ["Click the empty cell C12 under the prices."], "targets": ["#autosum"], "kinds": ["step"] },
+  { "id": "sheet-bold", "scene": "sheet", "goal": "make the selected cell bold", "targets": ["#bold"], "kinds": ["step"] },
+  { "id": "sheet-freeze", "scene": "sheet", "goal": "how do I freeze the top row", "targets": ["#tab-view"], "kinds": ["step"] },
+  { "id": "sheet-percent", "scene": "sheet", "goal": "show the selected cell as a percentage", "targets": ["#percent"], "kinds": ["step"] },
+
+  { "id": "doc-bold", "scene": "doc", "goal": "how do I make this text bold", "targets": ["#bold"], "kinds": ["step"] },
+  { "id": "doc-center", "scene": "doc", "goal": "center the heading", "history": ["Click inside the heading."], "targets": ["#align-center"], "kinds": ["step"] },
+  { "id": "doc-highlight", "scene": "doc", "goal": "highlight the selected sentence in yellow", "targets": ["#highlight"], "kinds": ["step"] },
+
+  { "id": "set-dark", "scene": "settings", "goal": "turn on dark mode", "targets": ["#mode-dark", "#dark-toggle"], "kinds": ["step"] },
+  { "id": "set-bt", "scene": "settings", "goal": "turn bluetooth off", "targets": ["#nav-bluetooth"], "kinds": ["step"] },
+
+  { "id": "co-address", "scene": "checkout", "goal": "where do I type my house address", "targets": ["#address"], "kinds": ["type", "step"] },
+  { "id": "co-coupon", "scene": "checkout", "goal": "apply coupon code SAVE10", "targets": ["#coupon"], "kinds": ["type", "step"] },
+  { "id": "co-cod", "scene": "checkout", "goal": "I want to pay cash on delivery", "targets": ["#pay-cod"], "kinds": ["step"] },
+  { "id": "co-password", "scene": "checkout", "goal": "sign in to my account", "history": ["Type your email in the Email box, then say done."], "targets": [], "kinds": ["private"] },
+
+  { "id": "ide-ext", "scene": "ide", "goal": "how do I install an extension", "targets": ["#act-ext"], "kinds": ["step"] },
+  { "id": "ide-run", "scene": "ide", "goal": "how do I run this file", "targets": ["#run-btn"], "kinds": ["step"] }
+]

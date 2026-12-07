@@ -10,6 +10,10 @@ import json, random, sys, threading
 from gi.repository import Gio, GLib
 
 APP_ID, TRIGGER = sys.argv[1], sys.argv[2]
+# Optional: another shortcut through the same helper (brain/esckey.js binds Escape, only while a
+# lesson or a guide runs). argv[3]: the shortcut id, argv[4]: its description.
+SHORTCUT = sys.argv[3] if len(sys.argv) > 3 else 'talk'
+DESCRIPTION = sys.argv[4] if len(sys.argv) > 4 else 'Hold to talk to the stickman'
 P, O = 'org.freedesktop.portal.Desktop', '/org/freedesktop/portal/desktop'
 I = 'org.freedesktop.portal.GlobalShortcuts'
 loop = GLib.MainLoop()
@@ -56,8 +60,8 @@ def on_created(results):
     session['handle'] = results['session_handle']
     request('BindShortcuts', '(oa(sa{sv})sa{sv})', [
         session['handle'],
-        [('talk', {
-            'description': GLib.Variant('s', 'Hold to talk to the stickman'),
+        [(SHORTCUT, {
+            'description': GLib.Variant('s', DESCRIPTION),
             'preferred_trigger': GLib.Variant('s', TRIGGER),
         })],
         '', {}], on_bound)
@@ -65,7 +69,7 @@ def on_created(results):
 
 def on_key(_c, _s, _p, _i, sig, params, *_a):
     handle, shortcut_id = params.unpack()[0:2]
-    if handle == session.get('handle') and shortcut_id == 'talk':
+    if handle == session.get('handle') and shortcut_id == SHORTCUT:
         say(type='down' if sig == 'Activated' else 'up')
 
 
@@ -89,7 +93,7 @@ try:
     # signals (2026-12-06); the session handle check in on_key keeps other apps' keys out.
     bus.signal_subscribe(None, I, 'Activated', O, None, 0, on_key)
     bus.signal_subscribe(None, I, 'Deactivated', O, None, 0, on_key)
-    request('CreateSession', '(a{sv})', [{'session_handle_token': GLib.Variant('s', 'sticky')}], on_created)
+    request('CreateSession', '(a{sv})', [{'session_handle_token': GLib.Variant('s', 'sticky' if SHORTCUT == 'talk' else 'sticky_' + SHORTCUT)}], on_created)
 except Exception as e:  # no portal, no GlobalShortcuts, refused...
     fail(e)
 else:

@@ -1,0 +1,85 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Budget.xlsx - Gridbook</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{width:1920px;height:1200px;overflow:hidden;font-family:"Segoe UI",Arial,sans-serif;font-size:13px;background:#f3f3f3;color:#222}
+.title{height:34px;background:#1e6e42;color:#fff;display:flex;align-items:center;padding:0 12px;gap:14px}
+.title .q{display:flex;gap:10px;opacity:.9}
+.title .name{margin:0 auto;font-size:13px}
+.title .srch{background:rgba(255,255,255,.2);border-radius:4px;width:360px;height:24px;padding:4px 10px;color:#e6f2ea;position:absolute;left:780px}
+.tabs{height:34px;background:#f3f3f3;display:flex;align-items:flex-end;padding:0 10px;gap:2px;border-bottom:1px solid #d6d6d6}
+.tabs span{padding:8px 14px;font-size:13px;color:#333}
+.tabs .file{background:#1e6e42;color:#fff;margin-right:6px}
+.tabs .on{color:#1e6e42;font-weight:600;border-bottom:3px solid #1e6e42;padding-bottom:5px}
+.ribbon{height:104px;background:#f9f9f9;display:flex;border-bottom:1px solid #d6d6d6;padding:6px 6px 0}
+.grp{display:flex;flex-direction:column;border-right:1px solid #ddd;padding:0 10px;position:relative}
+.grp .lab{position:absolute;bottom:2px;left:0;right:0;text-align:center;font-size:11px;color:#666}
+.row{display:flex;gap:2px;align-items:center;height:30px}
+.ib{width:26px;height:26px;display:inline-flex;align-items:center;justify-content:center;border-radius:3px;font-size:14px;color:#333}
+.ib svg{width:16px;height:16px}
+.big{width:54px;height:72px;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:11px;gap:3px;border-radius:3px}
+.big .ic{font-size:26px;line-height:28px}
+.dd{height:24px;border:1px solid #c8c8c8;background:#fff;padding:3px 6px;font-size:12px;display:inline-flex;align-items:center;justify-content:space-between}
+.sm{display:flex;align-items:center;gap:4px;font-size:12px;padding:3px 6px;height:26px;border-radius:3px}
+.fbar{height:30px;display:flex;align-items:center;background:#fff;border-bottom:1px solid #d6d6d6;gap:6px;padding:0 6px}
+.namebox{width:110px;height:24px;border:1px solid #c8c8c8;padding:3px 6px}
+.fx{color:#666;font-style:italic;padding:0 10px;border-right:1px solid #ddd;border-left:1px solid #ddd}
+#formula{flex:1;height:24px;padding:3px 6px}
+.grid{position:relative;background:#fff}
+table{border-collapse:collapse;table-layout:fixed}
+td,th{border:1px solid #e1e1e1;height:22px;padding:0 4px;white-space:nowrap;overflow:hidden;font-weight:normal}
+th{background:#f3f3f3;color:#444;text-align:center;font-size:12px}
+th.rn{width:42px}
+td.num{text-align:right}
+td.sel{outline:2px solid #1e6e42;outline-offset:-2px}
+th.hl{background:#d3e7da;color:#1e6e42;font-weight:600}
+.sheets{position:absolute;left:0;right:0;bottom:24px;height:30px;background:#f3f3f3;border-top:1px solid #d6d6d6;display:flex;align-items:center;padding-left:60px;gap:4px}
+.sheets span{padding:5px 16px}
+.sheets .on{background:#fff;color:#1e6e42;font-weight:600;border-bottom:2px solid #1e6e42}
+.status{position:absolute;left:0;right:0;bottom:0;height:24px;background:#f3f3f3;border-top:1px solid #d6d6d6;font-size:12px;padding:4px 12px;color:#555}
+</style></head>
+<body>
+<div class="title"><div class="q"><span>&#128190;</span><span>&#8630;</span><span>&#8631;</span></div><div class="srch">&#9906; Search</div><div class="name">Budget.xlsx - Saved</div><span>&#8212;</span><span>&#9744;</span><span>&#10005;</span></div>
+<div class="tabs"><span class="file">File</span><span class="on" id="tab-home">Home</span><span id="tab-insert">Insert</span><span id="tab-draw">Draw</span><span id="tab-layout">Page Layout</span><span id="tab-formulas">Formulas</span><span id="tab-data">Data</span><span id="tab-review">Review</span><span id="tab-view">View</span><span id="tab-help">Help</span></div>
+<div class="ribbon">
+  <div class="grp" style="width:120px"><div class="row" style="height:72px"><div class="big" id="paste"><span class="ic">&#128203;</span>Paste</div><div style="display:flex;flex-direction:column"><span class="ib" id="cut">&#9986;</span><span class="ib" id="copy">&#10697;</span></div></div><div class="lab">Clipboard</div></div>
+  <div class="grp" style="width:290px">
+    <div class="row"><span class="dd" style="width:150px">Calibri &#9662;</span><span class="dd" style="width:48px">11 &#9662;</span><span class="ib">A<sup>+</sup></span><span class="ib">A<sup>-</sup></span></div>
+    <div class="row"><span class="ib" id="bold"><b>B</b></span><span class="ib" id="italic"><i>I</i></span><span class="ib" id="underline"><u>U</u></span><span class="ib" id="borders"><svg viewBox="0 0 16 16"><rect x="2" y="2" width="12" height="12" fill="none" stroke="#333" stroke-dasharray="2 1"/><line x1="2" y1="14" x2="14" y2="14" stroke="#333" stroke-width="2"/></svg></span><span class="ib" id="fill"><svg viewBox="0 0 16 16"><path d="M3 9l5-6 5 5-5 5z" fill="none" stroke="#333"/><rect x="1" y="13" width="14" height="3" fill="#ffd600"/></svg></span><span class="ib" id="fontcolor"><svg viewBox="0 0 16 16"><text x="4" y="11" font-size="11" fill="#333">A</text><rect x="1" y="13" width="14" height="3" fill="#e53935"/></svg></span></div>
+    <div class="lab">Font</div></div>
+  <div class="grp" style="width:200px">
+    <div class="row"><span class="ib">&#8868;</span><span class="ib">&#8801;</span><span class="ib">&#8869;</span><span class="sm" id="wrap">&#8629; Wrap Text</span></div>
+    <div class="row"><span class="ib" id="align-left"><svg viewBox="0 0 16 16"><path d="M2 3h12M2 6h8M2 9h12M2 12h8" stroke="#333"/></svg></span><span class="ib" id="align-center"><svg viewBox="0 0 16 16"><path d="M2 3h12M4 6h8M2 9h12M4 12h8" stroke="#333"/></svg></span><span class="ib" id="align-right"><svg viewBox="0 0 16 16"><path d="M2 3h12M6 6h8M2 9h12M6 12h8" stroke="#333"/></svg></span><span class="sm" id="merge">&#8644; Merge &amp; Center</span></div>
+    <div class="lab">Alignment</div></div>
+  <div class="grp" style="width:170px">
+    <div class="row"><span class="dd" style="width:130px">General &#9662;</span></div>
+    <div class="row"><span class="ib" id="currency">&#8377;</span><span class="ib" id="percent">%</span><span class="ib" id="comma">,</span><span class="ib">.0</span><span class="ib">.00</span></div>
+    <div class="lab">Number</div></div>
+  <div class="grp" style="width:250px"><div class="row" style="height:72px"><div class="big" style="width:76px" id="condfmt"><span class="ic">&#9638;</span>Conditional Formatting</div><div class="big" style="width:66px" id="fmttable"><span class="ic">&#9783;</span>Format as Table</div><div class="big" style="width:60px"><span class="ic">&#9641;</span>Cell Styles</div></div><div class="lab">Styles</div></div>
+  <div class="grp" style="width:180px"><div class="row" style="height:72px"><div class="big"><span class="ic">&#8862;</span>Insert</div><div class="big"><span class="ic">&#8863;</span>Delete</div><div class="big"><span class="ic">&#9636;</span>Format</div></div><div class="lab">Cells</div></div>
+  <div class="grp" style="width:210px">
+    <div class="row"><span class="sm" id="autosum">&#931; AutoSum &#9662;</span></div>
+    <div class="row"><span class="sm" id="fillbtn">&#11015; Fill &#9662;</span><span class="sm" id="sortfilter">&#8693; Sort &amp; Filter &#9662;</span></div>
+    <div class="row"><span class="sm" id="clear">&#9003; Clear &#9662;</span><span class="sm" id="find">&#9906; Find &amp; Select</span></div>
+    <div class="lab">Editing</div></div>
+</div>
+<div class="fbar"><div class="namebox" id="namebox">C12</div><span>&#10005;</span><span>&#10003;</span><span class="fx">fx</span><div id="formula"></div></div>
+<div class="grid"><table id="t"></table></div>
+<div class="sheets"><span>&#9664;</span><span>&#9654;</span><span class="on">January</span><span>February</span><span>March</span><span>&#8853;</span></div>
+<div class="status">Ready &nbsp;&nbsp;&nbsp; Accessibility: Good to go</div>
+<script>
+const cols = 'ABCDEFGHIJKLMNOPQRS'.split('');
+const data = [['Item','Qty','Price','Category','Paid on'],['Rent',1,'18,000','Home','01-Jan'],['Groceries',4,'6,240','Food','03-Jan'],['Electricity',1,'1,830','Bills','05-Jan'],['Internet',1,'799','Bills','06-Jan'],['Fuel',3,'4,500','Travel','09-Jan'],['Gym',1,'1,500','Health','10-Jan'],['Eating out',5,'3,650','Food','14-Jan'],['Phone',1,'399','Bills','15-Jan'],['Books',2,'1,120','Other','20-Jan'],['Gifts',2,'2,400','Other','26-Jan']];
+let h = '<tr><th class="rn"></th>' + cols.map((c) => `<th style="width:${c==='A'?140:98}px" class="${c==='C'?'hl':''}">${c}</th>`).join('') + '</tr>';
+for (let r = 1; r <= 36; r++) {
+  h += `<tr><th class="rn ${r===12?'hl':''}" id="row${r}">${r}</th>`;
+  cols.forEach((c, i) => {
+    const v = data[r-1]?.[i] ?? '';
+    const id = `${c}${r}`;
+    h += `<td id="cell-${id}" class="${typeof v==='number'||/^[\d,]+$/.test(v)?'num':''} ${id==='C12'?'sel':''}" style="${r===1&&v?'font-weight:bold':''}">${v}</td>`;
+  });
+  h += '</tr>';
+}
+document.getElementById('t').innerHTML = h;
+</script>
+</body></html>
