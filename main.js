@@ -16,6 +16,7 @@ const { captureScreen, prepareShot } = require('./brain/screenshot');
 const { Voice, voiceFiles } = require('./brain/voice');
 const { Hear, hearFiles, cleanHeard } = require('./brain/hear');
 const { startTalkKey } = require('./brain/talkkey');
+const { splitHitRects, shouldIgnore } = require('./brain/pass-through');
 const providers = require('./brain/providers');
 const { summarizeUsage } = require('./brain/usage');
 const { setProvider } = require('./brain/ai');
@@ -310,7 +311,17 @@ function createWindow() {
   // SHOT_SCRIPT: the canned lesson gets its picture without a Claude or network call.
   if (SHOT_MODE && process.env.SHOT_PICS) win.webContents.once('did-finish-load', () => {
     const evs = JSON.parse(fs.readFileSync(process.env.SHOT_PICS, 'utf8'));
-    for (const ev of evs) win.webContents.send('brain', { ...ev, type: 'pic', shot: true });
+    // The brain's cache keeps a whole 3D model as one { head, …, pieces: [...] } entry; the lesson
+    // takes it as one event per piece then { done, ok }, so a cache file replays as it is.
+    const flat = [];
+    for (const ev of Array.isArray(evs) ? evs : [evs]) {
+      if (!Array.isArray(ev.pieces)) { flat.push(ev); continue; }
+      const { pieces, ...head } = ev;
+      flat.push(head);
+      for (const piece of pieces) flat.push({ pic: ev.pic, m3d: ev.m3d, ...piece });
+      if (!pieces.some((q) => q.done)) flat.push({ pic: ev.pic, m3d: ev.m3d, done: true, ok: true });
+    }
+    for (const ev of flat) win.webContents.send('brain', { ...ev, type: 'pic', shot: true });
   });
 
   if (SHOT_MODE) startShots();
@@ -347,10 +358,29 @@ function startCursorWatch() {
 // outside it, the OS delivers clicks to the windows below. Drawing outside the
 // shape is clipped too, so the renderer always includes everything it draws.
 // On macOS/Windows we use ignore-mouse-events with forwarding instead.
+//
+// A dimmed screen (a lesson on the bare desktop, Circle it) is drawn everywhere, so its shape
+// is the whole screen; it used to take every click until one lifted the dim (I-32), and the
+// owner could not work during a lesson (I-136, 2026-12-07). Now the renderer also sends the
+// interactive rects (`hit`: stickman, chat, lesson bar, cards, board) and, while the screen is
+// dimmed, the window ignores the mouse (X11: a 1-pixel INPUT shape, the drawing shape stays) except
+// while the cursor is over one of them, checked every 40 ms. `holdPointer` (a drag in progress)
+// keeps it taking the mouse.
 let lastShapeKey = '';
-function setHitRects(rects) {
+let passHit = null, passTimer = null, passIgnoring = false, holdPointer = false;
+function setPassIgnore(on) {
+  if (on === passIgnoring || !win || win.isDestroyed()) return;
+  passIgnoring = on;
+  win.setIgnoreMouseEvents(on);
+}
+function passTick() {
+  if (!win || win.isDestroyed() || !passHit) return;
+  setPassIgnore(shouldIgnore(passHit, screen.getCursorScreenPoint(), win.getBounds(), holdPointer));
+}
+function setHitRects(msg) {
   if (!win || win.isDestroyed()) return;
-  const clean = rects
+  const { shape, hit } = splitHitRects(msg);
+  const clean = shape
     .map((r) => ({
       x: Math.max(0, Math.round(r.x)),
       y: Math.max(0, Math.round(r.y)),
@@ -358,17 +388,28 @@ function setHitRects(rects) {
       height: Math.max(1, Math.round(r.height)),
     }))
     .slice(0, 160);
-  const key = JSON.stringify(clean);
-  if (key === lastShapeKey) return;
-  lastShapeKey = key;
   if (IS_LINUX) {
-    // An empty shape would make the window disappear entirely on some WMs;
-    // a 1x1 corner pixel is effectively nothing.
-    win.setShape(clean.length ? clean : [{ x: 0, y: 0, width: 1, height: 1 }]);
+    passHit = hit ? hit.slice(0, 160) : null;
+    if (passHit && !passTimer) passTimer = setInterval(passTick, 40);
+    if (!passHit && passTimer) { clearInterval(passTimer); passTimer = null; setPassIgnore(false); }
   }
+  const key = JSON.stringify(clean);
+  if (key !== lastShapeKey) {
+    lastShapeKey = key;
+    if (IS_LINUX) {
+      // An empty shape would make the window disappear entirely on some WMs;
+      // a 1x1 corner pixel is effectively nothing.
+      win.setShape(clean.length ? clean : [{ x: 0, y: 0, width: 1, height: 1 }]);
+      // A new shape keeps the ignore state: X sends a click only inside both the drawing shape
+      // and the input region, and ignoring makes the input region one pixel (tools/test-clickthrough.js).
+    }
+  }
+  if (IS_LINUX && passHit) passTick();
 }
 
 ipcMain.on('hit-rects', (_e, rects) => setHitRects(rects));
+// A drag on the overlay (turning or moving a 3D model, carrying the stickman): keep the mouse.
+ipcMain.on('hold-pointer', (_e, on) => { holdPointer = !!on; if (passHit) passTick(); });
 
 // Non-Linux: renderer says whether the cursor is over something interactive.
 ipcMain.on('set-interactive', (_e, on) => {
@@ -695,7 +736,7 @@ function explainScreen(input) {
   lastShot = null; // the full screenshot is never kept after the circled part is cut out
   // Where the image Claude sees sits on the overlay, so its px:x,y can be drawn back on screen.
   const question = String(input.question || '').slice(0, 500);
-  explain({ question, text: typeof input.text === 'string' ? input.text.slice(0, 4000) : undefined, screenMap: shot.map, screenshot: { data: shot.data, mediaType: shot.mediaType, w: shot.w, h: shot.h, area: shot.area, pixels: shot.pixels } });
+  explain({ question, ...(input.spoken === 'hi' || input.spoken === 'en' ? { spoken: input.spoken } : {}), text: typeof input.text === 'string' ? input.text.slice(0, 4000) : undefined, screenMap: shot.map, screenshot: { data: shot.data, mediaType: shot.mediaType, w: shot.w, h: shot.h, area: shot.area, pixels: shot.pixels } });
 }
 
 ipcMain.on('explain', async (e, input) => {
@@ -741,7 +782,7 @@ ipcMain.on('explain-ask', (e, req) => {
   }, { memory, threads });
   if (tempThreads) askBrain.setTemporary(tempThreads);
   askBrain.shareCrop(brain);
-  askBrain.explain({ question, answer: req.answer === 'board' ? 'board' : 'quick', usePrevious: req.usePrevious === true }, { tier: settings.tier, depth: 'simple' });
+  askBrain.explain({ question, answer: req.answer === 'board' ? 'board' : 'quick', usePrevious: req.usePrevious === true, ...(req.spoken === 'hi' || req.spoken === 'en' ? { spoken: req.spoken } : {}) }, { tier: settings.tier, depth: 'simple' });
 });
 ipcMain.on('cancel-part', () => { partBrain?.cancel(); askBrain?.cancel(); });
 app.on('will-quit', () => { partBrain?.dispose(); askBrain?.dispose(); });
@@ -754,7 +795,7 @@ ipcMain.on('ask-aside', (e, req) => {
   if (!asked) return;
   const lines = (Array.isArray(req.lines) ? req.lines : []).slice(-20).map((l) => clip(l, 300)).filter(Boolean);
   const titles = (Array.isArray(req.titles) ? req.titles : []).slice(-6).map((t) => clip(t, 80)).filter(Boolean);
-  console.log(`[talk] aside: ${JSON.stringify(asked)}`);
+  console.log(`[talk] aside (${req.spoken || '?'}): ${JSON.stringify(asked)}`);
   // Test runs: SHOT_ASIDE (a script file) is the answer, streamed like the AI's, no call.
   if (SHOT_MODE && process.env.SHOT_ASIDE) {
     const lines = fs.readFileSync(process.env.SHOT_ASIDE, 'utf8').split('\n').filter((l) => l.trim());
@@ -768,9 +809,9 @@ ipcMain.on('ask-aside', (e, req) => {
   const question = [
     `In the middle of a lesson${titles.length ? ` (scenes so far: ${titles.join(' / ')})` : ''}, the student interrupted and asked out loud: "${asked}"`,
     lines.length ? `What the lesson was just showing:\n${lines.join('\n')}` : '',
-    `Answer ONLY that question, briefly: 2 to 5 short lines (say, and a note if it helps). The lesson goes on right after, so end with one short say that leads back to it (for example "Okay, back to where we were."). Write no title, meta, learn, memo, board or picture lines.`,
+    `Answer ONLY that question, in the language the student asked it in (not the lesson's), briefly: 2 to 5 short lines (say, and a note if it helps). The lesson goes on right after, so end with one short say that leads back to it (for example "Okay, back to where we were."). Write no title, meta, learn, memo, board or picture lines.`,
   ].filter(Boolean).join('\n\n');
-  partBrain.explain({ question, answer: 'quick', voice: !!settings.voice }, { tier: settings.tier, depth: 'simple' });
+  partBrain.explain({ question, answer: 'quick', voice: !!settings.voice, ...(req.spoken === 'hi' || req.spoken === 'en' ? { spoken: req.spoken } : {}) }, { tier: settings.tier, depth: 'simple' });
 });
 // How a Claude lesson ended on stage (renderer: runner.lastOutcome). Growth learns from it:
 // watched to the end → the moves Claude made in it are kept; stopped early → noted (and the
@@ -835,10 +876,11 @@ ipcMain.handle('get-settings', async () => ({
 ipcMain.handle('voice:say', (e, text, who, speed) => (fromOverlay(e) && voice ? voice.say(String(text || ''), String(who || ''), Number(speed) || 1) : null));
 ipcMain.on('voice:cancel', (e) => { if (fromOverlay(e)) voice?.cancel(); });
 // Hold-to-talk: the overlay recorded a question while the key was held (16 kHz mono, at most
-// 31 s); its text, or '' for silence, noise or a failure. The audio is not kept.
+// 31 s); { text, language: 'en'|'hi' }, with text '' for silence, noise or a failure. The audio is not kept.
 ipcMain.handle('hear:text', async (e, pcm) => {
-  if (!fromOverlay(e) || !hear || !(pcm instanceof Float32Array) || pcm.length < 1600 || pcm.length > 16000 * 31) return '';
-  return cleanHeard(await hear.hear(pcm));
+  if (!fromOverlay(e) || !hear || !(pcm instanceof Float32Array) || pcm.length < 1600 || pcm.length > 16000 * 31) return { text: '', language: 'en' };
+  const r = await hear.hear(pcm);
+  return { text: cleanHeard(r?.text), language: r?.language === 'hi' ? 'hi' : 'en' };
 });
 ipcMain.handle('set-setting', (_e, key, value) => setSetting(String(key), value));
 ipcMain.handle('clear-cache', (e) => { if (!fromOverlay(e) || !brain) return false; try { brain.clearCache(); return true; } catch { return false; } });

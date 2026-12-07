@@ -1,0 +1,27 @@
+point who=me at=circ
+say who=me text="This is a dark page."
+mark id=m1 box="740,70,980,200" style=box color=blue label="1. the gateway"
+point who=me at=m1
++say who=me text="Box on a dark box."
+mark id=m2 box="1180,70,1420,200" style=circle color=orange label="2. the service"
+say who=me text="Circle style."
+mark id=m3 box="1180,340,1420,470" style=pulse color=red label="3. the database"
+say who=me text="Pulse style."
+mark id=m4 box="20,0,660,70" style=highlight color=yellow label="the intro"
+say who=me text="Highlight on dark."
+mark id=m5 box="1620,70,1800,200" style=underline color=green label="cache"
+say who=me text="Underline style."
+flow id=f1 points="px:980,135 px:1180,135" color=teal label="request"
+say who=me text="A flow along the line."
+flow id=f2 points="px:1232,200 px:1232,340" color=purple label="query"
+say who=me text="Another flow."
+arrow from=m1 to=m3 label="long arrow"
+say who=me text="An arrow across."
+mark id=m6 box="20,230,200,280" style=box color=pink label="the button"
+draw id=d1 points="px:20,340 px:660,340 px:660,480 px:20,480" closed=1 label="the code"
+say who=me text="Outline drawing."
+mark id=m7 box="20,395,420,430" style=highlight color=black label="black mark"
+arrow from=m6 to=m2 label="across the page"
+point who=me at=m7
++say who=me text="Last: point."
+wait ms=2500

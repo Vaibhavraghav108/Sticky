@@ -1,0 +1,25 @@
+point who=me at=circ
+say who=me text="Let's read this page together."
+mark id=m1 box="50,90,240,120" style=box color=blue label="1. the topic"
+point who=me at=m1
++say who=me text="A box around the heading."
+mark id=m2 box="735,258,810,282" style=highlight color=yellow label="privacy"
+say who=me text="Highlight style."
+mark id=m3 box="444,290,528,314" style=underline color=green label="integrity"
+say who=me text="Underline style."
+mark id=m4 box="298,322,416,346" style=circle color=purple label="authenticity"
+say who=me text="Circle style."
+mark id=m5 box="50,405,138,447" style=pulse color=red label="the browser"
+mark id=m6 box="497,405,572,447" style=pulse color=teal label="the server"
+say who=me text="Two pulsing parts."
+flow id=f1 points="px:140,426 px:300,426 px:497,426" color=orange label="readable text"
+say who=me text="Text flows along the line."
+arrow from=m5 to=m6 label="sends"
+say who=me text="An arrow between marks."
+draw id=d1 points="px:50,490 px:620,490 px:620,520 px:50,520" closed=1 label="the padlock"
+say who=me text="A drawn outline."
+mark id=m7 box="50,170,760,225" style=box color=pink label="a long paragraph start"
+mark id=m8 box="50,230,700,250" style=underline color=black label="black"
+point who=me at=m7
++say who=me text="Last: point."
+wait ms=2500

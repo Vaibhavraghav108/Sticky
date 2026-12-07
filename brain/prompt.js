@@ -188,7 +188,9 @@ Every say of me also gets speak="...": what me says ALOUD, while the bubble keep
 - Lead the eyes when something appears or moves: "Look here.", "Watch this.", "See how it moves?"
 - Build up to the key idea with "..." (a pause), then the reveal: "And here's the trick... it keeps only the *biggest* number." Stars mark the ONE word to stress (a little pause before it, said slower): only in speak=, at most one per line, only on reveals, not every line.
 - Ask, then let them think: "So what do you think happens next?" and the next say answers it.
-- React like a person: "Whoa, look at that!", "Hmm, that's odd, right?", "Yes! That's it." Mix how lines start; never "Great question"; never read a whole list or code aloud.`;
+- React like a person: "Whoa, look at that!", "Hmm, that's odd, right?", "Yes! That's it." Mix how lines start; never "Great question"; never read a whole list or code aloud.
+- HINDI OR HINGLISH answer: speak= is ALWAYS in Devanagari (Hindi script), also when the bubble is Hinglish in English letters: the Hindi voice reads only Devanagari. English words as an Indian teacher says them, in Devanagari (राउटर, डेटा, स्वैप); numbers in words (दो, पाँच). This is the one exception to "never Devanagari":
+  say who=me text="Bada number aage jaata hai" speak="देखो... बड़ा नंबर हमेशा *आगे* चला जाता है, इसलिए स्वैप होता है।" mood=aha`;
 
 const BOARD_STYLE = `WHITEBOARD PIECES
 - People are stickmen (spawn). Many people (an army, a crowd, workers, a team) = group, never one stickman. Animals, objects and places (a wall, a fort) are icons. Carried things: holder=actor.
@@ -506,12 +508,20 @@ function languageOf(question) {
   const hits = new Set(words.filter((w) => HINGLISH.has(w)));
   return hits.size >= 2 && words.some((w) => HINGLISH_STRONG.has(w)) ? 'Hinglish' : null;
 }
+// A question asked out loud in Hindi arrives in Devanagari (Whisper's spelling) but gets a
+// Hinglish answer, which the English-only voice can read aloud (I-45, I-123).
+// A question asked out loud in English names English, so an earlier Hindi lesson or turn does
+// not carry over into the answer.
+const wantsHinglish = (ctx) => ctx.spoken === 'hi' || (ctx.spoken !== 'en' && !!languageOf(ctx.question));
 function languageLine(ctx) {
-  const lang = languageOf(ctx.question);
-  return lang ? 'LANGUAGE: Hinglish (Hindi in English letters, mixed with English words; never Devanagari)' : null;
+  if (ctx.spoken === 'en') return 'LANGUAGE: English. The user ASKED OUT LOUD in English: answer in English, even if earlier answers or the lesson were in Hindi or Hinglish.';
+  if (ctx.spoken === 'hi') return 'LANGUAGE: Hinglish (Hindi in English letters, mixed with English words; never Devanagari). The user ASKED OUT LOUD in Hindi; their words were written down in Devanagari.';
+  return wantsHinglish(ctx) ? 'LANGUAGE: Hinglish (Hindi in English letters, mixed with English words; never Devanagari)' : null;
 }
 function languageAsk(ctx) {
-  return languageOf(ctx.question) ? ' Answer in Hinglish like the user: every say, think, note item and label in Hindi written in English letters, mixed with English words ("Chalo dekhte hain ye kaise kaam karta hai").' : '';
+  if (!wantsHinglish(ctx)) return '';
+  return ' Answer in Hinglish like the user: every say, think, note item and label in Hindi written in English letters, mixed with English words ("Chalo dekhte hain ye kaise kaam karta hai").'
+    + (ctx.voice ? ' Only speak= is in Devanagari (the Hindi voice reads it).' : '');
 }
 
 // "Shorter" after an answer that was already short came back about the same length (I-111).

@@ -1,6 +1,6 @@
 // Hold-to-talk (setting `talk`, off by default): while the key is held (main.js tells us
 // 'down' / 'up', brain/talkkey.js) the microphone records; on release the question is turned
-// into text on this computer (brain/hear.js, Whisper) and handed to onHeard(text). A lesson that
+// into text on this computer (brain/hear.js, Whisper) and handed to onHeard(text, language) ('en' or 'hi'). A lesson that
 // is playing pauses while the learner speaks and while the words are worked out, so the stickman
 // never talks over them (its voice pauses with the lesson clock, renderer/voice.js).
 // The microphone is open only while the key is held: nothing is heard otherwise.
@@ -153,14 +153,18 @@ export function createTalk({ overlay, stage, me, onHeard, shouldPause = () => fa
   async function heard(pcm) {
     busy = true;
     show('hearing', 'Hmm…');
-    let text = '';
-    try { text = String(await overlay.hearText(pcm) || '').trim(); } catch (e) { console.warn('[talk] hear failed:', e?.message || e); }
+    let text = '', language = 'en';
+    try {
+      const r = await overlay.hearText(pcm);
+      text = String(r?.text || '').trim();
+      if (r?.language === 'hi') language = 'hi';
+    } catch (e) { console.warn('[talk] hear failed:', e?.message || e); }
     busy = false;
-    console.log(`[talk] heard ${JSON.stringify(text)}`);
+    console.log(`[talk] heard (${language}) ${JSON.stringify(text)}`);
     resume();
     if (!text) { show('note', 'Sorry, I didn’t catch that.', 2500); return; }
     show('heard', `“${text}”`, 3500);
-    onHeard(text);
+    onHeard(text, language);
   }
 
   overlay.onTalk?.((what) => (what === 'down' ? down() : up()));

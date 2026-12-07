@@ -1,0 +1,33 @@
+meta domain=teaching
+memo text="Student asked about the Raspberry Pi board in a whiteboard lesson; the 3D board part was not understood. Simple depth, learning level."
+board
+title text="1. The Pi is a whole computer on one board"
+model3d id=pi make="Raspberry Pi single-board computer, showing how the CPU, RAM, GPU, GPIO, USB, HDMI, microSD and power input fit on one board" parts=power_input,cpu,ram,gpu,gpio_pins,usb_ports,hdmi_out,microsd_slot label="Raspberry Pi board"
+say who=me text="Think of a school desk: the Pi is a whole computer squeezed onto one small card." mood=happy
++show id=pi part=cpu
+say who=me text="The CPU is the brain: it does the thinking and the calculating." mood=aha
++show id=pi part=ram
+say who=me text="RAM is the desk space: it holds what the brain is working on right now." mood=curious
++show id=pi part=gpu
+say who=me text="The GPU draws the pictures that go to the screen." mood=happy
+title text="2. The ports: how it talks to the world"
++show id=pi part=gpio_pins
+say who=me text="GPIO pins are tiny plugs that switch lights and read buttons." mood=curious
++show id=pi part=usb_ports
+say who=me text="USB ports connect a keyboard, mouse or memory stick." mood=happy
++show id=pi part=hdmi_out
+say who=me text="HDMI sends the picture to a TV or monitor." mood=aha
++show id=pi part=microsd_slot
+say who=me text="The microSD card is the hard drive: it stores the operating system and files." mood=happy
++show id=pi part=power_input
+say who=me text="The power input feeds it electricity, like a phone charger plug." mood=happy
+title text="3. Everything works together"
+model3d id=pi glow=cpu
+model3d id=pi run=on
+say who=me text="When you press a key, the CPU reads the input and updates the picture." mood=aha
++send item=key text="key press" from=usb_ports to=cpu
+say who=me text="The result goes out through HDMI to the screen." mood=happy
++send item=picture text="new picture" from=gpu to=hdmi_out
+title text="Recap: one small board, a whole computer"
+say who=me text="The CPU thinks, RAM remembers, and the ports connect it to the world." mood=aha
++glow target=pi

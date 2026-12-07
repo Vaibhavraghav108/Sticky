@@ -1,0 +1,26 @@
+<!doctype html>
+<!-- Test fixture (visual checks): a dark page with light text, a simple diagram and a small chart; our own content. -->
+<html><head><meta charset="utf-8"><style>
+body { margin: 0; width: 1920px; height: 1080px; background: #14161a; color: #d7dae0; font: 20px/1.5 "Segoe UI", Ubuntu, sans-serif; position: relative; overflow: hidden; }
+h1 { position: absolute; left: 80px; top: 50px; margin: 0; font-size: 44px; color: #fff; }
+p { position: absolute; left: 80px; top: 130px; width: 640px; margin: 0; color: #b4b8c0; }
+.box { position: absolute; border: 3px solid #4b5563; background: #1f2329; border-radius: 12px; color: #e5e7eb; display: flex; align-items: center; justify-content: center; font-size: 26px; }
+.line { position: absolute; background: #6b7280; height: 4px; }
+.btn { position: absolute; left: 80px; top: 360px; padding: 14px 34px; background: #2563eb; color: #fff; border-radius: 8px; font-size: 24px; }
+.bar { position: absolute; bottom: 120px; width: 70px; background: #3b82f6; }
+.code { position: absolute; left: 80px; top: 470px; width: 640px; background: #0d0f12; border-radius: 8px; padding: 18px 24px; font: 22px/1.6 ui-monospace, "DejaVu Sans Mono", monospace; color: #9ca3af; }
+.code b { color: #c678dd; font-weight: normal; } .code i { color: #61afef; font-style: normal; }
+</style></head><body>
+<h1>Request pipeline</h1>
+<p>Each request passes the gateway, then the service, then the database. The gateway checks who you are before anything else happens.</p>
+<div class="btn">Send request</div>
+<div class="box" style="left:800px;top:200px;width:240px;height:130px">Gateway</div>
+<div class="line" style="left:1040px;top:263px;width:200px"></div>
+<div class="box" style="left:1240px;top:200px;width:240px;height:130px">Service</div>
+<div class="line" style="left:1360px;top:330px;width:4px;height:140px"></div>
+<div class="box" style="left:1240px;top:470px;width:240px;height:130px;border-radius:60px">Database</div>
+<div class="line" style="left:1480px;top:263px;width:200px"></div>
+<div class="box" style="left:1680px;top:200px;width:180px;height:130px">Cache</div>
+<div class="bar" style="left:900px;height:120px"></div><div class="bar" style="left:1000px;height:220px"></div><div class="bar" style="left:1100px;height:170px"></div><div class="bar" style="left:1200px;height:300px"></div>
+<div class="code"><b>def</b> <i>handle</i>(request):<br>&nbsp;&nbsp;user = <i>check</i>(request)<br>&nbsp;&nbsp;<b>return</b> db.<i>query</i>(user)</div>
+</body></html>

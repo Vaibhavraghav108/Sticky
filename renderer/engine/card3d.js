@@ -33,6 +33,8 @@
 // then moves the camera closer; zooming back to 1 puts everything back where it was.
 
 import { INK, drawText, hashSeed, measure } from './sketch.js';
+import { drawChip, drawLeader, chipSize } from './chip.js';
+import { placeSides } from './label-sides.js';
 import { layoutModel, modelRadius, partSamples, flowPath, pointsPath, alongPath, makePart, colorHex, basis, norm } from './kit3d.js';
 
 // ---- three.js, loaded on first use -------------------------------------------------------
@@ -97,6 +99,31 @@ const MADE_VIEWS = { ...VIEWS, front: [-Math.PI / 2, 0], side: [0, 0], back: [Ma
 const FOV = 28;
 const HALF = ((FOV / 2) * Math.PI) / 180;
 const TAG_H = 20;   // "3D · drag to turn" strip at the top of the card
+// Made models often come back all white and grey (an airliner, a machine): on a light page such
+// a model reads as nothing, and nothing tells its parts apart (visual test, 2026-12-06). But a
+// pastel for every part made the airliner a pink toy (re-test, 2026-12-07). So: the big structural
+// parts (skins, and parts at least 45 % of the model's size: a body, wings) stay a natural light
+// silver with clear shading and ink edges, and their chips are a neutral dark slate; the smaller
+// grey working parts, the ones a lesson explains, get a distinct saturated colour picked by name
+// (never one another part already shows). Parts with a real colour, see-through parts (glass),
+// glowing parts, metal (metalness >= 0.5) and dark greys (tyres, hubs) keep the model's choice.
+const PART_PALETTE = [0x339af0, 0xf76707, 0x37b24d, 0xe03131, 0x7048e8, 0xf59f00, 0x0ca678, 0xd6336c, 0x1098ad, 0x74b816];
+const SILVER = 0xdde2e8, NEUTRAL_CHIP = '#495057';
+let BLACK = null; // a THREE.Color(0), made once three.js has loaded
+function hexSL(hex) {
+  const r = ((hex >> 16) & 255) / 255, g = ((hex >> 8) & 255) / 255, b = (hex & 255) / 255;
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2;
+  const s = mx === mn ? 0 : l > 0.5 ? (mx - mn) / (2 - mx - mn) : (mx - mn) / (mx + mn);
+  return { s, l };
+}
+const scaleHex = (hex, k) => [16, 8, 0].reduce((v, sh) => v | (Math.round(Math.min(255, ((hex >> sh) & 255) * k)) << sh), 0);
+export const greyish = (m) => {
+  if (m.col || m.opacity < 1 || m.emissive || (m.metal ?? 0) >= 0.5) return false;
+  const { s, l } = hexSL(m.color ?? 0xcfd4da);
+  return s < 0.18 && l > 0.6;
+};
+// Part names: chips in the part's own colour (card px).
+const LABEL3D = 14, CHIP_H = LABEL3D + 12, ROW = CHIP_H + 5;
 const MAG_MIN = 0.5, MAG_MAX = 6; // the learner's zoom: half size to six times
 const isOff = (v) => /^(off|no|none|false|0|stop)$/i.test(String(v).trim());
 const isOn = (v) => /^(on|yes|true|1|all|start)$/i.test(String(v).trim());
@@ -118,6 +145,9 @@ export class Card3D {
     this.kind = 'card3d';
     this.kind3d = kind3d;
     this.id = id;
+    this.userAt = null;           // where the learner dragged it (stage units), or null (see get x)
+    this.grip = null;             // card-local rect of the name pill and its grip: drag there to move
+    this.moving = false;          // the learner is dragging it by its name
     this.x = 0; this.y = 0;
     this.alpha = 1; this.scale = 1; this.rot = 0; this.progress = 1;
     this.holder = null;
@@ -153,7 +183,7 @@ export class Card3D {
     this.big = mol && balls > 12;
     this.cw = Math.round((mol ? (this.big ? 320 : 250) : made ? 600 : 440) * size);
     this.ch = Math.round((mol ? (this.big ? 285 : 228) : made ? 400 : 300) * size);
-    this.maxLabel = made ? 18 : 22;
+    this.maxLabel = 30; // part names are shown whole (an 18-letter cut lost "compressor, burner, turbine")
     this.footH = key ? 46 : 30;
     this.vw0 = this.cw - 8;                        // the 3D view inside the layout box, unzoomed
     this.vh0 = this.ch - TAG_H - this.footH;
@@ -178,12 +208,29 @@ export class Card3D {
     this.three = null;
     loadThree().then(() => this.build());
   }
+  // Its position. Once the learner has dragged it by its name (owner 2026-12-07: "I can't move my
+  // model anywhere on the screen", I-137) it stays there for the rest of the lesson: the lesson's
+  // own placing (a move, room made for a picture, the end of the lesson) still sets _x/_y, but
+  // the learner's spot wins. Everything drawn with it (names, leaders, rings, its click region)
+  // is card-local, so it all follows.
+  get x() { return this.userAt ? this.userAt[0] : this._x; }
+  set x(v) { this._x = v; }
+  get y() { return this.userAt ? this.userAt[1] : this._y; }
+  set y(v) { this._y = v; }
+  moveTo(x, y) { this.userAt = [x, y]; this.labelsMoving = performance.now(); }
+  // Is a stage point on the name pill or its grip (the move handle)?
+  gripAt(x, y) {
+    const g = this.grip;
+    if (!g || this.alpha < 0.3) return false;
+    const k = this.scale || 1, lx = (x - this.x) / k, ly = (y - this.y) / k;
+    return lx >= g.x0 - 3 && lx <= g.x1 + 3 && ly >= g.y0 - 3 && ly <= g.y1 + 3;
+  }
   get w() { return this.cw; }
   get h() { return this.ch; }
   get alive() {
     if (this.alpha <= 0.02) return false;
     const now = performance.now();
-    return this.spin || this.dragging || !!this.to || this.mag !== this.magTo || this.glow.size > 0 || (this.made && !!this.status) || this.spinning.size > 0 || !!this.flow || this.progress < 1
+    return this.spin || this.dragging || this.moving || performance.now() - (this.labelsMoving || 0) < 600 || !!this.to || this.mag !== this.magTo || this.glow.size > 0 || (this.made && !!this.status) || this.spinning.size > 0 || !!this.flow || this.progress < 1
       || Math.abs(this.explodeK - this.explodeTo) > 0.002 || Math.abs(this.R - this.Rto) > 0.002 || this.model.parts.some((p) => p.bornAt !== Infinity && now - p.bornAt < 1500);
   }
   // The runner sets `alive` on props it brings back or flies (runner revive/send); a card's
@@ -270,13 +317,56 @@ export class Card3D {
     const q = this.project(this.anchorOf(p));
     return [this.x + q.x * this.scale, this.y + q.y * this.scale];
   }
+  // A point of a made part that the learner can actually see from here (I-138): a label pointed
+  // at the "green circuit board" through a USB block, because the board's nearest point lay under
+  // it. Each surface sample is checked with a ray from the camera against the shown parts; of the
+  // samples that are seen, the one nearest their middle on screen. Redone when the view changes
+  // (and at most every 150 ms); null when nothing of it is seen (then the old rule).
+  seenPoint(p, c) {
+    const S = this.three;
+    if (!S || !p.three || !(p.samples?.length > 1)) return null;
+    const now = performance.now();
+    const key = `${this.yaw.toFixed(2)}|${this.pitch.toFixed(2)}|${this.explodeK.toFixed(2)}|${this.cut}|${this.mag.toFixed(2)}|${this.R.toFixed(3)}|${this.pan.join()}|${this.model.parts.filter((q) => q.three?.outer.visible).length}`;
+    const memo = p.seen;
+    if (memo && (memo.key === key || now - memo.at < 150)) return memo.off ? [c[0] + memo.off[0], c[1] + memo.off[1], c[2] + memo.off[2]] : null;
+    S.ray ||= new THREE.Raycaster();
+    const meshes = [];
+    for (const q of this.model.parts) {
+      if (!q.three?.outer.visible || (this.cut && q.shell)) continue; // a cut-away cover hides nothing
+      q.three.inner.traverse((o) => { if (o.isMesh && !o.material.transparent) meshes.push(o); });
+    }
+    S.root.rotation.set(this.pitch, this.yaw, 0, 'XYZ');
+    S.root.updateMatrixWorld(true);
+    this.placeCamera(this.camDist());
+    S.camera.updateMatrixWorld();
+    const eye = S.camera.position, w = new THREE.Vector3(), dir = new THREE.Vector3();
+    const seen = [];
+    for (const s of p.samples) {
+      const q = [c[0] + s[0], c[1] + s[1], c[2] + s[2]];
+      w.set(q[0], q[1], q[2]).applyMatrix4(S.root.matrixWorld);
+      const dist = dir.subVectors(w, eye).length();
+      S.ray.set(eye, dir.normalize());
+      S.ray.far = dist + this.R * 0.05;
+      const hit = S.ray.intersectObjects(meshes, false)[0];
+      if (!hit || hit.object.userData.part === p || hit.distance >= dist - this.R * 0.02) seen.push({ s, pr: this.project(q) });
+    }
+    let off = null;
+    if (seen.length) {
+      const mx = seen.reduce((t, e) => t + e.pr.x, 0) / seen.length, my = seen.reduce((t, e) => t + e.pr.y, 0) / seen.length;
+      off = seen.reduce((b, e) => (Math.hypot(e.pr.x - mx, e.pr.y - my) < Math.hypot(b.pr.x - mx, b.pr.y - my) ? e : b)).s;
+    }
+    p.seen = { key, at: now, off };
+    p.unseen = !off;
+    return off ? [c[0] + off[0], c[1] + off[1], c[2] + off[2]] : null;
+  }
   // The point a label or a pointing hand goes to: a casing's or shell's surface, else the centre.
   anchorOf(p) {
     const c = this.center(p);
     if (p.kind === 'mesh') {
       // The surface point nearest the learner; a cut-open skin: the top of its cut edge.
-      let best = c, score = -Infinity;
       const cutSkin = this.cut && p.shell;
+      if (!cutSkin) { const q = this.seenPoint(p, c); if (q) return q; } else p.unseen = false;
+      let best = c, score = -Infinity;
       for (const s of p.samples || []) {
         const q = [c[0] + s[0], c[1] + s[1], c[2] + s[2]];
         const pr = this.project(q);
@@ -396,11 +486,14 @@ export class Card3D {
       id, kind: 'mesh', known: true, made: true, label: String(label || ''),
       meshes: data.meshes, raw: data.center, samples: data.samples, reach: data.reach, size: data.size,
       r: Math.max(0.02, Math.min(...data.size) / 2), len: Math.max(...data.size),
-      shell: !!skin, spinAxis: ['x', 'y', 'z'].includes(spin) ? spin : null,
+      skin: !!skin, shell: !!skin, spinAxis: ['x', 'y', 'z'].includes(spin) ? spin : null,
       color: `#${(first?.color ?? 0xcfd4da).toString(16).padStart(6, '0')}`,
+      tint: null, // a colour of its own when its surfaces are all white/grey (PART_PALETTE)
+      base: `#${(first?.color ?? 0xcfd4da).toString(16).padStart(6, '0')}`,
       pos: [0, 0, 0], dir: [0, 1, 0], explode: [0, 0, 0], at: [0, 0, 0], bornAt: Infinity,
     };
     const old = this.model.parts.findIndex((q) => q.id === id);
+    p.tint = old >= 0 ? this.model.parts[old].tint : null;
     if (old >= 0) {
       const was = this.model.parts[old];
       if (was.three) this.three?.root.remove(was.three.outer);
@@ -411,8 +504,64 @@ export class Card3D {
     // are hidden until then, and the space stood empty meanwhile (tester T18, I-102).
     this.recentre();
     if (this.three) this.buildPart(p);
+    this.revealBase(); // the base may arrive after the lesson has begun showing parts
     if (this.flow) this.setFlow(this.flow.names, this.flow.colorList);
     return p;
+  }
+  // A part the AI marked as a skin is drawn as one (cut away when opened, labelled on its cut
+  // edge) only when it really is a cover round other parts. A flat plate (a circuit board, a
+  // base) or a skin with no other part inside its box is a solid base: the owner's Pi board came
+  // as `skin`, was cut in half and see-through, and its name pointed at a USB block (I-138).
+  settleSkins(ps) {
+    for (const p of ps) {
+      if (!p.skin) { p.shell = false; continue; }
+      // A plate: thin in one direction only (a jet's body is long and narrow both ways, a tube that
+      // can hold seats; a board is thin one way and wide the other two).
+      const [a, b] = [...p.size].sort((x, y) => x - y);
+      const thin = a < b * 0.15;
+      const inside = ps.some((q) => q !== p && [0, 1, 2].every((k) => Math.abs(q.raw[k] - p.raw[k]) <= p.size[k] / 2 + 1e-6));
+      p.shell = !thin && inside;
+    }
+  }
+  // Colours for the grey parts of a made model (see PART_PALETTE), redone whenever a part arrives
+  // (what is "big" depends on the whole model). Built parts get their materials updated.
+  retint() {
+    const ps = this.model.parts.filter((p) => p.made);
+    const big = Math.max(...ps.map((p) => Math.max(...p.size)));
+    for (const p of ps) {
+      const greys = p.meshes.filter(greyish);
+      p.structural = !!greys.length && (p.shell || Math.max(...p.size) >= big * 0.45);
+      p.chip = null;
+      p.color = p.base;
+      for (const m of p.meshes) m.shown = undefined;
+      if (!greys.length) continue;
+      const top = Math.max(...greys.map((m) => hexSL(m.color ?? 0xcfd4da).l));
+      const first = p.meshes.find((m) => !(m.opacity < 1)) || p.meshes[0];
+      const firstGrey = greyish(first) || !p.meshes.some((m) => !greyish(m) && !(m.opacity < 1));
+      if (p.structural) {
+        // Natural silver: near-white panels come down a little so the light shades them on a
+        // white page; lighter and darker greys of the part stay apart.
+        for (const m of greys) { const l = hexSL(m.color ?? 0xcfd4da).l; m.shown = scaleHex(SILVER, 1 - Math.min(0.3, (top - l) * 1.2)); }
+        if (firstGrey) p.chip = NEUTRAL_CHIP;
+        continue;
+      }
+      if (p.tint == null) {
+        const used = new Set(ps.filter((q) => q !== p && q.tint != null).map((q) => q.tint));
+        for (const q of ps) if (q !== p && !q.meshes.some(greyish)) used.add(parseInt(q.base.slice(1), 16));
+        const at = hashSeed(p.id) % PART_PALETTE.length;
+        p.tint = PART_PALETTE[at];
+        for (let i = 0; i < PART_PALETTE.length; i++) { const c = PART_PALETTE[(at + i) % PART_PALETTE.length]; if (!used.has(c)) { p.tint = c; break; } }
+      }
+      for (const m of greys) m.shown = scaleHex(p.tint, 1 - Math.min(0.35, (top - hexSL(m.color ?? 0xcfd4da).l) * 1.4));
+      if (firstGrey) p.color = `#${p.tint.toString(16).padStart(6, '0')}`;
+    }
+    for (const p of ps) {
+      const P = p.three;
+      if (!P || p.kind !== 'mesh') continue;
+      p.meshes.forEach((m, i) => P.mats[i]?.color?.setHex(m.shown ?? m.color));
+      // Silver skins get a firmer ink edge (their outline is what shows on a white page).
+      for (const l of P.lines) l.opacity = p.structural ? 0.6 : 0.4;
+    }
   }
   addMadePath(name, points) {
     this.paths.set(String(name).toLowerCase(), points);
@@ -423,6 +572,8 @@ export class Card3D {
   recentre() {
     const ps = this.model.parts.filter((p) => p.made);
     if (!ps.length) return;
+    this.settleSkins(ps);
+    this.retint();
     const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
     for (const p of ps) for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], p.raw[k] - p.size[k] / 2); hi[k] = Math.max(hi[k], p.raw[k] + p.size[k] / 2); }
     this.off = [0, 1, 2].map((k) => (lo[k] + hi[k]) / 2);
@@ -455,7 +606,23 @@ export class Card3D {
     if (!p) return null;
     if (p.bornAt === Infinity) p.bornAt = performance.now();
     this.status = '';
+    this.revealBase();
     return p;
+  }
+  // The board the others sit on (a circuit board, a chassis, a baseplate) shows as soon as the
+  // lesson shows any part, whether the script shows it or not: a Raspberry Pi lesson that never
+  // showed `green_board` had its chips and ports floating in empty space (owner, 2026-12-07).
+  // Only when the FIRST planned part has the largest face of all (at least 60 % of the biggest),
+  // so an airliner's body is not pushed in early. `hide` still hides it.
+  revealBase() {
+    if (!this.made || this.baseShown || !this.model.parts.some((q) => q.bornAt !== Infinity)) return;
+    const first = this.order[0] && this.partsFor(this.order[0])[0];
+    if (!first?.size) return;
+    const face = (q) => { const z = [...q.size].sort((a, b) => b - a); return z[0] * z[1]; };
+    const biggest = Math.max(...this.model.parts.filter((q) => q.made).map(face));
+    if (face(first) < biggest * 0.6) return;
+    this.baseShown = true;
+    if (first.bornAt === Infinity) first.bornAt = performance.now();
   }
   revealAll() { const now = performance.now(); this.model.parts.forEach((p, i) => { if (p.bornAt === Infinity) p.bornAt = now + i * 90; }); if (this.model.parts.length) this.status = ''; }
   // A double-click: open it (cut the skins away), or pull it apart when it has no skin.
@@ -527,6 +694,7 @@ export class Card3D {
   // ---- the 3D scene ----
   build() {
     if (!THREE || !sharedRenderer()) return;
+    BLACK ||= new THREE.Color(0);
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(FOV, this.vw / this.vh, 0.05, 500);
     const made = this.made;
@@ -568,7 +736,7 @@ export class Card3D {
     outer.add(inner);
     const mats = [], lines = [];
     const mat = (opts = {}) => {
-      const m = new T.MeshStandardMaterial({ color: p.color, roughness: 0.5, metalness: 0.12, emissive: 0xffc61a, emissiveIntensity: 0, ...opts });
+      const m = new T.MeshStandardMaterial({ color: p.color, roughness: 0.5, metalness: 0.12, emissive: 0x000000, emissiveIntensity: 0, ...opts });
       mats.push(m);
       return m;
     };
@@ -662,17 +830,18 @@ export class Card3D {
           if (m.col) g.setAttribute('color', new T.BufferAttribute(m.col, 3));
           g.setIndex(new T.BufferAttribute(m.idx, 1));
           const see = m.opacity < 1;
-          const mm = mat({ color: m.color, roughness: m.rough, metalness: m.metal, side: m.double || p.shell ? T.DoubleSide : T.FrontSide,
+          const mm = mat({ color: m.shown ?? m.color, roughness: m.rough, metalness: m.metal, side: m.double || p.skin ? T.DoubleSide : T.FrontSide, // p.skin, not p.shell: whether it is a real cover can change as parts arrive (settleSkins)
             flatShading: m.flat, vertexColors: !!m.col, transparent: see, opacity: m.opacity, depthWrite: !see,
             // A skin drawn a hair further back: where it lies on top of an inner part's surface
             // (a casing round a motor of the same size), the inner part wins instead of flickering.
-            ...(p.shell ? { polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 2 } : {}) });
+            ...(p.skin ? { polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 2 } : {}) });
           if (m.emissive) { mm.emissive.setHex(m.emissive); mm.userData.base = 0.7; mm.emissiveIntensity = 0.7; }
           const mesh = new T.Mesh(g, mm);
+          mesh.userData.part = p; // which part a ray hit (seenPoint)
           mesh.castShadow = mesh.receiveShadow = !see;
           inner.add(mesh);
           // Lighter ink than kit parts: the studio light already shapes the model.
-          if (m.idx.length / 3 < 5000 && !see) { const e = edgeMat(); e.opacity = 0.4; mesh.add(new T.LineSegments(new T.EdgesGeometry(g, 40), e)); }
+          if (m.idx.length / 3 < 5000 && !see) { const e = edgeMat(); e.opacity = p.structural ? 0.6 : 0.4; mesh.add(new T.LineSegments(new T.EdgesGeometry(g, 40), e)); }
         }
         break;
       }
@@ -746,7 +915,7 @@ export class Card3D {
     const labelled = this.labels && this.model.parts.some((p) => p.label);
     if (!labelled) return { hw: this.vw / 2 - 10, hh: this.vh / 2 - 8 };
     if (this.rowLabels()) return { hw: this.vw / 2 - 14, hh: this.vh / 2 - 40 };
-    const widest = Math.max(...this.model.parts.filter((p) => p.label).map((p) => measure(p.label.slice(0, this.maxLabel), 13)));
+    const widest = Math.max(...this.model.parts.filter((p) => p.label).map((p) => chipSize(p.label.slice(0, this.maxLabel), LABEL3D)[0]));
     // A made model may reach a little under its labels (its tips are thin: wings, tails).
     if (this.made) return { hw: Math.max(90, this.vw / 2 - widest * 0.6 - 16), hh: this.vh / 2 - 10 };
     return { hw: Math.max(60, this.vw / 2 - widest - 24), hh: this.vh / 2 - 10 };
@@ -823,13 +992,17 @@ export class Card3D {
     const top = this.vy - this.vh / 2, bottom = this.vy + this.vh / 2;
     // No card: the model floats on the board or the desktop (D-021). A short hint over it says it
     // can be turned (and zoomed, and opened); every text has a light halo, for dark desktops.
-    const hint = this.made ? `drag to turn · scroll to zoom · double-click to ${this.model.parts.some((p) => p.shell) ? 'open' : 'pull apart'}` : 'drag to turn · scroll to zoom';
+    const hint = this.made ? `drag to turn · drag the name to move · scroll to zoom · double-click to ${this.model.parts.some((p) => p.shell) ? 'open' : 'pull apart'}` : 'drag to turn · drag the name to move · scroll to zoom';
     const hintTxt = this.zoomed ? `${hint} · zoom ${this.mag.toFixed(1)}×` : hint;
     const now = performance.now();
     const waiting = this.made && this.status && !this.model.parts.some((p) => this.appearOf(p, now) > 0);
     if (!waiting) { // nothing to turn yet: the status says what is happening instead
-      drawText(ctx, hintTxt, this.vx, top - 9, { size: 12, color: '#57606a', alpha: Math.min(1, this.progress * 2) * 0.9 });
-      this.seeText(hintTxt, 12, this.vx, top - 9, 'center');
+      // A soft white pill, not halo text: dark text with a light halo turned blurry and doubled
+      // over a dark desktop (owner, Pi lesson with the whiteboard off, 2026-12-07).
+      ctx.save(); ctx.globalAlpha *= Math.min(1, this.progress * 2) * 0.9;
+      drawChip(ctx, hintTxt, this.vx, top - 10, { color: '#f8f9fa', size: 13 });
+      ctx.restore();
+      this.seeText(hintTxt, 14, this.vx, top - 10, 'center');
     }
     if (this.pinned) {
       // A close button: the model stays after its lesson so it can be turned and opened.
@@ -851,13 +1024,24 @@ export class Card3D {
     if (this.three && sharedRenderer()) {
       this.drawHalos(ctx, now);
       this.drawThree(ctx, now);
+      if (this.made && this.flow) this.drawStream(ctx, now);
     } else this.drawFlat(ctx, now);
     if (this.letters) this.drawLetters(ctx, now);
     if (this.labels) this.drawLabels(ctx, now);
     if (this.angle) this.drawAngle(ctx);
     // Name, and a colour key when there is one (a learner should not have to know the colours).
     const ly = bottom + (this.key ? 14 : 15);
-    if (this.label) { drawText(ctx, this.label, this.vx, ly, { size: 18, color: INK }); this.seeText(this.label, 18, this.vx, ly, 'center'); }
+    // The name, a pill readable on any page (see the hint), with a grip on its left: dragging
+    // either moves the whole model (app.js); dragging the model itself turns it.
+    {
+      const [nw, nh] = this.label ? chipSize(this.label, 17) : [0, 0];
+      const gw = 22, gh = 26, gap = this.label ? 4 : 0;
+      const x0 = this.vx - (nw + gap + gw) / 2;
+      this.drawGrip(ctx, x0 + gw / 2, ly, gw, gh);
+      if (this.label) drawChip(ctx, this.label, x0 + gw + gap + nw / 2, ly, { color: this.moving ? '#ffe8cc' : '#ffffff', size: 17 });
+      this.grip = { x0, y0: ly - Math.max(nh, gh) / 2, x1: x0 + gw + gap + nw, y1: ly + Math.max(nh, gh) / 2 };
+      this.see(this.grip.x0, this.grip.y0, this.grip.x1, this.grip.y1);
+    }
     if (this.key) {
       const ky = bottom + 34;
       let kx = this.vx - this.key.reduce((s, k) => s + 20 + k.name.length * 6.4, 0) / 2;
@@ -873,6 +1057,70 @@ export class Card3D {
     // Nothing drawn yet (three.js loading, no part shown): the middle of the view, so a press
     // there still turns it and the click region is not empty.
     this.visual = this.vis || { x0: this.vx - 60, y0: this.vy - 40, x1: this.vx + 60, y1: this.vy + 40 };
+  }
+  // A made model's flow (run, flow=…): a clear stream along its route, a thin track with arrow
+  // heads that move along it and a head at its end, in the flow's colours with a dark edge so it
+  // reads on the model and on any page. Drawn over the model, like an arrow on a cutaway drawing.
+  drawStream(ctx, now) {
+    const { path, colors } = this.flow;
+    const L = path.length;
+    if (!(L > 0)) return;
+    const pts = [];
+    for (let i = 0; i <= 48; i++) { const q = this.project(alongPath(path, (i / 48) * L).p); pts.push([q.x, q.y]); }
+    const acc = [0];
+    for (let i = 1; i < pts.length; i++) acc.push(acc[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+    const SL = acc[acc.length - 1];
+    if (SL < 6) return;
+    const at = (d) => {
+      let i = 1;
+      while (i < acc.length - 1 && acc[i] < d) i++;
+      const t = (d - acc[i - 1]) / Math.max(1e-6, acc[i] - acc[i - 1]);
+      const [x0, y0] = pts[i - 1], [x1, y1] = pts[i];
+      return { x: x0 + (x1 - x0) * t, y: y0 + (y1 - y0) * t, a: Math.atan2(y1 - y0, x1 - x0) };
+    };
+    const colorAt = (f) => { const seg = f * (colors.length - 1), j = Math.min(colors.length - 2, Math.floor(seg)); return '#' + lerpHex(colors[j], colors[j + 1], seg - j).toString(16).padStart(6, '0'); };
+    ctx.save();
+    ctx.globalAlpha *= Math.min(1, this.progress * 2);
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    const line = () => { ctx.beginPath(); pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.stroke(); };
+    ctx.strokeStyle = 'rgba(10, 12, 16, 0.45)'; ctx.lineWidth = 6; line();
+    const grad = ctx.createLinearGradient(pts[0][0], pts[0][1], pts[pts.length - 1][0], pts[pts.length - 1][1]);
+    grad.addColorStop(0, colorAt(0)); grad.addColorStop(1, colorAt(1));
+    ctx.strokeStyle = grad; ctx.globalAlpha *= 0.85; ctx.lineWidth = 3; line();
+    ctx.globalAlpha /= 0.85;
+    // Arrow heads moving along it: about one every 30 px, at least three on a short route.
+    const gap = Math.max(14, Math.min(30, SL / 3)), phase = ((now / 1000) * Math.max(40, SL / 2.4)) % gap;
+    const head = (x, y, a, r, color, solid) => {
+      ctx.save(); ctx.translate(x, y); ctx.rotate(a);
+      ctx.beginPath(); ctx.moveTo(-r, -r * 0.85); ctx.lineTo(r * 0.4, 0); ctx.lineTo(-r, r * 0.85);
+      if (solid) { ctx.closePath(); ctx.fillStyle = color; ctx.strokeStyle = 'rgba(10, 12, 16, 0.6)'; ctx.lineWidth = 1.5; ctx.fill(); ctx.stroke(); }
+      else { ctx.strokeStyle = 'rgba(10, 12, 16, 0.55)'; ctx.lineWidth = 5.5; ctx.stroke(); ctx.strokeStyle = color; ctx.lineWidth = 3; ctx.stroke(); }
+      ctx.restore();
+    };
+    for (let d = phase; d < SL - 10; d += gap) {
+      const f = d / SL, e = Math.min(1, f * 6, (1 - f) * 6);
+      if (e <= 0.05) continue;
+      const q = at(d);
+      ctx.save(); ctx.globalAlpha *= e; head(q.x, q.y, q.a, 6, colorAt(f), false); ctx.restore();
+    }
+    const end = at(SL - 1);
+    head(end.x, end.y, end.a, 8, colorAt(1), true);
+    ctx.restore();
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const [x, y] of pts) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+    this.see(x0 - 8, y0 - 8, x1 + 8, y1 + 8);
+  }
+  // The move handle: a small white pill with six dots (a canvas font may lack the "⠿" glyph).
+  drawGrip(ctx, cx, cy, w, h) {
+    ctx.save();
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.28)'; ctx.shadowBlur = 4; ctx.shadowOffsetY = 1;
+    ctx.fillStyle = this.moving ? '#ffe8cc' : '#ffffff';
+    ctx.beginPath(); ctx.roundRect(cx - w / 2, cy - h / 2, w, h, 7); ctx.fill();
+    ctx.shadowColor = 'transparent';
+    ctx.strokeStyle = 'rgba(33, 37, 41, 0.35)'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = this.moving ? '#e8590c' : '#495057';
+    for (const dx of [-3.5, 3.5]) for (const dy of [-6, 0, 6]) { ctx.beginPath(); ctx.arc(cx + dx, cy + dy, 1.9, 0, Math.PI * 2); ctx.fill(); }
+    ctx.restore();
   }
   // Grow this frame's drawn rect (card-local).
   see(x0, y0, x1, y1) {
@@ -913,9 +1161,15 @@ export class Card3D {
         P.outer.quaternion.setFromUnitVectors(S.up, S.v.set(p.dir[0], p.dir[1], p.dir[2]).normalize());
       }
       const glowing = this.glow.has(p);
-      for (const mm of P.mats) if ('emissiveIntensity' in mm) mm.emissiveIntensity = glowing ? (p.kind === 'ball' ? 0.08 + 0.12 * pulse : 0.3 + 0.35 * pulse) : mm.userData.base || 0;
-      // Made models: the glowing part skips tone mapping, which would wash its yellow to beige.
-      if (this.made && P.toneOff !== glowing) { for (const mm of P.mats) { mm.toneMapped = !glowing; mm.needsUpdate = true; } P.toneOff = glowing; }
+      // The part being explained brightens a little in its OWN colour (a yellow emissive glow
+      // washed real colours to tan and cream, owner 2026-12-07); a ring round it on the canvas
+      // (drawPartRing) says which one it is.
+      for (const mm of P.mats) {
+        if (!('emissiveIntensity' in mm)) continue;
+        if (mm.userData.base) continue; // a part that glows by itself (a flame, an LED) keeps its glow
+        if (glowing !== !!mm.userData.lit) { mm.emissive.copy(glowing ? mm.color : BLACK); mm.userData.lit = glowing; }
+        mm.emissiveIntensity = glowing ? (mm.vertexColors ? 0.06 : 0.12) + 0.1 * pulse : 0;
+      }
       if (this.spinning.has(p)) P.inner.rotation[p.spinAxis || 'y'] += dt * (p.kind === 'fan' || p.spinAxis ? 7 : 3);
       if (P.flame) { const f = 1 + 0.12 * Math.sin(now / 45 + p.r * 9) + 0.06 * Math.sin(now / 23); P.flame.scale.set(1 + 0.05 * Math.sin(now / 37), f, 1 + 0.05 * Math.cos(now / 41)); }
       // Cutaway: casings and shells lose the half facing the camera (clip plane in world space).
@@ -931,7 +1185,9 @@ export class Card3D {
         P.clipped = clip;
       }
     }
-    if (this.flow && S.flow) {
+    // A made model's flow is drawn on the canvas instead (drawStream): its small parts made the
+    // 3D dots look like scattered glitter (owner's Pi lesson, I-139).
+    if (this.flow && S.flow && !this.made) {
       const { path, colors, dots } = this.flow;
       const size = this.R * (this.made ? 0.011 : 0.032);
       dots.forEach((d, i) => {
@@ -1143,38 +1399,141 @@ export class Card3D {
     });
   }
 
-  // Part names down both sides of the view, each with a thin leader line to its part.
+  // Part names down both sides of the view: chips in the part's colour (the reference cutaways),
+  // each with a leader to a dot on its part. In a column the names keep their parts' top-to-bottom
+  // order, so the leaders do not cross.
+  labelText(p) { return p.label.length > this.maxLabel ? `${p.label.slice(0, this.maxLabel - 1)}…` : p.label; }
+  partInk(p) {
+    const c = p.chip || (p.color && /^#[0-9a-f]{6}$/i.test(p.color) ? p.color : '#868e96');
+    return this.glow.has(p) ? '#f76707' : c;
+  }
+  // Grey, silver and black parts would all get alike grey chips (owner 2026-12-07: "monotone"):
+  // such a chip gets a coloured dot, and its leader that colour, one per part (PART_PALETTE, by
+  // name, not one already used by another labelled part). The model keeps its real colours.
+  partAccent(p) {
+    if (this.glow.has(p)) return null;
+    const c = this.partInk(p);
+    const n = parseInt(c.slice(1), 16);
+    if (!(hexSL(n).s < 0.25)) return null;
+    if (p.accent == null) {
+      const used = new Set(this.model.parts.filter((q) => q !== p && q.accent != null).map((q) => q.accent));
+      for (const q of this.model.parts) if (q !== p && q.color && /^#[0-9a-f]{6}$/i.test(q.color)) used.add(parseInt(q.color.slice(1), 16));
+      const at = hashSeed(p.id) % PART_PALETTE.length;
+      p.accent = PART_PALETTE[at];
+      for (let i = 0; i < PART_PALETTE.length; i++) { const v = PART_PALETTE[(at + i) % PART_PALETTE.length]; if (!used.has(v)) { p.accent = v; break; } }
+    }
+    return `#${p.accent.toString(16).padStart(6, '0')}`;
+  }
+  drawChipLabel(ctx, it, text, cx, cy, lead, alpha = 1, only = null) {
+    const accent = this.partAccent(it.p), color = this.partInk(it.p);
+    const [cw, ch] = chipSize(text, LABEL3D, accent);
+    ctx.save();
+    ctx.globalAlpha *= alpha;
+    if (only !== 'chip') drawLeader(ctx, [...lead, [it.a.x, it.a.y]], { color: accent || color, u: 0.8 });
+    if (only !== 'leader') drawChip(ctx, text, cx, cy, { color, size: LABEL3D, accent });
+    ctx.restore();
+    if (alpha > 0.05) this.see(cx - cw / 2 - 3, cy - ch / 2 - 3, cx + cw / 2 + 3, cy + ch / 2 + 4);
+  }
+  // The part being explained: a turning dashed ring round where it is drawn now (its true colour
+  // stays; this replaced the yellow glow).
+  drawPartRing(ctx, now) {
+    const S = this.three;
+    if (!S || !this.glow.size) return;
+    S.part ||= new THREE.Box3();
+    for (const p of this.glow) {
+      if (!p.three?.outer.visible || this.appearOf(p, now) < 0.5) continue;
+      S.part.setFromObject(p.three.outer);
+      if (S.part.isEmpty()) continue;
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (let i = 0; i < 8; i++) {
+        S.p.set(i & 1 ? S.part.max.x : S.part.min.x, i & 2 ? S.part.max.y : S.part.min.y, i & 4 ? S.part.max.z : S.part.min.z).project(S.camera);
+        const x = this.vx + (S.p.x * this.vw) / 2, y = this.vy - (S.p.y * this.vh) / 2;
+        x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+      }
+      const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+      const rx = Math.min(this.vw / 2, Math.max(16, (x1 - x0) / 2 + 10)), ry = Math.min(this.vh / 2, Math.max(14, (y1 - y0) / 2 + 9));
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.setLineDash([9, 7]);
+      ctx.lineDashOffset = -now / 40;
+      const ring = () => { ctx.beginPath(); ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2); ctx.stroke(); };
+      ctx.strokeStyle = 'rgba(10, 12, 16, 0.4)'; ctx.lineWidth = 6; ring();
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)'; ctx.lineWidth = 4.4; ring();
+      ctx.strokeStyle = '#f76707'; ctx.lineWidth = 2.8; ring();
+      ctx.restore();
+      this.see(cx - rx - 4, cy - ry - 4, cx + rx + 4, cy + ry + 4);
+    }
+  }
+  // Part names that follow their parts (owner 2026-12-07: "while moving the 3D model the names
+  // mix up"). Each chip goes on the side of the model nearest its part, in order along that side
+  // (label-sides.js), leaders that still cross swap places, and each chip glides to its new spot
+  // (smoothed per frame), so turning the model moves the names smoothly. Each leader ends on a
+  // point of its part that can be seen (seenPoint).
+  // While the learner turns or zooms, the names fade except the one being explained.
   drawLabels(ctx, now) {
+    this.drawPartRing(ctx, now);
     const items = this.model.parts
       .filter((p) => p.label && this.appearOf(p, now) > 0.6)
       .map((p) => ({ p, a: this.project(this.anchorOf(p)) }))
+      // A part hidden from this side (inside a closed cover, behind the body) has no name with a
+      // line into another part, unless it is the one being explained (I-138). (After anchorOf:
+      // that is what finds out, every time the view changes.)
+      .filter((it) => !(it.p.unseen && !this.glow.has(it.p)))
       // Zoomed in past a part: no name with a line to somewhere off the view.
       .filter((it) => Math.abs(it.a.x - this.vx) < this.vw / 2 - 4 && Math.abs(it.a.y - this.vy) < this.vh / 2 - 4);
     if (!items.length) return;
-    if (this.rowLabels()) { this.drawRowLabels(ctx, items); return; }
-    const top = this.vy - this.vh / 2 + 10, bottom = this.vy + this.vh / 2 - 8;
-    // A made model's parts often all sit on one side of the middle (a plane seen from the front
-    // left): half the names go left, half right, by where their parts are.
-    const byX = [...items].sort((a, b) => a.a.x - b.a.x);
-    const placed = [];
-    const leftSet = new Set(this.made ? byX.slice(0, Math.ceil(byX.length / 2)) : items.filter((it) => it.a.x < this.vx));
-    for (const side of [-1, 1]) {
-      const list = items.filter((it) => (side < 0) === leftSet.has(it)).sort((a, b) => a.a.y - b.a.y);
-      let y = top;
-      for (const it of list) { it.ly = Math.max(y, Math.min(bottom, it.a.y)); y = it.ly + 17; }
-      // Pushed past the bottom: walk back up.
-      for (let i = list.length - 1, lim = bottom; i >= 0; i--) { list[i].ly = Math.min(list[i].ly, lim); lim = list[i].ly - 17; }
-      const x0 = this.vx + side * (this.vw / 2 - 6);
-      const align = side < 0 ? 'left' : 'right';
-      for (const it of list) {
-        const text = it.p.label.length > this.maxLabel ? `${it.p.label.slice(0, this.maxLabel - 1)}…` : it.p.label;
-        const tw = measure(text, 13);
-        const [x, y] = this.clearSpot(x0, it.ly, tw, align, it.a, (cx, cy) => [cx - side * (tw + 4), cy], placed);
-        leader(ctx, x - side * (tw + 4), y, it.a.x, it.a.y);
-        drawText(ctx, text, x, y, { size: 13, color: this.glow.has(it.p) ? '#c2410c' : INK, align });
-        this.seeText(text, 13, x, y, align);
+    if (this.rowLabels() && !this.made) { this.drawRowLabels(ctx, items); return; }
+    const dt = Math.min(0.1, this.dt || 1 / 60);
+    const L = this.vx - this.vw / 2 + 2, R = this.vx + this.vw / 2 - 2, T = this.vy - this.vh / 2 + 2, B = this.vy + this.vh / 2 - 2;
+    const mr = (this.three && this.modelRect()) || { x0: this.vx - 40, y0: this.vy - 30, x1: this.vx + 40, y1: this.vy + 30 };
+        const k = this.scale || 1;
+    const keep = (this.keepClear || []).map((r) => ({ x0: (r.x - this.x) / k - 6, y0: (r.y - this.y) / k - 6, x1: (r.x + r.w - this.x) / k + 6, y1: (r.y + r.h - this.y) / k + 6 }));
+    // 1. Each name on the side of the model nearest its part, in order along that side and spread
+    // out (label-sides.js): leaders do not cross, a cluster does not pile up in one spot (I-140).
+    items.forEach((it) => {
+      it.text = this.labelText(it.p);
+      [it.w, it.h] = chipSize(it.text, LABEL3D, this.partAccent(it.p));
+      it.prevSide = it.p.lab?.side;
+    });
+    placeSides(items, mr, { L, T, R, B });
+    // 2. Off me and my bubbles, inside the view.
+    const clampIt = (it) => { it.x = Math.max(L + it.w / 2, Math.min(R - it.w / 2, it.x)); it.y = Math.max(T + it.h / 2, Math.min(B - it.h / 2, it.y)); };
+    const pushOut = (it, o) => {
+      const ox = Math.min(it.x + it.w / 2, o.x1) - Math.max(it.x - it.w / 2, o.x0), oy = Math.min(it.y + it.h / 2, o.y1) - Math.max(it.y - it.h / 2, o.y0);
+      if (ox <= 0 || oy <= 0) return;
+      if (oy <= ox) it.y += it.y < (o.y0 + o.y1) / 2 ? -oy : oy; else it.x += it.x < (o.x0 + o.x1) / 2 ? -ox : ox;
+    };
+    if (keep.length) for (let n = 0; n < 3; n++) for (const it of items) { for (const o of keep) pushOut(it, o); clampIt(it); }
+    // 3. No crossing leaders: two chips whose leaders cross trade places.
+    for (let pass = 0; pass < items.length; pass++) {
+      let swapped = false;
+      for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) {
+        const A = items[i], Bi = items[j];
+        if (!segsCross(A.x, A.y, A.a.x, A.a.y, Bi.x, Bi.y, Bi.a.x, Bi.a.y)) continue;
+        if (segsCross(Bi.x, Bi.y, A.a.x, A.a.y, A.x, A.y, Bi.a.x, Bi.a.y)) continue;
+        [A.x, Bi.x] = [Bi.x, A.x]; [A.y, Bi.y] = [Bi.y, A.y]; swapped = true;
       }
+      if (!swapped) break;
     }
+    // 4. Glide toward the spot; fade while the learner turns or zooms (the explained part stays).
+    const busy = this.dragging || Math.abs(this.mag - this.magTo) > 0.01;
+    const f = 1 - Math.exp(-dt * 9), fa = 1 - Math.exp(-dt * (busy ? 10 : 5));
+    const order = [];
+    for (const it of items) {
+      const st = (it.p.lab ||= { x: it.x, y: it.y, a: 0 });
+      st.side = it.side;
+      if (now - (st.seen || 0) > 400) { st.x = it.x; st.y = it.y; } // (re)appearing: no glide in from afar
+      st.seen = now;
+      st.x += (it.x - st.x) * f; st.y += (it.y - st.y) * f;
+      st.a += ((busy && !this.glow.has(it.p) ? 0.12 : 1) - st.a) * fa;
+      order.push({ it, st });
+    }
+    // The explained part's name last, on top.
+    order.sort((a, b) => (this.glow.has(a.it.p) ? 1 : 0) - (this.glow.has(b.it.p) ? 1 : 0));
+    // All leaders first, then all chips: a leader never runs over another part's name.
+    for (const { it, st } of order) this.drawChipLabel(ctx, it, it.text, st.x, st.y, [[st.x, st.y]], Math.min(1, st.a), 'leader');
+    for (const { it, st } of order) this.drawChipLabel(ctx, it, it.text, st.x, st.y, [[st.x, st.y]], Math.min(1, st.a), 'chip');
+    if (busy || order.some(({ it, st }) => Math.abs(st.a - 1) > 0.02 || Math.hypot(st.x - it.x, st.y - it.y) > 0.5)) this.labelsMoving = now;
   }
 
   // Where a part's name goes so that neither the name nor its leader line lies on a stickman or
@@ -1186,7 +1545,7 @@ export class Card3D {
     const keep = (this.keepClear || []).map((r) => ({ x0: (r.x - this.x) / k - 6, y0: (r.y - this.y) / k - 6, x1: (r.x + r.w - this.x) / k + 6, y1: (r.y + r.h - this.y) / k + 6 }));
     const box = (cx, cy) => {
       const x0 = align === 'center' ? cx - tw / 2 : align === 'right' ? cx - tw : cx;
-      return { x0: x0 - 2, y0: cy - 8, x1: x0 + tw + 2, y1: cy + 8 }; // names 17 apart in a column do not touch
+      return { x0: x0 - 2, y0: cy - CHIP_H / 2 - 1, x1: x0 + tw + 2, y1: cy + CHIP_H / 2 + 1 }; // chips ROW apart in a column do not touch
     };
     const hits = (r, o) => r.x0 < o.x1 && r.x1 > o.x0 && r.y0 < o.y1 && r.y1 > o.y0;
     const blockedBy = (cx, cy) => {
@@ -1202,7 +1561,7 @@ export class Card3D {
         if (align === 'right') xs.push(o.x0 - 4, o.x1 + tw + 4);
         else if (align === 'left') xs.push(o.x1 + 4, o.x0 - tw - 4);
         else xs.push(o.x0 - tw / 2 - 4, o.x1 + tw / 2 + 4);
-        ys.push(o.y0 - 11, o.y1 + 11);
+        ys.push(o.y0 - CHIP_H / 2 - 3, o.y1 + CHIP_H / 2 + 3);
       }
       const cands = [...xs.map((cx) => [cx, y]), ...ys.map((cy) => [x, cy]), ...xs.flatMap((cx) => ys.map((cy) => [cx, cy]))]
         .filter(([cx, cy]) => { const b = box(cx, cy); return b.x0 >= L && b.x1 <= R && cy >= T && cy <= B; })
@@ -1216,14 +1575,15 @@ export class Card3D {
   // A model in a row (an engine): names above and below, each over its part, alternating, the way
   // a textbook labels a cutaway. A name that would overlap its neighbour moves to the outer row.
   drawRowLabels(ctx, items) {
-    const rows = [this.vy - this.vh / 2 + 12, this.vy - this.vh / 2 + 28, this.vy + this.vh / 2 - 26, this.vy + this.vh / 2 - 10];
+    const t0 = this.vy - this.vh / 2 + CHIP_H / 2 + 2, b0 = this.vy + this.vh / 2 - CHIP_H / 2 - 2;
+    const rows = [t0, t0 + ROW, b0 - ROW, b0];
     const ends = [-Infinity, -Infinity, -Infinity, -Infinity];
     const half = this.vw / 2 - 4;
     const placed = [];
     items.sort((a, b) => a.a.x - b.a.x);
     items.forEach((it, i) => {
-      const text = it.p.label.length > 22 ? `${it.p.label.slice(0, 21)}…` : it.p.label;
-      const tw = measure(text, 13);
+      const text = this.labelText(it.p);
+      const tw = chipSize(text, LABEL3D)[0];
       let x = Math.max(this.vx - half + tw / 2, Math.min(this.vx + half - tw / 2, it.a.x));
       // Above for even, below for odd; the inner row first, the outer one if it is taken. All
       // taken: the row with the most room, the name moved along past its neighbour.
@@ -1234,11 +1594,9 @@ export class Card3D {
         x = Math.min(this.vx + half - tw / 2, ends[row] + 8 + tw / 2);
       }
       ends[row] = x + tw / 2;
-      const toward = row <= 1 ? 7 : -7;
+      const toward = row <= 1 ? CHIP_H / 2 : -CHIP_H / 2;
       const [lx, y] = this.clearSpot(x, rows[row], tw, 'center', it.a, (cx, cy) => [cx, cy + toward], placed);
-      leader(ctx, lx, y + toward, it.a.x, it.a.y);
-      drawText(ctx, text, lx, y, { size: 13, color: this.glow.has(it.p) ? '#c2410c' : INK });
-      this.seeText(text, 13, lx, y, 'center');
+      this.drawChipLabel(ctx, it, text, lx, y, [[lx, y + toward]]);
     });
   }
 
@@ -1264,16 +1622,17 @@ export class Card3D {
 
 const sub3 = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 
-// A label's leader line and the dot on its part: a light under-stroke keeps the dark line seen on
-// a dark desktop (there is no card behind it any more, D-021).
-function leader(ctx, x0, y0, x1, y1) {
-  ctx.lineCap = 'round';
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.75)'; ctx.lineWidth = 3.4;
-  ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
-  ctx.strokeStyle = 'rgba(31, 35, 40, 0.8)'; ctx.lineWidth = 1.2;
-  ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.9)'; ctx.beginPath(); ctx.arc(x1, y1, 4, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = INK; ctx.beginPath(); ctx.arc(x1, y1, 2.6, 0, Math.PI * 2); ctx.fill();
+// Is point p within 5 px of the segment a-b (a dot sitting on another part's leader)?
+function near(p, a, b) {
+  const dx = b[0] - a[0], dy = b[1] - a[1], L = dx * dx + dy * dy || 1;
+  const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L));
+  return Math.hypot(a[0] + dx * t - p[0], a[1] + dy * t - p[1]) < 5;
+}
+
+// Do the segments a-b and c-d cross (properly, not just touch at an end)?
+function segsCross(ax, ay, bx, by, cx, cy, dx, dy) {
+  const o = (px, py, qx, qy, rx, ry) => Math.sign((qx - px) * (ry - py) - (qy - py) * (rx - px));
+  return o(ax, ay, bx, by, cx, cy) * o(ax, ay, bx, by, dx, dy) < 0 && o(cx, cy, dx, dy, ax, ay) * o(cx, cy, dx, dy, bx, by) < 0;
 }
 
 // Does the segment (x0,y0)-(x1,y1) cross the rect { x0, y0, x1, y1 }? (Liang-Barsky clipping.)

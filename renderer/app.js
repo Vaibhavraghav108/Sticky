@@ -29,7 +29,7 @@ import { createPartMenu } from './partmenu.js';
 import { createTalk } from './talk.js';
 
 const overlay = window.overlay || {
-  setHitRects() {}, setInteractive() {}, showMenu() {}, onCommand() {}, explain() {}, cancel() {}, onBrain() {},
+  setHitRects() {}, setInteractive() {}, holdPointer() {}, showMenu() {}, onCommand() {}, explain() {}, cancel() {}, onBrain() {},
   pathForFile: () => '', platform: 'web',
 };
 const params = new URLSearchParams(location.search);
@@ -320,11 +320,12 @@ function askDetour(question, extra = {}) {
   const next = q.next.bind(q);
   q.next = () => { chat.detourStarted(); return next().then((item) => { if (!item) chat.detourEnded(); return item; }); };
   partQueue = q;
-  overlay.explainAsk?.({ question, answer: runner.onScreen ? 'quick' : 'board', ...extra });
+  overlay.explainAsk?.({ question, answer: runner.onScreen ? 'quick' : 'board', ...extra, ...spokenTag(question) });
   runner.requestPart('explain', 'ask', q);
 }
 // Every new question goes through here, so the chat bar knows what it is answering.
 function sendExplain(data) {
+  if (data) data = { ...data, ...spokenTag(data.question) };
   chat.sent(data);
   overlay.explain(data);
 }
@@ -336,7 +337,17 @@ if (params.get('part')) {
 
 // --- a question asked out loud (hold-to-talk) ------------------------------------------
 let asideQuestion = null; // the spoken question whose detour is waiting to play
-function heardQuestion(text) {
+// A spoken question carries the language it was heard in (spoken: 'en' or 'hi'), and
+// brain/prompt.js names it in a LANGUAGE line: Hindi → a Hinglish answer (owner, 2026-12-06),
+// English → an English answer even when the lesson or the conversation so far was in Hindi (a
+// question asked in English during a Hinglish lesson was answered in Hinglish). Words put into
+// the chat keep the tag if they are still in the question when it is sent.
+let heard = null; // { text, language } of the last question heard
+function spokenTag(question) {
+  return heard?.text && String(question || '').includes(heard.text) ? { spoken: heard.language } : {};
+}
+function heardQuestion(text, language = 'en') {
+  heard = { text, language: language === 'hi' ? 'hi' : 'en' };
   // The chat is open for writing: the words go into it, to edit or send.
   if (chat.composing()) {
     const draft = chat.draft();
@@ -358,7 +369,7 @@ function askAside(text) {
   partQueue = new StepQueue();
   if (!runner.requestPart('explain', null, partQueue)) { partQueue = null; return false; }
   asideQuestion = text;
-  overlay.askAside?.({ question: text, titles: titles.slice(-6), lines });
+  overlay.askAside?.({ question: text, titles: titles.slice(-6), lines, ...spokenTag(text) });
   return true;
 }
 
@@ -437,14 +448,24 @@ canvas.addEventListener('pointerdown', (e) => {
   if (e.button !== 0 || isFlying()) return;
   const pal = friends.list().find((a) => stage.hitActor(a, e.clientX, e.clientY));
   if (pal && !stage.hitActor(me, e.clientX, e.clientY)) { friends.tap(pal); return; }
-  // Circle it: the screen is dimmed (on Linux the overlay takes all clicks then). A click on the
-  // dimmed screen lifts the dim and the lesson goes on (owner, 2026-12-01: it used to stop the
-  // lesson); after that, clicks reach the apps underneath. Esc or a tap on the stickman stops.
+  // Circle it: the screen is dimmed. On macOS/Windows a click on the dimmed screen lifts the dim
+  // and the lesson goes on (owner, 2026-12-01: it used to stop the lesson); after that, clicks
+  // reach the apps underneath. On Linux clicks off Sticky's things go straight through, dim or
+  // not (I-136, main.js), so none arrives here. Esc or a tap on the stickman stops.
   // A tap on a board thing during a lesson: "show me again" / "explain this part" (I-74).
   if (partMenu.isOpen()) { closePartMenu(); return; }
   // A 3D card (a molecule): a drag turns it, during a lesson or after; a tap without moving is a
   // tap on a board thing as usual (part menu).
   if (runner.closePinned3d(e.clientX, e.clientY)) return; // × on a 3D model left up after its lesson
+  // Its name pill or the grip beside it: a drag moves the whole model (I-137).
+  const grip = !stage.hitActor(me, e.clientX, e.clientY) && runner.card3dGripAt(e.clientX, e.clientY);
+  if (grip) {
+    const [sx, sy] = stage.toStage(e.clientX, e.clientY);
+    moving3d = { card: grip, dx: grip.x - sx, dy: grip.y - sy };
+    grip.moving = true;
+    try { canvas.setPointerCapture(e.pointerId); } catch { /* synthetic test events have no real pointer */ }
+    return;
+  }
   const card3d = !stage.hitActor(me, e.clientX, e.clientY) && runner.card3dAt(e.clientX, e.clientY);
   if (card3d) {
     turning = { card: card3d, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY };
@@ -535,6 +556,44 @@ function endPress() {
 canvas.addEventListener('pointercancel', endPress);
 // Turning a 3D card (see pointerdown).
 let turning = null;
+// Moving a 3D model by its name (see pointerdown): where it may go. With the whiteboard up, on
+// the board (it is drawn clipped to it); on the bare desktop, anywhere on the screen.
+let moving3d = null;
+function moveModel(e) {
+  const { card, dx, dy } = moving3d;
+  const [sx, sy] = stage.toStage(e.clientX, e.clientY);
+  let x0, y0, x1, y1;
+  if (stage.backdrop.alpha > 0.01) [x0, y0, x1, y1] = [-20, -20, 1020, 620]; // the board clips at -30..1030 x -30..630
+  else {
+    const m = 8 / stage.s;
+    [x0, y0] = stage.toStage(0, 0); [x1, y1] = stage.toStage(innerWidth, innerHeight);
+    x0 += m; y0 += m; x1 -= m; y1 -= m;
+  }
+  // All of what it draws (the model, its part names, its name) stays inside: a name pushed past
+  // the board's edge was cut in half.
+  const d = card.drawnBounds(), l = card.x - d.x, r = d.x + d.w - card.x, t = card.y - d.y, b = d.y + d.h - card.y;
+  const fit = (v, lo, hi) => (lo > hi ? (lo + hi) / 2 : Math.max(lo, Math.min(hi, v)));
+  card.moveTo(fit(sx + dx, x0 + l, x1 - r), fit(sy + dy, y0 + t, y1 - b));
+}
+function endMoving() { if (moving3d) { moving3d.card.moving = false; moving3d = null; } }
+canvas.addEventListener('pointermove', (e) => {
+  if (moving3d) { if (e.buttons & 1) moveModel(e); else endMoving(); return; }
+  // A move cursor over the grip and name (the window gets moves there: they are in its click region).
+  if (!press && !turning) {
+    const want = runner.card3dGripAt(e.clientX, e.clientY) ? 'move' : '';
+    if (canvas.style.cursor !== want) canvas.style.cursor = want;
+  }
+}, true);
+canvas.addEventListener('pointerup', endMoving);
+canvas.addEventListener('pointercancel', endMoving);
+// Linux, dimmed screen: the window takes the mouse only over Sticky's own things (main.js). Any
+// press keeps it until the button is up, so a drag that runs off them is not cut short.
+let holding = false;
+const hold = (on) => { if (on !== holding) { holding = on; overlay.holdPointer(on); } };
+window.addEventListener('pointerdown', () => hold(true), true);
+window.addEventListener('pointerup', () => hold(false), true);
+window.addEventListener('pointercancel', () => hold(false), true);
+window.addEventListener('pointermove', (e) => { if (holding && !e.buttons) hold(false); }, true);
 // A double tap opens the model (cuts its skin away, or pulls it apart); a single tap during a
 // lesson is a tap on a board thing (part menu), so it waits a moment to see if a second comes.
 let lastCardTap = null;
@@ -829,7 +888,7 @@ function isInteractive(x, y) {
   if (circling) return true;
   if (stage.dim > 0.005 && runner.playing) return true; // dimmed: a click lifts the dim
   if (press) return true; // mid-press/drag: keep getting mouse events, or the release is lost
-  if (turning || runner.card3dAt(x, y)) return true; // 3D cards can be dragged round, lesson or not
+  if (moving3d || turning || runner.card3dAt(x, y) || runner.card3dGripAt(x, y)) return true; // 3D cards can be dragged round, lesson or not
   if (chat.contains(x, y)) return true;
   if (lessonControls.contains(x, y)) return true;
   if (partMenu.contains(x, y)) return true;
@@ -1089,6 +1148,58 @@ if (SHOT_MODE && params.get('drag') === 'turn3d') setTimeout(async () => {
   console.log(`[turn3d] yaw ${before.toFixed(2)} -> ${card.yaw.toFixed(2)}, spin ${card.spin}, dragging ${card.dragging}`);
 }, 9000);
 
+// Dev: SHOT_DRAG=spin3d with SHOT_SCRIPT (a lesson with a 3D model): once the model shows four
+// parts (or 20 s in), a slow drag turns it about a full turn over 8 s, then lets go; frames taken
+// meanwhile (use a short SHOT_EVERY) show how the part names follow the parts while it turns.
+if (SHOT_MODE && params.get('drag') === 'spin3d') setTimeout(async () => {
+  const t0 = performance.now();
+  let card = null;
+  while (performance.now() - t0 < 20000) {
+    card = [...stage.props.values()].find((p) => p.kind === 'card3d');
+    if (card && card.model.parts.filter((p) => p.bornAt !== Infinity).length >= 4) break;
+    await sleep(250);
+  }
+  if (!card) { console.warn('spin3d: no 3D card'); return; }
+  const b = card.bounds();
+  let x = (b.x + b.w / 2) * stage.s + stage.ox, y = (b.y + b.h / 2) * stage.s + stage.oy;
+  const ev = (type) => canvas.dispatchEvent(new PointerEvent(type, { clientX: x, clientY: y, button: 0, buttons: type === 'pointerup' ? 0 : 1, pointerId: 1, bubbles: true }));
+  const before = card.yaw;
+  ev('pointerdown');
+  for (let i = 0; i < 240; i++) { x += 2.2; y += Math.sin(i / 20) * 0.6; ev('pointermove'); await sleep(33); }
+  ev('pointerup');
+  console.log(`[spin3d] yaw ${before.toFixed(2)} -> ${card.yaw.toFixed(2)}`);
+}, 6000);
+
+// Dev: SHOT_DRAG=move3d with SHOT_SCRIPT (a lesson with a 3D model): once the model shows four
+// parts (or 20 s), it is dragged by its name pill to the other side (left 45 % of the screen, or
+// of the board) in ~1.5 s; 6 s later its spot is logged again, to show it stays there while the
+// lesson goes on. Lines: [move3d] … (I-137).
+if (SHOT_MODE && params.get('drag') === 'move3d') setTimeout(async () => {
+  const t0 = performance.now();
+  let card = null;
+  while (performance.now() - t0 < 20000) {
+    card = [...stage.props.values()].find((p) => p.kind === 'card3d');
+    if (card?.grip && card.model.parts.filter((p) => p.bornAt !== Infinity).length >= 4) break;
+    await sleep(250);
+  }
+  if (!card?.grip) { console.warn('move3d: no 3D card with a name grip'); return; }
+  const at = () => `${Math.round(card.x)},${Math.round(card.y)} (screen ${Math.round(card.x * stage.s + stage.ox)},${Math.round(card.y * stage.s + stage.oy)})`;
+  const g = card.grip, k = card.scale || 1;
+  let x = (card.x + ((g.x0 + 11) * k)) * stage.s + stage.ox, y = (card.y + ((g.y0 + g.y1) / 2) * k) * stage.s + stage.oy;
+  const over = runner.card3dGripAt(x, y) === card;
+  const ev = (type) => canvas.dispatchEvent(new PointerEvent(type, { clientX: x, clientY: y, button: 0, buttons: type === 'pointerup' ? 0 : 1, pointerId: 1, bubbles: true }));
+  const yaw = card.yaw, before = at();
+  ev('pointermove');
+  console.log(`[move3d] grip hit ${over}, cursor ${canvas.style.cursor || 'default'}, at ${before}`);
+  const dx = -0.45 * (stage.backdrop.alpha > 0.01 ? 1000 * stage.s : innerWidth) / 45, dy = -2;
+  ev('pointerdown');
+  for (let i = 0; i < 45; i++) { x += dx; y += dy; ev('pointermove'); await sleep(33); }
+  ev('pointerup');
+  console.log(`[move3d] moved ${before} -> ${at()}, yaw ${yaw.toFixed(2)} -> ${card.yaw.toFixed(2)} (unchanged = not turned)`);
+  await sleep(6000);
+  console.log(`[move3d] 6 s later: ${at()}, pinned ${card.pinned}, playing ${runner.playing}`);
+}, 6000);
+
 // Dev: SHOT_DRAG=zoom3d with SHOT_SCRIPT (a lesson with a 3D model): 9 s in, eight wheel notches
 // in over the first 3D model, a little right of and above its middle (as a learner zooming
 // toward a part); then its zoom is logged every 4 s while the lesson goes on (shows, cut, run,
@@ -1116,7 +1227,7 @@ if (SHOT_MODE && params.get('drag') === 'zoom3d') setTimeout(async () => {
 
 // Dev: SHOT_DRAG=1 npm run shot → drags the stickman, drops it, plays the DNS demo
 // (it runs onto the board and back to the corner).
-if (SHOT_MODE && params.get('drag') && !['turn3d', 'zoom3d'].includes(params.get('drag'))) {
+if (SHOT_MODE && params.get('drag') && !['turn3d', 'zoom3d', 'spin3d', 'move3d'].includes(params.get('drag'))) {
   // SHOT_DRAG=ask: open the ask box first, drag (the box must follow), then leave it
   // empty so it vanishes into the stickman after ASK_IDLE_MS. No demo.
   const withAsk = params.get('drag') === 'ask';
