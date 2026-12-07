@@ -28,6 +28,7 @@ import { createBoardHandles } from './boardhandles.js';
 import { createPartMenu } from './partmenu.js';
 import { createTalk } from './talk.js';
 import { createGlide } from './glide.js';
+import { createGuide, wantsGuide, guideCommand } from './guide.js';
 
 const overlay = window.overlay || {
   setHitRects() {}, setInteractive() {}, holdPointer() {}, showMenu() {}, onCommand() {}, explain() {}, cancel() {}, onBrain() {},
@@ -113,6 +114,8 @@ const settingsPanel = createSettings({ overlay, stage, me, voice, isBusy: () => 
 // held draws a glowing trail; on release the glided part of the screen goes with the question,
 // like a Circle crop, and no outline is left on screen. Registered before createTalk so it sees
 // whether this press starts listening (listeners run in the order they were added).
+// Guidance (renderer/guide.js, D-030): "how do I…" one step at a time in one shared window.
+const guide = createGuide({ overlay, stage, runner, me, ScreenMark, parseLine, StepQueue, onEnd: () => { stage.props.delete('circ'); } });
 const glide = createGlide({ overlay });
 let glidePending = null; // { area, trail, at, shot: Promise } from the key going up until the question is known
 overlay.onTalk?.((what) => {
@@ -200,6 +203,13 @@ const chat = createChat({
     partQueue = null;
     runner.pendingPart = null;
     overlay.cancelPart?.();
+    // A typed "guide me…/how do I…" with nothing attached is guidance too, as when spoken (owner
+    // typed "guide me to order pizza from swiggy" and got a lesson, 2026-12-07).
+    const q = String(data?.question || '');
+    if (q && canGuide && wantsGuide(q) && !data.screen && !data.file && !data.text && !data.usePrevious) {
+      startGuide(q, /[\u0900-\u097F]|\bkaise\b/i.test(q) ? 'hi' : 'en');
+      return;
+    }
     sendExplain(data);
   },
   stop: () => stopEverything(),
@@ -251,7 +261,7 @@ overlay.onBrain((ev) => {
   // Screen mode: where the screenshot Claude sees sits on the overlay (sent just before 'start').
   if (ev.type === 'screenmap') { runner.nextScreenMap = ev.map; return; }
   // Circle it failed before a lesson started: say so and drop the glowing circle.
-  if (ev.type === 'screen-error') { chat.failed(); const c = stage.props.get('circ'); if (c && !runner.playing) runner.fadeRemove(c, 250); runner.remark(ev.message || "I couldn't read that part of the screen."); return; }
+  if (ev.type === 'screen-error') { chat.failed(); syncEsc(); const c = stage.props.get('circ'); if (c && !runner.playing) runner.fadeRemove(c, 250); runner.remark(ev.message || "I couldn't read that part of the screen."); return; }
   if (ev.type === 'memoryUndone') { markChipUndone(ev.id); return; }
   if (ev.type === 'thread') { chat.recorded(); return; }
   if (ev.type === 'start') {
@@ -280,6 +290,7 @@ overlay.onBrain((ev) => {
     queue.end();
   } else if (ev.type === 'error') {
     chat.failed();
+    syncEsc();
     queue.end(ev.message || 'Something went wrong.');
   } else if (ev.type === 'empty') {
     chat.hide();
@@ -344,8 +355,19 @@ function askDetour(question, extra = {}) {
 function sendExplain(data) {
   if (data) data = { ...data, ...spokenTag(data.question) };
   chat.sent(data);
+  syncEsc();
   overlay.explain(data);
 }
+// Esc is a global key only while something of ours is under way: a lesson playing, or an answer
+// still being written (the stickman "starting the lesson"). Before, it was armed only once the
+// lesson played, so Esc during the wait did nothing (owner, 2026-12-07). The rest of the time Esc
+// belongs to the user's other apps.
+let escArmed = false;
+function syncEsc() {
+  const on = !!(runner.playing || chat.preparing());
+  if (on !== escArmed) { escArmed = on; overlay.lessonPlaying(on); }
+}
+const busyForEsc = () => runner.playing || chat.preparing();
 // Test hook (SHOT_PART="again:fmap@9000"): pick a part at that time, as if tapped.
 if (params.get('part')) {
   const m = params.get('part').match(/^(again|explain):([\w-]+)@(\d+)$/);
@@ -365,7 +387,15 @@ function spokenTag(question) {
 }
 function heardQuestion(text, language = 'en') {
   heard = { text, language: language === 'hi' ? 'hi' : 'en' };
+  // While guiding: "done"/"next" moves on, "stop" ends it, anything else ends it and is asked.
+  if (guide.active()) {
+    const cmd = guideCommand(text);
+    if (cmd === 'next') { takeGlide(); guide.next(); return; }
+    guide.stop();
+    if (cmd === 'stop') { takeGlide(); return; }
+  }
   const g = takeGlide();
+  if (canGuide && wantsGuide(text)) { startGuide(text, heard.language, g); return; }
   if (g) { askGlide(g, text); return; }
   // The chat is open for writing: the words go into it, to edit or send.
   if (chat.composing()) {
@@ -375,7 +405,26 @@ function heardQuestion(text, language = 'en') {
   }
   idle.interrupt();
   if (runner.playing && askAside(text)) return;
+  // Take the keyboard, as askGlide does: with another app focused, Esc never reached the lesson
+  // on GNOME Wayland (I-14).
+  overlay.focusWindow?.();
   sendExplain({ question: text }); // through the chat, so its bar knows what it is answering
+}
+// "How do I…": guide in the window the user shares. A glide's screenshot (taken on release) is
+// reused to find that window; otherwise one is taken now (the overlay hides for it).
+// Guidance needs one shared window, built so far only for Linux (the ScreenCast portal,
+// brain/windowcast.js). Elsewhere (macOS, Windows) a "how do I…" is answered as an ordinary
+// question, as before, instead of failing (main.js passes guidesupport).
+const canGuide = params.get('guidesupport') === '1' || SHOT_MODE;
+async function startGuide(goal, language, g = null) {
+  idle.interrupt();
+  if (runner.playing) await stopEverything();
+  chat.hide?.();
+  const r = g ? await g.shot : await grabScreen();
+  if (!r?.ok) { runner.remark(`I couldn't see your screen (${String(r?.error || '').slice(0, 60)}).`); return; }
+  overlay.focusWindow?.(); // Esc reaches the overlay only while it has the keyboard (I-14, I-142)
+  console.log(`[guide] goal ${JSON.stringify(goal)}`);
+  guide.start(goal, language);
 }
 // A glide waiting for its question (a stale one, from a hold whose words never came, is dropped).
 function takeGlide() {
@@ -447,7 +496,7 @@ if (SHOT_MODE && params.get('talktest')) {
 let playingLesson = null; // { id, ended } of the Claude lesson on stage
 runner.onPlaying = (on) => {
   chat.playing(on);
-  overlay.lessonPlaying(on);
+  syncEsc();
   resize(on ? 1 : userSize); // lessons: normal size on the board (its layout is made for it)
   if (on) lastUser = performance.now();
   if (on) friends.hide(); else setTimeout(() => { if (!runner.playing) friends.show(); }, 1500);
@@ -474,10 +523,11 @@ runner.onPlaying = (on) => {
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && partMenu.isOpen()) { e.preventDefault(); closePartMenu(); return; }
   if (e.key === 'Escape' && chat.escape()) { e.preventDefault(); return; }
-  if (e.key === 'Escape' && runner.playing) { e.preventDefault(); stopEverything(); }
+  if (e.key === 'Escape' && busyForEsc()) { e.preventDefault(); stopEverything(); }
 });
 
 async function stopEverything() {
+  if (guide.active()) guide.stop();
   chat.stopped();
   partMenu.close();
   partQueue?.end();
@@ -488,6 +538,7 @@ async function stopEverything() {
   queue?.end();
   activeId = null;
   await runner.stop();
+  syncEsc();
 }
 
 // --- mouse --------------------------------------------------------------------
@@ -730,7 +781,7 @@ let circling = null;    // drawing the loop right now
 // The chat, menus and panels are HTML on top of the canvas, so they are part of the click region too.
 stage.extraScreenRects = () => {
   if (circling || glide.busy()) return [{ x: 0, y: 0, width: innerWidth, height: innerHeight }];
-  return [...chat.rects(), ...partMenu.rects(), ...lessonControls.rects(), ...settingsPanel.rects(), ...lessonsPanel.rects(), ...memChipRects(), ...runner.pinnedRects(), ...boardHandles.rects(), ...talk.rects()]; // settings panel + memory chips are clickable too
+  return [...chat.rects(), ...partMenu.rects(), ...lessonControls.rects(), ...settingsPanel.rects(), ...lessonsPanel.rects(), ...memChipRects(), ...runner.pinnedRects(), ...boardHandles.rects(), ...talk.rects(), ...guide.rects()]; // settings panel + memory chips are clickable too
 };
 
 // --- Circle it: circle a part of the screen and ask about it ----------------------------
@@ -1171,6 +1222,9 @@ if (SHOT_MODE && params.get('moves')) setTimeout(async () => {
     await stage.clock.wait(500);
   }
 }, 800);
+// Test runs: SHOT_GUIDE=<file of reply lines> (main.js fakeGuide) with SHOT_SCREENSHOT: a guide
+// asked 1.5 s in; the lines play as steps over the whole screen (no window sharing, no AI call).
+if (SHOT_MODE && params.get('guide')) setTimeout(() => startGuide('how do I find the server part?', 'en'), 1500);
 // Test runs: a glide over r (overlay px) without a key or a mouse. The points stay PAD (48) inside
 // r, so the padded box glide.js returns is r itself. → the area, or null.
 async function fakeGlide(r) {
@@ -1357,7 +1411,7 @@ if (SHOT_MODE && params.get('drag') && !['turn3d', 'zoom3d', 'spin3d', 'move3d']
   }, 800);
 }
 
-if (SHOT_MODE && !params.has('explain') && !params.has('ask') && !params.has('seq') && !params.has('screenask') && !params.has('script') && !params.has('drag') && !params.has('eyes') && !params.has('settings') && !params.has('lessons') && !params.has('idleshow') && !params.has('moves') && !params.has('games') && !params.has('windows')) {
+if (SHOT_MODE && !params.has('explain') && !params.has('ask') && !params.has('seq') && !params.has('screenask') && !params.has('script') && !params.has('drag') && !params.has('eyes') && !params.has('settings') && !params.has('lessons') && !params.has('idleshow') && !params.has('moves') && !params.has('games') && !params.has('windows') && !params.has('guide')) {
   setTimeout(async () => {
     if (runner.playing) return;
     if (params.get('demo')) return playDemo(params.get('demo'));

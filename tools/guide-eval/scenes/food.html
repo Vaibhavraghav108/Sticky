@@ -1,0 +1,69 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Munchly - order food online</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{width:1920px;height:1200px;overflow:hidden;font-family:Arial,sans-serif;background:#fff;color:#282c3f}
+header{height:72px;display:flex;align-items:center;padding:0 80px;gap:36px;background:#fc8019;color:#fff}
+.logo{font-weight:900;font-size:30px;letter-spacing:-1px;display:flex;align-items:center;gap:10px}
+.logo i{display:inline-block;width:38px;height:38px;border-radius:12px;background:#fff;color:#fc8019;text-align:center;line-height:38px;font-style:normal}
+header nav{margin-left:auto;display:flex;gap:34px;font-size:17px;font-weight:600}
+header nav a{color:#fff;text-decoration:none;display:flex;align-items:center;gap:8px}
+.hero{height:560px;background:linear-gradient(120deg,#fc8019 0%,#ff6a00 55%,#f9a23b 100%);position:relative;overflow:hidden;padding:70px 80px}
+.hero h1{font-size:54px;color:#fff;max-width:900px;line-height:1.15}
+.hero p{font-size:22px;color:#fff3e6;margin-top:14px}
+.blob{position:absolute;border-radius:50%;background:rgba(255,255,255,.12)}
+.food{position:absolute;right:120px;top:60px;width:440px;height:440px;border-radius:50%;background:radial-gradient(circle at 40% 40%,#ffe0b3,#e2621b 60%,#a8380a);box-shadow:0 30px 60px rgba(0,0,0,.25)}
+.food:after{content:"";position:absolute;left:90px;top:100px;width:250px;height:230px;border-radius:50%;background:radial-gradient(circle,#c0392b 8%,transparent 9%) 0 0/60px 60px,radial-gradient(circle,#2e7d32 6%,transparent 7%) 30px 30px/60px 60px}
+.searchrow{display:flex;gap:14px;margin-top:44px;position:relative;z-index:2}
+.loc{width:360px;height:66px;background:#fff;border-radius:14px;display:flex;align-items:center;padding:0 16px;gap:10px;box-shadow:0 6px 18px rgba(0,0,0,.15)}
+.loc input,.srch input{border:0;outline:0;font-size:18px;flex:1;color:#282c3f;background:transparent}
+.loc .pin{color:#fc8019;font-size:22px}
+.loc .gps{font-size:13px;color:#fc8019;font-weight:700;border-left:1px solid #ddd;padding-left:10px}
+.srch{width:620px;height:66px;background:#fff;border-radius:14px;display:flex;align-items:center;padding:0 18px;gap:12px;box-shadow:0 6px 18px rgba(0,0,0,.15)}
+.srch .mag{font-size:22px;color:#686b78}
+.chips{display:flex;gap:12px;margin-top:28px;position:relative;z-index:2}
+.chips span{background:rgba(255,255,255,.22);color:#fff;border-radius:20px;padding:8px 18px;font-size:16px;font-weight:600}
+.promo{position:absolute;left:80px;bottom:36px;display:flex;gap:18px;z-index:2}
+.promo div{background:#fff;border-radius:16px;padding:16px 22px;width:250px;font-size:15px;box-shadow:0 6px 14px rgba(0,0,0,.12)}
+.promo b{display:block;font-size:20px;color:#fc8019}
+section{padding:36px 80px}
+section h2{font-size:28px;margin-bottom:22px}
+.cats{display:flex;gap:30px}
+.cat{width:150px;text-align:center;font-size:17px;color:#3d4152}
+.cat div{width:130px;height:130px;margin:0 auto 10px;border-radius:50%}
+.cards{display:flex;gap:28px;padding:0 80px}
+.card{width:330px;height:150px;border-radius:18px;background:#f1f1f6}
+</style></head>
+<body>
+<header>
+  <div class="logo"><i>M</i>Munchly</div>
+  <nav><a href="#">&#9733; Corporate</a><a href="#">% Offers <sup style="color:#ffe">NEW</sup></a><a href="#">? Help</a><a href="#" id="signin">&#9786; Sign In</a><a href="#" id="cart">&#128722; Cart</a></nav>
+</header>
+<div class="hero">
+  <div class="blob" style="width:700px;height:700px;left:-200px;top:-300px"></div>
+  <div class="blob" style="width:300px;height:300px;left:900px;top:300px"></div>
+  <div class="food"></div>
+  <h1>Hungry? Order food and groceries, delivered in minutes.</h1>
+  <p>Over 2,000 kitchens near you. Free delivery on your first order.</p>
+  <div class="searchrow">
+    <div class="loc" id="location"><span class="pin">&#9679;</span><input id="loc-input" placeholder="Enter your delivery location"><span class="gps">LOCATE ME</span></div>
+    <div class="srch" id="search"><span class="mag">&#9906;</span><input id="search-input" placeholder="Search for restaurant, item or more"></div>
+  </div>
+  <div class="chips"><span>Biryani</span><span>Burgers</span><span>Rolls</span><span>Cakes</span><span>Dosa</span></div>
+  <div class="promo"><div><b>60% OFF</b>on your first 3 orders</div><div><b>FREE DELIVERY</b>above 199</div><div><b>10 MIN</b>instant groceries</div></div>
+</div>
+<section><h2>What's on your mind?</h2>
+<div class="cats">
+  <div class="cat"><div style="background:#f6c98d"></div>Pizza</div>
+  <div class="cat"><div style="background:#e0a96d"></div>Burger</div>
+  <div class="cat"><div style="background:#d98e04"></div>Biryani</div>
+  <div class="cat"><div style="background:#f2d0a4"></div>Rolls</div>
+  <div class="cat"><div style="background:#c9733d"></div>North Indian</div>
+  <div class="cat"><div style="background:#f7e1c2"></div>South Indian</div>
+  <div class="cat"><div style="background:#e8b4b8"></div>Cakes</div>
+  <div class="cat"><div style="background:#bfd8b8"></div>Salad</div>
+  <div class="cat"><div style="background:#a8d0e6"></div>Shakes</div>
+  <div class="cat"><div style="background:#f3c4fb"></div>Ice cream</div>
+</div></section>
+<div class="cards"><div class="card"></div><div class="card"></div><div class="card"></div><div class="card"></div><div class="card"></div></div>
+</body></html>

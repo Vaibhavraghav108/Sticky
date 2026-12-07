@@ -31,7 +31,7 @@ Legacy section references in code comments (such as §3.8ad) refer to the old gu
 - Keep the character original. Alan Becker inspires the genre, not copied characters, colors, designs, or scenes.
 - Build general animation verbs and reusable data/recipes, not topic-specific engine code. The sandboxed drawing-function escape hatch remains planned.
 - The app uses the user's installed Claude Code or Codex CLI for AI requests. This does not restrict development agents or tools.
-- Circle it sends only the selected region to the chosen provider. Full-screen capture may occur locally before cropping. Never send the full screen.
+- Circle it and glide to ask send only the selected region to the chosen provider. Guidance sends only the one window the user picked, at each step ([D-030](history.md#d-030--guidance-sends-only-the-one-window-the-user-picked)). Full-screen capture may occur locally before cropping or to locate that window. Never send the full screen.
 - Real pictures send only search words to Wikimedia Commons, never screen content or user details, and can be turned off in Settings.
 - The app currently does not provide general control of other apps. App control is a future capability whose scope and permissions must be designed before implementation. Existing selection-reading and window-position integration are described in the architecture.
 - Keep running to/from lessons and explicit camera close-ups. Do not restore automatic camera following, mouse fighting, ragdolls, or other rejected features without an explicit request; consult history first.

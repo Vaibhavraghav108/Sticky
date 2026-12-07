@@ -1,0 +1,4 @@
+step n=1 of=3 box="556,204,748,236" say="Tap the heading" plan="Heading|Browser|Server"
+step n=2 of=3 box="556,542,642,590" say="Now tap Browser"
+type n=3 of=3 box="986,542,1060,590" say="Type the server name, then say done"
+done say="All set!"

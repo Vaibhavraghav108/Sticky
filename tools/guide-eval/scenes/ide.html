@@ -1,0 +1,81 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>app.py - Codepad</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{width:1920px;height:1200px;overflow:hidden;font-family:"Segoe UI",Arial,sans-serif;font-size:13px;background:#1e1f22;color:#cccccc}
+.tb{height:34px;background:#2b2d30;display:flex;align-items:center;padding:0 10px;gap:14px;color:#bbb}
+.tb .cmd{margin:0 auto;width:520px;height:24px;background:#1e1f22;border:1px solid #3c3f41;border-radius:5px;text-align:center;line-height:22px;color:#888}
+.body{display:flex;height:1142px}
+.act{width:48px;background:#2b2d30;display:flex;flex-direction:column;align-items:center;padding-top:6px;gap:4px}
+.act span{width:40px;height:40px;display:flex;align-items:center;justify-content:center}
+.act svg{width:24px;height:24px;fill:none;stroke:#8c8c8c;stroke-width:1.6}
+.act .on{border-left:2px solid #4e8ef7}.act .on svg{stroke:#e6e6e6}
+.tree{width:280px;background:#252629;padding:8px 0;border-right:1px solid #333}
+.tree .h{padding:4px 14px;font-size:11px;letter-spacing:1px;color:#999}
+.tree div{padding:3px 14px 3px 26px;color:#c8c8c8;white-space:nowrap}
+.tree .d{padding-left:14px}
+.tree .cur{background:#37373d}
+.ed{flex:1;display:flex;flex-direction:column}
+.tabs{height:36px;background:#252629;display:flex;align-items:stretch;position:relative}
+.tabs span{padding:9px 16px;border-right:1px solid #1e1f22;color:#999}
+.tabs .on{background:#1e1f22;color:#fff;border-top:1px solid #4e8ef7}
+.tabs .acts{position:absolute;right:8px;top:6px;display:flex;gap:6px}
+.tabs .acts span{border:0;padding:0;width:24px;height:24px;display:flex;align-items:center;justify-content:center}
+.tabs .acts svg{width:16px;height:16px}
+.crumbs{height:24px;padding:4px 16px;color:#888;font-size:12px}
+pre{flex:1;font-family:"DejaVu Sans Mono",monospace;font-size:14px;line-height:21px;padding:4px 0;color:#d4d4d4;overflow:hidden}
+.ln{display:inline-block;width:56px;text-align:right;padding-right:18px;color:#5a5a5a}
+.k{color:#cf8e6d}.s{color:#6aab73}.f{color:#56a8f5}.c{color:#7a7e85}
+.panel{height:300px;border-top:1px solid #3c3f41;background:#1e1f22}
+.ptabs{height:32px;display:flex;gap:20px;padding:0 16px;align-items:center;font-size:12px;color:#999}
+.ptabs .on{color:#fff;border-bottom:1px solid #4e8ef7;padding-bottom:6px;margin-top:6px}
+.term{font-family:"DejaVu Sans Mono",monospace;font-size:13px;padding:6px 16px;line-height:20px;color:#bbb}
+.status{height:24px;background:#2b2d30;display:flex;align-items:center;gap:20px;padding:0 12px;font-size:12px;color:#aaa;position:absolute;bottom:0;left:0;right:0}
+</style></head>
+<body>
+<div class="tb"><span>&#9776;</span><span>File</span><span>Edit</span><span>Selection</span><span>View</span><span>Go</span><span>Run</span><span>Terminal</span><span>Help</span><div class="cmd">&#9906; weather-bot</div><span>&#8212;</span><span>&#9744;</span><span>&#10005;</span></div>
+<div class="body">
+  <div class="act">
+    <span class="on" id="act-explorer"><svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/></svg></span>
+    <span id="act-search"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="6"/><path d="M15 15l6 6"/></svg></span>
+    <span id="act-git"><svg viewBox="0 0 24 24"><circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="9" r="2"/><path d="M6 7v10M18 11c0 4-6 3-12 6"/></svg></span>
+    <span id="act-debug"><svg viewBox="0 0 24 24"><path d="M7 4l12 8-12 8z"/><circle cx="17" cy="18" r="3"/></svg></span>
+    <span id="act-ext"><svg viewBox="0 0 24 24"><rect x="3" y="11" width="6" height="6"/><rect x="9" y="11" width="6" height="6"/><rect x="9" y="5" width="6" height="6"/><rect x="16" y="3" width="6" height="6" transform="rotate(15 19 6)"/></svg></span>
+    <span style="margin-top:auto" id="act-account"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-5 15-5 16 0"/></svg></span>
+    <span id="act-gear" style="margin-bottom:30px"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4M5 5l3 3M16 16l3 3M5 19l3-3M16 8l3-3"/></svg></span>
+  </div>
+  <div class="tree"><div class="h">EXPLORER</div><div class="d">&#9662; WEATHER-BOT</div><div>&#9656; .venv</div><div>&#9656; tests</div><div class="cur">app.py</div><div>config.yaml</div><div>forecast.py</div><div>README.md</div><div>requirements.txt</div><div class="h" style="margin-top:20px">&#9656; OUTLINE</div><div class="h">&#9656; TIMELINE</div></div>
+  <div class="ed">
+    <div class="tabs"><span class="on">app.py &#10005;</span><span>forecast.py</span><span>config.yaml</span>
+      <div class="acts"><span id="run-btn" title="Run Python File"><svg viewBox="0 0 16 16"><path d="M4 2l10 6-10 6z" fill="#cccccc"/></svg></span><span id="split-btn"><svg viewBox="0 0 16 16"><rect x="1.5" y="2.5" width="13" height="11" fill="none" stroke="#ccc"/><path d="M8 2.5v11" stroke="#ccc"/></svg></span><span id="more-btn" style="color:#ccc">&#8943;</span></div></div>
+    <div class="crumbs">weather-bot &rsaquo; app.py &rsaquo; main</div>
+<pre id="code"></pre>
+    <div class="panel"><div class="ptabs"><span>PROBLEMS</span><span>OUTPUT</span><span>DEBUG CONSOLE</span><span class="on">TERMINAL</span><span>PORTS</span></div>
+      <div class="term">(.venv) riya@desk:~/weather-bot$ python --version<br>Python 3.12.4<br>(.venv) riya@desk:~/weather-bot$ </div></div>
+  </div>
+</div>
+<div class="status"><span>&#9095; main</span><span>&#8635; 0 &#9888; 0</span><span style="margin-left:auto">Ln 12, Col 5</span><span>Spaces: 4</span><span>UTF-8</span><span>Python 3.12.4 (.venv)</span></div>
+<script>
+const src = [
+'<span class="k">import</span> os',
+'<span class="k">from</span> forecast <span class="k">import</span> get_forecast',
+'',
+'CITY = os.environ.get(<span class="s">"CITY"</span>, <span class="s">"Pune"</span>)',
+'',
+'',
+'<span class="k">def</span> <span class="f">fmt</span>(day):',
+'    <span class="k">return</span> <span class="s">f"{day[\'date\']}: {day[\'min\']}-{day[\'max\']} C, {day[\'sky\']}"</span>',
+'',
+'',
+'<span class="k">def</span> <span class="f">main</span>():',
+'    days = get_forecast(CITY, days=<span class="f">5</span>)',
+'    <span class="k">for</span> d <span class="k">in</span> days:',
+'        print(fmt(d))',
+'',
+'',
+'<span class="k">if</span> __name__ == <span class="s">"__main__"</span>:',
+'    main()',
+];
+document.getElementById('code').innerHTML = src.map((l, i) => `<span class="ln">${i + 1}</span>${l}`).join('\n');
+</script>
+</body></html>

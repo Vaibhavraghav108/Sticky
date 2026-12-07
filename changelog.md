@@ -2,6 +2,35 @@
 
 Every task producing a lasting result belongs here: code, docs, or useful investigation findings. Skip routine Q&A/status checks. Major decisions get a summary here and full reasoning in [history.md](history.md). New entries use timestamps with timezone; historical imports retain only known dates.
 
+## 2026-12-07T19:30:00+05:30 — Guidance and glide fixes verified by the owner; guidance only where it is supported
+
+- Verified: the owner reported guidance, glide to ask and Esc working on Linux (GNOME Wayland) after the I-143 to I-149 fixes (2026-12-07); those issues moved to Fixed.
+- Changed: guidance needs one shared window, built only for Linux so far; on macOS and Windows a "how do I…" is answered as an ordinary question instead of failing (`guidesupport` query from [main.js](main.js), `canGuide` in [renderer/app.js](renderer/app.js)). The Esc portal ([brain/esckey.js](brain/esckey.js)) runs only on Linux Wayland.
+- Verification (Linux, 2026-12-07, agent): node tests pass; canned `SHOT_GUIDE` and `glide-light` replays clean. Not run on macOS: glide to ask and the Esc changes use only cross-platform code there (cursor polling, uiohook talk key, `globalShortcut`), but are untested on a Mac.
+- Commit: `feat: guidance` on `glide-ask`, merged into `main`.
+
+## 2026-12-07T18:30:00+05:30 — Guidance reacts to typing and points accurately (owner-verified on Linux)
+
+- Fixed (I-147): typing, a spreadsheet cell or a dropdown now counts as progress ([brain/changegrid.py](brain/changegrid.py), a 240×150 block-average grid via GStreamer; a blinking caret is ignored); the next step comes 0.8 s after a tap or 1.5 s after typing stops ([brain/guidewait.js](brain/guidewait.js)); typing steps move on by themselves; a repeated reply is not a new step; the highlight hides on a change near it and comes back if the change was only a hover.
+- Changed (I-149): snappier guidance: the next model process is started ahead (one Sonnet guide call 2.1 s instead of 2.9 s), waits shortened to 500 ms after a tap and 1000 ms after typing, and an answer for a screen the user already changed is re-asked once the window settles instead of being shown.
+- Fixed (I-148): highlights were off by the dock and top bar on a maximised window: GNOME sends the window inside a bigger transparent frame; that border is now trimmed before finding the window and before sending each picture (also fewer image tokens).
+- Changed: prompt `g2` ([brain/guide.js](brain/guide.js)); guidance always uses Sonnet for steps (`GUIDE_TIER` in [brain/guidance.js](brain/guidance.js)), about $0.0095 a step; degenerate boxes are repaired or ignored.
+- Added: pointing-accuracy eval [tools/guide-eval](tools/guide-eval/run.js) (7 original scenes, 20 cases). Built by a tester agent and fixed by a fixer agent; an apparent 4 % model scale error was the eval window being clamped to the work area.
+- Verification (Linux, 2026-12-07, agents and main session): eval with prompt g2: Sonnet 18/20 hits, median centre error 0.75 px, 2.7 s a step; Haiku 6/20. Node tests (140) and the Python detector test pass; canned `SHOT_GUIDE` run clean. Real calls: 40 (tester baseline) + 84 (fixer). Not verified: live typing and timing on the owner's window, Excel/Office windows, CPU on a live stream.
+
+## 2026-12-07T16:10:00+05:30 — Glide only while the mouse button is held; Esc while a lesson starts (owner-verified on Linux)
+
+- Fixed (I-143): a glide now needs the mouse or trackpad button held down while the talk key is held (owner's idea); moving the mouse while asking never glides, shows no glow and takes no screenshot. While the key is held, Sticky takes the mouse so the press does not select text in the app below ([renderer/glide.js](renderer/glide.js)). Replaces a first try that counted only loops.
+- Fixed (I-144): Esc stops the answer while it is still being written, not only once the lesson plays; Esc in the empty chat field stops it instead of only leaving the field; a spoken question gives Sticky the keyboard so Esc reaches it ([renderer/app.js](renderer/app.js) `syncEsc`, [renderer/chat.js](renderer/chat.js) `escape`). On Linux Wayland, Esc also goes through the desktop's shortcut portal while a lesson or guide plays, so it works while another app has the keyboard ([brain/esckey.js](brain/esckey.js); `talkkey-portal.py` takes a shortcut id). While something plays, Esc in other apps stops Sticky instead.
+- Verification (Linux, 2026-12-07, agent only, zero AI calls): glide unit tests (4) and guide tests pass; canned `glide-light` replay finds the glide and plays with no errors. Not verified live.
+
+## 2026-12-07T15:30:00+05:30 — Guidance: step-by-step help in another app (owner-verified on Linux)
+
+- Decision: [D-030](history.md#d-030--guidance-sends-only-the-one-window-the-user-picked), approved by the owner: guidance sends only the one window the user picked, at each step; never the full screen. AGENTS.md, [architecture](docs/explanation/architecture.md) and the landing page ([site/src/content.ts](site/src/content.ts)) updated.
+- Added: say (hold the talk key) or type in the chat "how do I…" / "guide me…": the stickman shows each step with a soft glowing highlight (gone as soon as the page scrolls or changes) and points at it, waits for the tap, then shows the next step; a top badge shows the step, the plan, Next and ✕. Private steps (passwords, OTPs, card details) take no picture. Modules: [brain/guidance.js](brain/guidance.js), [brain/guide.js](brain/guide.js), [brain/windowcast.js](brain/windowcast.js), [brain/windowcast.py](brain/windowcast.py), [brain/winlocate.js](brain/winlocate.js), [renderer/guide.js](renderer/guide.js); wiring in [main.js](main.js), [preload.js](preload.js), [renderer/app.js](renderer/app.js), [renderer/screen.js](renderer/screen.js). Spike: [tools/spike-window.py](tools/spike-window.py). Details: [glide-ask tracker](docs/working/glide-ask.md).
+- Added: `SHOT_GUIDE` test hook ([testing](docs/how-to/testing.md)) and [tools/lessons/guide-demo.txt](tools/lessons/guide-demo.txt).
+- Verification (Linux, 2026-12-07, agent only, zero AI calls): 49 unit tests pass; canned guide run over `blog-1` shows the badge, ring and pointing with no errors; glide and circle replays unchanged. Not verified: a live guided task, macOS, Windows. Incomplete until the owner tests it.
+
 ## 2026-12-07T13:20:00+05:30 — Glide to ask, Phase 1: hold the key, glide, ask (owner-verified on Linux)
 
 - Added: glide to ask. While the talk key is held, moving the cursor draws a glowing trail with a fading tail ([renderer/glide.js](renderer/glide.js), cursor polled by [main.js](main.js) `startGlideWatch`). On release the trail's box plus 48 px is cropped from a local screenshot and sent with the spoken question through the Circle path; with no words, the glided part is explained. A hold without a glide is an ordinary spoken question, as before. Details: [glide-ask tracker](docs/working/glide-ask.md).

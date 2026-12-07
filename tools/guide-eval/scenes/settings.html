@@ -1,0 +1,74 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Settings</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{width:1920px;height:1200px;overflow:hidden;font-family:"Inter Variable",Arial,sans-serif;background:#c9cdd6;color:#1d1d1f}
+.win{position:absolute;left:260px;top:110px;width:1400px;height:960px;background:#fafafa;border-radius:12px;box-shadow:0 20px 60px rgba(0,0,0,.35);display:flex;overflow:hidden}
+.side{width:320px;background:#ececef;padding:14px 12px;border-right:1px solid #ddd}
+.side .s{background:#fff;border:1px solid #d8d8dc;border-radius:8px;height:34px;padding:8px 12px;color:#888;font-size:14px;margin-bottom:12px}
+.side .it{display:flex;align-items:center;gap:12px;height:38px;padding:0 10px;border-radius:7px;font-size:15px}
+.side .it i{width:24px;height:24px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;color:#fff;font-style:normal;font-size:13px}
+.side .on{background:#3478f6;color:#fff}
+.side hr{border:0;border-top:1px solid #d8d8dc;margin:8px 6px}
+.main{flex:1;padding:22px 44px;overflow:hidden}
+.top{display:flex;align-items:center;gap:12px;margin-bottom:22px}
+.top h1{font-size:24px;font-weight:700}
+.top .dots{margin-left:auto;display:flex;gap:8px}
+.top .dots span{width:14px;height:14px;border-radius:50%;display:inline-block}
+.card{background:#fff;border:1px solid #e1e1e4;border-radius:10px;margin-bottom:22px}
+.line{display:flex;align-items:center;min-height:58px;padding:10px 18px;border-bottom:1px solid #eee;font-size:15px}
+.line:last-child{border-bottom:0}
+.line small{display:block;color:#888;font-size:13px;margin-top:3px}
+.line .r{margin-left:auto;display:flex;align-items:center;gap:8px;color:#666}
+.tg{width:42px;height:24px;border-radius:12px;background:#d7d7db;position:relative;display:inline-block}
+.tg:after{content:"";position:absolute;left:2px;top:2px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.3)}
+.tg.on{background:#34c759}.tg.on:after{left:20px}
+.modes{display:flex;gap:26px;padding:18px}
+.mode{text-align:center;font-size:14px}
+.mode div{width:150px;height:96px;border-radius:9px;border:3px solid transparent;margin-bottom:6px}
+.mode.sel div{border-color:#3478f6}
+.sw{display:flex;gap:10px}
+.sw span{width:22px;height:22px;border-radius:50%;display:inline-block}
+.sel-dd{border:1px solid #d0d0d4;border-radius:6px;padding:5px 10px;background:#fff;font-size:14px}
+</style></head>
+<body>
+<div class="win">
+  <div class="side">
+    <div class="s">&#9906; Search</div>
+    <div class="it" id="nav-wifi"><i style="background:#3478f6">&#8776;</i>Wi-Fi</div>
+    <div class="it" id="nav-bluetooth"><i style="background:#3478f6">&#5867;</i>Bluetooth</div>
+    <div class="it" id="nav-network"><i style="background:#3478f6">&#9741;</i>Network</div>
+    <hr>
+    <div class="it" id="nav-notifications"><i style="background:#ff3b30">&#9673;</i>Notifications</div>
+    <div class="it" id="nav-sound"><i style="background:#ff2d55">&#9835;</i>Sound</div>
+    <div class="it" id="nav-focus"><i style="background:#5856d6">&#9790;</i>Focus</div>
+    <hr>
+    <div class="it" id="nav-general"><i style="background:#8e8e93">&#9881;</i>General</div>
+    <div class="it on" id="nav-appearance"><i style="background:#1d1d1f">&#9681;</i>Appearance</div>
+    <div class="it" id="nav-accessibility"><i style="background:#3478f6">&#9855;</i>Accessibility</div>
+    <div class="it" id="nav-displays"><i style="background:#3478f6">&#9635;</i>Displays</div>
+    <div class="it" id="nav-wallpaper"><i style="background:#30b0c7">&#10049;</i>Wallpaper</div>
+    <div class="it" id="nav-battery"><i style="background:#34c759">&#9646;</i>Battery</div>
+    <hr>
+    <div class="it" id="nav-privacy"><i style="background:#3478f6">&#9995;</i>Privacy &amp; Security</div>
+    <div class="it" id="nav-users"><i style="background:#8e8e93">&#9786;</i>Users</div>
+    <div class="it" id="nav-keyboard"><i style="background:#8e8e93">&#9000;</i>Keyboard</div>
+    <div class="it" id="nav-mouse"><i style="background:#8e8e93">&#10022;</i>Mouse &amp; Touchpad</div>
+  </div>
+  <div class="main">
+    <div class="top"><span>&#8249;</span><span>&#8250;</span><h1>Appearance</h1></div>
+    <div class="card">
+      <div class="modes"><div class="mode sel"><div style="background:linear-gradient(#fff,#e8e8ea)"></div>Light</div><div class="mode" id="mode-dark"><div style="background:linear-gradient(#3a3a3c,#1c1c1e)"></div>Dark</div><div class="mode" id="mode-auto"><div style="background:linear-gradient(90deg,#fff 50%,#1c1c1e 50%)"></div>Automatic</div></div>
+      <div class="line">Dark style for apps<small>Use a dark background in apps that support it</small><div class="r"><span class="tg" id="dark-toggle"></span></div></div>
+    </div>
+    <div class="card">
+      <div class="line">Accent colour<div class="r sw"><span style="background:#3478f6;outline:2px solid #3478f6;outline-offset:2px"></span><span style="background:#af52de"></span><span style="background:#ff2d55"></span><span style="background:#ff3b30"></span><span style="background:#ff9500"></span><span style="background:#ffcc00"></span><span style="background:#34c759"></span><span style="background:#8e8e93"></span></div></div>
+      <div class="line">Sidebar icon size<div class="r"><span class="sel-dd">Medium &#9662;</span></div></div>
+      <div class="line">Large text<small>Make text bigger everywhere</small><div class="r"><span class="tg" id="large-text"></span></div></div>
+      <div class="line">Reduce motion<small>Fewer animations when windows open and close</small><div class="r"><span class="tg on" id="reduce-motion"></span></div></div>
+      <div class="line">Show scroll bars<div class="r"><span class="sel-dd">When scrolling &#9662;</span></div></div>
+      <div class="line">Show battery percentage in the top bar<div class="r"><span class="tg" id="battery-pct"></span></div></div>
+    </div>
+  </div>
+</div>
+</body></html>

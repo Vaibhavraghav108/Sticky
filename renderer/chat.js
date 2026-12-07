@@ -497,6 +497,9 @@ export function createChat({ overlay, runner, stage, askDetour, askNew, stop, ci
   function escape() {
     if (el.hidden) return false;
     if (drawerMode) { closeDrawer(); return true; }
+    // An answer is being written or played and nothing is typed: Esc stops it (returns false so
+    // the caller stops), it does not just leave the text field (owner, 2026-12-07).
+    if (!holding && !input.value.trim() && (runner.playing || phase === 'preparing')) { input.blur(); return false; }
     if (holding || document.activeElement === input) {
       input.blur();
       release();
@@ -532,7 +535,7 @@ export function createChat({ overlay, runner, stage, askDetour, askNew, stop, ci
   input.addEventListener('input', () => { grow(); if (input.value.trim() || file) hold(); else release(); render(); });
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(); }
-    else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); escape(); }
+    else if (e.key === 'Escape') { e.preventDefault(); if (escape()) e.stopPropagation(); } // false: the window's handler stops the lesson
   });
   // The overlay rarely has keyboard focus (and never takes it on its own): a click asks for it.
   el.addEventListener('pointerdown', (e) => {
@@ -638,6 +641,7 @@ export function createChat({ overlay, runner, stage, askDetour, askNew, stop, ci
     resume() { if (wanted && suspended) { suspended = false; render(); } },
     focus() { show(); focusInput(); },
     holding: () => holding,
+    preparing: () => phase === 'preparing',
     detouring: () => !!detour,
     isOpen: () => wanted && !suspended,
     isPending: () => pending,

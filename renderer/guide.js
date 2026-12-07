@@ -1,0 +1,168 @@
+// Guidance on the overlay (D-030, brain/guidance.js does the asking): "how do I…" one step at a
+// time in the one window the user shared. Each step rings the thing to tap, the stickman runs
+// to it and points, and says one short line; the ring stays until the next step replaces it.
+// One lesson stream stays open for the whole guide (a queue fed a step at a time), so the dim,
+// the ring and the stickman stay put while the user taps. A badge shows where we are, with
+// Next (for "type it, then say done" steps, or to move on by hand) and ✕.
+
+// The user's words that ask for guidance rather than an explanation. Only "how do I…" in the
+// first person or as an instruction: "how does HTTPS work" / "ye kaise kaam karta hai" is a
+// question to explain, not a task to guide through.
+const GUIDE_WORDS = /\b(how (do|can|should) i|how to|guide me|walk me through|show me how|where (do|should|can) i (click|tap|go|find)|help me (to )?(order|book|find|change|set|open|buy|send|pay|cancel))\b|\bkaise\b(\s+\S+){0,3}\s+(karu|karoon|karun|kare|karein|karna hai|karna)\b|कैसे(\s+\S+){0,3}\s+(करूँ|करूं|करू|करें|करना)|कहाँ\s+(क्लिक|टैप|दबा)/i;
+export function wantsGuide(text) { return GUIDE_WORDS.test(String(text || '')); }
+// While guiding, a held-key "done"/"next" moves on and "stop" ends it. Words end at a space
+// or the end, not \b: \b does not count Devanagari letters as word letters.
+export function guideCommand(text) {
+  const t = String(text || '').toLowerCase().replace(/[.!?,।]/g, ' ').trim();
+  if (/^(stop|cancel|bas|ruko|band karo|रुको|बस)(?=\s|$)/.test(t)) return 'stop';
+  if (/^(done|next|ok(ay)?|did it|ho gaya|hogaya|kar (diya|liya)|aage|हो गया|आगे)(?=\s|$)/.test(t)) return 'next';
+  return null;
+}
+
+const CSS = `
+#guide-badge { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 2147482000;
+  display: flex; align-items: center; gap: 10px; max-width: min(720px, calc(100vw - 32px));
+  padding: 8px 8px 8px 14px; border-radius: 999px; background: rgba(17, 24, 39, .94); color: #fff;
+  font: 600 13px/1.3 Inter, system-ui, sans-serif; box-shadow: 0 6px 24px rgba(0,0,0,.28); }
+#guide-badge[hidden] { display: none; }
+#guide-badge .g-dot { width: 8px; height: 8px; border-radius: 50%; background: #f59e0b; flex: none; box-shadow: 0 0 8px #f59e0b; }
+#guide-badge .g-txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#guide-badge .g-plan { color: #cbd5e1; font-weight: 500; }
+#guide-badge button { flex: none; border: 0; border-radius: 999px; padding: 5px 12px; font: 600 12px Inter, system-ui, sans-serif; cursor: pointer; }
+#guide-badge .g-next { background: #f59e0b; color: #111; }
+#guide-badge .g-stop { background: rgba(255,255,255,.12); color: #fff; padding: 5px 9px; }
+`;
+
+export function createGuide({ overlay, stage, runner, me, ScreenMark, parseLine, StepQueue, onEnd = () => {} }) {
+  const style = document.createElement('style');
+  style.textContent = CSS;
+  document.head.append(style);
+  const el = document.createElement('div');
+  el.id = 'guide-badge';
+  el.hidden = true;
+  el.setAttribute('role', 'status');
+  el.setAttribute('aria-live', 'polite');
+  el.innerHTML = '<span class="g-dot" aria-hidden="true"></span><span class="g-txt"></span><button class="g-next" type="button">Next</button><button class="g-stop" type="button" aria-label="Stop guiding">✕</button>';
+  document.body.append(el);
+  const txt = el.querySelector('.g-txt');
+  el.querySelector('.g-next').addEventListener('click', () => { if (active) overlay.guideNext?.(); });
+  el.querySelector('.g-stop').addEventListener('click', () => stop());
+
+  let active = false;
+  let queue = null;     // the open lesson stream
+  let markId = null;    // the highlight of the current step (a 'spot' ScreenMark)
+  let spotRect = null;  // where it was, so a hover that went back can bring it back ('restore')
+  let plan = null;
+  let hideTimer = 0;
+
+  function badge(text, { next = false } = {}) {
+    clearTimeout(hideTimer);
+    txt.innerHTML = '';
+    txt.append(document.createTextNode(text));
+    if (plan?.length) { const p = document.createElement('span'); p.className = 'g-plan'; p.textContent = `  ·  ${plan.join(' → ')}`; txt.append(p); }
+    el.querySelector('.g-next').hidden = !next;
+    el.hidden = false;
+  }
+  const quote = (s) => String(s || '').replace(/"/g, "'").replace(/\s+/g, ' ').slice(0, 120);
+  function push(line) { const it = parseLine(line); if (it) queue?.push(it); }
+
+  // The open stream starts on the first step, on the shared window's place (map).
+  function open(ev) {
+    queue = new StepQueue();
+    stage.props.delete('circ');
+    stage.addProp(new ScreenMark({ id: 'circ', stage, rect: { ...ev.rect }, style: 'glide' })).guide = true;
+    runner.nextScreenMap = ev.map;
+    runner.nextAnswer = 'quick';
+    const q = queue;
+    runner.playStream(q).finally(() => { if (queue === q) finish(null); });
+  }
+
+  // Takes the highlight away (soft and quick): the next step, or the window scrolled/changed.
+  function clearSpot() {
+    const m = markId && stage.props.get(markId);
+    markId = null;
+    if (!m) return;
+    const a0 = m.alpha;
+    stage.clock.tween(160, (k) => { m.alpha = a0 * (1 - k); }).then(() => { if (stage.props.get(m.id) === m) stage.props.delete(m.id); });
+  }
+
+  function spot(rect) {
+    spotRect = rect;
+    markId = `guide${Date.now() % 1000000}`;
+    const mk = new ScreenMark({ id: markId, stage, rect, style: 'spot' });
+    mk.born = performance.now();
+    stage.addProp(mk);
+  }
+
+  function step(ev) {
+    const s = ev.step;
+    if (!queue) open(ev);
+    else runner.nextScreenMap = ev.map;
+    clearSpot();
+    spotRect = null;
+    if (s.plan?.length) plan = s.plan;
+    // No "of N": the model's count changed from step to step (4, 3, 5, 7 in one run).
+    const count = `Step ${s.n}`;
+    if (s.box && (s.kind === 'step' || s.kind === 'type')) {
+      // The box is in the sent picture's px; the map places that picture on the overlay.
+      const m = ev.map, kx = m.w / m.sentW, ky = m.h / m.sentH;
+      const rect = { x: m.x + s.box[0] * kx, y: m.y + s.box[1] * ky, w: (s.box[2] - s.box[0]) * kx, h: (s.box[3] - s.box[1]) * ky };
+      spot(rect);
+      push(`point who=me at=${markId}`);
+    }
+    push(`say who=me text="${quote(s.say)}"`);
+    if (s.kind === 'done' || s.kind === 'lost') { badge(s.kind === 'done' ? '✓ Done' : 'Stopped'); return; }
+    badge(`${count}: ${s.say}`, { next: true }); // Next: "I did it" by hand, or after typing
+  }
+
+  function finish(message) {
+    const was = active;
+    active = false;
+    plan = null;
+    const q = queue;
+    queue = null;
+    clearSpot();
+    spotRect = null;
+    q?.end();
+    if (message) runner.remark?.(message);
+    hideTimer = setTimeout(() => { el.hidden = true; }, message ? 2500 : 1200);
+    if (was) onEnd();
+  }
+
+  function stop() {
+    if (!active) return;
+    overlay.guideStop?.();
+    finish(null);
+    runner.stop?.();
+  }
+
+  overlay.onGuide?.((ev) => {
+    if (!ev || !active) return;
+    if (ev.type === 'starting') badge('Pick the window I should guide you in…');
+    // The next step is being worked out: the badge says so at once and the old light goes (the
+    // screen has changed, it would point at the past).
+    else if (ev.type === 'thinking') { badge(markId || spotRect ? 'Looking at your screen…' : 'Looking…'); clearSpot(); spotRect = null; me.setPose?.('think'); }
+    else if (ev.type === 'step') step(ev);
+    else if (ev.type === 'moved') clearSpot(); // scrolled, tapped, typed: the light would be on the wrong thing
+    else if (ev.type === 'restore') { if (!markId && spotRect && queue) spot(spotRect); } // the change went back (a hover)
+    else if (ev.type === 'end') finish(ev.message);
+  });
+
+  return {
+    active: () => active,
+    async start(goal, spoken) {
+      active = true;
+      plan = null;
+      badge('Getting ready to guide you…');
+      const r = await overlay.guideStart?.({ goal, spoken });
+      if (!r?.ok) finish('I could not start guiding.');
+    },
+    next() { if (active) overlay.guideNext?.(); },
+    stop,
+    rects() {
+      if (el.hidden) return [];
+      const r = el.getBoundingClientRect();
+      return [{ x: r.left - 6, y: r.top - 6, width: r.width + 12, height: r.height + 12 }];
+    },
+  };
+}

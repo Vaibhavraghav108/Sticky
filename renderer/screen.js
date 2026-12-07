@@ -70,7 +70,8 @@ export class ScreenMark {
   // Linux click region: just the outline strips (and the label), so the app under the box
   // still gets its clicks during a lesson.
   screenRects() {
-    if (this.hidden || this.style === 'glide' || this.alpha <= 0.02) return [];
+    // 'spot' (guidance) never takes a click: the user taps the very thing it lights up.
+    if (this.hidden || this.style === 'glide' || this.style === 'spot' || this.alpha <= 0.02) return [];
     if (this.underBoard && this.stage.boardOpaque && this.stage.backdrop.alpha > 0.3) return [];
     const { x, y, w, h } = this.rect, t = 16;
     const out = [
@@ -86,7 +87,7 @@ export class ScreenMark {
   // ring: a dashed ring turns round the mark while it glows (me pointing at it), like a spotlight.
   glow(ms = 2400, ring = false) { this.glowUntil = performance.now() + ms; if (ring) { this.ringFrom = performance.now(); this.ringUntil = this.glowUntil; } }
   // Keeps frames coming for the beat, and for the turning ring while it shows.
-  get alive() { return (this.style === 'pulse' && this.alpha > 0.02) || performance.now() < (this.ringUntil || 0); }
+  get alive() { return ((this.style === 'pulse' || this.style === 'spot') && this.alpha > 0.02) || performance.now() < (this.ringUntil || 0); }
   // The colour it is drawn in: a highlight with no color= is marker yellow, and "yellow" on a
   // highlight is the bright marker yellow (the amber of a yellow line went olive on dark pages).
   ink() {
@@ -109,6 +110,7 @@ export class ScreenMark {
     // 'glide' (glide to ask): the part the user glided over. Never drawn: only its soft spotlight
     // in the dim shows (stage.js), and lessons place things round it as round a circle.
     if (this.hidden || this.style === 'glide' || this.alpha <= 0) return;
+    if (this.style === 'spot') { this.drawSpot(ctx); return; }
     if (this.underBoard && this.stage.boardOpaque && this.stage.backdrop.alpha > 0.3) return; // under the board's sheet
     const b = this.bounds();
     const s = this.stage.s || 1, u = 1 / s;
@@ -192,6 +194,38 @@ export class ScreenMark {
     }
     if (paths && this.style !== 'loop') drawPaths2(ctx, paths, this.progress, { color, width, u });
     if (this.label && this.labelRect && this.progress > 0.6) this.drawLabel(ctx, s, Math.min(1, (this.progress - 0.6) / 0.4));
+    ctx.restore();
+  }
+  // Guidance (renderer/guide.js): the thing to tap, lit like a soft lamp, not circled (owner,
+  // 2026-12-07: "just highlight the area like Clicky"). A warm see-through fill, a glowing edge
+  // that breathes, and two ripples going out when it appears so the eye finds it. It is taken
+  // away as soon as the window scrolls or changes, so it never sits on the wrong thing.
+  drawSpot(ctx) {
+    const b = this.bounds();
+    const u = 1 / (this.stage.s || 1);
+    const pad = 6 * u, r = 8 * u;
+    const x = b.x - pad, y = b.y - pad, w = b.w + 2 * pad, h = b.h + 2 * pad;
+    const now = performance.now();
+    const age = now - (this.born || now);
+    const k = 0.5 + 0.5 * Math.sin(now / 260);
+    ctx.save();
+    ctx.globalAlpha *= this.alpha * Math.min(1, age / 180);
+    ctx.fillStyle = `rgba(255, 196, 72, ${0.14 + 0.06 * k})`;
+    ctx.beginPath(); ctx.roundRect(x, y, w, h, r); ctx.fill();
+    ctx.shadowColor = 'rgba(255, 176, 32, 0.95)';
+    ctx.shadowBlur = (12 + 12 * k) * u;
+    ctx.strokeStyle = `rgba(255, 170, 20, ${0.75 + 0.25 * k})`;
+    ctx.lineWidth = 2.5 * u;
+    ctx.beginPath(); ctx.roundRect(x, y, w, h, r); ctx.stroke();
+    ctx.shadowBlur = 0;
+    for (const t0 of [0, 450]) { // two ripples, once
+      const q = (age - t0) / 900;
+      if (q < 0 || q > 1) continue;
+      const g = 18 * q * u;
+      ctx.globalAlpha = this.alpha * (1 - q) * 0.8;
+      ctx.lineWidth = (3 - 2 * q) * u;
+      ctx.beginPath(); ctx.roundRect(x - g, y - g, w + 2 * g, h + 2 * g, r + g); ctx.stroke();
+    }
     ctx.restore();
   }
   // A highlighter on any page: a see-through band in the colour (it tints, it never hides the
@@ -1219,7 +1253,10 @@ export class ScreenRunner extends Runner {
   standBeside(rect) {
     const st = this.stage, k = 1 / st.s;
     // A mark inside the circle: stand beside the circle (never on the words being explained).
-    const circ = st.props.get('circ')?.rect;
+    // Guidance (renderer/guide.js): the "circle" is the whole shared window, so the stickman
+    // runs to the thing to tap instead, as a friend pointing at the screen would.
+    const circMark = st.props.get('circ');
+    const circ = circMark?.guide ? null : circMark?.rect;
     if (circ && rect !== circ && rect.x >= circ.x - 4 && rect.y >= circ.y - 4 && rect.x + rect.w <= circ.x + circ.w + 4 && rect.y + rect.h <= circ.y + circ.h + 4) rect = circ;
     const roomR = st.W - (rect.x + rect.w), roomL = rect.x;
     const sx = roomR >= 90 || roomR >= roomL ? rect.x + rect.w + 46 : rect.x - 46;
@@ -1745,7 +1782,11 @@ export class ScreenRunner extends Runner {
       const to = this.standBeside(t.rect);
       if (Math.hypot(to[0] - a.x, to[1] - a.y) > 30) await this.walkTo(a, to);
     }
+    // Guidance can take its highlight away while the stickman walks (the page changed or the
+    // next step is being worked out): then there is nothing left to point at.
+    if (this.stage.props.get(t.id) !== t) return;
     await super.do_pose({ ...step, who: a.id, pose: 'point', at: t.id, ms: 1 });
+    if (this.stage.props.get(t.id) !== t) return;
     const hand = a.skeleton().armA.hand;
     const end = this.edgePoint(t.id, hand, 6);
     if (Math.hypot(end[0] - hand[0], end[1] - hand[1]) * this.stage.s < 120) { await this.clock.wait(step.ms ?? 350); return; }

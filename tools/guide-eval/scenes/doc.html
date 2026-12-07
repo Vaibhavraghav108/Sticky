@@ -1,0 +1,53 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Trip notes - Penwise</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{width:1920px;height:1200px;overflow:hidden;font-family:"Segoe UI",Arial,sans-serif;font-size:13px;background:#e9eaee;color:#222}
+.title{height:36px;background:#2b579a;color:#fff;display:flex;align-items:center;padding:0 14px;gap:16px}
+.title .name{margin:0 auto}
+.menu{height:32px;background:#2b579a;display:flex;align-items:flex-end;padding:0 10px}
+.menu span{padding:7px 14px;color:#fff}
+.menu .on{background:#f6f6f6;color:#2b579a;font-weight:600;border-radius:3px 3px 0 0}
+.bar{height:84px;background:#f6f6f6;border-bottom:1px solid #d0d0d0;display:flex;padding:8px 8px 0}
+.grp{border-right:1px solid #d6d6d6;padding:0 10px;position:relative}
+.grp .lab{position:absolute;bottom:2px;left:0;right:0;text-align:center;font-size:11px;color:#666}
+.row{display:flex;align-items:center;gap:2px;height:30px}
+.ib{width:28px;height:28px;display:inline-flex;align-items:center;justify-content:center;border-radius:3px;font-size:15px}
+.ib svg{width:18px;height:18px}
+.dd{height:26px;border:1px solid #c6c6c6;background:#fff;display:inline-flex;align-items:center;justify-content:space-between;padding:0 6px;font-size:13px}
+.big{width:60px;height:64px;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:11px;gap:2px}
+.big .ic{font-size:24px}
+.styles{display:flex;gap:4px}
+.styles div{width:92px;height:56px;background:#fff;border:1px solid #d6d6d6;padding:6px;font-size:12px}
+.canvas{height:1048px;overflow:hidden;padding-top:30px}
+.page{width:816px;height:1056px;background:#fff;margin:0 auto;box-shadow:0 1px 4px rgba(0,0,0,.25);padding:96px 96px;font-family:Georgia,serif;font-size:16px;line-height:1.6;color:#222}
+.page h1{font-family:"Segoe UI",Arial,sans-serif;font-size:30px;font-weight:400;color:#2b579a;margin-bottom:18px}
+.page p{margin-bottom:14px}
+.selx{background:#b7d1f3}
+.status{position:absolute;bottom:0;left:0;right:0;height:26px;background:#f3f3f3;border-top:1px solid #d0d0d0;font-size:12px;color:#555;padding:5px 14px}
+</style></head>
+<body>
+<div class="title"><span>&#128190;</span><span>&#8630;</span><span class="name">Trip notes - Saved to this PC</span><span>&#8212;</span><span>&#9744;</span><span>&#10005;</span></div>
+<div class="menu"><span>File</span><span class="on">Home</span><span>Insert</span><span>Design</span><span>Layout</span><span>References</span><span>Review</span><span>View</span></div>
+<div class="bar">
+  <div class="grp" style="width:110px"><div class="row" style="height:64px"><div class="big"><span class="ic">&#128203;</span>Paste</div><div><span class="ib">&#9986;</span><span class="ib">&#10697;</span></div></div><div class="lab">Clipboard</div></div>
+  <div class="grp" style="width:300px">
+    <div class="row"><span class="dd" style="width:160px" id="font-family">Georgia &#9662;</span><span class="dd" style="width:52px" id="font-size">16 &#9662;</span><span class="ib" id="grow">A<sup>&#9650;</sup></span><span class="ib" id="shrink">A<sup>&#9660;</sup></span></div>
+    <div class="row"><span class="ib" id="bold"><b>B</b></span><span class="ib" id="italic"><i>I</i></span><span class="ib" id="underline"><u>U</u></span><span class="ib" id="strike"><s>ab</s></span><span class="ib" id="sub">x<sub>2</sub></span><span class="ib" id="sup">x<sup>2</sup></span><span class="ib" id="highlight"><svg viewBox="0 0 18 18"><path d="M4 12l6-8 3 3-6 7z" fill="none" stroke="#333"/><rect x="1" y="15" width="16" height="3" fill="#ffeb3b"/></svg></span><span class="ib" id="fontcolor"><svg viewBox="0 0 18 18"><text x="4" y="12" font-size="12" fill="#333">A</text><rect x="1" y="15" width="16" height="3" fill="#e53935"/></svg></span></div>
+    <div class="lab">Font</div></div>
+  <div class="grp" style="width:230px">
+    <div class="row"><span class="ib" id="bullets"><svg viewBox="0 0 18 18"><circle cx="3" cy="4" r="1.5"/><circle cx="3" cy="9" r="1.5"/><circle cx="3" cy="14" r="1.5"/><path d="M7 4h9M7 9h9M7 14h9" stroke="#333"/></svg></span><span class="ib" id="numbering"><svg viewBox="0 0 18 18"><text x="0" y="6" font-size="6">1</text><text x="0" y="11" font-size="6">2</text><text x="0" y="16" font-size="6">3</text><path d="M7 4h9M7 9h9M7 14h9" stroke="#333"/></svg></span><span class="ib" id="outdent">&#8676;</span><span class="ib" id="indent">&#8677;</span><span class="ib" id="sort">A&#8595;</span><span class="ib" id="pilcrow">&#182;</span></div>
+    <div class="row"><span class="ib" id="align-left"><svg viewBox="0 0 18 18"><path d="M2 4h14M2 7h9M2 10h14M2 13h9" stroke="#333"/></svg></span><span class="ib" id="align-center"><svg viewBox="0 0 18 18"><path d="M2 4h14M5 7h8M2 10h14M5 13h8" stroke="#333"/></svg></span><span class="ib" id="align-right"><svg viewBox="0 0 18 18"><path d="M2 4h14M7 7h9M2 10h14M7 13h9" stroke="#333"/></svg></span><span class="ib" id="justify"><svg viewBox="0 0 18 18"><path d="M2 4h14M2 7h14M2 10h14M2 13h14" stroke="#333"/></svg></span><span class="ib" id="spacing">&#8597;</span><span class="ib" id="shading">&#9698;</span></div>
+    <div class="lab">Paragraph</div></div>
+  <div class="grp" style="width:430px"><div class="styles"><div>AaBbCc<br>Normal</div><div>AaBbCc<br>No Spacing</div><div style="color:#2b579a">AaBb<br>Heading 1</div><div style="color:#2b579a">AaBbC<br>Heading 2</div></div><div class="lab">Styles</div></div>
+  <div class="grp" style="width:120px"><div class="row" style="height:64px"><div class="big" id="find"><span class="ic">&#9906;</span>Find</div><div class="big"><span class="ic">&#8644;</span>Replace</div></div><div class="lab">Editing</div></div>
+</div>
+<div class="canvas"><div class="page">
+  <h1 id="heading">Weekend trip to the hills</h1>
+  <p>We leave on Friday evening and drive up through the old ghat road. <span class="selx" id="selected-text">Remember to fill the tank before the toll plaza, because there is no pump for forty kilometres after it.</span> The homestay host said the last stretch is narrow, so we should arrive before dark.</p>
+  <p>Things to pack: warm jackets, a torch, the first-aid box, snacks for the road, a power bank and the printed booking.</p>
+  <p>Saturday: sunrise point at 5:30, breakfast at the tea estate, then the waterfall trail (about three hours there and back). Sunday: the spice market and the slow drive home.</p>
+  <p>Budget: fuel and tolls about 4,000, stay 6,500 for two nights, food and tickets around 3,000.</p>
+</div></div>
+<div class="status">Page 1 of 1 &nbsp;&nbsp; 132 words &nbsp;&nbsp; English (India)</div>
+</body></html>
