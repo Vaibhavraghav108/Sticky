@@ -2,6 +2,14 @@
 
 Every task producing a lasting result belongs here: code, docs, or useful investigation findings. Skip routine Q&A/status checks. Major decisions get a summary here and full reasoning in [history.md](history.md). New entries use timestamps with timezone; historical imports retain only known dates.
 
+## 2026-12-07T12:37:00+05:30 — Glide to ask, Phase 0: reading a cursor glide on Linux Wayland (spike, branch `glide-ask`)
+
+- Context: the owner wants Clicky-style asking: hold the talk key, glide the cursor over what you mean, ask; no circle to draw and nothing left on screen (I-141). Decisions and open questions: [glide-ask tracker](docs/working/glide-ask.md).
+- Added: [tools/spike-glide.js](tools/spike-glide.js) and [tools/spike-glide.html](tools/spike-glide.html), a standalone test overlay (not part of the app). It reads the glide while Ctrl+Alt+V is held, draws a glowing trail whose tail fades, takes a local screenshot and saves the padded crop with the trail. Nothing is sent.
+- Added: I-141 (the drawn circle stays over 3D models; circling for every question is tedious) and the tracker row in AGENTS.md.
+- Findings: the overlay's own pointer events start 644–693 ms after the key goes down (the start of a glide was lost); polling `screen.getCursorScreenPoint()` every 16 ms starts at 26–29 ms and covers the whole glide, so polling is the source. Portal screenshot 708–762 ms. Crops with 48 px padding: about 490–1,700 image tokens.
+- Verification (Linux, Ubuntu GNOME Wayland, Sticky on XWayland, 2026-12-07): two owner runs with real input (4 and 3 glides); the owner confirmed the glide and the glowing trail work. Window capture for guidance not tested. Incomplete: Phase 1 (glide in the app) not started.
+
 ## 2026-12-07T03:40:00+05:30 — 3D models: solid base boards, labels on what is seen, readable flows, ordered names (owner-approved, on main)
 
 - Context: the owner's Raspberry Pi lesson from the model library (whiteboard off, over a dark terminal): the board looked see-through and its name pointed at a USB block, the flow looked like glitter, leaders nearly crossed and bottom names crowded. Engine only; no prompt changed.
