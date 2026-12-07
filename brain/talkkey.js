@@ -53,10 +53,10 @@ class HoldKey {
 
 // The portal knows an unsandboxed app by a .desktop file named after its id. Hidden
 // (NoDisplay): it is not a launcher, only the app's name for the portal's permission dialog.
-function ensureDesktopFile() {
+function ensureDesktopFile(appId = APP_ID, comment = 'Stickman Tutor: hold Ctrl+Alt+V to talk') {
   const dir = path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share'), 'applications');
-  const file = path.join(dir, `${APP_ID}.desktop`);
-  const text = ['[Desktop Entry]', 'Type=Application', 'Name=Sticky', 'Comment=Stickman Tutor: hold Ctrl+Alt+V to talk', `Exec=${JSON.stringify(process.execPath)}`, 'NoDisplay=true', ''].join('\n');
+  const file = path.join(dir, `${appId}.desktop`);
+  const text = ['[Desktop Entry]', 'Type=Application', 'Name=Sticky', `Comment=${comment}`, `Exec=${JSON.stringify(process.execPath)}`, 'NoDisplay=true', ''].join('\n');
   try {
     if (fs.existsSync(file) && fs.readFileSync(file, 'utf8') === text) return true;
     fs.mkdirSync(dir, { recursive: true });
@@ -149,4 +149,4 @@ function prettyTrigger(s) {
   return [...mods, key.length === 1 ? key.toUpperCase() : key].join('+');
 }
 
-module.exports = { startTalkKey, HoldKey, prettyTrigger };
+module.exports = { startTalkKey, HoldKey, prettyTrigger, ensureDesktopFile };

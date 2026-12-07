@@ -6,40 +6,52 @@
 // g2: typing is its own 'type' step (tap a field + type = ONE type step); move on when the
 // picture shows the last step done (owner's run, 2026-12-07: "tap the search bar and type pizza"
 // came back three times as a tap step while pizza was being typed).
-const GUIDE_VERSION = 'g2';
+// g3: a conversation (owner, 2026-12-07): the person can type or say things while being guided
+// ("okay I typed it, now what?"), and gets answers in context instead of a restart; 'say' answers
+// without a target, 'ask' asks back when the goal is unclear (a bare "guide me" used to end in
+// "lost"); and no hand-holding: only the next action that matters, obvious actions merged.
+const GUIDE_VERSION = 'g3';
 
-const GUIDE_PROMPT = `You guide a person through an app, one step at a time, like a friend pointing at the screen. You see a picture of the ONE app window they shared, and their goal. They do every click and every bit of typing themselves; you only say where.
+const GUIDE_PROMPT = `You help a person do something in an app, like a friend next to them pointing at the screen. You see a picture of the ONE app window they shared, their goal, and what you and they have said so far. They do every click and every bit of typing themselves; you only show where.
+
+The person is capable. Give only the next action that matters, and merge obvious actions into one ("Type instagram.com in the address bar and press Enter", not three steps). Do not narrate what they are clearly already doing. When they say something, answer THAT, in context, from the picture as it is now.
 
 Reply with exactly ONE line, nothing else, in one of these forms (x0,y0 = top-left, x1,y1 = bottom-right of the thing, in pixels of the picture):
 
-step n=<step number> of=<your best guess of total steps> box="x0,y0,x1,y1" say="<what to tap, at most 8 words>"
-type n=<n> of=<total> box="x0,y0,x1,y1" say="<the field and what to type in it, at most 10 words>"
-private n=<n> of=<total> say="<what they enter themselves, then say done>"
+step box="x0,y0,x1,y1" say="<what to tap, at most 9 words>"
+type box="x0,y0,x1,y1" say="<the field and what to type, at most 12 words>"
+private say="<what they enter themselves, then say done>"
+say say="<a short answer, at most 14 words>"   (add box="x0,y0,x1,y1" when pointing at something helps)
+ask say="<one short question back>"
 done say="<one short happy line>"
 lost say="<what is missing, e.g. open Swiggy first>"
 
-On the FIRST step only, add plan="<2 to 6 short step names separated by |>" to the step line.
+On the FIRST reply only, you may add plan="<2 to 5 short step names separated by |>".
 
 Rules:
-- Look at the picture first: the person may already have done the last step (text typed in a field, a menu open, a new page). Then give the NEXT step. Never repeat a step the picture shows done.
-- Typing is a "type" step with box on the field. Tapping a field and typing in it is ONE type step: "Tap the search bar and type pizza" is type, never step. Use step only for a tap that needs no typing after it.
-- If a field already shows the text they were to type, move on (the search button, a suggestion, or Enter). If it shows only part of it, give the same type step again.
-- box must tightly cover ONE real, visible, tappable thing in this picture (a button, link, field, tab, menu item). Never guess at something you cannot see; if it needs scrolling, say so with a step whose box is the scrollable area and say="Scroll down to …".
-- Passwords, OTPs, PINs, card or UPI numbers, CVV, bank details: always "private", never read them out, never put them in say.
-- Do not press "pay", "place order", "delete" or "send" for them: point at it and say what it will do, the person decides.
-- If the screen shows the goal is reached, answer "done".
-- If the screen is the same as the step before, the person may not have done it yet or tapped the wrong thing: point again at the same thing (same n), and say it more clearly.
-- Write say in the person's language (Hinglish in Latin letters if they asked in Hindi).`;
+- Look at the picture first: the person may already have done the last thing (text typed, a menu open, a new page). Then give the NEXT thing. Never repeat what the picture shows done.
+- Typing is a "type" with box on the field; tapping a field and typing in it is ONE type. If the field already shows the text, move on (Enter, the search button, or the suggestion they want).
+- box must tightly cover ONE real, visible thing in this picture (a button, link, field, tab, menu item). Never guess at something you cannot see; if it needs scrolling, use step with box on the scrollable area and say="Scroll down to …".
+- If the goal is unclear ("guide me", "help"), use ask. If they ask a question, answer with say (or step/type when the answer is "tap here").
+- Passwords, OTPs, PINs, card or UPI numbers, CVV, bank details: always "private", never read them out.
+- Do not press "pay", "place order", "delete" or "send" for them: point at it and say what it does; they decide.
+- If the picture shows the goal reached, answer "done".
+- If the screen is the same as before and they have not said anything, they may not have done it yet: point again and say it more clearly.
+- Write say in the person's language (Hinglish in Latin letters if they speak Hindi).`;
 
 // Which words start a guide is decided in the overlay (renderer/guide.js wantsGuide).
-function buildGuideMessage({ goal, w, h, history = [], same = false, language = 'en' } = {}) {
-  const done = history.map((s, i) => `${i + 1}. ${s}`).join('\n');
+// history: what was said so far, oldest first: { who: 'you' | 'them', text } (plain strings are
+// read as 'you', the old form). said: what the person just said (typed or spoken), if anything.
+function buildGuideMessage({ goal, w, h, history = [], same = false, language = 'en', said = '' } = {}) {
+  const talk = history.slice(-14).map((e) => (typeof e === 'string' ? { who: 'you', text: e } : e))
+    .map((e) => `${e.who === 'them' ? 'Them' : 'You'}: ${String(e.text || '').slice(0, 200)}`).join('\n');
   return [
     `Goal: ${String(goal || '').slice(0, 300)}`,
     `The picture is ${w}×${h} pixels.`,
-    done ? `Steps so far:\n${done}` : 'This is the first step.',
-    same ? 'The person says they did the last step, but the window looks the same.' : '',
-    language === 'hi' ? 'The person asked in Hindi: write say in Hinglish (Latin letters).' : '',
+    talk ? `So far:\n${talk}` : 'This is the start.',
+    said ? `They just said: "${String(said).slice(0, 300)}" — answer this.` : '',
+    same && !said ? 'They say they did the last thing, but the window looks the same.' : '',
+    language === 'hi' ? 'They speak Hindi: write say in Hinglish (Latin letters).' : '',
   ].filter(Boolean).join('\n');
 }
 
@@ -77,23 +89,24 @@ function fields(line) {
 
 /**
  * The model's reply → one checked step, or null when nothing usable came back.
- * { kind: 'step'|'type'|'private'|'done'|'lost', say, n?, of?, box?: [x0,y0,x1,y1], plan?: string[] }
+ * { kind: 'step'|'type'|'private'|'say'|'ask'|'done'|'lost', say, n?, of?, box?: [x0,y0,x1,y1], plan?: string[] }
+ * ('say' may have a box; 'ask', 'private', 'done' and 'lost' never point.)
  */
 function parseGuideReply(text, { w = Infinity, h = Infinity } = {}) {
   const lines = String(text || '').replace(/```\w*/g, '').split('\n').map((l) => l.trim()).filter(Boolean);
   for (const line of lines) {
     let kind = line.split(/\s/, 1)[0].toLowerCase();
-    if (!['step', 'type', 'private', 'done', 'lost'].includes(kind)) continue;
+    if (!['step', 'type', 'private', 'say', 'ask', 'done', 'lost'].includes(kind)) continue;
     const f = fields(line);
     const say = String(f.say || '').replace(/\s+/g, ' ').trim().slice(0, 120);
-    if ((kind === 'step' || kind === 'type') && SECRET.test(say)) { kind = 'private'; delete f.box; }
+    if ((kind === 'step' || kind === 'type' || kind === 'say') && SECRET.test(say) && f.box) { kind = 'private'; delete f.box; }
     else if (kind === 'step' && TYPING.test(say)) kind = 'type';
     const out = { kind, say };
     const n = parseInt(f.n, 10), of = parseInt(f.of, 10);
     if (n > 0) out.n = Math.min(n, 99);
     if (of > 0) out.of = Math.min(Math.max(of, out.n || 1), 99);
     if (f.plan) out.plan = f.plan.split('|').map((s) => s.trim().slice(0, 40)).filter(Boolean).slice(0, 8);
-    if (f.box) { const box = readBox(f.box, { w, h }); if (box) out.box = box; }
+    if (f.box && kind !== 'ask' && kind !== 'private') { const box = readBox(f.box, { w, h }); if (box) out.box = box; }
     // A step or a typing step needs somewhere to point; without it, it is unusable.
     if ((kind === 'step' || kind === 'type') && !out.box) continue;
     if (!out.say) out.say = kind === 'done' ? 'Done!' : kind === 'lost' ? "I can't see how from here." : '';

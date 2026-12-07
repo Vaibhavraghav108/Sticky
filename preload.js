@@ -79,6 +79,7 @@ contextBridge.exposeInMainWorld('overlay', {
   // Guidance (D-030): "how do I…" one step at a time in the ONE window the user shares.
   guideStart: (req) => ipcRenderer.invoke('guide:start', { goal: String(req?.goal || '').slice(0, 300), spoken: req?.spoken === 'hi' ? 'hi' : 'en' }),
   guideNext: () => ipcRenderer.send('guide:next'),
+  guideTell: (text) => ipcRenderer.invoke('guide:tell', String(text || '')),
   guideStop: () => ipcRenderer.send('guide:stop'),
   onGuide: (fn) => ipcRenderer.on('guide', (_e, ev) => fn(ev)),
   hearText: (pcm) => ipcRenderer.invoke('hear:text', pcm instanceof Float32Array ? pcm : new Float32Array(0)),

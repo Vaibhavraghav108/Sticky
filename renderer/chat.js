@@ -68,7 +68,7 @@ export async function fillHistory(el, overlay, extra = null) {
 //   acknowledge()/settle()  the stickman's small nod when the composer opens / goes away
 //   dropCircle()        remove the glowing circle mark of an unsent circle
 //   openSettings()      hand over to the Settings panel
-export function createChat({ overlay, runner, stage, askDetour, askNew, stop, circle, newThread, lessonBarShown, acknowledge = () => {}, settle = () => {}, dropCircle = () => {}, openSettings = () => {} }) {
+export function createChat({ overlay, runner, stage, askDetour, askNew, stop, circle, newThread, lessonBarShown, acknowledge = () => {}, settle = () => {}, dropCircle = () => {}, openSettings = () => {}, intercept = () => false }) {
   const el = document.getElementById('chat');
   const $ = (s) => el.querySelector(s);
   const input = $('#chat-input'), log = $('.ch-log'), all = $('.ch-all'), rows = $('.ch-rows'), find = $('.ch-find'), drawer = $('.ch-drawer');
@@ -446,6 +446,14 @@ export function createChat({ overlay, runner, stage, askDetour, askNew, stop, ci
   function submit({ replace = false } = {}) {
     const q = input.value.trim();
     const hasSrc = hasSource();
+    // Taken by someone else (a guide in progress listens to what is typed): not a lesson question.
+    if (q && !hasSrc && intercept(q)) {
+      input.value = '';
+      grow();
+      release();
+      render();
+      return;
+    }
     const fresh2 = replace || !!file || !!area || !canDetour();
     if ((!q && !hasSrc) || (!fresh2 && (detour || runner.inPart))) return;
     const extra = prevOn() ? { usePrevious: true } : {};

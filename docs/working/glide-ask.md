@@ -2,7 +2,7 @@
 
 Live record of the glide-to-ask work: decisions, build status, tests, open questions. Update it in the same task as the work. Nothing here is shipped behavior yet; Circle it is unchanged.
 
-Last updated: 2026-12-07. Branch: `glide-ask`. **Phase 0 and Phase 1 (glide to explain, in the app) done and owner-verified on Linux. Guidance built (steps 2 and 3 below), awaiting the owner's live test.**
+Last updated: 2026-12-07. Branch: `glide-ask`. **Phase 0 and Phase 1 (glide to explain, in the app) done and owner-verified on Linux. Guidance (steps 2 to 4 below) built and owner-verified on Linux.**
 
 ## The idea
 
@@ -128,6 +128,18 @@ Pointing accuracy ([tools/guide-eval](../../tools/guide-eval/run.js), 20 cases i
 Checks (Linux, 2026-12-07, agent): all `brain/*.test.mjs` and `renderer/*.test.mjs` pass; `changegrid_test.py` passes; canned `SHOT_GUIDE` run clean. Not tested: the live loop on the owner's window (CPU, real change events), Excel/Office windows, the real typing pause.
 
 Snappier (owner, 2026-12-07, after a Rapido run): each step was about 3 s of model time, and 6 s when the user acted while it thought (an immediate re-ask). Now the next step's model process is started ahead (`warm` in [brain/guidance.js](../../brain/guidance.js): measured 2.1 s instead of 2.9 s for one Sonnet guide call on the food scene), the waits are shorter (table above), and an answer written for a screen the user already changed is never shown: guidance waits until the window has been quiet for 400 ms (at most 3 s) and asks again, up to 3 times. That run's log: after the user typed "Yelahanka", the second answer ("Tap Yelahanka, if that's your pickup") came from a picture taken before they picked it from the list, and was shown on the drop field that had moved into its place.
+
+## Guidance, step 4: a conversation (owner-verified, 2026-12-07)
+
+Owner asked for guidance to listen while it guides, keep the stickman where it is, and trust the user ("okay I typed it, now what?").
+
+- Starting: `wantsGuide` now also catches "how i can…", "show me where…", "take me to…", "where do I…", "navigate to…" and a bare "guide me", typed or spoken, also during or right after a lesson (the chat's detour path). A bare "guide me" (`vagueGuide`) guides toward the last question asked; with none, the guide's first reply asks what they want.
+- While guiding, typed text (chat `intercept`) and held-key speech go to the guide (`guide:tell` → `Guidance.tell`): an answer in flight is cancelled and re-asked with what they said. "stop" ends the guide; a bare "done"/"next" moves on; anything else is answered in context.
+- Prompt `g3` ([brain/guide.js](../../brain/guide.js)): the person is capable, so give only the next action they need and merge obvious ones. Replies: `step`, `type`, `private`, `say` (an answer, optional box), `ask` (goal unclear), `done`, `lost`. The history is a conversation (`You:` / `Them:`). Only `done` ends a guide; `lost` asks them to bring the window back.
+- When a guide stops or is interrupted, the stickman stays where it is (`stage.restSpot`).
+- The Esc portal binds under its own app id `stickman-tutor-esc` (I-151).
+
+Checks (Linux, 2026-12-07, agent, zero AI calls): node tests pass (143; `brain/memory.test.mjs` once failed only when run in parallel, passes alone); canned `SHOT_GUIDE` with `step`, `say`, `type`, `done` shows each correctly. Owner verified live on Linux (GNOME Wayland), 2026-12-07: conversational guidance and the GNOME prompt fix.
 
 ## Status
 

@@ -191,12 +191,19 @@ class Guidance {
       let text = '';
       const warm = run.warmProc;
       run.warmProc = null;
-      const call = runModel({ system: GUIDE_PROMPT, user: buildGuideMessage({ goal: run.goal, w: sw, h: sh, history: run.history, same, language: run.language }), tier: GUIDE_TIER, cwd: this.workDir, warm, images: [{ mediaType: 'image/jpeg', data }], onText: (t) => { text += t; } });
+      const call = runModel({ system: GUIDE_PROMPT, user: buildGuideMessage({ goal: run.goal, w: sw, h: sh, history: run.history, same, language: run.language, said: run.said || '' }), tier: GUIDE_TIER, cwd: this.workDir, warm, images: [{ mediaType: 'image/jpeg', data }], onText: (t) => { text += t; } });
       this.warm(run); // ready for the step after this one
       run.cancel = call.cancel;
       const res = await call.done;
       run.cancel = null;
       if (this.run !== run) return;
+      // The person said something while this was being worked out (tell): this answer is for
+      // the conversation before it. Ask again with what they said.
+      if (run.restart) {
+        run.restart = false;
+        run.busy = false;
+        return await this.step(run, { same });
+      }
       const step = res.ok ? parseGuideReply(text, { w: sw, h: sh }) : null;
       this.logUsage({ at: new Date().toISOString(), kind: 'guide', tier: GUIDE_TIER, ok: !!step, ...(res.ok ? {} : { error: String(res.error || '').slice(0, 120) }), model: res.model, ms: Date.now() - t0, screenshot: `${sw}x${sh} window`, step: step?.kind, usage: res.usage && { input: res.usage.input_tokens, cacheRead: res.usage.cache_read_input_tokens, cacheWrite: res.usage.cache_creation_input_tokens, output: res.usage.output_tokens }, costUsd: res.costUsd });
       this.log('step', { n: run.n + 1, ok: res.ok, error: res.ok ? undefined : String(res.error || '').slice(0, 200), reply: text.trim().slice(0, 200), ms: Date.now() - t0 });
@@ -223,9 +230,14 @@ class Guidance {
       // new step: same number, not added to the steps so far (owner's run, 2026-12-07: "tap the
       // search bar" came back as step 2 and step 3).
       const again = (step.kind === 'step' || step.kind === 'type') && run.last?.kind === step.kind && overlap(run.last.box, step.box) >= 0.5;
-      if (!again && !(same && step.kind === 'step')) run.n += 1;
-      run.wait = step.kind === 'step' ? 'tap' : step.kind === 'type' ? 'type' : step.kind === 'private' ? 'done' : null;
-      if (step.say && step.kind !== 'done' && step.kind !== 'lost' && !same && !again) run.history.push(step.say);
+      const counts = step.kind === 'step' || step.kind === 'type' || step.kind === 'private';
+      if (counts && !again && !(same && step.kind === 'step')) run.n += 1;
+      // 'say' and 'lost' wait like a tap (a real change asks again: they may have done it, or
+      // opened the app); 'ask' and 'private' wait for the person (they answer, or say done).
+      run.wait = step.kind === 'step' || step.kind === 'say' || step.kind === 'lost' ? 'tap' : step.kind === 'type' ? 'type' : step.kind === 'private' || step.kind === 'ask' ? 'done' : null;
+      if (run.said) run.history.push({ who: 'them', text: run.said });
+      run.said = '';
+      if (step.say && step.kind !== 'done' && !again) run.history.push({ who: 'you', text: step.say });
       run.last = { kind: step.kind, box: step.box };
       const map = { ...run.rect, sentW: sw, sentH: sh };
       // Progress is measured from now (a fresh frame resets the base): what moved while the
@@ -234,7 +246,7 @@ class Guidance {
       if (this.run !== run) return;
       run.watch.begin({ wait: run.wait, box });
       this.emit({ type: 'step', step: { ...step, n: run.n }, map, rect: run.rect, again });
-      if (step.kind === 'done' || step.kind === 'lost') this.end(run, null);
+      if (step.kind === 'done') this.end(run, null); // 'lost' no longer ends it: they can answer
     } catch (e) {
       if (this.run === run) this.end(run, `Guiding stopped (${String(e.message || e).slice(0, 80)}).`);
     } finally {
@@ -250,6 +262,22 @@ class Guidance {
     run.lastChangeAt = Date.now();
     if (!run.busy) this.idle(run);
     run.watch.change(ev);
+  }
+
+  // The person typed or said something while being guided ("okay I typed it, now what?",
+  // "where is the login?"): answered in context from the window as it is now, instead of ending
+  // the guide and starting over (owner, 2026-12-07). Said while an answer is being worked out:
+  // that answer is dropped and the question asked again with this added.
+  tell(text) {
+    const run = this.run;
+    const t = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 300);
+    if (!run || !t) return false;
+    run.said = run.said ? `${run.said} / ${t}` : t;
+    this.idle(run);
+    if (run.busy) { run.restart = true; run.cancel?.(); return true; }
+    run.watch.stop();
+    this.step(run);
+    return true;
   }
 
   // The user said "done" / "next" (or pressed the badge's Next).

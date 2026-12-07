@@ -2,6 +2,13 @@
 
 Every task producing a lasting result belongs here: code, docs, or useful investigation findings. Skip routine Q&A/status checks. Major decisions get a summary here and full reasoning in [history.md](history.md). New entries use timestamps with timezone; historical imports retain only known dates.
 
+## 2026-12-07T21:00:00+05:30 — Conversational guidance; GNOME stops re-asking for the keys
+
+- Changed (I-150): "guide me", "how i can…", "show me where…" and similar start guidance whether typed or spoken, also during or right after a lesson; a bare "guide me" uses the last question. While guiding, whatever is typed or said is answered in context instead of ending the guide; only "stop" ends it. Prompt `g3` gives only the next needed action and can answer (`say`) or ask (`ask`). The stickman stays where it is when a guide stops.
+- Fixed (I-151): Esc binds under its own app id, so it no longer replaces the talk key in GNOME's shortcut list and GNOME stops asking again.
+- Verification (Linux, 2026-12-07, agent, zero AI calls): node tests (143) pass; canned `SHOT_GUIDE` run with the new reply kinds clean. Owner verified on Linux (GNOME Wayland), 2026-12-07; I-150 and I-151 moved to Fixed.
+- Commit: `fix: guidance as a conversation` on `guidance-conversation`, merged into `main`.
+
 ## 2026-12-07T19:30:00+05:30 — Guidance and glide fixes verified by the owner; guidance only where it is supported
 
 - Verified: the owner reported guidance, glide to ask and Esc working on Linux (GNOME Wayland) after the I-143 to I-149 fixes (2026-12-07); those issues moved to Fixed.

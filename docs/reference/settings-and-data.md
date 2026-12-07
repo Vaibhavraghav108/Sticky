@@ -46,7 +46,7 @@ Default user-data roots: `~/.config/stickman-tutor` on Linux and `~/Library/Appl
 | `hear/` | Downloaded Whisper small model cache (about 490 MB), used when `talk` is on. Recordings are never stored |
 | `models/` | The 3D model library ([modellib.js](../../brain/modellib.js)): the code of AI-built models that passed the free checks, one JSON file each (about 15 to 60 KB), up to 200, least used removed first. Replayed by later lessons that ask for the same thing. Emptied by "Forget saved explanations". |
 
-Outside user data, turning `talk` on on Linux writes `~/.local/share/applications/stickman-tutor.desktop` (hidden, `NoDisplay=true`): the GlobalShortcuts portal identifies the app by it. GNOME remembers the allowed shortcut; it can be changed or removed in GNOME Settings → Keyboard → Shortcuts.
+Outside user data, turning `talk` on on Linux writes `~/.local/share/applications/stickman-tutor.desktop` (hidden, `NoDisplay=true`): the GlobalShortcuts portal identifies the app by it. GNOME remembers the allowed shortcut; it can be changed or removed in GNOME Settings → Keyboard → Shortcuts. The Esc key for stopping lessons and guides binds under a second hidden file, `stickman-tutor-esc.desktop`, because GNOME keeps one shortcut list per app and a second bind under the same app replaced the first (I-151).
 
 Settings → Memory holds the memory controls: the learning-profile switch (`memory.json` `enabled`, set through the overlay-only `set-profile-enabled` call), an explanation of desktop conversations and their limits, **Clear saved explanations** (lesson cache only) and a note on lesson habits. The detailed profile editor stays in its own window.
 
