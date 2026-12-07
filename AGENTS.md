@@ -13,6 +13,7 @@ Read this file, then the documents relevant to the task. Consult relevant entrie
 | Change user interactions | [Product design](docs/explanation/product-design.md) |
 | Change prompts, scripts, or animation | [Script reference](docs/reference/scripts.md) |
 | Work on conversation (short-term) memory, threads, or follow-ups | [Short-term memory tracker](docs/working/short-term-memory.md) |
+| Work on glide to ask (hold the key, glide, ask) | [Glide-to-ask tracker](docs/working/glide-ask.md) |
 | Change settings or stored data | [Settings and data](docs/reference/settings-and-data.md) |
 | Verify or debug behavior | [Testing](docs/how-to/testing.md) |
 | Write or update documentation | [Documentation rules](docs/how-to/documentation.md) |

@@ -1,0 +1,105 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>html,body{margin:0;background:transparent;overflow:hidden;cursor:default}canvas{position:fixed;inset:0}</style>
+</head><body><canvas id="c"></canvas>
+<script>
+// Overlay for tools/spike-glide.js. While the key is held it draws a glowing comet from the
+// cursor points main sends ('pt'): bright at the cursor, the tail fading out after FADE_MS.
+// Its own pointer events are only counted (they start ~650 ms late on GNOME XWayland).
+const { ipcRenderer } = require('electron');
+const c = document.getElementById('c'), g = c.getContext('2d');
+const dpr = devicePixelRatio || 1;
+const fit = () => { c.width = innerWidth * dpr; c.height = innerHeight * dpr; c.style.width = innerWidth + 'px'; c.style.height = innerHeight + 'px'; };
+fit(); addEventListener('resize', fit);
+
+const FADE_MS = 650;   // how long a bit of tail stays
+const GLOW = '255,196,72'; // warm gold
+let rec = null;        // { t0, kinds, events, comet: [[x,y,t]] }
+let fading = [];       // the comet after the key is let go, still fading out
+let raf = 0;
+
+function drawComet(pts, now) {
+  // Segments, oldest first: alpha and width grow toward the head.
+  g.save(); g.scale(dpr, dpr); g.lineCap = g.lineJoin = 'round';
+  g.globalCompositeOperation = 'source-over';
+  // The tail is cut into BANDS by age and each band is one path: one stroke never stacks on
+  // itself, so its joints don't glow brighter (per-segment strokes looked beaded).
+  const BANDS = 10, bands = [];
+  for (let i = 1; i < pts.length; i++) {
+    const k = Math.max(0, 1 - (now - pts[i][2]) / FADE_MS);
+    if (k <= 0) continue;
+    const b = Math.min(BANDS - 1, Math.floor(k * BANDS));
+    const last = bands[bands.length - 1];
+    if (last && last.b === b) last.pts.push(pts[i]);
+    else bands.push({ b, k: (b + 0.5) / BANDS, pts: [pts[i - 1], pts[i]] });
+  }
+  for (let pass = 0; pass < 2; pass++) {
+    for (const { k, pts: bp } of bands) {
+      g.beginPath(); g.moveTo(bp[0][0], bp[0][1]);
+      for (const p of bp.slice(1)) g.lineTo(p[0], p[1]);
+      if (pass === 0) { // soft outer glow
+        g.shadowColor = `rgba(${GLOW},${0.9 * k})`; g.shadowBlur = 30;
+        g.strokeStyle = `rgba(${GLOW},${0.6 * k})`; g.lineWidth = 5 + 11 * k;
+      } else {          // hot core
+        g.shadowBlur = 0;
+        g.strokeStyle = `rgba(255,${235 + 20 * k | 0},${180 + 60 * k | 0},${k})`; g.lineWidth = 1.5 + 2.5 * k;
+      }
+      g.stroke();
+    }
+  }
+  const head = pts[pts.length - 1];
+  if (head && now - head[2] < FADE_MS) { // the bright tip at the cursor
+    const k = 1 - (now - head[2]) / FADE_MS;
+    g.shadowColor = `rgba(${GLOW},1)`; g.shadowBlur = 26; g.fillStyle = `rgba(255,250,225,${k})`;
+    g.beginPath(); g.arc(head[0], head[1], 4.5, 0, 7); g.fill();
+  }
+  g.restore();
+}
+function frame() {
+  const now = performance.now();
+  g.clearRect(0, 0, c.width, c.height);
+  // Points older than the fade are dropped; one stays as the segment start.
+  const trim = (pts) => { while (pts.length > 2 && now - pts[1][2] > FADE_MS) pts.shift(); };
+  if (rec) { trim(rec.comet); drawComet(rec.comet, now); }
+  if (fading.length) { trim(fading); drawComet(fading, now); if (now - fading[fading.length - 1][2] > FADE_MS) fading = []; }
+  raf = rec || fading.length ? requestAnimationFrame(frame) : 0;
+}
+const kick = () => { if (!raf) raf = requestAnimationFrame(frame); };
+
+function onEvent(e) { if (rec) rec.kinds[e.type] = (rec.kinds[e.type] || 0) + 1; if (rec && e.type === 'pointermove') rec.events.push([e.clientX, e.clientY, Math.round(performance.now() - rec.t0)]); }
+addEventListener('pointermove', onEvent);
+addEventListener('mousemove', onEvent);
+
+function stroke(ctx, pts, k, ox, oy) { // the full trail, for the saved crop
+  if (pts.length < 2) return;
+  ctx.lineCap = ctx.lineJoin = 'round';
+  for (const [w, a] of [[16, .22], [5, 1]]) {
+    ctx.globalAlpha = a; ctx.strokeStyle = '#f59e0b'; ctx.lineWidth = w * k;
+    ctx.beginPath(); ctx.moveTo((pts[0][0] - ox) * k, (pts[0][1] - oy) * k);
+    for (const p of pts.slice(1)) ctx.lineTo((p[0] - ox) * k, (p[1] - oy) * k);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+}
+
+ipcRenderer.on('spike', (_e, m) => {
+  if (m.type === 'down') { rec = { t0: performance.now(), kinds: {}, events: [], comet: [], shotReadyMs: null }; fading = []; kick(); }
+  else if (m.type === 'pt' && rec) { rec.comet.push([m.x, m.y, performance.now()]); kick(); }
+  else if (m.type === 'shot-ready' && rec) { rec.shotReadyMs = m.at; }
+  else if (m.type === 'up') {
+    const r = rec || { events: [], kinds: {}, comet: [] };
+    rec = null; fading = r.comet; kick(); // the tail finishes fading on its own
+    ipcRenderer.send('spike-points', { points: r.events, kinds: r.kinds, shotReadyMs: r.shotReadyMs });
+  } else if (m.type === 'draw') {
+    const img = new Image();
+    img.onload = () => {
+      const k = m.map.sentW / m.map.w; // sent px per overlay px
+      const cv = document.createElement('canvas'); cv.width = img.width; cv.height = img.height;
+      const x = cv.getContext('2d'); x.drawImage(img, 0, 0);
+      stroke(x, m.points, k, m.map.x, m.map.y);
+      ipcRenderer.send('spike-drawn', cv.toDataURL('image/png'));
+    };
+    img.src = 'data:image/jpeg;base64,' + m.jpeg;
+  }
+});
+</script></body></html>
