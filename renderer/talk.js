@@ -10,7 +10,9 @@ const MIN_S = 0.35;         // shorter than this is a slip of the key, not a que
 const SILENT_RMS = 0.008;   // the loudest 4096-sample block below this: nobody spoke
 const MAX_S = 30;           // main.js stops a held key after 30 s; hear:text takes up to 31 s
 
-export function createTalk({ overlay, stage, me, onHeard, shouldPause = () => false }) {
+// onMiss(reason) is called when a hold gives no question ('short', 'silent', 'unclear', 'mic');
+// returning true means the caller handled it (a glide is explained without words) and no note shows.
+export function createTalk({ overlay, stage, me, onHeard, onMiss = () => false, shouldPause = () => false }) {
   const el = document.createElement('div');
   el.id = 'talkchip';
   el.hidden = true;
@@ -109,6 +111,7 @@ export function createTalk({ overlay, stage, me, onHeard, shouldPause = () => fa
       rec = null;
       endMood();
       resume();
+      if (onMiss('mic')) { hide(); return; }
       show('note', e?.name === 'NotAllowedError' ? 'I can’t use the microphone: check the system’s privacy settings.' : 'I couldn’t find a microphone.', 4000);
       return;
     }
@@ -140,6 +143,7 @@ export function createTalk({ overlay, stage, me, onHeard, shouldPause = () => fa
     const n = r.chunks.reduce((a, c) => a + c.length, 0);
     if (n < MIN_S * SR || r.loud < SILENT_RMS) {
       resume();
+      if (onMiss(n < MIN_S * SR ? 'short' : 'silent')) { hide(); return; }
       show('note', n < MIN_S * SR ? 'Hold the key while you talk.' : 'I didn’t hear anything.', 2500);
       return;
     }
@@ -162,7 +166,7 @@ export function createTalk({ overlay, stage, me, onHeard, shouldPause = () => fa
     busy = false;
     console.log(`[talk] heard (${language}) ${JSON.stringify(text)}`);
     resume();
-    if (!text) { show('note', 'Sorry, I didn’t catch that.', 2500); return; }
+    if (!text) { if (onMiss('unclear')) hide(); else show('note', 'Sorry, I didn’t catch that.', 2500); return; }
     show('heard', `“${text}”`, 3500);
     onHeard(text, language);
   }
@@ -171,6 +175,8 @@ export function createTalk({ overlay, stage, me, onHeard, shouldPause = () => fa
   overlay.onTalkStatus?.((st) => { status = st || status; });
 
   return {
+    // Would a key press now start listening? (Glide to ask only follows the cursor when it does.)
+    canListen: () => !rec && !busy && !notReady(),
     setOn(v) { on = !!v; if (!on && rec) { const r = rec; rec = null; close(r); resume(); hide(); } },
     setStatus(st) { if (st) status = st; },
     // Test runs (SHOT_TALK): a recording made elsewhere goes through the same steps.

@@ -74,6 +74,8 @@ contextBridge.exposeInMainWorld('overlay', {
   // Hold-to-talk (setting `talk`): the key went 'down' / 'up'; the recorded question → { text, language: 'en'|'hi' } (text '' = nothing heard).
   onTalk: (fn) => ipcRenderer.on('talk', (_e, what) => fn(what === 'down' ? 'down' : 'up')),
   onTalkStatus: (fn) => ipcRenderer.on('talk-status', (_e, s) => fn(s)),
+  // Glide to ask: the cursor (overlay px) while the talk key is held, from main's polling.
+  onGlide: (fn) => ipcRenderer.on('glide', (_e, p) => fn({ x: Number(p?.x) || 0, y: Number(p?.y) || 0 })),
   hearText: (pcm) => ipcRenderer.invoke('hear:text', pcm instanceof Float32Array ? pcm : new Float32Array(0)),
   // A question asked out loud during a lesson: a short detour answer arrives through onBrainPart.
   askAside: (req) => ipcRenderer.send('ask-aside', req),

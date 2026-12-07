@@ -2,7 +2,7 @@
 
 Live record of the glide-to-ask work: decisions, build status, tests, open questions. Update it in the same task as the work. Nothing here is shipped behavior yet; Circle it is unchanged.
 
-Last updated: 2026-12-07. Branch: `glide-ask`. **Phase 0 (glide reading) done on Linux; nothing built into the app yet.**
+Last updated: 2026-12-07. Branch: `glide-ask`. **Phase 0 and Phase 1 (glide to explain, in the app) done and owner-verified on Linux. Guidance not started.**
 
 ## The idea
 
@@ -42,6 +42,20 @@ Run: `ELECTRON_OZONE_PLATFORM_HINT=x11 env -u ELECTRON_RUN_AS_NODE npx electron 
 - Crops with 48 px padding, capped at 1280 px: about 490–1,700 image tokens (width × height / 750) depending on glide size.
 - Owner checked the glowing, fading trail live and said it works (2026-12-07).
 
+## Phase 1: glide in the app (owner-verified on Linux, 2026-12-07)
+
+- [main.js](../../main.js) `startGlideWatch` / `stopGlideWatch`: while the talk key is held, the cursor is polled every 16 ms and sent to the overlay (`glide`, [preload.js](../../preload.js) `onGlide`).
+- [renderer/glide.js](../../renderer/glide.js): draws the glowing trail with the fading tail; on release `glideArea` decides whether the hold was a glide (at least 80 px travelled and 40 px on one side) and returns the trail's box padded by 48 px. While it draws, the overlay covers the screen (`glide.busy()` in `stage.extraScreenRects`), so clicks during a glide do not reach the app below.
+- [renderer/app.js](../../renderer/app.js): the glide listener runs before hold-to-talk's and only starts when `talk.canListen()`. On release the screen is taken (`grabScreen`, the overlay hidden for it, so neither the trail nor the stickman is in it) and Claude is prewarmed. When the words arrive (`heardQuestion`) the glided part is asked like a Circle crop (`sendExplain({ question, screen: { area } })`, main's `explainScreen` and `prepareShot` unchanged). Nothing said or not understood: the glided part is explained without words (`onMiss` in [renderer/talk.js](../../renderer/talk.js)). A glide left waiting over 45 s is dropped.
+- The lesson's `circ` mark has the new style `glide` ([renderer/screen.js](../../renderer/screen.js)): never drawn, no click strips; the dim lights it fully with a soft ~36 px fade at the rim ([stage.js](../../renderer/engine/stage.js)) instead of an outline. Replays keep the style.
+- Test hook: `SHOT_GLIDE="x,y,w,h"` with `SHOT_SCRIPT` (or `tools/visual-run.py … --glide`) zigzags a fake glide for 1.5 s, then replays the lesson on the glided part with no AI call.
+
+Checks (Linux, 2026-12-07, agent): `node --test renderer/glide.test.mjs` (3 pass) plus pass-through, talkkey, snap, voice and lineformat tests (25 pass); `python3 tools/visual-run.py blog-1 "530,100,860,540" tools/lessons/visual-light.txt glide-light --glide`: the trail draws, test area matches the request exactly, dim alpha 0 inside the glided part and 115 outside, marks, labels and pointing on it, no outline; the same replay as a Circle still runs, no errors in either log. Not checked: a live glide with the real key, microphone and Claude.
+
+Owner's first live try (Linux Wayland, 2026-12-07): the glide was sent (usage log: a 833×645 crop, Haiku) and the lesson played, but Esc did not stop it and the chat bar took no typing (I-142: the glided app kept the keyboard). Fixed: `askGlide` focuses the overlay, as Circle does; a click in the chat's text field asks for window focus. `tools/test-desktop-design.js` fails at "circle from the chat" with and without these changes (checked by stashing them), so that failure predates this work. Owner re-tested after the fix (2026-12-07): glide, Esc and chat typing work.
+
+Known gaps: the chat bar labels a wordless glide "Explain the circled part"; the trail does not yet "flow into the stickman"; a whole-screen or window option and guidance are not built.
+
 ## Next
 
-Phase 1: glide to ask inside the app: talk key down → screenshot + cursor polling → glowing trail on the overlay → key up → crop and send through the existing Circle path (`explainScreen`, `prepareShot`, marks and `point`) with the spoken question. Then guidance (window capture) and settings.
+Guidance ("how do I…": window capture, step detection, a short next-step prompt), then settings and the trail flowing into the stickman.

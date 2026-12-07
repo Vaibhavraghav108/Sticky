@@ -536,6 +536,9 @@ export function createChat({ overlay, runner, stage, askDetour, askNew, stop, ci
   });
   // The overlay rarely has keyboard focus (and never takes it on its own): a click asks for it.
   el.addEventListener('pointerdown', (e) => {
+    // A click in the text field focuses it in the page, but not the window: when another app has
+    // the keyboard (after a glide, I-142) the typing went there. So it asks for the window too.
+    if (e.target === input && !document.hasFocus()) { overlay.focusWindow?.(); return; }
     if (e.target.closest('button, a, input, .ch-log')) return;
     if (!document.hasFocus() || document.activeElement !== input) {
       overlay.focusWindow?.();
