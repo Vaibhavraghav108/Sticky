@@ -772,6 +772,7 @@ ipcMain.handle('guide:start', async (e, req) => {
   return { ok: true };
 });
 ipcMain.on('guide:next', (e) => { if (fromOverlay(e)) guidance?.next(); });
+ipcMain.handle('guide:tell', (e, text) => (fromOverlay(e) && guidance?.active ? guidance.tell(String(text || '')) : false));
 ipcMain.on('guide:stop', (e) => { if (fromOverlay(e)) guidance?.stop(); });
 // Test runs: SHOT_GUIDE=<file of reply lines> plays them as steps 4 s apart, over the whole work
 // area as if it were the shared window (no portal, no AI call).
@@ -788,7 +789,7 @@ function fakeGuide(file) {
       if (!step) return;
       const rect = { x: 0, y: 0, w: wa.width, h: wa.height };
       send({ type: 'step', step: { ...step, n: step.n || i + 1 }, map: { ...rect, sentW: wa.width, sentH: wa.height }, rect });
-      if (step.kind === 'done' || step.kind === 'lost') send({ type: 'end', message: null });
+      if (step.kind === 'done') send({ type: 'end', message: null }); // as in guidance.js: only done ends
     }, 600);
   }, 1500 + i * 4000));
 }

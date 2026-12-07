@@ -8,7 +8,14 @@
 // The user's words that ask for guidance rather than an explanation. Only "how do I…" in the
 // first person or as an instruction: "how does HTTPS work" / "ye kaise kaam karta hai" is a
 // question to explain, not a task to guide through.
-const GUIDE_WORDS = /\b(how (do|can|should) i|how to|guide me|walk me through|show me how|where (do|should|can) i (click|tap|go|find)|help me (to )?(order|book|find|change|set|open|buy|send|pay|cancel))\b|\bkaise\b(\s+\S+){0,3}\s+(karu|karoon|karun|kare|karein|karna hai|karna)\b|कैसे(\s+\S+){0,3}\s+(करूँ|करूं|करू|करें|करना)|कहाँ\s+(क्लिक|टैप|दबा)/i;
+// Broadened after the owner's "how i can search instagram", "take me to…" and a bare "guide me"
+// went as lessons (2026-12-07).
+const GUIDE_WORDS = /\b(how (do|can|should|would) i|how i (can|should|do)|how to|guide me|guide (karo|kar do|kijiye)|walk me through|show me (how|where)|take me (to|through)|where (do|should|can) i|where is the .+ (button|option|setting|menu)|help me (to )?(order|book|find|change|set|open|buy|send|pay|cancel|search|get|go|use|make|do)|navigate to)\b|\bkaise\b(\s+\S+){0,3}\s+(karu|karoon|karun|kare|karein|karna hai|karna|jaun|jau|jaaun|kholun|kholu|dhundhu)\b|कैसे(\s+\S+){0,3}\s+(करूँ|करूं|करू|करें|करना|जाऊं|जाऊँ|खोलूं)|कहाँ\s+(क्लिक|टैप|दबा)/i;
+// "guide me" / "show me how" with nothing after it: the goal is what they asked just before.
+const VAGUE_GUIDE = /^(please |pls |can you |could you |now |ok(ay)? |so )*(guide me|show me( how)?|walk me through( it| this| that)?|help me( with (it|this|that))?|how (do|can) i do (it|this|that)|how i can do (it|this|that)|guide (karo|kar do))( please| pls| now| through (it|this|that)| for (it|this|that))*$/i;
+export function vagueGuide(text) {
+  return VAGUE_GUIDE.test(String(text || '').replace(/[.!?,।]/g, ' ').replace(/\s+/g, ' ').trim());
+}
 export function wantsGuide(text) { return GUIDE_WORDS.test(String(text || '')); }
 // While guiding, a held-key "done"/"next" moves on and "stop" ends it. Words end at a space
 // or the end, not \b: \b does not count Devanagari letters as word letters.
@@ -103,7 +110,7 @@ export function createGuide({ overlay, stage, runner, me, ScreenMark, parseLine,
     if (s.plan?.length) plan = s.plan;
     // No "of N": the model's count changed from step to step (4, 3, 5, 7 in one run).
     const count = `Step ${s.n}`;
-    if (s.box && (s.kind === 'step' || s.kind === 'type')) {
+    if (s.box && (s.kind === 'step' || s.kind === 'type' || s.kind === 'say')) {
       // The box is in the sent picture's px; the map places that picture on the overlay.
       const m = ev.map, kx = m.w / m.sentW, ky = m.h / m.sentH;
       const rect = { x: m.x + s.box[0] * kx, y: m.y + s.box[1] * ky, w: (s.box[2] - s.box[0]) * kx, h: (s.box[3] - s.box[1]) * ky };
@@ -111,11 +118,17 @@ export function createGuide({ overlay, stage, runner, me, ScreenMark, parseLine,
       push(`point who=me at=${markId}`);
     }
     push(`say who=me text="${quote(s.say)}"`);
-    if (s.kind === 'done' || s.kind === 'lost') { badge(s.kind === 'done' ? '✓ Done' : 'Stopped'); return; }
+    if (s.kind === 'done') { badge('✓ Done'); return; }
+    // An answer, a question back or "open X first" is not a numbered step; the guide goes on and
+    // listens (type or hold the talk key to answer).
+    if (s.kind === 'say' || s.kind === 'ask' || s.kind === 'lost') { badge(s.say, { next: s.kind !== 'ask' }); return; }
     badge(`${count}: ${s.say}`, { next: true }); // Next: "I did it" by hand, or after typing
   }
 
   function finish(message) {
+    // The stickman stays where it is (by the last thing it showed) instead of running back to
+    // its corner (owner, 2026-12-07). It becomes its rest spot, as when the user puts it there.
+    if (active) stage.restSpot = [me.x, me.y];
     const was = active;
     active = false;
     plan = null;
@@ -158,6 +171,14 @@ export function createGuide({ overlay, stage, runner, me, ScreenMark, parseLine,
       if (!r?.ok) finish('I could not start guiding.');
     },
     next() { if (active) overlay.guideNext?.(); },
+    // What the person typed or said while being guided: answered in context (brain/guidance.js tell).
+    async tell(text) {
+      if (!active) return false;
+      clearSpot();
+      badge('Looking…');
+      me.setPose?.('think');
+      return !!(await overlay.guideTell?.(text));
+    },
     stop,
     rects() {
       if (el.hidden) return [];

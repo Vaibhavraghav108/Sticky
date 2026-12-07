@@ -28,7 +28,7 @@ import { createBoardHandles } from './boardhandles.js';
 import { createPartMenu } from './partmenu.js';
 import { createTalk } from './talk.js';
 import { createGlide } from './glide.js';
-import { createGuide, wantsGuide, guideCommand } from './guide.js';
+import { createGuide, wantsGuide, guideCommand, vagueGuide } from './guide.js';
 
 const overlay = window.overlay || {
   setHitRects() {}, setInteractive() {}, holdPointer() {}, showMenu() {}, onCommand() {}, explain() {}, cancel() {}, onBrain() {},
@@ -191,7 +191,11 @@ const lessonsPanel = createLessons({ overlay, stage, me, isBusy: () => runner.pl
 function askUp() { return chat.composing(); }
 const chat = createChat({
   overlay, runner, stage,
-  askDetour: (q, extra) => askDetour(q, extra),
+  // "guide me…" typed while (or right after) a lesson plays is guidance too, not a detour.
+  askDetour: (q, extra = {}) => {
+    if (canGuide && wantsGuide(q) && !extra.screen && !extra.file && !extra.text) { startGuide(q, /[\u0900-\u097F]|\bkaise\b/i.test(q) ? 'hi' : 'en'); return; }
+    askDetour(q, extra);
+  },
   circle: (q) => startCircle(q),
   newThread: async () => {
     await stopEverything();
@@ -228,6 +232,15 @@ const chat = createChat({
   },
   dropCircle: () => { const c = stage.props.get('circ'); if (c && !runner.playing) runner.fadeRemove(c, 250); },
   openSettings: () => settingsPanel.toggle(), // same as menu → Settings…
+  // While guiding, what is typed goes to the guide (answered in context), not to a new lesson.
+  intercept: (q) => {
+    if (!guide.active()) return false;
+    const cmd = guideCommand(q);
+    if (cmd === 'stop') guide.stop();
+    else if (cmd === 'next' && q.trim().split(/\s+/).length <= 2) guide.next(); // a bare "done"
+    else guide.tell(q);
+    return true;
+  },
   lessonBarShown: () => { const bar = document.getElementById('lesson-controls'); return !!bar && !bar.hidden && !bar.classList.contains('quiet'); },
 });
 // Eyes follow the mouse anywhere on screen (the main process sends the cursor).
@@ -342,6 +355,7 @@ overlay.onBrainPart?.((ev) => {
 });
 // A question typed while a lesson plays: it detours at the next step, then the lesson goes on.
 function askDetour(question, extra = {}) {
+  if (question && !vagueGuide(question)) lastAsked = String(question);
   closePartMenu();
   partQueue?.end();
   const q = new StepQueue();
@@ -352,8 +366,11 @@ function askDetour(question, extra = {}) {
   runner.requestPart('explain', 'ask', q);
 }
 // Every new question goes through here, so the chat bar knows what it is answering.
+// The last thing asked, so a bare "guide me" after it guides toward it.
+let lastAsked = '';
 function sendExplain(data) {
   if (data) data = { ...data, ...spokenTag(data.question) };
+  if (data?.question && !vagueGuide(data.question)) lastAsked = String(data.question);
   chat.sent(data);
   syncEsc();
   overlay.explain(data);
@@ -388,11 +405,15 @@ function spokenTag(question) {
 function heardQuestion(text, language = 'en') {
   heard = { text, language: language === 'hi' ? 'hi' : 'en' };
   // While guiding: "done"/"next" moves on, "stop" ends it, anything else ends it and is asked.
+  // While guiding, everything said goes to the guide ("okay I typed it, now what?"), answered
+  // in context where the stickman is; only "stop" ends it (owner, 2026-12-07).
   if (guide.active()) {
+    takeGlide();
     const cmd = guideCommand(text);
-    if (cmd === 'next') { takeGlide(); guide.next(); return; }
-    guide.stop();
-    if (cmd === 'stop') { takeGlide(); return; }
+    if (cmd === 'stop') { guide.stop(); return; }
+    if (cmd === 'next' && text.trim().split(/\s+/).length <= 2) { guide.next(); return; } // a bare "done"
+    guide.tell(text);
+    return;
   }
   const g = takeGlide();
   if (canGuide && wantsGuide(text)) { startGuide(text, heard.language, g); return; }
@@ -417,6 +438,10 @@ function heardQuestion(text, language = 'en') {
 // question, as before, instead of failing (main.js passes guidesupport).
 const canGuide = params.get('guidesupport') === '1' || SHOT_MODE;
 async function startGuide(goal, language, g = null) {
+  // A bare "guide me" guides toward what was asked just before ("how do I search on Instagram",
+  // then "guide me"); with nothing before it, the guide's first reply asks what they want.
+  if (vagueGuide(goal) && lastAsked) goal = `${lastAsked} (they said: ${goal})`;
+  else lastAsked = String(goal);
   idle.interrupt();
   if (runner.playing) await stopEverything();
   chat.hide?.();

@@ -7,16 +7,24 @@
 // it, brain/talkkey.js), so Escape is bound there too, through the same helper, in its own
 // portal session that exists ONLY while something plays: closing the session gives Esc back to
 // the other apps at once.
+//
+// Its own app id (stickman-tutor-esc), not the talk key's: GNOME keeps ONE list of shortcuts per
+// app, and each BindShortcuts replaces it. Binding Esc and the talk key under the same id in two
+// sessions swapped the list every lesson, so GNOME asked to allow Ctrl+Alt+V and Esc again and
+// again (owner, 2026-12-07). With an id each, each list stays the same and is allowed once.
 const path = require('path');
 const fs = require('fs');
 const { spawn } = require('child_process');
+const { ensureDesktopFile } = require('./talkkey');
+const ESC_APP_ID = 'stickman-tutor-esc';
 
 const SYSTEM_PYTHON = ['/usr/bin/python3', '/bin/python3'].find((p) => { try { fs.accessSync(p, fs.constants.X_OK); return true; } catch { return false; } }) || 'python3';
 const isWayland = () => process.platform === 'linux' && (process.env.XDG_SESSION_TYPE === 'wayland' || !!process.env.WAYLAND_DISPLAY);
 
 // start(onPress) → stop(). onPress runs once per press (key repeat is ignored).
-function startEscKey(onPress, { appId = 'stickman-tutor' } = {}) {
+function startEscKey(onPress, { appId = ESC_APP_ID } = {}) {
   if (!isWayland()) return () => {};
+  if (!ensureDesktopFile(appId, 'Sticky: Esc stops a lesson or a guide')) return () => {};
   const child = spawn(SYSTEM_PYTHON, [path.join(__dirname, 'talkkey-portal.py'), appId, 'Escape', 'stop', 'Stop the lesson or guide (Esc)'], { stdio: ['pipe', 'pipe', 'pipe'] });
   let buf = '', held = false, stopped = false;
   child.stdout.on('data', (d) => {

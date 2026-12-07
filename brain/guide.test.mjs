@@ -29,7 +29,7 @@ test('the message names the goal, the size and the steps so far', () => {
   const m = buildGuideMessage({ goal: 'order biryani', w: 1280, h: 800, history: ['Tap the search bar', 'Type biryani'], same: true, language: 'hi' });
   assert.match(m, /Goal: order biryani/);
   assert.match(m, /1280×800/);
-  assert.match(m, /2\. Type biryani/);
+  assert.match(m, /You: Type biryani/);
   assert.match(m, /looks the same/);
   assert.match(m, /Hinglish/);
 });
@@ -55,9 +55,21 @@ test('a secret is always private: no box, so it never moves on by itself', () =>
 
 test('the prompt makes typing its own step and moves on from what is done', async () => {
   const { GUIDE_PROMPT, GUIDE_VERSION } = createRequire(import.meta.url)('./guide.js');
-  assert.equal(GUIDE_VERSION, 'g2');
-  assert.match(GUIDE_PROMPT, /ONE type step/);
-  assert.match(GUIDE_PROMPT, /Never repeat a step the picture shows done/);
+  assert.equal(GUIDE_VERSION, 'g3');
+  assert.match(GUIDE_PROMPT, /ONE type/);
+  assert.match(GUIDE_PROMPT, /Never repeat what the picture shows done/);
+});
+
+test('a conversation: what they said is in the message, and say/ask replies are read', async () => {
+  const { buildGuideMessage, parseGuideReply } = createRequire(import.meta.url)('./guide.js');
+  const m = buildGuideMessage({ goal: 'open Instagram', w: 1280, h: 800, history: [{ who: 'you', text: 'Type instagram.com in the address bar' }, { who: 'them', text: 'done' }], said: 'okay I typed it, now what?' });
+  assert.match(m, /You: Type instagram\.com/);
+  assert.match(m, /Them: done/);
+  assert.match(m, /just said: "okay I typed it, now what\?"/);
+  assert.deepEqual(parseGuideReply('ask say="What do you want to open?"', { w: 1280, h: 800 }), { kind: 'ask', say: 'What do you want to open?' });
+  const s = parseGuideReply('say box="100,100,200,140" say="That is the login button"', { w: 1280, h: 800 });
+  assert.equal(s.kind, 'say'); assert.deepEqual(s.box, [100, 100, 200, 140]);
+  assert.equal(parseGuideReply('ask box="1,1,90,90" say="Which one?"', { w: 1280, h: 800 }).box, undefined);
 });
 
 test('a box with no height or width is grown round its centre; all zeros is no box', () => {
