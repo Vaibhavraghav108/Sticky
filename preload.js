@@ -5,6 +5,7 @@ contextBridge.exposeInMainWorld('overlay', {
   platform: process.platform,
   setHitRects: (rects) => ipcRenderer.send('hit-rects', rects),
   setInteractive: (on) => ipcRenderer.send('set-interactive', on),
+  holdPointer: (on) => ipcRenderer.send('hold-pointer', !!on), // a drag in progress keeps the mouse (Linux, dimmed)
   showMenu: () => ipcRenderer.send('show-menu'),
   onCommand: (fn) => ipcRenderer.on('command', (_e, cmd) => fn(cmd)),
   // input: { source: 'selection' } | { text } | { url } | { file }
@@ -70,7 +71,7 @@ contextBridge.exposeInMainWorld('overlay', {
   voiceSay: (text, voice, speed = 1) => ipcRenderer.invoke('voice:say', String(text || '').slice(0, 400), String(voice || ''), Number(speed) || 1),
   voiceCancel: () => ipcRenderer.send('voice:cancel'),
   onVoiceStatus: (fn) => ipcRenderer.on('voice-status', (_e, s) => fn(s)),
-  // Hold-to-talk (setting `talk`): the key went 'down' / 'up'; the recorded question → its text ('' = nothing heard).
+  // Hold-to-talk (setting `talk`): the key went 'down' / 'up'; the recorded question → { text, language: 'en'|'hi' } (text '' = nothing heard).
   onTalk: (fn) => ipcRenderer.on('talk', (_e, what) => fn(what === 'down' ? 'down' : 'up')),
   onTalkStatus: (fn) => ipcRenderer.on('talk-status', (_e, s) => fn(s)),
   hearText: (pcm) => ipcRenderer.invoke('hear:text', pcm instanceof Float32Array ? pcm : new Float32Array(0)),

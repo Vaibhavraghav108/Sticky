@@ -9,6 +9,7 @@ node --test brain/codex.test.mjs
 node brain/memory.test.mjs
 node brain/growth.test.mjs
 node brain/threads.test.mjs
+node --test brain/pass-through.test.mjs   # Linux click-through through the dim: hit rects and cursor decision (I-136)
 node --test brain/note.test.mjs           # the thread note and its budget
 node brain/history-wiring.test.mjs        # saving questions and answers, fake provider
 node tools/test-memory-recall.js --live   # real AI calls: see docs/working/short-term-memory.md
@@ -33,6 +34,8 @@ node tools/test-ui-scenarios.js all
 node tools/test-mac-selection.js all
 ```
 
+Linux click-through while the screen is dimmed (I-136): `env -u ELECTRON_RUN_AS_NODE npx electron tools/test-clickthrough.js --ozone-platform=x11 --no-sandbox` opens a small see-through overlay at 140..640 × 140..440, changes its shape and mouse-ignore state as `main.js` does, and reads the X11 drawing and input shapes back (python3 with libX11 and libXext). It sends no input. It does not prove a click reaches another app: on GNOME XWayland XTest fake input does not move the pointer, so that needs a real mouse. `node --test brain/pass-through.test.mjs` checks the hit-rect messages and the cursor decision.
+
 The first uses the real renderer with fake IPC. The latter two drive macOS apps and real input: quit your normal Sticky instance first and keep the desktop available. Check fixture assertions when UI intentionally changes; do not equate a stale selector failure with a product regression.
 
 On Ubuntu, an agent shell may report `No usable sandbox` because of user-namespace restrictions. Add `--no-sandbox` only to a test invocation when required; do not change production defaults.
@@ -44,6 +47,7 @@ node --test brain/lessoncheck.test.mjs
 node --test brain/snap.test.mjs                     # Circle snapping on made-up images
 node --test renderer/engine/molecule-shape.test.mjs # 3D molecule shapes: textbook angles, flat rings
 node --test renderer/engine/kit3d.test.mjs          # 3D kit: layouts, spans, explode, pipes, flows
+node --test renderer/engine/label-sides.test.mjs    # 3D part names: nearest side, in order, no crossing leaders (I-140)
 node --test brain/photo.test.mjs                    # real pictures: parsing, ranking, boxes, sizes (no network, no AI)
 node --test renderer/engine/model3d-build.test.mjs  # 3D builder: helpers, mirror/instances, failures, paths, checks
 node --test brain/model3d.test.mjs                  # 3D modeller: line parsing, streamed sections, its prompt example builds, part repair
@@ -52,6 +56,7 @@ node --test renderer/engine/lineformat.test.mjs     # script line parser: unquot
 node --test brain/modellib.test.mjs                 # 3D model library: subject matching, replay, adapt, clear
 node --test renderer/engine/model3d-check.test.mjs  # free 3D model checks: floating and tiny parts
 node --test renderer/voice.test.mjs                 # voice loudness the mouth follows
+node --test brain/hindi-speech.test.mjs             # Hindi speech: Devanagari to Kokoro phonemes, the Hindi voice for each voice
 node --test brain/usage.test.mjs                    # Settings usage: pictures, photos and 3D models are parts of a lesson, not lessons
 node tools/lesson-bench.js cache                    # score lessons in the app's cache (free)
 node tools/lesson-bench.js script tools/lessons/alexnet-scan.txt
@@ -84,7 +89,10 @@ SHOT_DRAG=throw npm run shot
 SHOT_VOICE=1 SHOT_MUTE=1 SHOT_ANSWER=board SHOT_SCRIPT=/absolute/path/to/lesson.txt SHOT_ASIDE=/absolute/path/to/aside.txt SHOT_TALK='Wait, why do they swap?@9000' npm run shot   # hold-to-talk without a microphone: the question is spoken by Kokoro, heard by the real Whisper, answered with the canned aside (no AI call); logs [talk] heard and [talk] aside
 SHOT_DRAG=turn3d SHOT_SCRIPT=/absolute/path/to/3d-lesson.txt npm run shot   # drags the first 3D card after 9 s; logs [turn3d] yaw before -> after
 SHOT_DRAG=zoom3d SHOT_ANSWER=quick SHOT_TOTAL=95000 SHOT_PICS=$PWD/tools/lessons/jet-3d.pics.json SHOT_SCRIPT=$PWD/tools/lessons/jet-3d.txt npm run shot   # 8 wheel notches in over the model after 9 s, its zoom logged every 4 s through the lesson, after it, then 8 notches out
-SHOT_PICS=/absolute/path/to/name.pics.json SHOT_SCRIPT=/absolute/path/to/name.txt npm run shot   # a lesson with its saved pictures or photos, no calls
+SHOT_DRAG=spin3d SHOT_ANSWER=board SHOT_EVERY=1000 SHOT_TOTAL=50000 SHOT_PICS=$PWD/tools/lessons/pi-3d.pics.json SHOT_SCRIPT=$PWD/tools/lessons/pi-3d.txt npm run shot   # once the model shows 4 parts, a slow 8 s drag turns it about a full turn (part names while turning); logs [spin3d]
+SHOT_DRAG=move3d SHOT_ANSWER=quick SHOT_EVERY=1000 SHOT_TOTAL=45000 SHOT_PICS=$PWD/tools/lessons/pi-3d.pics.json SHOT_SCRIPT=$PWD/tools/lessons/pi-3d.txt npm run shot   # once the model shows 4 parts, drags it by its name pill 45 % of the screen (or board) to the left; logs [move3d] grip hit, cursor, before -> after, and the spot 6 s later
+SHOT_ANSWER=quick SHOT_PICS=$PWD/tools/lessons/pi-board-3d.pics.json SHOT_SCRIPT=$PWD/tools/lessons/pi-board-3d.txt npm run shot   # a library Pi model whose board is marked skin (stays solid), names on what is seen, a run=on flow (I-138..I-140); composite frames over shots/fixtures/dark-terminal.png
+SHOT_PICS=/absolute/path/to/name.pics.json SHOT_SCRIPT=/absolute/path/to/name.txt npm run shot   # a lesson with its saved pictures or photos, no calls (a cached 3D model's one { head, pieces } entry is accepted as it is)
 SHOT_LESSONS=play npm run shot
 SHOT_ANSWER=board SHOT_PICS=$PWD/tools/lessons/jet-3d.pics.json SHOT_SCRIPT=$PWD/tools/lessons/jet-3d.txt npm run shot   # a made 3D jet through the real sandbox, no calls
 ```
@@ -122,7 +130,7 @@ One-time setup:
 
 The app starts in the Mac's logged-in GUI session through `launchctl asuser`. macOS may ask for Screen Recording or Accessibility permission for Electron on first run; grant it on the Mac.
 
-`SHOT_TALK` needs `SHOT_VOICE=1` (Kokoro makes the audio) and the Whisper model already downloaded (or it downloads, about 490 MB); point `XDG_CONFIG_HOME` at a temporary folder with `stickman-tutor/voice` and `stickman-tutor/hear` linked to the real model folders to keep other state isolated. `SHOT_MUTE=1` mutes the overlay's audio. `node --test brain/talkkey.test.mjs` checks the hold key's down/up logic; the real key, the portal permission dialog and a real microphone need a person.
+`SHOT_TALK` needs `SHOT_VOICE=1` (Kokoro makes the audio) and the Whisper model already downloaded (or it downloads, about 490 MB); point `XDG_CONFIG_HOME` at a temporary folder with `stickman-tutor/voice` and `stickman-tutor/hear` linked to the real model folders to keep other state isolated. `SHOT_MUTE=1` mutes the overlay's audio. `node --test brain/talkkey.test.mjs` checks the hold key's down/up logic; `node --test brain/hear-language.test.mjs` checks the English/Hindi choice on made-up scores; the real key, the portal permission dialog and a real microphone need a person.
 
 ## Live AI checks
 

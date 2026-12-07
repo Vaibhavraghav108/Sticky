@@ -1,0 +1,33 @@
+board
+title text="1. A request travels"
+icon id=laptop kind=laptop label="Your laptop" at=150,330
+icon id=router kind=router label="Router" at=480,200
+icon id=dns kind=book label="DNS directory" at=800,330
+icon id=srv kind=server label="Web server" at=800,500
+say who=me text="Your laptop asks the router first."
++arrow from=laptop to=router label="asks"
+say who=me text="The router asks DNS for the address."
++arrow from=router to=dns label="looks up"
+say who=me text="DNS answers with the number."
++arrow from=dns to=laptop label="the address"
+say who=me text="Then the laptop connects to the server."
++arrow from=laptop to=srv label="connects"
++highlight target=srv
+say who=me text="A dashed long arrow too."
++arrow from=srv to=router label="reply" dashed=1
+wait ms=2000
+title text="2. Kit 3D with colours"
+model3d id=eng layout=axis label="turbofan" size=1
+part3d eng casing kind=casing label="casing" color=blue
+part3d eng fan kind=fan label="fan" color=orange
+part3d eng comp kind=cylinder label="compressor" color=green
+part3d eng flame kind=flame label="flame" color=red
+part3d eng noz kind=cone label="nozzle" color=purple
+say who=me text="Each part has a colour."
++show eng casing
+show eng fan
+show eng comp
+show eng flame
+show eng noz
+flow eng on=eng path="fan,comp,flame,noz" colors=blue,orange
+wait ms=3000

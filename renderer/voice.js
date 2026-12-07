@@ -83,9 +83,9 @@ export function phrases(text) {
   for (const raw of words) {
     const w = raw.replace(/\*/g, '');
     if (!w) continue;
-    if (/^["'(]?\*/.test(raw) && /\w/.test(w)) { if (cur.length) groups.push({ w: cur, emph }); cur = []; emph = true; }
+    if (/^["'(]?\*/.test(raw) && /[\p{L}\p{N}]/u.test(w)) { if (cur.length) groups.push({ w: cur, emph }); cur = []; emph = true; }
     cur.push(w);
-    if (/([.!?;:,—]|…)["')\]]*$/.test(w)) { groups.push({ w: cur, emph }); cur = []; emph = false; }
+    if (/([.!?;:,—।]|…)["')\]]*$/.test(w)) { groups.push({ w: cur, emph }); cur = []; emph = false; }
   }
   if (cur.length) groups.push({ w: cur, emph });
   const out = []; // { text, gap (seconds of pause before it), slow }
@@ -95,7 +95,7 @@ export function phrases(text) {
     if (stressed) gap = Math.max(gap, STRESS_GAP);
     const end = g[g.length - 1];
     // "..." is a teacher's pause (let it sink in, then the reveal); a dash a short one.
-    const after = /(\.\.\.|…)["')\]]*$/.test(end) ? 0.5 : /[.!?]["')\]]*$/.test(end) ? 0.22 : /—["')\]]*$/.test(end) ? 0.2 : /[,;:]["')\]]*$/.test(end) ? 0.12 : 0;
+    const after = /(\.\.\.|…)["')\]]*$/.test(end) ? 0.5 : /[.!?।]["')\]]*$/.test(end) ? 0.22 : /—["')\]]*$/.test(end) ? 0.2 : /[,;:]["')\]]*$/.test(end) ? 0.12 : 0;
     // A short last bit joins the phrase before it (one-word phrases sound clipped); never the
     // stressed word, which is said on its own after its pause.
     if (out.length && g.length < 2 && gap < 0.2 && !stressed) { out[out.length - 1].text += ' ' + g.join(' '); gap = after; continue; }

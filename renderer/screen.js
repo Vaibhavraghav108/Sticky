@@ -16,6 +16,7 @@ import { Runner } from './engine/runner.js';
 import { Arrow, Doodle, Bubble } from './engine/props.js';
 import { setLayoutBounds, obstacles, bubbleOffset, readPlacement, overlapArea } from './engine/layout.js';
 import { sketchPath, drawPaths, drawText, circlePoints, rectPoints, measure, hashSeed, INK } from './engine/sketch.js';
+import { drawChip, drawLeader, drawPaths2, chipSize, rgba, rgbOf, luminance } from './engine/chip.js';
 import { ease } from './engine/clock.js';
 import { Card3D } from './engine/card3d.js';
 import { buildInSandbox, CAPS as SANDBOX_CAPS } from './engine/sandbox3d.js';
@@ -23,19 +24,23 @@ import { checkModel } from './engine/model3d-check.js';
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const MARK_COLOR = '#e8590c';
-const LABEL_PX = 16; // mark labels, screen px (readable at any board scale)
+const HL_YELLOW = '#ffd43b'; // a highlighter's own yellow (style=highlight without a colour)
+const LABEL_PX = 18; // mark label chips, screen px (readable at any board scale)
+const MARK_W = 5.5;  // mark strokes, screen px (thick enough to see on a busy page, owner 2026-12-06)
 const STYLE_WORDS = { highlight: 'highlight', hl: 'highlight', marker: 'highlight', underline: 'underline', line: 'underline', circle: 'circle', ring: 'circle', oval: 'circle', box: 'box', frame: 'box', square: 'box', rect: 'box', loop: 'loop', pulse: 'pulse', beat: 'pulse', beating: 'pulse', throb: 'pulse' };
-// color= on marks and flows: a few clear inks that read on any page (red/blue for blood with and
-// without oxygen, hot/cold, in/out). Anything else keeps the orange mark ink.
-const COLOR_WORDS = { red: '#e03131', blue: '#1c7ed6', green: '#2f9e44', orange: MARK_COLOR, purple: '#9c36b5', yellow: '#f59f00', pink: '#d6336c', teal: '#0c8599', black: '#1f2328' };
+// color= on marks and flows: a few clear, saturated inks (red/blue for blood with and without
+// oxygen, hot/cold, in/out). Every mark is drawn with a dark and a light edge (chip.js), so these
+// read on a light page and on a dark one. Anything else keeps the orange mark ink.
+const COLOR_WORDS = { red: '#f03e3e', blue: '#228be6', green: '#37b24d', orange: MARK_COLOR, purple: '#ae3ec9', yellow: '#fab005', pink: '#e64980', teal: '#1098ad', black: '#1f2328' };
 const colorOf = (v) => COLOR_WORDS[String(v || '').toLowerCase()] || (/^#[0-9a-f]{6}$/i.test(String(v || '')) ? String(v) : MARK_COLOR);
 
 // A mark on the real screen. Its place is kept in SCREEN pixels (overlay CSS px) and turned
 // into stage units every time it is asked, so it never moves when the board's camera zooms.
 export class ScreenMark {
-  constructor({ id, stage, rect, style = 'box', label = '', loop = null, hidden = false, color = MARK_COLOR }) {
+  constructor({ id, stage, rect, style = 'box', label = '', loop = null, hidden = false, color = MARK_COLOR, colorSet = true }) {
     this.kind = 'screenmark';
     this.color = color;
+    this.colorSet = colorSet;   // false: no color= given (a highlight then takes marker yellow)
     this.id = id;
     this.stage = stage;
     this.rect = rect;           // { x, y, w, h } screen px
@@ -78,97 +83,170 @@ export class ScreenMark {
     if (this.label && this.labelRect) { const r = this.labelRect; out.push({ x: r.x - 6, y: r.y - 6, width: r.w + 12, height: r.h + 12 }); }
     return out;
   }
-  glow(ms = 2400) { this.glowUntil = performance.now() + ms; }
-  get alive() { return this.style === 'pulse' && this.alpha > 0.02; } // keeps frames coming for the beat
+  // ring: a dashed ring turns round the mark while it glows (me pointing at it), like a spotlight.
+  glow(ms = 2400, ring = false) { this.glowUntil = performance.now() + ms; if (ring) { this.ringFrom = performance.now(); this.ringUntil = this.glowUntil; } }
+  // Keeps frames coming for the beat, and for the turning ring while it shows.
+  get alive() { return (this.style === 'pulse' && this.alpha > 0.02) || performance.now() < (this.ringUntil || 0); }
+  // The colour it is drawn in: a highlight with no color= is marker yellow, and "yellow" on a
+  // highlight is the bright marker yellow (the amber of a yellow line went olive on dark pages).
+  ink() {
+    if (this.style === 'highlight') {
+      if (!this.colorSet || this.color === COLOR_WORDS.yellow) return HL_YELLOW;
+      // A very dark highlighter (black, navy) would be a dark slab with a light rule over the
+      // words, read as strikethrough (re-test 2026-12-07): it becomes a light tint of itself.
+      if (luminance(this.color) < 0.12) { const [r, g, b] = rgbOf(this.color); return `rgb(${[r, g, b].map((c) => Math.round(c + (255 - c) * 0.62)).join(', ')})`; }
+    }
+    return this.color || MARK_COLOR;
+  }
+  // For the board's auto-layout: the mark and its chip (arrow labels keep off both).
+  obstacleRects() {
+    const out = [this.bounds()];
+    const r = this.labelRect;
+    if (this.label && r) { const [x0, y0] = this.toStage(r.x, r.y), [x1, y1] = this.toStage(r.x + r.w, r.y + r.h); out.push({ x: x0, y: y0, w: x1 - x0, h: y1 - y0, weight: 2 }); }
+    return out;
+  }
   draw(ctx) {
     if (this.hidden || this.alpha <= 0) return;
     if (this.underBoard && this.stage.boardOpaque && this.stage.backdrop.alpha > 0.3) return; // under the board's sheet
     const b = this.bounds();
-    const s = this.stage.s || 1;
-    const pad = 5 / s;
+    const s = this.stage.s || 1, u = 1 / s;
+    const pad = 5 * u;
     const x = b.x - pad, y = b.y - pad, w = b.w + 2 * pad, h = b.h + 2 * pad;
+    const now = performance.now();
     ctx.save();
     ctx.globalAlpha *= this.alpha;
-    const glowing = performance.now() < this.glowUntil && this.style !== 'loop';
+    const color = this.ink();
+    const glowing = now < this.glowUntil && this.style !== 'loop';
+    const gk = glowing ? 0.5 + 0.5 * Math.sin(now / 160) : 0;
     if (glowing) {
-      const k = 0.5 + 0.5 * Math.sin(performance.now() / 160);
+      // A soft glow in the mark's own colour (was a pale yellow wash that vanished on white).
       ctx.save();
-      ctx.shadowColor = 'rgba(255, 196, 0, 0.95)';
-      ctx.shadowBlur = (12 + 10 * k) * (1 / s);
-      ctx.fillStyle = 'rgba(255, 214, 10, 0.16)';
+      ctx.shadowColor = rgba(color, 0.9);
+      ctx.shadowBlur = (14 + 12 * gk) * u;
+      ctx.strokeStyle = rgba(color, 0.5);
+      ctx.lineWidth = 3 * u;
       ctx.beginPath();
-      ctx.roundRect(x, y, w, h, 8 / s);
-      ctx.fill();
+      ctx.roundRect(x - 2 * u, y - 2 * u, w + 4 * u, h + 4 * u, 8 * u);
+      ctx.stroke();
       ctx.restore();
     }
+    if (now < (this.ringUntil || 0) && this.style !== 'loop') this.drawRing(ctx, x, y, w, h, u, color, now);
     // Paths are made in stage units now (the camera may have moved since the last frame).
-    let paths, width = 3.2 / Math.max(0.6, s), color = this.color || MARK_COLOR, halo = true;
+    let paths, width = MARK_W * u;
     if (this.style === 'loop' && this.loop?.length > 2) {
       const pts = this.loop.map(([px, py]) => this.toStage(px, py));
       paths = [sketchPath(pts, this.seed, { wobble: 0.6, closed: true })];
-      color = '#f08c00';
       // A soft glow on the loop's line only (the user's own circle), pulsing while it is pointed
       // at. No tint inside: it muddied the circled text (tester, 2026-12-01).
-      const k = performance.now() < this.glowUntil ? 0.5 + 0.5 * Math.sin(performance.now() / 160) : 0;
+      const k = now < this.glowUntil ? 0.5 + 0.5 * Math.sin(now / 160) : 0;
       ctx.save();
       ctx.strokeStyle = `rgba(255, 196, 0, ${0.35 + 0.3 * k})`;
-      ctx.lineWidth = 6 / s;
+      ctx.lineWidth = 7 * u;
       ctx.shadowColor = 'rgba(255, 196, 0, 0.9)';
-      ctx.shadowBlur = (8 + 10 * k) / s;
+      ctx.shadowBlur = (8 + 10 * k) * u;
       ctx.beginPath();
       pts.forEach(([x2, y2], i) => (i ? ctx.lineTo(x2, y2) : ctx.moveTo(x2, y2)));
       ctx.closePath();
       ctx.stroke();
       ctx.restore();
+      // A light rim just inside the circle: on a dark page the dim outside cannot be seen, so the
+      // circled part is lit from its edge instead (white on a white page changes nothing).
+      ctx.save();
+      ctx.beginPath(); pts.forEach(([x2, y2], i) => (i ? ctx.lineTo(x2, y2) : ctx.moveTo(x2, y2))); ctx.closePath();
+      ctx.clip();
+      ctx.lineJoin = 'round';
+      for (const [wd, al] of [[64, 0.05], [38, 0.06], [18, 0.08], [7, 0.1]]) {
+        ctx.strokeStyle = `rgba(255, 250, 235, ${al * this.progress})`; ctx.lineWidth = wd * u;
+        ctx.beginPath(); pts.forEach(([x2, y2], i) => (i ? ctx.lineTo(x2, y2) : ctx.moveTo(x2, y2))); ctx.closePath(); ctx.stroke();
+      }
+      ctx.restore();
+      drawPaths2(ctx, paths, this.progress, { color: '#f59f00', width: 3.5 * u, u });
     } else if (this.style === 'pulse') {
       // A beating part (a heart, a pump, a signal): a steady ring plus two rings that swell out
       // and fade, "lub-dub", over and over while the lesson runs (it is `alive`).
-      const cx = x + w / 2, cy = y + h / 2, rx = w / 2 + 8 / s, ry = h / 2 + 8 / s;
-      const t = (performance.now() % 1100) / 1100;
+      const cx = x + w / 2, cy = y + h / 2, rx = w / 2 + 8 * u, ry = h / 2 + 8 * u;
+      const t = (now % 1100) / 1100;
       ctx.save();
       ctx.strokeStyle = color;
       for (const t0 of [0, 0.22]) {
         const k = t - t0;
         if (k < 0 || k > 0.6) continue;
         const q = k / 0.6;
-        ctx.lineWidth = (5 - 3 * q) / s;
-        ctx.globalAlpha = this.alpha * (1 - q) * 0.8 * this.progress;
+        ctx.lineWidth = (7 - 4 * q) * u;
+        ctx.globalAlpha = this.alpha * (1 - q) * 0.85 * this.progress;
         ctx.beginPath(); ctx.ellipse(cx, cy, rx * (1 + 0.28 * q), ry * (1 + 0.28 * q), 0, 0, Math.PI * 2); ctx.stroke();
       }
       ctx.restore();
       paths = [sketchPath(circlePoints(cx, cy, rx, ry, 34), this.seed, { wobble: 1.2 })];
     } else if (this.style === 'circle') {
-      paths = [sketchPath(circlePoints(x + w / 2, y + h / 2, w / 2 + 10 / s, h / 2 + 9 / s, 34), this.seed, { wobble: 1.6 })];
+      paths = [sketchPath(circlePoints(x + w / 2, y + h / 2, w / 2 + 10 * u, h / 2 + 9 * u, 34), this.seed, { wobble: 1.6 })];
     } else if (this.style === 'underline') {
-      paths = [sketchPath([[x, y + h + 2 / s], [x + w, y + h]], this.seed, { wobble: 1.2 })];
+      paths = [sketchPath([[x, y + h + 2 * u], [x + w, y + h]], this.seed, { wobble: 1.2 })];
+      width = (MARK_W + 1) * u;
     } else if (this.style === 'highlight') {
-      paths = [sketchPath([[x, y + h / 2], [x + w, y + h / 2 - 1]], this.seed, { wobble: 1 })];
-      width = Math.max(10, h); color = 'rgba(255, 214, 10, 0.42)'; halo = false;
+      this.drawHighlight(ctx, x, y, w, h, u, color);
     } else {
-      paths = [sketchPath([[x, y], [x + w, y], [x + w, y + h], [x, y + h], [x, y + 2 / s]], this.seed, { wobble: 1.3 })];
+      paths = [sketchPath([[x, y], [x + w, y], [x + w, y + h], [x, y + h], [x, y + 2 * u]], this.seed, { wobble: 1.3 })];
     }
-    drawPaths(ctx, paths, this.progress, { color, width, halo });
+    if (paths && this.style !== 'loop') drawPaths2(ctx, paths, this.progress, { color, width, u });
     if (this.label && this.labelRect && this.progress > 0.6) this.drawLabel(ctx, s, Math.min(1, (this.progress - 0.6) / 0.4));
     ctx.restore();
   }
-  // The label is a small paper tag (screen px in labelRect, set by ScreenRunner.placeMarkLabel):
-  // outside the circled part when there is room, with a thin line to the mark, so it never sits
-  // on the words being explained (tester, 2026-12-01).
-  drawLabel(ctx, s, a) {
-    const r = this.labelRect;
-    const [x0, y0] = this.toStage(r.x, r.y), [x1, y1] = this.toStage(r.x + r.w, r.y + r.h);
+  // A highlighter on any page: a see-through band in the colour (it tints, it never hides the
+  // words), a bright edge round it with a soft glow (seen on white and on a dark IDE), and a
+  // solid marker stroke under the words. The old flat 42 % yellow was pale cream on white pages
+  // and a muddy olive slab on dark ones (visual test, 2026-12-06).
+  drawHighlight(ctx, x, y, w, h, u, color) {
+    const p = this.progress, r = Math.min(10 * u, h / 2);
+    const wp = w * Math.min(1, p / 0.8); // the band sweeps in from the left, like a marker
+    if (wp <= 0) return;
+    ctx.save();
+    ctx.beginPath(); ctx.roundRect(x, y, wp, h, r);
+    // A marker's ink: denser toward the bottom of the line. The overlay cannot multiply with the
+    // page under it, so the band is strong enough to show on white (re-test: 34 % was still
+    // subtle there) while the words stay readable through it on a dark page.
+    const g = ctx.createLinearGradient(0, y, 0, y + h);
+    g.addColorStop(0, rgba(color, 0.36)); g.addColorStop(1, rgba(color, 0.52));
+    ctx.fillStyle = g;
+    ctx.fill();
+    ctx.shadowColor = rgba(color, 0.85); ctx.shadowBlur = 10 * u;
+    ctx.lineWidth = 2.6 * u; ctx.strokeStyle = color; ctx.stroke();
+    ctx.shadowColor = 'transparent';
+    // The edge again with a thin dark line outside it: the band's border shows on white too.
+    ctx.beginPath(); ctx.roundRect(x - 1.8 * u, y - 1.8 * u, wp + 3.6 * u, h + 3.6 * u, r + 1.8 * u);
+    ctx.lineWidth = 1 * u; ctx.strokeStyle = 'rgba(10, 12, 16, 0.35)'; ctx.stroke();
+    ctx.restore();
+    // A solid marker stroke under the words, in the colour only (no light rule over the text).
+    const line = [sketchPath([[x + 2 * u, y + h + 1.5 * u], [x + w - 2 * u, y + h + 0.5 * u]], this.seed, { wobble: 0.8 })];
+    drawPaths(ctx, line, Math.max(0, (p - 0.3) / 0.7), { color, width: 4 * u, halo: false });
+  }
+  // The dashed ring of a spotlight round the mark (turns slowly while me points at it).
+  drawRing(ctx, x, y, w, h, u, color, now) {
+    const cx = x + w / 2, cy = y + h / 2;
+    const rx = Math.max(w / 2 + 16 * u, 26 * u), ry = Math.max(h / 2 + 14 * u, 22 * u);
+    const left = (this.ringUntil - now) / 600;
+    const a = Math.min(1, left, (now - this.ringFrom) / 250);
+    if (a <= 0) return;
     ctx.save();
     ctx.globalAlpha *= a;
-    if (r.lead) {
-      const [lx, ly] = this.toStage(...r.lead[0]), [mx, my] = this.toStage(...r.lead[1]);
-      ctx.strokeStyle = MARK_COLOR; ctx.lineWidth = 1.6 / s; ctx.setLineDash([4 / s, 4 / s]);
-      ctx.beginPath(); ctx.moveTo(lx, ly); ctx.lineTo(mx, my); ctx.stroke(); ctx.setLineDash([]);
-    }
-    ctx.fillStyle = '#fffdf6'; ctx.strokeStyle = MARK_COLOR; ctx.lineWidth = 1.5 / s;
-    ctx.shadowColor = 'rgba(0,0,0,0.25)'; ctx.shadowBlur = 6 / s;
-    ctx.beginPath(); ctx.roundRect(x0, y0, x1 - x0, y1 - y0, 7 / s); ctx.fill(); ctx.shadowColor = 'transparent'; ctx.stroke();
-    drawText(ctx, this.label, x0 + 8 / s, (y0 + y1) / 2 + 1 / s, { size: LABEL_PX / s, align: 'left', color: '#a3360a', halo: false });
+    ctx.lineCap = 'round';
+    ctx.setLineDash([12 * u, 9 * u]);
+    ctx.lineDashOffset = -(now / 28) * u;
+    const ring = () => { ctx.beginPath(); ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2); ctx.stroke(); };
+    ctx.strokeStyle = 'rgba(10, 12, 16, 0.45)'; ctx.lineWidth = 8.5 * u; ring();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)'; ctx.lineWidth = 6.5 * u; ring();
+    ctx.strokeStyle = color; ctx.lineWidth = 4.2 * u; ring();
     ctx.restore();
+  }
+  // The label is a pill chip in the mark's own colour (screen px in labelRect, set by
+  // ScreenRunner.placeMarkLabel), with a solid leader to a dot on the mark. Outside the circled
+  // part when there is room, its leader running in the gap above the marked line, so it never
+  // sits on (or strikes through) the words being explained.
+  drawLabel(ctx, s, a) {
+    const r = this.labelRect, u = 1 / s, color = this.ink();
+    if (r.lead) drawLeader(ctx, r.lead.map((q) => this.toStage(...q)), { color, u, alpha: Math.min(1, a * 1.5) });
+    const [cx, cy] = this.toStage(r.x + r.w / 2, r.y + r.h / 2);
+    drawChip(ctx, this.label, cx, cy, { color, size: LABEL_PX, u, pop: a });
   }
 }
 
@@ -177,7 +255,7 @@ export class ScreenMark {
 // along it while the lesson runs. Blood through a vessel, current through a wire, water through
 // a pipe, data along a line of a diagram. It is a screen mark (kind screenmark): it stays across
 // scenes, me can point at it, its label is a tag beside it, and clicks still reach the app.
-const FLOW_GAP = 34, FLOW_SPEED = 70; // screen px between arrowheads, px per second
+const FLOW_GAP = 58, FLOW_SPEED = 80; // screen px between arrowheads, px per second
 // A path through points as a smooth curve (Catmull-Rom, sampled about every 6 px): a flow
 // bends round its corners instead of turning sharply (owner 2026-12-05: "flow animation smoother").
 function smoothPts(pts) {
@@ -209,6 +287,9 @@ export class ScreenFlow extends ScreenMark {
     this.len = this.lens[this.lens.length - 1] || 1;
   }
   get alive() { return this.alpha > 0.02; }
+  // Points every `step` px along the path (screen px): a flow between two marks has only its two
+  // ends as points, so layout checks sample it instead.
+  samples(step = 12) { const out = []; for (let d = 0; d <= this.len; d += step) { const p = this.at(d); out.push([p.x, p.y]); } return out; }
   // The point and direction at a distance along the path (screen px).
   at(d) {
     let i = 1;
@@ -237,32 +318,30 @@ export class ScreenFlow extends ScreenMark {
     }
     const st = track.map(([x, y]) => this.toStage(x, y));
     const glowing = performance.now() < this.glowUntil;
-    for (const [w, a] of [[glowing ? 16 : 11, 0.22], [2.4, 0.75]]) {
-      ctx.strokeStyle = this.color; ctx.globalAlpha = this.alpha * a; ctx.lineWidth = w / s;
-      ctx.beginPath(); st.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.stroke();
-    }
-    // The arrowheads glide along (only on the part already drawn), each with a soft glowing tail.
+    // A slim solid track with a dark and a light edge (reads on any page) over a faint glow. The
+    // old 11 px translucent band smeared over the words it crossed (visual test, 2026-12-06).
+    const line = () => { ctx.beginPath(); st.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.stroke(); };
+    ctx.strokeStyle = this.color; ctx.globalAlpha = this.alpha * (glowing ? 0.3 : 0.16); ctx.lineWidth = (glowing ? 16 : 11) / s; line();
     ctx.globalAlpha = this.alpha;
-    ctx.lineWidth = 1.4 / s;
+    for (const [style, w] of [['rgba(10, 12, 16, 0.4)', 8], ['rgba(255, 255, 255, 0.9)', 6], [this.color, 3.6]]) { ctx.strokeStyle = style; ctx.lineWidth = w / s; line(); }
+    // The arrowheads glide along (only on the part already drawn): fewer and bigger than before,
+    // solid in the colour with a white then dark rim, so each one is seen but the words between
+    // them stay readable.
     const off = (performance.now() / 1000 * FLOW_SPEED) % FLOW_GAP;
     for (let d = off; d < upto - 4; d += FLOW_GAP) {
-      const p = this.at(d), [x, y] = this.toStage(p.x, p.y), r = 8.5 / s;
+      const p = this.at(d), [x, y] = this.toStage(p.x, p.y), r = 13 / s;
       // Fade in at the start and out at the end, so they seem to come from and go somewhere.
-      const fade = Math.min(1, d / 20, (this.len - d) / 20);
-      ctx.fillStyle = this.color;
-      for (let j = 1; j <= 3; j++) {
-        if (d - j * 5 < 0) break;
-        const q = this.at(d - j * 5), [tx, ty] = this.toStage(q.x, q.y);
-        ctx.globalAlpha = this.alpha * fade * (0.42 - j * 0.11);
-        ctx.beginPath(); ctx.arc(tx, ty, (5.5 - j) / s, 0, Math.PI * 2); ctx.fill();
-      }
-      ctx.fillStyle = this.color; ctx.strokeStyle = '#fff';
+      const fade = Math.min(1, d / 24, (this.len - d) / 24);
       ctx.globalAlpha = this.alpha * fade;
       ctx.beginPath();
       ctx.moveTo(x + Math.cos(p.ang) * r, y + Math.sin(p.ang) * r);
-      ctx.lineTo(x + Math.cos(p.ang + 2.4) * r, y + Math.sin(p.ang + 2.4) * r);
-      ctx.lineTo(x + Math.cos(p.ang - 2.4) * r, y + Math.sin(p.ang - 2.4) * r);
-      ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.lineTo(x + Math.cos(p.ang + 2.45) * r, y + Math.sin(p.ang + 2.45) * r);
+      ctx.lineTo(x - Math.cos(p.ang) * r * 0.25, y - Math.sin(p.ang) * r * 0.25);
+      ctx.lineTo(x + Math.cos(p.ang - 2.45) * r, y + Math.sin(p.ang - 2.45) * r);
+      ctx.closePath();
+      ctx.lineWidth = 3.4 / s; ctx.strokeStyle = 'rgba(10, 12, 16, 0.45)'; ctx.stroke();
+      ctx.lineWidth = 1.8 / s; ctx.strokeStyle = '#fff'; ctx.stroke();
+      ctx.fillStyle = this.color; ctx.fill();
     }
     ctx.globalAlpha = this.alpha;
     if (this.label && this.labelRect && this.progress > 0.6) this.drawLabel(ctx, s, Math.min(1, (this.progress - 0.6) / 0.4));
@@ -1498,6 +1577,7 @@ export class ScreenRunner extends Runner {
     this.picsLive = false;
     this.claimed?.clear(); // stop spots of cards a stopped lesson left half-way
     for (const { c, at, k } of keep3d) {
+      c.userAt = null; // `at` is already where the learner put it (it was taken from c.x); the stage units change here
       [c.x, c.y] = st.toStage(...at);
       c.scale = k / st.s;
       c.pinned = true;
@@ -1532,12 +1612,12 @@ export class ScreenRunner extends Runner {
     }
     if (!rect) {
       const t = step.target && this.thing(step.target);
-      if (t?.kind === 'screenmark') { if (step.style && !t.pts) t.style = STYLE_WORDS[String(step.style).toLowerCase()] || t.style; if (step.color) t.color = colorOf(step.color); t.glow(); return; }
+      if (t?.kind === 'screenmark') { if (step.style && !t.pts) t.style = STYLE_WORDS[String(step.style).toLowerCase()] || t.style; if (step.color) { t.color = colorOf(step.color); t.colorSet = true; } t.glow(); return; }
       console.warn('mark: no box on the screen', step);
       return;
     }
     const style = STYLE_WORDS[String(step.style || 'box').toLowerCase()] || 'box';
-    const m = this.stage.addProp(new ScreenMark({ id, stage: this.stage, rect, style, label: step.label || '', color: colorOf(step.color) }));
+    const m = this.stage.addProp(new ScreenMark({ id, stage: this.stage, rect, style, label: step.label || '', color: colorOf(step.color), colorSet: !!step.color }));
     // Marked while the board covers that part of the screen: it stays under the board's sheet.
     const st = this.stage;
     if (st.boardOpaque && st.backdrop.alpha > 0.3) {
@@ -1549,39 +1629,103 @@ export class ScreenRunner extends Runner {
     m.glow(1800);
     await this.clock.tween(520, (k) => { m.progress = k; }, ease.inOut);
   }
-  // Where a mark's label tag goes (screen px): beside the circled part at the mark's height, on
-  // the side with room, below other tags already there; else just above the mark (a paper tag).
+  // Where a mark's label chip goes (screen px). Candidates are scored, not taken first-free:
+  //  - in the margin outside the user's circle, level with the mark; its leader runs along the gap
+  //    just above the marked line (an elbow), so it does not strike through the words (I-77 and
+  //    the 2026-12-06 visual test: margin leaders at mid-height read as strikethrough);
+  //  - else right beside the mark (above, below, either side).
+  // Hard: other chips, me and my bubble, cards, the mark itself. Soft: other marks, flows, arrows.
   placeMarkLabel(m) {
     const st = this.stage, W = st.W, H = st.H;
-    const w = measure(m.label, LABEL_PX) + 16, h = LABEL_PX + 10;
+    const [w, h] = chipSize(m.label, LABEL_PX);
     const circ = st.props.get('circ')?.rect;
-    const taken = [...st.props.values()].filter((o) => o !== m && o.kind === 'screenmark' && o.labelRect).map((o) => o.labelRect);
+    const rectOf = (r) => ({ x: r.x, y: r.y, w: r.width, h: r.height });
+    const hard = [...st.props.values()].filter((o) => o !== m && o.kind === 'screenmark' && o.labelRect).map((o) => o.labelRect);
     if (this.main) {
       const r = st.toScreenRect(this.main.bounds(), 8);
-      taken.push({ x: r.x, y: r.y, w: r.width, h: r.height }); // not on me
+      hard.push(rectOf(r)); // not on me
       // Nor where my speech bubble goes (above my head, either side): a tag under it was hidden.
-      taken.push({ x: r.x - 300, y: r.y - 150, w: r.width + 600, h: 150 });
+      hard.push({ x: r.x - 300, y: r.y - 150, w: r.width + 600, h: 150 });
     }
-    for (const b of st.bubbles) { const r = st.toScreenRect(b.bounds(), 6); taken.push({ x: r.x, y: r.y, w: r.width, h: r.height }); }
+    for (const b of st.bubbles) hard.push(rectOf(st.toScreenRect(b.bounds(), 6)));
     // Nor on a note, code or 3D card already up beside me (I-98).
-    for (const c of st.props.values()) if (['note', 'code', 'card3d', 'picture'].includes(c.kind) && c.alpha > 0.05) { const r = st.toScreenRect(c.bounds(), 6); taken.push({ x: r.x, y: r.y, w: r.width, h: r.height }); }
-    const free = (r) => r.x >= 6 && r.x + r.w <= W - 6 && r.y >= 6 && r.y + r.h <= H - 6 && !taken.some((t) => r.x < t.x + t.w + 4 && r.x + r.w + 4 > t.x && r.y < t.y + t.h + 4 && r.y + r.h + 4 > t.y);
-    // A flow's tag goes by the middle of its path (its box may be mostly empty page).
+    for (const c of st.props.values()) if (['note', 'code', 'card3d', 'picture'].includes(c.kind) && c.alpha > 0.05) hard.push(rectOf(st.toScreenRect(c.bounds(), 6)));
+    // A flow's chip goes by the middle of its path (its box may be mostly empty page).
     const mr = m.pts ? ((p) => ({ x: p.x - 4, y: p.y - 4, w: 8, h: 8 }))(m.at(m.len / 2)) : m.rect;
-    const cy = mr.y + mr.h / 2;
-    const tries = [];
-    if (circ && m !== st.props.get('circ')) {
-      // The margin on the mark's own side first: a short leader line, not one across the
-      // whole circled diagram (I-77). The other side if there is no room.
-      const sides = circ.x + circ.w - (mr.x + mr.w) < mr.x - circ.x ? [1, -1] : [-1, 1];
-      for (const side of sides) {
-        const x = side > 0 ? circ.x + circ.w + 16 : circ.x - 16 - w;
-        for (const dy of [0, 32, -32, 64, -64, 96, -96, 128, -128, 160, -160]) tries.push({ x, y: cy - h / 2 + dy, w, h, lead: [[side > 0 ? x : x + w, cy + dy], [side > 0 ? mr.x + mr.w + 3 : mr.x - 3, cy]] });
+    const ring = m.style === 'circle' || m.style === 'pulse' ? 14 : 8; // how far the drawn mark reaches out
+    hard.push({ x: mr.x - ring, y: mr.y - ring, w: mr.w + 2 * ring, h: mr.h + 2 * ring });
+    const inside = (a, b) => a.x >= b.x - 2 && a.y >= b.y - 2 && a.x + a.w <= b.x + b.w + 2 && a.y + a.h <= b.y + b.h + 2;
+    const soft = [], boxes = []; // boxes: marks/outlines round this mark (a code block it sits in)
+    for (const o of st.props.values()) {
+      if (o === m || o.alpha <= 0.05 || o.id === 'circ') continue;
+      if (o.kind === 'screenmark' && !o.hidden) {
+        if (o.pts) for (const [x, y] of o.samples()) soft.push({ x: x - 10, y: y - 10, w: 20, h: 20 });
+        else if (!inside(mr, o.rect)) soft.push({ x: o.rect.x - 8, y: o.rect.y - 8, w: o.rect.w + 16, h: o.rect.h + 16 });
+        else boxes.push(o.rect);
+      } else if (o.kind === 'arrow') {
+        // The line itself, not its whole bounding box (a long curve's box is mostly empty page).
+        for (const r of o.obstacleRects()) soft.push(rectOf(st.toScreenRect(r, 3)));
+      } else if (o.kind === 'doodle') {
+        const r = rectOf(st.toScreenRect(o.bounds(), 4));
+        if (!inside(mr, r)) soft.push(r); else boxes.push(r);
       }
     }
-    const above = { x: Math.min(mr.x, W - w - 6), y: Math.max(6, mr.y - h - 6), w, h };
-    tries.push(above, { ...above, y: above.y - 32 }, { x: above.x, y: mr.y + mr.h + 6, w, h });
-    m.labelRect = tries.find(free) || above;
+    const area = (r, list) => list.reduce((t, o) => t + overlapArea(r, o), 0);
+    const cy = mr.y + mr.h / 2;
+    const cands = [];
+    if (circ && m !== st.props.get('circ')) {
+      // The margin on the mark's own side first: a short leader, not one across the whole
+      // circled diagram (I-77). The other side if there is no room.
+      const gapY = m.pts ? cy : mr.y - 5;
+      const sides = circ.x + circ.w - (mr.x + mr.w) < mr.x - circ.x ? [1, -1] : [-1, 1];
+      sides.forEach((side, si) => {
+        const x = side > 0 ? circ.x + circ.w + 18 : circ.x - 18 - w;
+        const edge = side > 0 ? x : x + w, end = side > 0 ? mr.x + mr.w + (m.pts ? 4 : 0) : mr.x - (m.pts ? 4 : 0);
+        for (const dy of [0, -38, 38, -76, 76, -114, 114, -152, 152, -190, 190]) {
+          const yc = gapY + dy;
+          const knee = edge + side * 14;
+          const lead = m.pts ? [[edge, yc], [end, cy]] : dy ? [[edge, yc], [knee, yc], [knee - side * 6, gapY], [end, gapY]] : [[edge, yc], [end, gapY]];
+          cands.push({ x, y: yc - h / 2, w, h, lead, base: Math.abs(dy) * 2 + si * 120 });
+        }
+      });
+    }
+    // Right beside the mark (no leader: the chip touches what it names, like a sticky tab).
+    const g = ring + 6;
+    const near = [
+      { x: mr.x, y: mr.y - g - h }, { x: mr.x + mr.w - w, y: mr.y - g - h },
+      { x: mr.x, y: mr.y + mr.h + g }, { x: mr.x + mr.w - w, y: mr.y + mr.h + g },
+      { x: mr.x + mr.w + g, y: cy - h / 2 }, { x: mr.x - g - w, y: cy - h / 2 },
+      { x: mr.x + mr.w / 2 - w / 2, y: mr.y - g - h - 40 }, { x: mr.x + mr.w / 2 - w / 2, y: mr.y + mr.h + g + 40 },
+    ];
+    near.forEach((r, i) => cands.push({ ...r, w, h, base: 300 + i * 25 + (circ ? 0.3 * overlapArea({ ...r, w, h }, circ) : 0) }));
+    // Inside an outlined block (code, a table) a chip beside the mark lies on the block's other
+    // lines (re-test: "black mark" hid "def handle("): just outside the block, with a leader in.
+    const mx = clamp(mr.x, 6, W - w - 6);
+    for (const b of boxes) {
+      cands.push({ x: mx, y: b.y - 12 - h, w, h, lead: [[mx + Math.min(w / 2, 30), b.y - 12], [mr.x + Math.min(mr.w / 2, 24), mr.y - 3]], base: 200 });
+      cands.push({ x: mx, y: b.y + b.h + 12, w, h, lead: [[mx + Math.min(w / 2, 30), b.y + b.h + 12], [mr.x + Math.min(mr.w / 2, 24), mr.y + mr.h + 3]], base: 230 });
+    }
+    let best = null, bestS = Infinity;
+    for (const c of cands) {
+      if (c.x < 6 || c.x + c.w > W - 6 || c.y < 6 || c.y + c.h > H - 6) continue;
+      const grown = { x: c.x - 5, y: c.y - 5, w: c.w + 10, h: c.h + 10 };
+      const sc = c.base + 1000 * area(grown, hard) + 3 * area(grown, soft) + 2 * area(grown, boxes);
+      if (sc < bestS) { bestS = sc; best = c; }
+    }
+    if (!best) best = { x: clamp(mr.x, 6, W - w - 6), y: clamp(mr.y - h - 10, 6, H - h - 6), w, h };
+    delete best.base;
+    m.labelRect = best;
+  }
+  // A flow or arrow added after a mark may run over that mark's chip (I-129): such chips move.
+  replaceCrossedLabels(thing) {
+    const st = this.stage;
+    const rects = thing.pts && thing.kind === 'screenmark'
+      ? thing.samples().map(([x, y]) => ({ x: x - 9, y: y - 9, w: 18, h: 18 }))
+      : (thing.obstacleRects?.() || []).map((r) => { const q = st.toScreenRect(r, 2); return { x: q.x, y: q.y, w: q.width, h: q.height }; });
+    for (const o of st.props.values()) {
+      if (o === thing || o.kind !== 'screenmark' || !o.label || !o.labelRect) continue;
+      if (rects.some((r) => overlapArea(r, o.labelRect) > 0)) this.placeMarkLabel(o);
+    }
   }
   async do_highlight(step) { const t = this.thing(step.target ?? step.id); if (t?.kind === 'screenmark') { t.style = 'highlight'; t.glow(); return; } return super.do_highlight?.(step); }
 
@@ -1593,7 +1737,7 @@ export class ScreenRunner extends Runner {
     if (t.kind === 'picture') return super.do_point({ ...step, at: t.id });
     const a = this.actor(step.who || 'me');
     if (!a) return;
-    t.glow?.(2600);
+    t.glow?.(2600, true); // a dashed ring turns round it while me points (a spotlight)
     // No board: walk over beside the thing (the whole screen is the stage now).
     if (this.onScreen && t.rect && a === this.main) {
       const to = this.standBeside(t.rect);
@@ -1603,7 +1747,7 @@ export class ScreenRunner extends Runner {
     const hand = a.skeleton().armA.hand;
     const end = this.edgePoint(t.id, hand, 6);
     if (Math.hypot(end[0] - hand[0], end[1] - hand[1]) * this.stage.s < 120) { await this.clock.wait(step.ms ?? 350); return; }
-    const ar = new Arrow({ id: `_pt${this.autoId++}`, from: hand, to: end, dashed: true, bend: 0.08, color: '#e8590c' });
+    const ar = new Arrow({ id: `_pt${this.autoId++}`, from: hand, to: end, dashed: true, bend: 0.08, color: t.ink?.() || MARK_COLOR, thin: true });
     ar.free = true;
     this.stage.addProp(ar);
     ar.progress = 0;
@@ -1616,8 +1760,48 @@ export class ScreenRunner extends Runner {
   // Arrows/doodles that reach onto the screen are drawn outside the board.
   async do_arrow(step) {
     const before = new Set(this.stage.props.keys());
+    // An arrow to a mark on the screen takes that mark's colour (unless it has its own).
+    if (!step.color) { const t = this.thing(step.to); if (t?.kind === 'screenmark' && t.ink) step = { ...step, color: t.ink() }; }
+    if (step.bend == null) { const b = this.screenBend(step); if (b != null) step = { ...step, bend: b }; }
     await super.do_arrow(step);
-    for (const [id, p] of this.stage.props) if (!before.has(id) && p.kind === 'arrow') this.freeIfOutside(p);
+    for (const [id, p] of this.stage.props) if (!before.has(id) && p.kind === 'arrow') { this.freeIfOutside(p); this.replaceCrossedLabels(p); }
+  }
+  // An arrow between two marks on the screen: which way it curves, and how far. The board's
+  // layout cannot judge this (it scores against the board's own area, and flows do not count
+  // there), so a long arrow cut through boxes and flows (re-test 2026-12-07). Here: a gentle
+  // curve first (lift min(dist*0.2, 80) px, like a cursor's flight), then deeper ones, on the
+  // side that crosses fewer marks, chips and flows on the page.
+  screenBend(step) {
+    const A = this.thing(step.from), B = this.thing(step.to);
+    if (A?.kind !== 'screenmark' || B?.kind !== 'screenmark' || !A.rect || !B.rect) return null;
+    const c = (r) => [r.x + r.w / 2, r.y + r.h / 2];
+    const [x0, y0] = c(A.rect), [x1, y1] = c(B.rect);
+    const len = Math.hypot(x1 - x0, y1 - y0);
+    if (len < 60) return null;
+    const obs = [];
+    for (const o of this.stage.props.values()) {
+      if (o === A || o === B || o.alpha <= 0.05 || o.id === 'circ' || o.kind !== 'screenmark' || o.hidden) continue;
+      if (o.pts) for (const [x, y] of o.samples(14)) obs.push({ r: { x: x - 10, y: y - 10, w: 20, h: 20 }, k: 1.5 });
+      else obs.push({ r: { x: o.rect.x - 6, y: o.rect.y - 6, w: o.rect.w + 12, h: o.rect.h + 12 }, k: 1 });
+      if (o.label && o.labelRect) obs.push({ r: o.labelRect, k: 2 });
+    }
+    // Only the middle of the line counts: its ends sit on the two marks it joins.
+    const inA = (x, y, r) => x > r.x - 14 && x < r.x + r.w + 14 && y > r.y - 14 && y < r.y + r.h + 14;
+    const nx = -(y1 - y0) / len, ny = (x1 - x0) / len, L0 = Math.min(len * 0.2, 80);
+    let best = null, bestS = Infinity;
+    for (const lift of [L0, -L0, L0 * 1.8, -L0 * 1.8, L0 * 2.6, -L0 * 2.6]) {
+      const cx = (x0 + x1) / 2 + nx * lift, cy = (y0 + y1) / 2 + ny * lift;
+      let sc = Math.abs(lift) * 2;
+      for (let i = 1; i < 24; i++) {
+        const t = i / 24, x = (1 - t) * (1 - t) * x0 + 2 * (1 - t) * t * cx + t * t * x1, y = (1 - t) * (1 - t) * y0 + 2 * (1 - t) * t * cy + t * t * y1;
+        if (inA(x, y, A.rect) || inA(x, y, B.rect)) continue;
+        if (x < 4 || y < 4 || x > this.stage.W - 4 || y > this.stage.H - 4) sc += 400;
+        const p = { x: x - 8, y: y - 8, w: 16, h: 16 };
+        for (const o of obs) sc += overlapArea(p, o.r) * o.k;
+      }
+      if (sc < bestS) { bestS = sc; best = lift / len; }
+    }
+    return best;
   }
   freeIfOutside(p) {
     const b = p.bounds();
@@ -1659,6 +1843,7 @@ export class ScreenRunner extends Runner {
     }
     if (pts.length < 2) { console.warn('flow: needs points="px:x,y px:x,y ..." or from= and to= marks', step); return; }
     const f = st.addProp(new ScreenFlow({ id, stage: st, pts, color: colorOf(step.color), label: step.label || '' }));
+    this.replaceCrossedLabels(f);
     if (f.label) this.placeMarkLabel(f);
     f.progress = 0;
     await this.clock.tween(clamp(f.len * 2.2, 500, 1600), (k) => { f.progress = k; }, ease.inOut);

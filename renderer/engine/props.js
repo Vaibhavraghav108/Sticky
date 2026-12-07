@@ -5,6 +5,7 @@ import {
   INK, sketchPath, drawPaths, drawText, measure, wrap, rectPoints, circlePoints, hashSeed,
 } from './sketch.js';
 import { polyRects } from './layout.js';
+import { drawChip, drawPaths2, chipSize } from './chip.js';
 import { getPicture, SPRITE_PAD } from './iconlib.js';
 
 const SUBTLE = '#57606a';
@@ -704,16 +705,30 @@ export class Doodle extends Prop {
   get w() { return this.dw; }
   get h() { return this.dh; }
   drawLocal(ctx) {
+    if (this.free) {
+      // On the real screen: a thick line with a dark and a light edge and a chip for its name,
+      // like the marks (a 2 px line and grey words were lost on busy pages).
+      drawPaths2(ctx, this.paths, this.progress, { color: this.color, width: 4.4 });
+      if (this.label && this.progress > 0.7) drawChip(ctx, this.label, 0, this.dh / 2 + 22, { color: this.color, size: 16, pop: (this.progress - 0.7) / 0.3 });
+      return;
+    }
     drawPaths(ctx, this.paths, this.progress, { color: this.color, width: 2.2 });
     if (this.label && this.progress > 0.7) drawText(ctx, this.label, 0, this.dh / 2 + 14, { size: 17, color: SUBTLE });
   }
 }
 
 // Arrow between two points (already resolved to world coordinates).
+// Owner 2026-12-06 (HeyClicky demos): strong, saturated arrows: a thick stroke in a colour (the
+// default is the annotation orange, never black), a solid head that pops in when the line arrives,
+// a label chip in the arrow's colour. spec.thin: the dashed pointer line from me's hand.
+export const ARROW_COLOR = '#f76707';
+const ARROW_W = 4.4, ARROW_LABEL = 16;
 export class Arrow extends Prop {
   constructor(spec) {
     super(spec);
     this.kind = 'arrow';
+    if (!spec.color) this.color = ARROW_COLOR;
+    this.thin = !!spec.thin;
     const [x0, y0] = spec.from, [x1, y1] = spec.to;
     this.label = spec.label || '';
     this.dashed = !!spec.dashed;
@@ -734,10 +749,19 @@ export class Arrow extends Prop {
     this.mid = [0.25 * x0 + 0.5 * cx + 0.25 * x1, 0.25 * y0 + 0.5 * cy + 0.25 * y1];
     this.labelOff = [nx * 16 * Math.sign(bend || 1), ny * 16 * Math.sign(bend || 1)];
     this.labelPos = null; // set by auto-layout to a free spot beside the line
-    const end = pts[pts.length - 1], prev = pts[pts.length - 4];
-    const ang = Math.atan2(end[1] - prev[1], end[0] - prev[0]);
+    this.width = this.thin ? 2.4 : ARROW_W;
+    // The head: a solid triangle (pointer lines keep a small open V). The line stops at the
+    // head's base, so its round cap never pokes out past the tip.
+    const end = pts[pts.length - 1];
+    const headL = this.thin ? 13 : Math.min(22, Math.max(14, len * 0.3));
+    let cut = pts.length - 1;
+    while (cut > 1 && Math.hypot(end[0] - pts[cut - 1][0], end[1] - pts[cut - 1][1]) < headL * 0.75) cut--;
+    const base = pts[Math.max(0, cut - 1)];
+    const ang = Math.atan2(end[1] - base[1], end[0] - base[0]);
+    this.headAt = { end, ang, L: headL };
+    const linePts = this.thin ? pts : [...pts.slice(0, cut), [end[0] - Math.cos(ang) * headL * 0.6, end[1] - Math.sin(ang) * headL * 0.6]];
     const head = (a) => [end[0] - Math.cos(ang + a) * 13, end[1] - Math.sin(ang + a) * 13];
-    this.line = sketchPath(pts, this.seed, { wobble: 1.3 });
+    this.line = sketchPath(linePts, this.seed, { wobble: this.thin ? 1.3 : 0.9 });
     this.head = [sketchPath([head(0.5), end, head(-0.5)], this.seed + 7, { wobble: 0.4, step: 5 })];
     this.box = {
       x: Math.min(...pts.map((p) => p[0])) - 14, y: Math.min(...pts.map((p) => p[1])) - 14,
@@ -752,7 +776,7 @@ export class Arrow extends Prop {
     return { x, y, w: Math.max(this.box.x + this.box.w, l.x + l.w) - x, h: Math.max(this.box.y + this.box.h, l.y + l.h) - y };
   }
   labelCenter() { return this.labelPos || [this.mid[0] + this.labelOff[0], this.mid[1] + this.labelOff[1]]; }
-  labelSize() { return [measure(this.label, 17) + 8, 22]; }
+  labelSize() { return chipSize(this.label, ARROW_LABEL); }
   labelRect(c = this.labelCenter()) {
     const [w, h] = this.labelSize();
     return { x: c[0] - w / 2, y: c[1] - h / 2, w, h };
@@ -776,14 +800,40 @@ export class Arrow extends Prop {
     if (this.alpha <= 0) return;
     ctx.save();
     ctx.globalAlpha *= this.alpha;
-    if (this.dashed) ctx.setLineDash([7, 7]);
-    drawPaths(ctx, [this.line], Math.min(1, this.progress / 0.85), { color: this.color, width: 2.2 });
+    const p = this.progress;
+    // On the real screen (free) the line gets a dark and a light edge, to read on any page; on
+    // the board's paper a light edge is enough.
+    const stroke = (paths, k, width) => (this.free ? drawPaths2(ctx, paths, k, { color: this.color, width, edge: this.thin ? 0.7 : 1 })
+      : drawPaths(ctx, paths, k, { color: this.color, width }));
+    if (this.dashed) ctx.setLineDash(this.thin ? [7, 7] : [13, 10]);
+    stroke([this.line], Math.min(1, p / 0.85), this.width);
     ctx.setLineDash([]);
-    if (this.progress > 0.85) drawPaths(ctx, this.head, (this.progress - 0.85) / 0.15, { color: this.color, width: 2.2 });
-    if (this.label && this.progress > 0.5) {
+    if (this.thin) { if (p > 0.85) stroke(this.head, (p - 0.85) / 0.15, this.width); }
+    else if (p > 0.78) this.drawHead(ctx, (p - 0.78) / 0.22);
+    if (this.label && p > 0.5) {
       const [lx, ly] = this.labelCenter();
-      drawText(ctx, this.label, lx, ly, { size: 17, color: SUBTLE });
+      drawChip(ctx, this.label, lx, ly, { color: this.color, size: ARROW_LABEL, pop: (p - 0.5) / 0.4 });
     }
+    ctx.restore();
+  }
+  // A solid head that pops in (grows past full size and settles) when the line arrives.
+  drawHead(ctx, t) {
+    const { end, ang, L } = this.headAt;
+    const k = t >= 1 ? 1 : Math.max(0, 1 + 2.4 * Math.pow(t - 1, 3) + 1.4 * Math.pow(t - 1, 2));
+    const l = L * k, wd = L * 0.62 * k;
+    const bx = end[0] - Math.cos(ang) * l, by = end[1] - Math.sin(ang) * l;
+    const nx = -Math.sin(ang), ny = Math.cos(ang);
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(end[0] + Math.cos(ang) * 1.5, end[1] + Math.sin(ang) * 1.5);
+    ctx.lineTo(bx + nx * wd, by + ny * wd);
+    ctx.lineTo(end[0] - Math.cos(ang) * l * 0.72, end[1] - Math.sin(ang) * l * 0.72);
+    ctx.lineTo(bx - nx * wd, by - ny * wd);
+    ctx.closePath();
+    ctx.lineJoin = 'round';
+    if (this.free) { ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(10, 12, 16, 0.42)'; ctx.stroke(); }
+    ctx.lineWidth = 2.6; ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)'; ctx.stroke();
+    ctx.fillStyle = this.color; ctx.fill();
     ctx.restore();
   }
 }

@@ -1,0 +1,22 @@
+meta domain=tech
+memo text="Photo of a Raspberry Pi 5 single-board computer from Element14: GPIO pins, main chip, RAM chip, USB, Ethernet, HDMI, USB-C power."
+point who=me at=circ
++say who=me text="This is a Raspberry Pi 5: a tiny full computer." speak="This is a Raspberry Pi 5... a whole computer, squeezed onto a board the size of a credit card." mood=curious
+model3d id=pi make="Raspberry Pi 5 board, outside layout and the chips that do the work" parts="green_board,main_chip,ram_chip,usb_ports,ethernet_port,hdmi_ports,gpio_pins,usbc_power" label="Raspberry Pi 5"
+say who=me text="Here it is in 3D. Let's meet its parts." speak="Here's the same board in 3D. Let's meet the parts one by one." mood=happy
+show id=pi part=usbc_power
++say who=me text="Power comes in here, through USB-C." speak="First, power. Electricity comes in through this USB-C port, and that wakes everything up."
+show id=pi part=main_chip
++say who=me text="The main chip is the brain: it runs programs." speak="Now the brain. This main chip reads your program and does the... *thinking*, billions of steps every second." mood=aha
+show id=pi part=ram_chip
++say who=me text="RAM is the short-term memory the brain works in." speak="Right next to it sits the RAM. It's the desk where the brain keeps whatever it's working on right now."
+show id=pi part=usb_ports
++say who=me text="USB ports connect keyboard, mouse and drives." speak="On this side, USB ports let you plug in a keyboard, a mouse, or a drive."
+show id=pi part=ethernet_port
++say who=me text="Ethernet connects it to the internet by cable." speak="The Ethernet port is a cable connection to your network and the internet."
+show id=pi part=hdmi_ports
++say who=me text="HDMI sends picture and sound to a screen." speak="And these HDMI ports send the picture and sound out to your screen."
+show id=pi part=gpio_pins
++say who=me text="GPIO pins let it control lights, motors, sensors." speak="Finally, these pins. They let the Pi switch on lights, spin motors, and read sensors... that's what makes it great for projects." mood=happy
+model3d id=pi run=on
++say who=me text="Together: input in, brain thinks, output out." speak="So here's the whole flow... you give it input, the brain thinks using RAM, and it sends results out to the screen or pins." mood=aha

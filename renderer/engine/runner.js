@@ -395,6 +395,13 @@ export class Runner {
     return null;
   }
 
+  // A 3D model whose name pill or grip is at a screen point (a drag there moves it), or null.
+  card3dGripAt(sx, sy) {
+    const [x, y] = this.stage.toStage(sx, sy);
+    for (const p of [...this.stage.props.values()].reverse()) if (p.kind === 'card3d' && p.gripAt?.(x, y)) return p;
+    return null;
+  }
+
   // Does a step mention this id (as its id, who, from, to, item, target, grid, a list of stops…)?
   // A card of a row counts its row (the `row id=nums` line made nums3).
   stepRefs(step, id) {

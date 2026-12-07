@@ -50,7 +50,7 @@ Screenshots show the real renderer with canned lessons and sample content, captu
 
 Shortcuts use Ctrl+Alt on Linux/Windows and Cmd+Option on macOS: Space asks, E explains selected/copied text, C starts Circle, Q quits. With Settings → Voice → Talk to me on, hold V (Ctrl+Alt+V) to ask out loud; the speech is turned into text on this computer.
 
-Voice is off by default and downloads a model of about 326 MB when enabled. English voices have previews in Settings. Voice distribution/licensing work remains open before a commercial release. The optional friend and colour pictures are also off by default.
+Voice is off by default and downloads a model of about 326 MB when enabled. English voices have previews in Settings; lines in Hindi script are spoken by a Hindi voice of the same gender. Voice distribution/licensing work remains open before a commercial release. The optional friend and colour pictures are also off by default.
 
 The browser extension has been removed; desktop Circle replaces it. General control of other apps is a planned future capability.
 

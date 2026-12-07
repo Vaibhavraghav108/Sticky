@@ -590,16 +590,21 @@ export class Stage {
       rects = [o, ...rects.slice(1).filter((r) => !(r.x >= o.x && r.y >= o.y && r.x + r.width <= o.x + o.width && r.y + r.height <= o.y + o.height))];
     }
     rects.push(...this.freeScreenRects());
-    // Dimmed screen (Linux draws only inside the click region): the whole screen.
-    if (this.dim > 0.005) rects = [{ x: 0, y: 0, width: this.W, height: this.H }];
-    // Screen-space extras (e.g. the "ask" text box, which is HTML, not canvas).
+    // Screen-space extras (e.g. the chat, which is HTML, not canvas).
     if (this.extraScreenRects) rects.push(...this.extraScreenRects());
     // Round to 4px so tiny breathing motion doesn't trigger updates.
-    rects = rects.map((r) => ({ x: Math.floor(r.x / 4) * 4, y: Math.floor(r.y / 4) * 4, width: Math.ceil(r.width / 4 + 1) * 4, height: Math.ceil(r.height / 4 + 1) * 4 }));
-    const key = rects.map((r) => `${r.x},${r.y},${r.width},${r.height}`).join(';');
+    const snap = (list) => list.map((r) => ({ x: Math.floor(r.x / 4) * 4, y: Math.floor(r.y / 4) * 4, width: Math.ceil(r.width / 4 + 1) * 4, height: Math.ceil(r.height / 4 + 1) * 4 }));
+    rects = snap(rects);
+    // Dimmed screen: Linux draws only inside the window's shape, so the shape is the whole
+    // screen, but clicks must still reach the apps under it (owner 2026-12-07: "I can't do my
+    // task" during a lesson; it used to take every click, I-136). So the main process gets the
+    // interactive rects too (`hit`) and lets clicks through everywhere else (main.js).
+    const dimmed = this.dim > 0.005;
+    const out = dimmed ? { shape: [{ x: 0, y: 0, width: this.W, height: this.H }], hit: rects } : rects;
+    const key = (dimmed ? 'd|' : '') + rects.map((r) => `${r.x},${r.y},${r.width},${r.height}`).join(';');
     if (key === this._lastHitKey) return;
     this._lastHitKey = key;
-    this.onHitRects(rects);
+    this.onHitRects(out);
   }
 
   // Is this screen point over the given actor?

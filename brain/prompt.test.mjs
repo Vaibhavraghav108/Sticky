@@ -61,6 +61,28 @@ test('Hinglish questions get a LANGUAGE line and a last-line reminder; others do
   assert.match(P.buildScreenMessage({ question: 'ye kya hai, samjhao', screenshot: { w: 100, h: 80 }, answer: 'quick' }), /LANGUAGE: Hinglish/);
 });
 
+test('a question asked out loud in Hindi (Devanagari) gets a Hinglish answer; typed Devanagari does not', () => {
+  const q = 'प्रकाश संश्लेषण कैसे काम करता है';
+  const spoken = P.buildUserMessage({ kind: 'question', question: q, answer: 'quick', spoken: 'hi' });
+  assert.match(spoken, /^LANGUAGE: Hinglish.*ASKED OUT LOUD in Hindi/m);
+  assert.match(spoken.split('\n').at(-1), /Answer in Hinglish/);
+  assert.match(P.buildScreenMessage({ question: q, screenshot: { w: 100, h: 80 }, answer: 'quick', spoken: 'hi' }), /LANGUAGE: Hinglish/);
+  const en = P.buildUserMessage({ kind: 'question', question: 'Why do they swap?', answer: 'quick', spoken: 'en', thread: ['Q: ye kya hai', 'A: Ye ek router hai'] });
+  assert.match(en, /^LANGUAGE: English\. The user ASKED OUT LOUD in English/m);
+  assert.ok(!/Answer in Hinglish/.test(en));
+  const typed = P.buildUserMessage({ kind: 'question', question: q, answer: 'quick' });
+  assert.ok(!/LANGUAGE:|Answer in Hinglish/.test(typed));
+});
+
+test('with the voice on, a Hindi or Hinglish answer speaks in Devanagari', () => {
+  assert.match(P.systemFor({ answer: 'quick', voice: true }).text, /speak= is ALWAYS in Devanagari/);
+  assert.ok(!P.systemFor({ answer: 'quick' }).text.includes('ALWAYS in Devanagari'));
+  const last = (ctx) => P.buildUserMessage({ kind: 'question', answer: 'quick', ...ctx }).split('\n').at(-1);
+  assert.match(last({ question: 'photosynthesis samjhao simple mein', voice: true }), /Only speak= is in Devanagari/);
+  assert.match(last({ question: 'प्रकाश संश्लेषण कैसे काम करता है', spoken: 'hi', voice: true }), /Only speak= is in Devanagari/);
+  assert.ok(!/Devanagari/.test(last({ question: 'photosynthesis samjhao simple mein' })));
+});
+
 test('a 3D lesson asks for no picture and no photo', () => {
   const m = P.buildUserMessage({ kind: 'question', question: 'Show me how a jet engine works in 3d', answer: 'board', pictures: 'one', photos: true });
   assert.match(m, /the model is its picture, so write no picture line/);
