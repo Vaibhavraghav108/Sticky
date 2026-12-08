@@ -2481,6 +2481,44 @@
     return n;
   };
 
+  /* ---------------------------------------------------------------- 3D model (app, D-032) */
+
+  // A 3D model the app's modeller builds for a script line `model3d id=m1 make="…" parts="a,b"`.
+  // The kit cannot run three.js or the model's code: this node only keeps the place; the app lays
+  // its own 3D card over it (K._host asks the app; nothing else leaves the card) and the methods
+  // below drive that card. Without the app (or with no model) every method gives false.
+  function host(req, ms) {
+    if (typeof K._host !== 'function') return Promise.resolve(false);
+    return Promise.race([K._host(req), K.wait(clamp(num(ms, 30000), 0, 90000)).then(() => false)]);
+  }
+  K.model3d = function (id, opts) {
+    id = str(id);
+    const o = obj(opts);
+    const w = clamp(num(o.w, 600), 200, W);
+    const h = clamp(num(o.h, 420), 150, H);
+    const n = K.node(() => {}, Object.assign({}, o, { w, h, pop: false, glowShape: 'none' }));
+    const r = { x: n.x, y: n.y, w: w * n.scale, h: h * n.scale };
+    host({ do: 'model3d', id, x: r.x, y: r.y, w: r.w, h: r.h }, 5000);
+    const remove0 = n.remove.bind(n);
+    n.remove = (ms) => { host({ do: 'hide', id }, 2000); return remove0(ms); };
+    // True once the first part is built; false when no model will come.
+    n.ready = (ms) => host({ do: 'ready', id, ms: clamp(num(ms, 25000), 0, 60000) }, num(ms, 25000) + 2000);
+    // Shows one part (waits while it is still being built), or the next part when none is named.
+    n.show = (part) => host({ do: 'show', id, part: part === undefined ? null : str(part) }, 30000).then(() => n);
+    n.set = (s) => host({ do: 'set', id, opts: obj(s) }, 5000).then(() => n);
+    const onOff = (v) => (v === false || v === 'off' ? 'off' : v === undefined || v === true ? 'on' : str(v));
+    n.cut = (v) => n.set({ cut: onOff(v) });
+    n.explode = (v) => n.set({ explode: onOff(v) });
+    n.run = (v) => n.set({ run: onOff(v) });
+    n.spin = (v) => n.set({ spin: onOff(v) });
+    n.view = (v) => n.set({ view: str(v || 'front') });
+    n.glow = (v) => n.set({ glow: v === undefined ? 'off' : Array.isArray(v) ? v.map(str).join(',') : str(v) });
+    n.labels = (v) => n.set({ labels: onOff(v) });
+    // Where a part is now on this canvas ({ x, y }), to aim an arrow or a label at it.
+    n.at = (part) => host({ do: 'at', id, part: str(part) }, 3000).then((p) => (p && Number.isFinite(p.x) && Number.isFinite(p.y) ? p : { x: n.x, y: n.y }));
+    return n;
+  };
+
   /* ---------------------------------------------------------------- custom */
 
   K.custom = function (draw, opts) {
