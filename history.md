@@ -4,6 +4,15 @@ This file records why major choices were made. Current behavior lives in [docs](
 
 Historical entries below were extracted from the former AGENTS.md. Their dates are known; exact times were not recorded. Full original notes are recoverable with `git show 37bb0fa:AGENTS.md`. Historical measurements are observations from those runs, not current price or performance guarantees.
 
+## D-032 — Claude draws with an animation kit; the engine directs
+
+Date: 2026-12-09. Status: approved by the owner ("okay go ahead", 2026-12-09); being built, not yet in the app.
+Context: tester feedback (I-72) and the rendered bench showed engine lessons scoring 4.4/10 with a vision judge on seven bench questions. Three spikes (changelog 2026-12-08 and 2026-12-09) compared alternatives on the same questions and judge: Claude writing a whole canvas animation per question scored 8.0 but took 88-204 s to write; a reusable animation kit written once by Claude, with a short streamed script per question, scored 7.1 with the first step ready in 2.2-3.9 s at $0.02-0.05 a lesson (Sonnet, effort low); Haiku with the kit scored 3.4.
+Decision: whiteboard lessons are drawn by the kit `K` (one canvas, general parts plus domain parts, `K.custom` for anything else) running AI-written step scripts in a sandbox; Sonnet writes the steps, streamed so each plays as it arrives. The engine stays the director: the stickman, speech and voice, pause, replay, follow-ups and the part menu, and it remains the fallback when a kit lesson fails. The kit grows from bench findings and from what users ask; lessons that pass checks are kept and replayed.
+Alternatives: keep growing engine verbs (4.4 on the bench); whole AI-written animations (8.0 but minutes to start); Manim or other video rendering (render minutes, large install, not live, against the "do not generate video" constraint); Haiku for speed (3.4).
+Consequences: AI-written lesson code runs only in a sandboxed iframe with no app bridge or network (as D-019 for 3D). Prompt contract and versions change for kit lessons. The bench judge uses the same model family as the writer; scores are trends, checked by eye. Supersedes, for whiteboard drawing, the "grow through engine verbs" part of D-003; D-003's data-first idea carries on as the kit and its library.
+References: [tools/spike-kit](tools/spike-kit), [tools/spike-codeanim](tools/spike-codeanim), [tools/bench-render.js](tools/bench-render.js).
+
 ## D-031 — English only
 
 Date: 2026-12-08. Status: requested by the owner ("remove hindi, keep it English language only"); implemented; owner reported it checked on Linux 2026-12-08 (cases not recorded). Supersedes the Hindi and Hinglish choices recorded under I-97, I-123 and I-45 (changelog 2026-12-06).

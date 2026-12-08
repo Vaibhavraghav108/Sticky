@@ -1,0 +1,141 @@
+// The overlay's side of the kit card (D-032; the card itself is renderer/kitcard.html). The AI's
+// step code never runs in this page: it goes to the sandboxed frame as text. The frame lies over
+// the board's paper, under the stage canvas (with picUnder), so the stickman, bubbles and the
+// lesson bar stay in front of it; the stage cuts a window in the paper there (Stage.kitWindow).
+
+const STEP_MAX_MS = 45000; // a step that never says done (stuck code): the lesson moves on
+const START_MS = 5000;
+const STUCK_MS = 3000;     // no heartbeat for this long (not paused): the code is stuck in a loop
+
+let kitSource = null;
+async function loadKit() {
+  if (kitSource) return kitSource;
+  const src = await window.overlay?.sandboxSources?.();
+  if (!src?.kit) throw new Error('kit card: kit source unavailable');
+  kitSource = src.kit;
+  return kitSource;
+}
+
+export class KitCard {
+  constructor({ stage, layer, title = '', onWarn }) {
+    this.stage = stage;
+    this.layer = layer;
+    this.title = String(title || '');
+    this.onWarn = onWarn || ((t) => console.warn('[kit]', t));
+    this.seq = 0;
+    this.waiting = new Map(); // step id -> { resolve, left }
+    this.alpha = 0;
+    this.paused = false;
+    this.gone = false;
+    this.frame = null;
+    this.quiet = 0; // ms since the frame's last heartbeat
+    this.stuck = false;
+    this.onMessage = (e) => this.receive(e);
+    this.ready = this.start();
+    this.ready.catch(() => {});
+  }
+
+  async start() {
+    const kit = await loadKit();
+    if (this.gone) throw new Error('kit card closed');
+    window.addEventListener('message', this.onMessage);
+    const f = document.createElement('iframe');
+    // allow-scripts only: an opaque origin, so the AI's code can't reach this page or the app.
+    f.setAttribute('sandbox', 'allow-scripts');
+    f.setAttribute('aria-hidden', 'true');
+    f.setAttribute('tabindex', '-1');
+    f.className = 'kitcard';
+    f.style.cssText = 'position:fixed;left:0;top:0;width:0;height:0;border:0;border-radius:12px;opacity:0;pointer-events:none;background:transparent';
+    this.frame = f;
+    const loaded = this.once('loaded');
+    f.src = 'kitcard.html';
+    this.layer.appendChild(f);
+    this.sync();
+    await withTimeout(loaded, START_MS, 'kit card did not load');
+    const started = this.once('started');
+    f.contentWindow.postMessage({ op: 'init', kit, title: this.title }, '*');
+    const m = await withTimeout(started, START_MS, 'kit card did not start');
+    if (m.error) throw new Error(`kit card: ${m.error}`);
+    this.alpha = 1;
+    this.sync();
+  }
+
+  once(op) { return new Promise((resolve) => { (this.onceFns ||= new Map()).set(op, resolve); }); }
+
+  receive(e) {
+    if (!this.frame || e.source !== this.frame.contentWindow) return;
+    const m = e.data || {};
+    const f = this.onceFns?.get(m.op);
+    if (f) { this.onceFns.delete(m.op); f(m); return; }
+    if (m.op === 'alive') this.quiet = 0;
+    else if (m.op === 'warn') this.onWarn(String(m.text || ''));
+    else if (m.op === 'done' && this.waiting.has(m.id)) { const w = this.waiting.get(m.id); this.waiting.delete(m.id); w.resolve(m); }
+  }
+
+  // Plays one step; resolves { ok, error } once its animation is over (or skipped).
+  async step(caption, code) {
+    try { await this.ready; } catch (e) { return { ok: false, error: e.message }; }
+    if (this.gone || this.stuck) return { ok: false, error: this.stuck ? 'kit card stopped (stuck code)' : 'kit card closed' };
+    const id = ++this.seq;
+    const done = new Promise((resolve) => this.waiting.set(id, { resolve, left: STEP_MAX_MS }));
+    this.frame.contentWindow.postMessage({ op: 'step', id, caption: String(caption || ''), code: String(code || '') }, '*');
+    return done;
+  }
+
+  // Called each frame by the stage: follow the board (camera, user moves) and the pause button,
+  // and count down the backstop of a step that is playing (paused time does not count).
+  tick(dtMs = 16) {
+    this.sync();
+    const paused = !!this.stage.clock?.paused;
+    if (paused !== this.paused && this.frame?.contentWindow) {
+      this.paused = paused;
+      this.frame.contentWindow.postMessage({ op: 'pause', on: paused }, '*');
+    }
+    if (!paused && this.frame && this.alpha > 0 && !this.stuck) {
+      this.quiet += dtMs;
+      // Stuck code (an endless loop) freezes only the frame (a sandboxed frame has a process of
+      // its own; tested 2026-12-09): removing it stops the code. The lesson goes on without it.
+      if (this.quiet > STUCK_MS) { this.stuck = true; this.onWarn('kit card stopped: its code was stuck'); this.fail('kit card stopped (stuck code)'); this.frame.remove(); this.frame = null; this.alpha = 0; }
+    }
+    if (!paused) {
+      for (const [id, w] of this.waiting) {
+        w.left -= dtMs;
+        if (w.left <= 0) { this.waiting.delete(id); w.resolve({ ok: false, error: 'the step took too long' }); }
+      }
+    }
+  }
+
+  // The board paper's rectangle on screen (px), with the camera.
+  rect() {
+    const st = this.stage, k = st.s;
+    return { x: -30 * k + st.ox, y: -30 * k + st.oy, w: 1060 * k, h: 660 * k };
+  }
+
+  sync() {
+    const r = this.rect();
+    const a = this.gone ? 0 : this.alpha * (this.stage.backdrop?.alpha ?? 1);
+    this.stage.kitWindow = a > 0.02 ? { ...r, alpha: a } : null;
+    if (!this.frame) return;
+    const s = this.frame.style;
+    s.left = `${r.x}px`; s.top = `${r.y}px`; s.width = `${r.w}px`; s.height = `${r.h}px`;
+    s.opacity = String(a);
+  }
+
+  end() { this.ready.then(() => this.frame?.contentWindow?.postMessage({ op: 'end' }, '*')).catch(() => {}); }
+
+  fail(error) {
+    for (const w of this.waiting.values()) w.resolve({ ok: false, error });
+    this.waiting.clear();
+  }
+
+  remove() {
+    this.gone = true;
+    this.fail('kit card closed');
+    window.removeEventListener('message', this.onMessage);
+    this.frame?.remove();
+    this.frame = null;
+    if (this.stage.kitWindow) this.stage.kitWindow = null;
+  }
+}
+
+const withTimeout = (p, ms, msg) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(msg)), ms))]);

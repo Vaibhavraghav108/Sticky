@@ -1,0 +1,82 @@
+kit caption="Here are 15 sorted numbers. Let's find 23." title="How Binary Search Finds a Number"
+| S.v = [3,5,8,12,16,19,23,27,31,36,42,48,55,61,70];
+| S.c = K.cards(S.v, { x: 640, y: 330, w: 62, gap: 12, label: 'sorted, smallest to largest' });
+| S.t = K.box('Target: 23', { x: 640, y: 150, color: 'orange', icon: 'search' });
+| await K.wait(800);
+| S.t.pulse();
+| await K.wait(1200);
+end
+kit caption="Checking one by one works, but 23 takes seven checks."
+| S.m = K.meter('Checks, one by one', { x: 640, y: 500, max: 15, value: 0, color: 'grey' });
+| for (let i = 0; i < 7; i++) {
+|   S.c.pointer('scan', i, 'grey');
+|   S.c.mark(i, i === 6 ? 'green' : 'grey');
+|   await S.m.set(i + 1, 350);
+|   await K.wait(500);
+| }
+| await K.wait(1200);
+end
+kit caption="Smarter: mark both ends, then check the middle card, 27."
+| await K.clear({ keep: [S.t] });
+| S.c = K.cards(S.v, { x: 640, y: 330, w: 62, gap: 12, label: 'positions 1 to 15' });
+| S.m = K.meter('Binary search checks', { x: 640, y: 540, max: 4, value: 0, color: 'purple' });
+| await K.wait(600);
+| S.c.pointer('low', 0, 'blue');
+| S.c.pointer('high', 14, 'red');
+| await K.wait(1500);
+| S.c.pointer('mid', 7, 'purple');
+| S.c.mark(7, 'yellow');
+| await S.m.set(1, 600);
+| await K.wait(2000);
+end
+kit caption="23 is smaller than 27, so discard 27 and everything right."
+| S.note = K.text('23 < 27  →  look left', { x: 640, y: 225, size: 28, bold: true, color: 'purple' });
+| S.t.pulse();
+| await K.wait(1500);
+| for (let i = 14; i >= 7; i--) { S.c.dim(i); await K.wait(200); }
+| S.c.pointer('high', 6, 'red');
+| await K.wait(2500);
+end
+kit caption="Middle of what's left is 12. Too small, so go right."
+| S.c.pointer('mid', 3, 'purple');
+| S.c.mark(3, 'yellow');
+| S.note.remove();
+| await S.m.set(2, 600);
+| await K.wait(1500);
+| S.note = K.text('23 > 12  →  look right', { x: 640, y: 225, size: 28, bold: true, color: 'purple' });
+| await K.wait(1500);
+| for (let i = 0; i <= 3; i++) { S.c.dim(i); await K.wait(250); }
+| S.c.pointer('low', 4, 'blue');
+| await K.wait(2000);
+end
+kit caption="Next middle is 19. Still too small, so go right again."
+| S.c.pointer('mid', 5, 'purple');
+| S.c.mark(5, 'yellow');
+| S.note.remove();
+| await S.m.set(3, 600);
+| await K.wait(1500);
+| S.note = K.text('23 > 19  →  look right', { x: 640, y: 225, size: 28, bold: true, color: 'purple' });
+| await K.wait(1500);
+| S.c.dim(4); S.c.dim(5);
+| S.c.pointer('low', 6, 'blue');
+| await K.wait(2000);
+end
+kit caption="Only one card remains: 23. Found in four checks!"
+| S.note.remove();
+| S.c.pointer('mid', 6, 'purple');
+| S.c.mark(6, 'green');
+| await S.m.set(4, 600);
+| S.note = K.text('23 = 23  ✓  position 7', { x: 640, y: 225, size: 28, bold: true, color: 'green' });
+| S.t.glow(true, 'green');
+| S.t.pulse();
+| await K.wait(4000);
+end
+kit caption="Recap: each check halves the search: 15, 7, 3, 1."
+| await K.clear();
+| S.b = K.bars([15, 7, 3, 1], { x: 140, y: 560, w: 500, h: 340, labels: ['start', 'after 1', 'after 2', 'after 3'], max: 15 });
+| K.text('Cards still possible: 15 → 7 → 3 → 1', { x: 390, y: 150, size: 24, bold: true });
+| K.list('Repeat until found', ['Check the middle', 'Too big? Go left', 'Too small? Go right'], { x: 940, y: 280, w: 340 });
+| for (let i = 0; i < 4; i++) { S.b.mark(i, i === 3 ? 'green' : 'purple'); await K.wait(1200); }
+| K.text('A million sorted numbers: at most 20 checks', { x: 940, y: 500, size: 22, bold: true, color: 'green' });
+| await K.wait(3000);
+end

@@ -21,6 +21,7 @@ import { ease } from './engine/clock.js';
 import { Card3D } from './engine/card3d.js';
 import { buildInSandbox, CAPS as SANDBOX_CAPS } from './engine/sandbox3d.js';
 import { checkModel } from './engine/model3d-check.js';
+import { KitCard } from './engine/kitcard.js';
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const MARK_COLOR = '#e8590c';
@@ -676,10 +677,13 @@ export function mergeCodeBlocks(lines) {
   let block = null;
   const flush = () => {
     if (!block) return;
-    const m = block.head.replace(/^\+?\s*code\s*/i, '');
+    const kit = /^\+?\s*kit\b/i.test(block.head); // a kit step (D-032), as brain/codeblock.js
+    const m = block.head.replace(/^\+?\s*(code|kit)\s*/i, '');
     const kv = {};
     m.replace(/(\w+)=("([^"]*)"|(\S+))/g, (_, k, __, q, b) => { kv[k] = q ?? b; return ''; });
-    out.push(`${block.head.startsWith('+') ? '+' : ''}${JSON.stringify({ do: 'code', id: kv.id || 'code1', lang: kv.lang || '', title: kv.title || '', code: block.lines.join('\n') })}`);
+    const step = kit ? { do: 'kit', caption: kv.caption || '', code: block.lines.join('\n'), ...(kv.title ? { title: kv.title } : {}) }
+      : { do: 'code', id: kv.id || 'code1', lang: kv.lang || '', title: kv.title || '', code: block.lines.join('\n') };
+    out.push(`${block.head.startsWith('+') ? '+' : ''}${JSON.stringify(step)}`);
     block = null;
   };
   for (const raw of lines) {
@@ -690,7 +694,7 @@ export function mergeCodeBlocks(lines) {
       flush();
       if (end) continue;
     }
-    if (/^\+?\s*code\b/i.test(line.trim()) && !/\b(text|code|line)=/.test(line)) { block = { head: line.trim(), lines: [] }; continue; }
+    if (/^\+?\s*(code|kit)\b/i.test(line.trim()) && !/\b(text|code|line)=/.test(line)) { block = { head: line.trim(), lines: [] }; continue; }
     out.push(line);
   }
   flush();
@@ -1155,7 +1159,8 @@ const OFF_BOARD_OK = new Set(['mark', 'point', 'say', 'think', 'pose', 'mood', '
   // So is a 3D card (D-019): "I saw a jet on a web page, show me it in 3D and inside".
   'model3d', 'part3d', 'molecule', 'glow', 'cut', 'explode', 'spin', 'view', 'angle']);
 const BOARD_LIMITS = { x0: 12, y0: 66, x1: 988, y1: 588 };
-const WHILE_RUNNING = new Set(['board', 'title', 'say', 'think', 'mood', 'meta', 'learn', 'memo', 'picture', 'photo', 'wait']);
+// kit: the kit card draws over the board while the stickman is still running to it (D-032).
+const WHILE_RUNNING = new Set(['board', 'title', 'say', 'think', 'mood', 'meta', 'learn', 'memo', 'picture', 'photo', 'wait', 'kit']);
 export class ScreenRunner extends Runner {
   constructor(stage, { picLayer, picUnder } = {}) {
     super(stage);
@@ -1176,9 +1181,14 @@ export class ScreenRunner extends Runner {
     this.codeCards = new Set();     // every code card with a DOM element
     this.made3d = new Map();        // 3D models the AI is building for this lesson (D-019), by id
     this.skipped3d = new Set();     // made models a replay can't build: their lines are skipped
+    this.kitCard = null;            // the lesson's kit card (D-032), made by its first kit step
     const f = stage.onFrame;
+    let lastFrame = performance.now();
     stage.onFrame = () => {
       f?.();
+      const now = performance.now();
+      this.kitCard?.tick(Math.min(100, now - lastFrame));
+      lastFrame = now;
       for (const p of this.pictures.values()) p.sync();
       // Code cards are DOM: shown while on stage or pinned, hidden when a scene cleared them.
       for (const c of this.codeCards) c.sync(stage.props.get(c.id) === c || this.pinned.includes(c));
@@ -1266,6 +1276,22 @@ export class ScreenRunner extends Runner {
   }
   // `board`: the whiteboard comes in (on the side away from the circle) and the stickman runs to it.
   async do_board() { return this.openBoard(); }
+  // A kit step (D-032): the AI's animation code for one step plays in the sandboxed kit card that
+  // lies over the board (renderer/engine/kitcard.js); this waits until that step's animation is
+  // over. A step that fails or never ends is logged and the lesson goes on (forgiving scripts).
+  async do_kit(step) {
+    if (!this.kitCard) {
+      const titles = (this.played || []).filter((s) => s?.do === 'title' && s.text);
+      this.kitCard = new KitCard({ stage: this.stage, layer: this.picUnder, title: step.title || titles[titles.length - 1]?.text || '' });
+    }
+    const r = await this.kitCard.step(step.caption, step.code);
+    if (!r.ok) console.warn('kit step failed:', r.error);
+  }
+  closeKit() {
+    if (!this.kitCard) return;
+    this.kitCard.remove();
+    this.kitCard = null;
+  }
   // Whiteboard off (`quick`, owner 2026-12-02: "Claude can draw diagrams, sketches, lines without a
   // whiteboard"): the same drawing area, but bare: no paper sheet, the screen dimmed behind it so the
   // ink reads on any background. The area is where the board would be (the user's size and place).
@@ -1352,6 +1378,7 @@ export class ScreenRunner extends Runner {
     this.picsLive = !!this.nextLive;
     this.nextLive = false;
     this.boardOpening = null;
+    this.closeKit();
     for (const p of this.pictures.values()) p.remove();
     this.pictures.clear();
     this.made3d.clear();
@@ -1610,6 +1637,7 @@ export class ScreenRunner extends Runner {
     st.setBoardLeft(false);
     if (st.boardPlace) st.setBoardPlace(null);
     st.boardOpaque = false;
+    this.closeKit(); // it faded with the board (KitCard.sync follows the backdrop)
     for (const p of this.pictures.values()) p.remove();
     this.pictures.clear();
     this.screenMap = null;
