@@ -91,18 +91,6 @@ app.whenReady().then(async () => {
     await wait(300);
     await shot('followup', R);
 
-    // 5. Your language: a lesson answered in Hindi.
-    await open();
-    stream([
-      'title text="ब्याज कैसे बढ़ता है"',
-      'icon id=bank kind=bank label="बैंक" at=260,320',
-      'icon id=coin kind=coin label="₹1000" at=560,320',
-      'arrow from=bank to=coin label="हर साल 10%"',
-      'say who=me text="ब्याज पर भी ब्याज मिलता है, इसलिए पैसा तेज़ी से बढ़ता है।" ms=30000',
-      'wait ms=30000',
-    ]);
-    await wait(11000);
-    await shot('language', R);
   } catch (error) { console.error(error); process.exitCode = 1; }
   finally { win?.destroy(); app.exit(process.exitCode || 0); }
 });

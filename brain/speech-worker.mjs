@@ -4,20 +4,15 @@
 // and is dropped when it is turned off; the worker ends when neither is needed (brain/speech.js).
 // Messages in:  { type:'load'|'unload', what:'voice'|'hear' }
 //               { type:'say', id, text, voice, speed? } | { type:'cancel' } (drops waiting says)
-//               { type:'hear', id, pcm (Float32Array, 16 kHz mono), language? ('auto' = English or Hindi) }
+//               { type:'hear', id, pcm (Float32Array, 16 kHz mono) } (always English: D-031)
 // Messages out: { type:'status', what, state:'loading'|'ready'|'error'|'off', progress?, loaded?, total? (bytes), message? }
-//               { type:'audio', id, sr, pcm } | { type:'text', id, text, language, ms } | { type:'fail', id, message }
+//               { type:'audio', id, sr, pcm } | { type:'text', id, text, ms } | { type:'fail', id, message }
 // One job at a time. A question being heard goes before sentences waiting to be spoken: the
 // learner is waiting for it, and the lesson is paused meanwhile.
 import os from 'node:os';
 import { parentPort, workerData } from 'node:worker_threads';
 import { KokoroTTS } from 'kokoro-js';
-import { pipeline, env, LogitsProcessor } from '@huggingface/transformers';
-import { makeLanguagePicker } from './hear-language.mjs';
-import { DEVANAGARI, hindiPhonemes, hindiVoiceFor } from './hindi-speech.mjs';
-// The Hindi voices at speed 1 say about 3.5 syllables a second (measured 2026-12-06, hf_alpha and
-// hm_omega), slower than everyday Hindi; the owner found them too slow. 1.2 gives about 4.2.
-const HINDI_SPEED = 1.2;
+import { pipeline, env } from '@huggingface/transformers';
 
 // Kokoro: fp32 (326 MB) was the fastest on a Ryzen 5 5600H: ~0.35x real time vs ~1x for q8 (92 MB).
 const VOICE_MODEL = 'onnx-community/Kokoro-82M-v1.0-ONNX';
@@ -111,28 +106,12 @@ async function pump() {
     try {
       if (job.type === 'hear') {
         const t0 = Date.now();
-        // 'auto': Whisper's first step picks English or Hindi (brain/hear-language.mjs); a fixed
-        // language is passed as is. A new picker per job: the pipeline adds to the list it is given.
-        let opts = { language: job.language || 'en', task: 'transcribe' }, picker = null;
-        if (job.language === 'auto') {
-          const cfg = models.hear.model.generation_config;
-          picker = makeLanguagePicker(LogitsProcessor, cfg);
-          opts = { decoder_input_ids: [cfg.decoder_start_token_id], logits_processor: [picker] };
-        }
-        const out = await models.hear(job.pcm, opts);
-        const language = picker ? picker.picked || 'en' : opts.language;
-        parentPort.postMessage({ type: 'text', id: job.id, text: String(out?.text || '').trim(), language, ms: Date.now() - t0 });
+        const out = await models.hear(job.pcm, { language: 'en', task: 'transcribe' });
+        parentPort.postMessage({ type: 'text', id: job.id, text: String(out?.text || '').trim(), ms: Date.now() - t0 });
       } else {
         const tts = models.voice;
         const voice = job.voice in tts.voices ? job.voice : 'af_heart';
-        let a;
-        if (DEVANAGARI.test(job.text)) {
-          // Hindi: our phonemes and a Hindi voice (brain/hindi-speech.mjs); kokoro-js's own
-          // phonemizer is English-only and its voice list has no Hindi voices, but the model
-          // and the voice files do (generate_from_ids takes any voice file).
-          const { input_ids } = tts.tokenizer(hindiPhonemes(job.text), { truncation: true });
-          a = await tts.generate_from_ids(input_ids, { voice: hindiVoiceFor(voice), speed: (job.speed || 1) * HINDI_SPEED });
-        } else a = await tts.generate(job.text, { voice, speed: job.speed || 1 });
+        const a = await tts.generate(job.text, { voice, speed: job.speed || 1 });
         const pcm = a.audio instanceof Float32Array ? a.audio : Float32Array.from(a.audio);
         parentPort.postMessage({ type: 'audio', id: job.id, sr: a.sampling_rate, pcm }, [pcm.buffer]);
       }

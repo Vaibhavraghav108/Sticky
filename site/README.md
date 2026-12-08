@@ -41,7 +41,7 @@ After re-recording, update speech timings in `public/video/sticky-heart.vtt` and
 Each feature card shows a real capture (`public/features/`): five stills from the renderer with canned content, one PDF-reader frame, and two clips cut from the preview video (encode the video first).
 
 ```bash
-env -u ELECTRON_RUN_AS_NODE npx electron tools/capture-feature-shots.js   # select, file, code, followup, language → shots/features/
+env -u ELECTRON_RUN_AS_NODE npx electron tools/capture-feature-shots.js   # select, file, code, followup → shots/features/
 SHOT_DIR=shots/reader SHOT_READER=shots/sample.pdf SHOT_READER_SCRIPT=reader/demo-lines.txt npm run shot   # stop it once the board is drawn; uses reader-017.png
 tools/encode-feature-shots.sh                                              # 720x480 card images (+ 1440x960 -lg.jpg for the enlarge dialog), circle.mp4, voice.mp4
 ```

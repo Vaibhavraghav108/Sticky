@@ -7,7 +7,9 @@
   "scripts": {
     "start": "ELECTRON_OZONE_PLATFORM_HINT=x11 electron . --ozone-platform=x11",
     "shot": "ELECTRON_OZONE_PLATFORM_HINT=x11 electron . --ozone-platform=x11 --shot",
-    "mac": "bash tools/mac.sh"
+    "mac": "bash tools/mac.sh",
+    "test": "node --test \"brain/*.test.mjs\" \"reader/*.test.mjs\" \"renderer/*.test.mjs\" \"renderer/engine/*.test.mjs\" \"tools/*.test.mjs\"",
+    "test:py": "/usr/bin/python3 -I brain/changegrid_test.py"
   },
   "devDependencies": {
     "@fontsource/patrick-hand": "^5.3.0",

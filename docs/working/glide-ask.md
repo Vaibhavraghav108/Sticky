@@ -73,7 +73,7 @@ Guidance ("how do I…", "guide me", "where do I click") sends a picture of the 
 
 ## Guidance, step 2: built (owner-verified on Linux, 2026-12-07)
 
-How it runs: typing in the chat (with nothing attached) or holding the talk key and saying "how do I…", "guide me", "where do I click" (or Hinglish "kaise … karu", Devanagari "कैसे … करूँ") starts guidance instead of a lesson ([renderer/guide.js](../../renderer/guide.js) `wantsGuide`).
+How it runs: typing in the chat (with nothing attached) or holding the talk key and saying "how do I…", "guide me", "where do I click" starts guidance instead of a lesson ([renderer/guide.js](../../renderer/guide.js) `wantsGuide`).
 
 - Window: [brain/windowcast.js](../../brain/windowcast.js) runs [brain/windowcast.py](../../brain/windowcast.py) with the system Python; the first time GNOME's picker opens, later the choice is restored from `guide-window` (0600) in the app's data folder. It keeps a reference to the last frame and reports real changes from a grid of block averages ([brain/changegrid.py](../../brain/changegrid.py), see step 3 below).
 - Place: [brain/winlocate.js](../../brain/winlocate.js) finds the window frame on the local screenshot taken when the key went down (coarse block search, then ±8 px). No match: guidance ends with a message. The window is assumed not to move afterwards.

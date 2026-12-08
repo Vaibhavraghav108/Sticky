@@ -193,7 +193,7 @@ const chat = createChat({
   overlay, runner, stage,
   // "guide me…" typed while (or right after) a lesson plays is guidance too, not a detour.
   askDetour: (q, extra = {}) => {
-    if (canGuide && wantsGuide(q) && !extra.screen && !extra.file && !extra.text) { startGuide(q, /[\u0900-\u097F]|\bkaise\b/i.test(q) ? 'hi' : 'en'); return; }
+    if (canGuide && wantsGuide(q) && !extra.screen && !extra.file && !extra.text) { startGuide(q); return; }
     askDetour(q, extra);
   },
   circle: (q) => startCircle(q),
@@ -211,7 +211,7 @@ const chat = createChat({
     // typed "guide me to order pizza from swiggy" and got a lesson, 2026-12-07).
     const q = String(data?.question || '');
     if (q && canGuide && wantsGuide(q) && !data.screen && !data.file && !data.text && !data.usePrevious) {
-      startGuide(q, /[\u0900-\u097F]|\bkaise\b/i.test(q) ? 'hi' : 'en');
+      startGuide(q);
       return;
     }
     sendExplain(data);
@@ -362,14 +362,13 @@ function askDetour(question, extra = {}) {
   const next = q.next.bind(q);
   q.next = () => { chat.detourStarted(); return next().then((item) => { if (!item) chat.detourEnded(); return item; }); };
   partQueue = q;
-  overlay.explainAsk?.({ question, answer: runner.onScreen ? 'quick' : 'board', ...extra, ...spokenTag(question) });
+  overlay.explainAsk?.({ question, answer: runner.onScreen ? 'quick' : 'board', ...extra });
   runner.requestPart('explain', 'ask', q);
 }
 // Every new question goes through here, so the chat bar knows what it is answering.
 // The last thing asked, so a bare "guide me" after it guides toward it.
 let lastAsked = '';
 function sendExplain(data) {
-  if (data) data = { ...data, ...spokenTag(data.question) };
   if (data?.question && !vagueGuide(data.question)) lastAsked = String(data.question);
   chat.sent(data);
   syncEsc();
@@ -393,17 +392,7 @@ if (params.get('part')) {
 
 // --- a question asked out loud (hold-to-talk) ------------------------------------------
 let asideQuestion = null; // the spoken question whose detour is waiting to play
-// A spoken question carries the language it was heard in (spoken: 'en' or 'hi'), and
-// brain/prompt.js names it in a LANGUAGE line: Hindi → a Hinglish answer (owner, 2026-12-06),
-// English → an English answer even when the lesson or the conversation so far was in Hindi (a
-// question asked in English during a Hinglish lesson was answered in Hinglish). Words put into
-// the chat keep the tag if they are still in the question when it is sent.
-let heard = null; // { text, language } of the last question heard
-function spokenTag(question) {
-  return heard?.text && String(question || '').includes(heard.text) ? { spoken: heard.language } : {};
-}
-function heardQuestion(text, language = 'en') {
-  heard = { text, language: language === 'hi' ? 'hi' : 'en' };
+function heardQuestion(text) {
   // While guiding: "done"/"next" moves on, "stop" ends it, anything else ends it and is asked.
   // While guiding, everything said goes to the guide ("okay I typed it, now what?"), answered
   // in context where the stickman is; only "stop" ends it (owner, 2026-12-07).
@@ -416,7 +405,7 @@ function heardQuestion(text, language = 'en') {
     return;
   }
   const g = takeGlide();
-  if (canGuide && wantsGuide(text)) { startGuide(text, heard.language, g); return; }
+  if (canGuide && wantsGuide(text)) { startGuide(text, g); return; }
   if (g) { askGlide(g, text); return; }
   // The chat is open for writing: the words go into it, to edit or send.
   if (chat.composing()) {
@@ -437,7 +426,7 @@ function heardQuestion(text, language = 'en') {
 // brain/windowcast.js). Elsewhere (macOS, Windows) a "how do I…" is answered as an ordinary
 // question, as before, instead of failing (main.js passes guidesupport).
 const canGuide = params.get('guidesupport') === '1' || SHOT_MODE;
-async function startGuide(goal, language, g = null) {
+async function startGuide(goal, g = null) {
   // A bare "guide me" guides toward what was asked just before ("how do I search on Instagram",
   // then "guide me"); with nothing before it, the guide's first reply asks what they want.
   if (vagueGuide(goal) && lastAsked) goal = `${lastAsked} (they said: ${goal})`;
@@ -449,7 +438,7 @@ async function startGuide(goal, language, g = null) {
   if (!r?.ok) { runner.remark(`I couldn't see your screen (${String(r?.error || '').slice(0, 60)}).`); return; }
   overlay.focusWindow?.(); // Esc reaches the overlay only while it has the keyboard (I-14, I-142)
   console.log(`[guide] goal ${JSON.stringify(goal)}`);
-  guide.start(goal, language);
+  guide.start(goal);
 }
 // A glide waiting for its question (a stale one, from a hold whose words never came, is dropped).
 function takeGlide() {
@@ -497,7 +486,7 @@ function askAside(text) {
   partQueue = new StepQueue();
   if (!runner.requestPart('explain', null, partQueue)) { partQueue = null; return false; }
   asideQuestion = text;
-  overlay.askAside?.({ question: text, titles: titles.slice(-6), lines, ...spokenTag(text) });
+  overlay.askAside?.({ question: text, titles: titles.slice(-6), lines });
   return true;
 }
 

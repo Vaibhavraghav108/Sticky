@@ -23,13 +23,13 @@ class Hear {
     });
   }
 
-  // One recorded question (pcm: Float32Array, 16 kHz mono) → { text, language } ('en' or 'hi'),
-  // or null (off or failed). 'auto' lets Whisper choose English or Hindi for each question (I-123).
+  // One recorded question (pcm: Float32Array, 16 kHz mono) → { text }, or null (off or failed).
+  // Sticky is English only (D-031): Whisper is always asked for English.
   // A clip sent before the model is ready waits for it.
-  async hear(pcm, language = 'auto') {
+  async hear(pcm) {
     if (!this.host.has('hear') || !(pcm instanceof Float32Array) || !pcm.length) return null;
-    const m = await this.host.job({ type: 'hear', pcm, language }, [pcm.buffer]);
-    if (m?.type === 'text') { console.log(`[hear] ${m.ms} ms, ${m.language}: ${JSON.stringify(m.text)}`); return { text: m.text, language: m.language === 'hi' ? 'hi' : 'en' }; }
+    const m = await this.host.job({ type: 'hear', pcm }, [pcm.buffer]);
+    if (m?.type === 'text') { console.log(`[hear] ${m.ms} ms: ${JSON.stringify(m.text)}`); return { text: m.text }; }
     if (m) console.warn('[hear] failed:', m.message);
     return null;
   }
