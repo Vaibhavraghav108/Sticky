@@ -27,7 +27,7 @@ let parseMemoryLine;
 try { ({ parseMemoryLine } = require('./memory')); } catch { parseMemoryLine = (raw) => (/^\+?\s*(meta|learn)\b/.test(raw) ? { do: 'ignored' } : null); }
 const { snapLine, validPixels } = require('./snap');
 const { KitLibrary } = require('./kitlib');
-const { KIT_PROMPT, KIT_PROMPT_VERSION, KIT_CODE_VERSION, buildKitMessage, BOARD_WORDS, QUICK_WORDS, DRAW_WORDS, systemFor, buildScreenMessage, MOVE_PROMPT, buildMoveMessage, buildUserMessage, READER_PROMPT, READER_PROMPT_VERSION, buildReaderUserMessage, CHAT_PROMPT, CHAT_PROMPT_VERSION, buildChatUserMessage } = require('./prompt');
+const { KIT_PROMPT, KIT_PROMPT_VERSION, KIT_SCREEN_PROMPT, KIT_SCREEN_PROMPT_VERSION, KIT_CODE_VERSION, buildKitMessage, BOARD_WORDS, QUICK_WORDS, DRAW_WORDS, systemFor, buildScreenMessage, MOVE_PROMPT, buildMoveMessage, buildUserMessage, READER_PROMPT, READER_PROMPT_VERSION, buildReaderUserMessage, CHAT_PROMPT, CHAT_PROMPT_VERSION, buildChatUserMessage } = require('./prompt');
 
 const CACHE_MAX_FILES = 400;
 // A pre-started Claude process waits at most this long for a question, then it is
@@ -82,7 +82,7 @@ class Brain {
   prewarm(tier = 'fast', kind = '', opts = {}) {
     // A circle question uses the circle prompt (on the user's model, Haiku too: owner 2026-12-02).
     const answer = ['quick', 'board', 'auto'].includes(opts.answer) ? opts.answer : 'quick';
-    const system = kitLessonFor({ answer, screen: kind === 'screen', tier }) ? KIT_PROMPT : overlaySystem({ answer, screen: kind === 'screen', tier, photos: opts.photos !== false, voice: !!opts.voice }).text;
+    const system = kitLessonFor({ answer, screen: kind === 'screen', tier }) ? (kind === 'screen' ? KIT_SCREEN_PROMPT : KIT_PROMPT) : overlaySystem({ answer, screen: kind === 'screen', tier, photos: opts.photos !== false, voice: !!opts.voice }).text;
     const w = this.warm;
     if (w && w.alive() && w.tier === tier && w.system === system && Date.now() - w.at < WARM_MAX_MS - 10000) return;
     this.dropWarm();
@@ -225,7 +225,7 @@ class Brain {
     // Screenshots used to be forced onto Sonnet (Haiku marked little on them, 2026-11-30). Owner,
     // 2026-12-02: the model slider decides for everything, Low = Haiku also for Circle it.
     // Desktop and Circle: one system prompt per answer form and settings (brain/prompt.js systemFor).
-    const overlay = input?.chat || input?.reader ? null : kitLesson ? { text: KIT_PROMPT, version: KIT_PROMPT_VERSION } : overlaySystem({ answer, screen: !!shot, tier, photos: !!input?.photos, voice: !!input?.voice });
+    const overlay = input?.chat || input?.reader ? null : kitLesson ? (shot ? { text: KIT_SCREEN_PROMPT, version: KIT_SCREEN_PROMPT_VERSION } : { text: KIT_PROMPT, version: KIT_PROMPT_VERSION }) : overlaySystem({ answer, screen: !!shot, tier, photos: !!input?.photos, voice: !!input?.voice });
     const earlySystem = input?.chat ? CHAT_PROMPT : input?.reader ? READER_PROMPT : overlay.text;
     const taken = this.takeWarm(tier);
     if (taken && taken.system !== earlySystem) taken.kill();
@@ -252,6 +252,7 @@ class Brain {
     const isScreen = !!ctx.screen;
     // Own pictures by the model slider (owner 2026-12-02): Medium one, High one per scene, Low none.
     // Whiteboard off: never (owner 2026-12-04: "teach on the website itself, not with images").
+    if (kitLesson) ctx.kit = true; // a Circle message asks for the kit lesson (buildScreenMessage)
     if (!isReader && !isChat) ctx.pictures = answer === 'quick' || kitLesson ? null : tier === 'best' ? 'each' : tier === 'smart' ? 'one' : null;
     // Real pictures from Wikimedia Commons (brain/photo.js): any model, whiteboard lessons only,
     // unless Settings → Lessons → Real pictures is off.
@@ -751,7 +752,8 @@ class Brain {
 // animation kit (Haiku with the kit judged 3.4, below the engine: Low keeps the engine). Circle
 // keeps the engine for now (it marks the real page first). STICKY_KIT=0 turns them off (tests).
 function kitLessonFor({ answer, screen, tier }) {
-  return answer === 'board' && !screen && tier !== 'fast' && process.env.STICKY_KIT !== '0';
+  // Circle too (I-156) when the Whiteboard is on; STICKY_KIT_CIRCLE=0 keeps Circle on the engine.
+  return answer === 'board' && (!screen || process.env.STICKY_KIT_CIRCLE !== '0') && tier !== 'fast' && process.env.STICKY_KIT !== '0';
 }
 
 // The overlay's system prompt for this answer form and settings: own pictures come with Medium

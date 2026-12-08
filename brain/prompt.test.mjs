@@ -110,3 +110,15 @@ test('kit lessons (D-032): own prompt and version, message without engine asks',
   assert.match(msg, /Write the kit lesson\.$/);
   assert.doesNotMatch(msg, /WHITEBOARD LESSON|OWN PICTURES|VOICE/);
 });
+
+test('Circle kit lessons (I-156): page marks then kit steps, own version', () => {
+  const { KIT_SCREEN_PROMPT, KIT_SCREEN_PROMPT_VERSION, KIT_PROMPT, buildScreenMessage } = P;
+  assert.match(KIT_SCREEN_PROMPT_VERSION, /^ks1-[0-9a-f]{8}$/);
+  assert.ok(KIT_SCREEN_PROMPT.startsWith(KIT_PROMPT.split('\n')[0]));
+  assert.match(KIT_SCREEN_PROMPT, /PART 1, ON THE REAL PAGE/);
+  assert.match(KIT_SCREEN_PROMPT, /mark id=m1 box=/);
+  const msg = buildScreenMessage({ kit: true, answer: 'board', question: 'explain this', screenshot: { w: 800, h: 600 } });
+  assert.match(msg, /Write the kit lesson about the circled part/);
+  assert.doesNotMatch(msg, /then board, then explain it on the board/);
+  assert.match(buildScreenMessage({ answer: 'board', question: 'explain this', screenshot: { w: 800, h: 600 } }), /then board, then explain it on the board/);
+});

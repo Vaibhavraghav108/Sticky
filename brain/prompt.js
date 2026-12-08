@@ -444,10 +444,11 @@ function buildScreenMessage(ctx) {
   head.push(`ANSWER: ${ctx.answer || 'auto'}`);
   head.push('THE USER CIRCLED a part of the screen (mark circ); the attached image shows only that part');
   head.push(`SCREENSHOT: attached (${Math.round(shot.w) || '?'}x${Math.round(shot.h) || '?'} px), the circled part only`);
-  let ask = ctx.answer === 'board' ? 'Write the script about the circled part: start with point who=me at=circ and one say, then board, then explain it on the board.'
+  let ask = ctx.kit ? 'Write the kit lesson about the circled part: PART 1 on the real page, then PART 2 in kit steps.'
+    : ctx.answer === 'board' ? 'Write the script about the circled part: start with point who=me at=circ and one say, then board, then explain it on the board.'
     : `Write the script about the circled part: start with point who=me at=circ and explain it right there ON THE PAGE (never board, icons or pictures${WANTS_3D.test(String(ctx.question || '')) ? '; a 3D model beside you is fine' : ''}): mark the parts, flow what moves along its real path, pulse what beats, arrow between marks, step by step.`;
   ask += ' Do what THE USER ASKS, at its length; start with the big picture in one line.';
-  ask += pictureAsk(ctx) + photoAsk(ctx) + model3dAsk(ctx) + voiceAsk(ctx);
+  if (!ctx.kit) ask += pictureAsk(ctx) + photoAsk(ctx) + model3dAsk(ctx) + voiceAsk(ctx);
   return `${head.join('\n')}${savedText(ctx)}\n\n${ask}`;
 }
 
@@ -690,6 +691,22 @@ const KIT_PROMPT = withExtras(KIT_CORE, []);
 const KIT_CODE_VERSION = hash8(fs.readFileSync(path.join(__dirname, '..', 'renderer', 'kit', 'kit.js'), 'utf8'));
 const KIT_PROMPT_VERSION = `k1-${hash8(KIT_PROMPT + KIT_CODE_VERSION)}`;
 
+// Circle with the Whiteboard on (I-156): the page first, with the engine's screen marks (they draw
+// on the real screen, where the kit cannot), then kit steps on the board beside it for what the page
+// does not show. An owner's captured PDF page got an icon-only engine lesson (2026-12-09).
+const KIT_SCREEN_RULES = `CIRCLE MODE (the message says SCREENSHOT: attached; this overrides the rules above where they differ)
+You SEE the part of the user's screen they circled, in the attached image (it is mark circ): a page, a PDF, a diagram, a photo, code. The lesson has two parts.
+PART 1, ON THE REAL PAGE (2 to 5 marks): these lines draw on the screen itself (px:x,y and box= are PIXELS of the attached image; 0,0 is its top-left):
+point who=me at=circ|<mark>   the teacher points at it
+mark id=m1 box="x0,y0,x1,y1" [style=box|circle|underline|highlight|pulse] [color=red|blue|green|orange|purple] [label="2-4 words"]   around a word, a line, a formula, one part of a picture; tight, read from the image
+flow id=f1 points="px:x,y px:x,y ..." [color=...] [label="2-4 words"]   something moving along a real line or vessel on the page, 3 to 8 points inside it
+arrow from=<mark> to=<mark> [label=verb]
+say who=me text="<at most 14 words>"   what the teacher says; write it right after the mark it is about
+Start with: point who=me at=circ, then a say that answers directly in one line. Then mark the key parts the page really shows (names and numbers copied exactly), one say each.
+PART 2, THE KIT ON THE WHITEBOARD (3 to 6 kit steps; DEPTH: short: 2 or 3): the board opens beside the page by itself with the first kit step. Teach there what the page does NOT show: the mechanism moving, the idea behind the words, a worked example with real values, a recap. Never redraw the page as icons or copy its text into boxes; a page of text (a PDF, an article, notes) becomes the picture of what it describes. If the page is code, run it with the kit's real values.`;
+const KIT_SCREEN_PROMPT = withExtras(`${KIT_CORE}\n\n${KIT_SCREEN_RULES}`, []);
+const KIT_SCREEN_PROMPT_VERSION = `ks1-${hash8(KIT_SCREEN_PROMPT + KIT_CODE_VERSION)}`;
+
 function buildKitMessage(ctx) {
   const head = [`TYPE: ${ctx.kind}`, ...audienceLines(ctx), ...threadLines(ctx)];
   if (ctx.title) head.push(`TITLE: ${ctx.title}`);
@@ -702,7 +719,7 @@ function buildKitMessage(ctx) {
 }
 
 module.exports = {
-  KIT_PROMPT, KIT_PROMPT_VERSION, KIT_CODE_VERSION, buildKitMessage,
+  KIT_PROMPT, KIT_PROMPT_VERSION, KIT_SCREEN_PROMPT, KIT_SCREEN_PROMPT_VERSION, KIT_CODE_VERSION, buildKitMessage,
   MOVE_PROMPT, buildMoveMessage,
   SYSTEM_PROMPT, buildUserMessage, DRAW_WORDS, BOARD_WORDS, QUICK_WORDS,
   buildScreenMessage, systemFor, CACHE_BOUNDARY, stripBoundary,
