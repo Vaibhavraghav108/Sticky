@@ -21,6 +21,7 @@ contextBridge.exposeInMainWorld('overlay', {
   onBrain: (fn) => ipcRenderer.on('brain', (_e, ev) => fn(ev)),
   // One part of the board explained again (I-74): its own brain, so the lesson keeps going.
   explainPart: (req) => ipcRenderer.send('explain-part', req),
+  kitFailed: (m) => ipcRenderer.send('kit:failed', m), // a broken kit lesson: the engine's instead (D-032)
   cancelPart: () => ipcRenderer.send('cancel-part'),
   onBrainPart: (fn) => ipcRenderer.on('brain-part', (_e, ev) => fn(ev)),
   onCursor: (fn) => ipcRenderer.on('cursor', (_e, p) => fn(p)),

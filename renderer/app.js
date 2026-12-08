@@ -269,6 +269,19 @@ function playDemo(name) {
 // The main process streams script lines; we start acting before the script is done.
 let queue = null;
 let activeId = null;
+// Kit lessons (D-032 step 3): a broken one (ScreenRunner.breakKit) or one with no kit steps at
+// all is played again by the engine: main.js drops it from the cache and asks the same question
+// with noKit. Once per lesson.
+let lessonKit = false, kitLines = 0, fellBackFor = null, replacedByFallback = false;
+function kitFallback(why) {
+  if (!lessonKit || fellBackFor === activeId) return;
+  fellBackFor = activeId;
+  replacedByFallback = runner.playing; // its end must not mark the engine's lesson as stopped
+  console.warn('[kit] fallback to the engine:', why);
+  overlay.kitFailed?.({ id: activeId, why: String(why).slice(0, 80) });
+}
+runner.onKitBroken = (why) => kitFallback(why);
+if (SHOT_MODE && params.get('kitbreak')) runner.shotKitBreak = params.get('kitbreak'); // SHOT_KIT_BREAK=stuck|error
 overlay.onBrain((ev) => {
   if (ev.type === 'memory') { showMemoryChip(ev.change); return; }
   // Screen mode: where the screenshot Claude sees sits on the overlay (sent just before 'start').
@@ -279,6 +292,8 @@ overlay.onBrain((ev) => {
   if (ev.type === 'thread') { chat.recorded(); return; }
   if (ev.type === 'start') {
     activeId = ev.id;
+    lessonKit = !!ev.kit;
+    kitLines = 0;
     chat.started();
     queue?.end();
     queue = new StepQueue();
@@ -295,9 +310,10 @@ overlay.onBrain((ev) => {
   if (ev.type === 'recipes') { runner.addRecipes(ev.text); return; } // learned / just-defined moves
   if (ev.type === 'line') {
     const item = parseLine(ev.line);
-    if (item) { chat.line(); queue.push(item); }
+    if (item) { chat.line(); queue.push(item); if (item.step?.do === 'kit') kitLines++; }
     else console.warn('skipped line:', ev.line);
   } else if (ev.type === 'end') {
+    if (lessonKit && !kitLines) kitFallback('no kit steps'); // Claude wrote none it could use
     if (playingLesson?.id === ev.id) playingLesson.ended = true;
     chat.ended();
     queue.end();
@@ -509,7 +525,10 @@ if (SHOT_MODE && params.get('talktest')) {
 // the end, or stopped and how far), so it can learn from it. Demos are not reported.
 let playingLesson = null; // { id, ended } of the Claude lesson on stage
 runner.onPlaying = (on) => {
-  chat.playing(on);
+  // The broken kit lesson's end (D-032 step 3) comes after the engine's lesson has started
+  // streaming: it would set the chat's status to Stopped for the lesson that replaced it.
+  if (!on && replacedByFallback) replacedByFallback = false;
+  else chat.playing(on);
   syncEsc();
   resize(on ? 1 : userSize); // lessons: normal size on the board (its layout is made for it)
   if (on) lastUser = performance.now();

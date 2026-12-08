@@ -8,6 +8,16 @@ const STEP_MAX_MS = 45000; // a step that never says done (stuck code): the less
 const START_MS = 5000;
 const STUCK_MS = 3000;     // no heartbeat for this long (not paused): the code is stuck in a loop
 
+// Is the kit lesson broken (D-032 step 3)? Then the engine plays the question instead.
+// card: the card could not start or its code got stuck (it is gone); a first step that fails
+// means the lesson's base is missing; two failures in a row mean later steps lean on broken ones.
+export function kitBroken({ card = false, ok = 0, failsInRow = 0 } = {}) {
+  if (card) return 'card';
+  if (ok === 0 && failsInRow >= 1) return 'first step';
+  if (failsInRow >= 2) return 'two steps in a row';
+  return null;
+}
+
 let kitSource = null;
 async function loadKit() {
   if (kitSource) return kitSource;
@@ -76,8 +86,8 @@ export class KitCard {
 
   // Plays one step; resolves { ok, error } once its animation is over (or skipped).
   async step(caption, code) {
-    try { await this.ready; } catch (e) { return { ok: false, error: e.message }; }
-    if (this.gone || this.stuck) return { ok: false, error: this.stuck ? 'kit card stopped (stuck code)' : 'kit card closed' };
+    try { await this.ready; } catch (e) { this.dead = true; return { ok: false, error: e.message, card: true }; }
+    if (this.gone || this.stuck) return { ok: false, error: this.stuck ? 'kit card stopped (stuck code)' : 'kit card closed', card: this.stuck };
     const id = ++this.seq;
     const done = new Promise((resolve) => this.waiting.set(id, { resolve, left: STEP_MAX_MS }));
     this.frame.contentWindow.postMessage({ op: 'step', id, caption: String(caption || ''), code: String(code || '') }, '*');
@@ -97,7 +107,7 @@ export class KitCard {
       this.quiet += dtMs;
       // Stuck code (an endless loop) freezes only the frame (a sandboxed frame has a process of
       // its own; tested 2026-12-09): removing it stops the code. The lesson goes on without it.
-      if (this.quiet > STUCK_MS) { this.stuck = true; this.onWarn('kit card stopped: its code was stuck'); this.fail('kit card stopped (stuck code)'); this.frame.remove(); this.frame = null; this.alpha = 0; }
+      if (this.quiet > STUCK_MS) { this.stuck = true; this.onWarn('kit card stopped: its code was stuck'); this.fail('kit card stopped (stuck code)', { card: true }); this.frame.remove(); this.frame = null; this.alpha = 0; }
     }
     if (!paused) {
       for (const [id, w] of this.waiting) {
@@ -128,8 +138,8 @@ export class KitCard {
 
   end() { this.ready.then(() => this.frame?.contentWindow?.postMessage({ op: 'end' }, '*')).catch(() => {}); }
 
-  fail(error) {
-    for (const w of this.waiting.values()) w.resolve({ ok: false, error });
+  fail(error, extra = {}) {
+    for (const w of this.waiting.values()) w.resolve({ ok: false, error, ...extra });
     this.waiting.clear();
   }
 

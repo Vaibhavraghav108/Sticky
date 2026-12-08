@@ -2,6 +2,13 @@
 
 Every task producing a lasting result belongs here: code, docs, or useful investigation findings. Skip routine Q&A/status checks. Major decisions get a summary here and full reasoning in [history.md](history.md). New entries use timestamps with timezone; historical imports retain only known dates.
 
+## 2026-12-09T03:20:00+05:30 — Engine fallback for broken kit lessons (D-032 step 3)
+
+- Changed: a kit lesson whose card cannot start or gets stuck, whose first step fails, or with two failed steps in a row (`kitBroken`, [renderer/engine/kitcard.js](renderer/engine/kitcard.js)), or that ends without any kit step, is replaced once by an engine lesson for the same question: `kit:failed` (overlay) → `Brain.dropKitLesson` (turn recorded as answered, lesson kept out of the cache or deleted from it) → the same question with `noKit` and `fallback` (no new turn). The broken lesson's end no longer sets the chat to Stopped. Dev: `SHOT_KIT_BREAK=error|stuck`.
+- Verification (Linux X11, 2026-12-09): `npm test` passes, with new [renderer/engine/kitcard.test.mjs](renderer/engine/kitcard.test.mjs). Live, Sonnet, temporary config, "How does a fridge keep food cold?": with the first step made to throw, and again with it stuck in a loop, the lesson broke on that step, the engine lesson's first line came 2.2 s after the fallback request and it played to the end; only the engine lesson was cached (checked in the run that threw); the chat showed "Explaining" and "1 question". The no-kit-steps case was not exercised live. The broken kit request was cancelled, so its cost is not in the usage log (as for any stopped request). Owner checked, 2026-12-09 ("continue i checked").
+- Fixed: I-153 moved to Fixed (owner checked in step 2).
+- Commit: `feat: engine fallback for broken kit lessons (D-032 step 3)` on `english-only-and-test-baseline`.
+
 ## 2026-12-09T02:40:00+05:30 — Kit lessons from Claude (D-032 step 2)
 
 - Changed: desktop whiteboard lessons on Medium and High are written by Claude with the animation kit: own prompt `KIT_PROMPT` and version `k1-…` (hashes the kit's code too) in [brain/prompt.js](brain/prompt.js), chosen by `kitLessonFor` in [brain/index.js](brain/index.js) (also for the prewarmed process); no own pictures, photos or 3D models in these lessons; `STICKY_KIT=0` turns kit lessons off. Low, Circle, reader and chat are unchanged. The kit spec moved to [renderer/kit/kit-spec.md](renderer/kit/kit-spec.md). Thread summaries take kit captions as what was said ([brain/threads.js](brain/threads.js)).
