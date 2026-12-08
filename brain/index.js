@@ -255,7 +255,7 @@ class Brain {
     if (!isReader && !isChat) ctx.pictures = answer === 'quick' || kitLesson ? null : tier === 'best' ? 'each' : tier === 'smart' ? 'one' : null;
     // Real pictures from Wikimedia Commons (brain/photo.js): any model, whiteboard lessons only,
     // unless Settings → Lessons → Real pictures is off.
-    if (!isReader && !isChat && answer !== 'quick' && !kitLesson && input?.photos) ctx.photos = true; // the kit draws its own
+    if (!isReader && !isChat && answer !== 'quick' && input?.photos) ctx.photos = true; // kit lessons show them with K.photo
     const compactPicture = ctx.pictures === 'one' && getProvider() === 'codex';
     ctx.compactPicture = compactPicture;
     if (answer) ctx.answer = answer;
@@ -394,7 +394,7 @@ class Brain {
         // A 3D model the AI built (brain/model3d.js) is cached the same way (m3d: its code).
         for (const p of pics || []) {
           const m3d = p.m3d ? { m3d: true } : {};
-          this.emit({ type: 'pic', id: req.id, pic: p.pic, ...m3d, head: p.head, parts: p.parts, title: p.title });
+          this.emit({ type: 'pic', id: req.id, pic: p.pic, ...m3d, head: p.head, parts: p.parts, title: p.title, ...(p.boxes ? { boxes: p.boxes, w: p.w, h: p.h } : {}) });
           for (const piece of p.pieces) this.emit({ type: 'pic', id: req.id, pic: p.pic, ...m3d, ...piece });
           this.emit({ type: 'pic', id: req.id, pic: p.pic, ...m3d, done: true, ok: true });
         }
@@ -452,7 +452,7 @@ class Brain {
       if (!spec || req.pics.filter((p) => p.kind === 'photo').length >= 2 || req.pics.some((p) => p.spec.id === spec.id)) return false;
       // Not with a 3D model of the lesson (I-93), and only of what the lesson is about (I-86).
       if (req.pics.some((p) => p.kind === 'model3d')) { console.log('[brain] photo skipped: the lesson has a 3D model', spec.id); return false; }
-      const said = lines.map((l) => (/^\+?\s*(title|say|think|icon|label|write|text|memo)\b/.test(l) ? l : '')).join(' ');
+      const said = lines.map((l) => (/^\+?\s*(title|say|think|icon|label|write|text|memo|kit)\b/.test(l) ? l : '')).join(' ');
       const fit = photoFits(spec, { domain: req.domain, context: `${ctx.question || ''} ${ctx.title || ''} ${String(ctx.text || '').slice(0, 4000)} ${said}` });
       if (!fit.ok) { console.log('[brain] photo skipped:', fit.why); return false; }
       const emit = (ev) => this.emit({ ...ev, id: req.id });
@@ -544,7 +544,7 @@ class Brain {
     // A part being fixed (repairModelPart) goes into the cached model too.
     for (let n = 0; n < req.repairs.length; n = req.repairs.length) await Promise.all(req.repairs.slice(n));
     if (req.cancelled) return;
-    const pics = picResults.filter(({ r }) => r.ok && r.head).map(({ spec, r }) => ({ pic: spec.id, ...(r.m3d ? { m3d: true } : {}), head: r.head, parts: r.parts || spec.parts, title: spec.title, pieces: r.pieces }));
+    const pics = picResults.filter(({ r }) => r.ok && r.head).map(({ spec, r }) => ({ pic: spec.id, ...(r.m3d ? { m3d: true } : {}), head: r.head, parts: r.parts || spec.parts, title: spec.title, ...(r.boxes ? { boxes: r.boxes, w: r.w, h: r.h } : {}), pieces: r.pieces }));
 
     if (!res.ok) {
       this.emit({ type: 'error', id: req.id, message: friendlyError(res.error) });

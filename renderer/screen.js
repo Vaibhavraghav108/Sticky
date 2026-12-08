@@ -1282,6 +1282,25 @@ export class ScreenRunner extends Runner {
   // The caption shows in the kit's own caption bar, in the band the kit keeps free (a speech bubble
   // covered the drawing: live check 2026-12-09); the stickman speaks it when the voice is on, and
   // explains with his hands meanwhile. The next step waits for the animation and the voice.
+  // In a kit lesson a `photo` line only asks for a picture (the brain searches); it arrives as
+  // pic events (app.js → kitPicture) and the kit's K.photo shows it in the card.
+  kitPicture(ev) {
+    const id = String(ev.pic || '');
+    if (!id) return;
+    const p = (this.kitPhotos ||= new Map()).get(id) || {};
+    if (ev.head) Object.assign(p, { boxes: ev.boxes || {}, w: ev.w, h: ev.h });
+    if (ev.photo) Object.assign(p, { src: ev.photo, credit: ev.credit });
+    if (ev.done) p.settled = true;
+    if (ev.done && !ev.ok && !p.src) p.failed = true;
+    this.kitPhotos.set(id, p);
+    if (p.settled && !p.sent && this.kitCard) { p.sent = true; this.kitCard.photo(id, p); }
+  }
+  // The brain's 'end': every picture of this lesson has come (or never will).
+  kitPhotosDone() {
+    this.kitPhotosEnded = true;
+    for (const [id, p] of this.kitPhotos || []) if (!p.settled) { p.settled = true; p.failed = !p.src; }
+    if (this.kitCard) { for (const [id, p] of this.kitPhotos || []) if (!p.sent) { p.sent = true; this.kitCard.photo(id, p); } this.kitCard.photosDone(); }
+  }
   async do_kit(step) {
     if (this.kitFailed) return; // broken: the engine's lesson is on its way (onKitBroken)
     if (this.shotKitBreak && !this.kitRuns) step = { ...step, code: this.shotKitBreak === 'stuck' ? 'while (true) {}' : 'throw new Error(\'test break\')' }; // dev: SHOT_KIT_BREAK
@@ -1289,6 +1308,8 @@ export class ScreenRunner extends Runner {
     if (!this.kitCard) {
       const titles = (this.played || []).filter((s) => s?.do === 'title' && s.text);
       this.kitCard = new KitCard({ stage: this.stage, layer: this.picUnder, title: step.title || titles[titles.length - 1]?.text || '' });
+      for (const [id, p] of this.kitPhotos || []) if (p.settled && !p.sent) { p.sent = true; this.kitCard.photo(id, p); }
+      if (this.kitPhotosEnded) this.kitCard.photosDone();
     }
     const caption = String(step.caption || '').trim();
     const [r] = await Promise.all([this.kitCard.step(caption, step.code), this.speakCaption(caption)]);
@@ -2277,7 +2298,7 @@ export class ScreenRunner extends Runner {
 
   // ---- pictures (brain/picture.js)
   // A real picture from Wikimedia Commons (brain/photo.js): the same card, filled by the brain.
-  async do_photo(step) { return this.do_picture({ ...step, photo: true }); }
+  async do_photo(step) { if (this.kitLesson) return; return this.do_picture({ ...step, photo: true }); } // kit lesson: K.photo shows it
   async do_picture(step) {
     const id = String(step.id || `pic${this.autoId++}`);
     if (this.pictures.has(id) || !this.picLayer) return;

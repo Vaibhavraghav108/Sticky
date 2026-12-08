@@ -279,9 +279,11 @@ function findPhoto(spec, { cwd, emit, isCancelled, fetchImpl = fetch, tier = 'fa
     const credit = [c.artist, c.license, 'Wikimedia Commons'].filter(Boolean).join(' · ');
     const pieces = [{ photo: `data:${img.mediaType};base64,${img.data}`, credit }];
     for (const p of parts) pieces.push({ part: p, svg: partSvg(p, spec.labels[p] || p.replace(/_/g, ' '), boxes[p], img.w, img.h) });
-    send({ head, parts, title: spec.title });
+    // Part boxes and size in picture px too: a kit lesson's K.photo rings parts on its own canvas.
+    const partBoxes = Object.fromEntries(parts.map((p) => [p, boxes[p]]));
+    send({ head, parts, title: spec.title, boxes: partBoxes, w: img.w, h: img.h });
     for (const piece of pieces) send(piece);
-    Object.assign(result, { ok: true, head, parts, pieces, source: c.page || c.title, ms: Date.now() - t0 });
+    Object.assign(result, { ok: true, head, parts, pieces, boxes: partBoxes, w: img.w, h: img.h, source: c.page || c.title, ms: Date.now() - t0 });
     return result;
   })().catch((e) => { result.why = e.message; result.ms = Date.now() - t0; return result; });
 

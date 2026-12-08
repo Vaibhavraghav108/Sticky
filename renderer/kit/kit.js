@@ -2159,6 +2159,136 @@
     return n;
   };
 
+  /* ---------------------------------------------------------------- photo (app, D-032) */
+
+  // A real photo or textbook diagram the app found (Wikimedia Commons) for a script line
+  // `photo id=p1 of="search words" parts="a,b"`. This page cannot fetch anything: the app sends
+  // the picture in (K._photoIn) with where its parts are. Until it comes the frame shows the title;
+  // if none is found the frame and title stay and the lesson goes on.
+  const photos = {};          // id -> { img, w, h, credit, boxes } or { failed: true }
+  const photoWait = {};       // id -> [resolve]
+  const partKey = (s) => str(s).trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 30);
+  function photoSettled(id) { (photoWait[id] || []).splice(0).forEach((f) => f(photos[id])); }
+  let photosEnded = false;    // the app has sent every picture it will send (the script is complete)
+  K._photosDone = function () {
+    photosEnded = true;
+    for (const id of Object.keys(photoWait)) if (!photos[id]) { photos[id] = { failed: true }; photoSettled(id); }
+  };
+  K._photoIn = function (id, d) {
+    id = str(id);
+    if (!d || d.failed || !d.src) { photos[id] = { failed: true }; photoSettled(id); return; }
+    const img = new Image();
+    img.onload = () => {
+      const boxes = {};
+      for (const [k, b] of Object.entries(obj(d.boxes))) if (Array.isArray(b) && b.length === 4) boxes[partKey(k)] = b.map(Number);
+      photos[id] = { img, w: img.naturalWidth || num(d.w, 1), h: img.naturalHeight || num(d.h, 1), credit: str(d.credit), boxes };
+      photoSettled(id);
+    };
+    img.onerror = () => { photos[id] = { failed: true }; photoSettled(id); };
+    img.src = d.src;
+  };
+
+  K.photo = function (id, opts) {
+    id = str(id);
+    const o = obj(opts);
+    const w = clamp(num(o.w, 480), 60, W);
+    const h = clamp(num(o.h, 360), 60, H);
+    const title = str(o.title || o.label);
+    const rings = [];         // { part, label, color, a }
+    const view = { a: 0 };    // the picture fades in when it arrives
+    let fading = false;
+    const BAND = 18;          // the credit line under the picture
+    // Where the picture lies in the frame (node space), or null while it is not here.
+    const place = () => {
+      const p = photos[id];
+      if (!p || !p.img) return null;
+      const k = Math.min((w - 12) / p.w, (h - 12 - BAND) / p.h);
+      const iw = p.w * k, ih = p.h * k;
+      return { p, k, x: -iw / 2, y: -h / 2 + 6 + (h - 12 - BAND - ih) / 2, iw, ih };
+    };
+    const n = K.node((c, t, node) => {
+      softShadow(c);
+      roundRect(c, -w / 2, -h / 2, w, h, 14);
+      c.fillStyle = '#ffffff';
+      c.fill();
+      noShadow(c);
+      c.strokeStyle = 'rgba(31,41,55,0.22)';
+      c.lineWidth = 2;
+      c.stroke();
+      const at = place();
+      if (at && !fading) { fading = true; K.tween(view, { a: 1 }, 700, 'inOut'); }
+      if (!at || view.a < 1) {
+        const f = fit(title || ((photos[id] && photos[id].failed) || photosEnded ? '' : 'finding a picture…'), w - 40, 2, 20, !!title, 12);
+        c.save();
+        c.globalAlpha *= 1 - view.a;
+        lines(c, f, 0, 0, title ? INK : PALETTE.grey, !!title);
+        c.restore();
+      }
+      if (!at) return;
+      c.save();
+      c.globalAlpha *= view.a;
+      c.drawImage(at.p.img, at.x, at.y, at.iw, at.ih);
+      if (at.p.credit) {
+        const fc = fit(at.p.credit, w - 20, 1, 11, false, 8);
+        lines(c, fc, 0, h / 2 - BAND / 2 - 3, PALETTE.grey, false);
+      }
+      for (const r of rings) {
+        const b = at.p.boxes[r.part];
+        if (!b || r.a <= 0.01) continue;
+        const x0 = at.x + b[0] * at.k, y0 = at.y + b[1] * at.k, x1 = at.x + b[2] * at.k, y1 = at.y + b[3] * at.k;
+        const col = K.color(r.color, 'orange');
+        c.save();
+        c.globalAlpha *= r.a;
+        c.strokeStyle = col;
+        c.lineWidth = 4;
+        c.beginPath();
+        c.ellipse((x0 + x1) / 2, (y0 + y1) / 2, Math.max(8, (x1 - x0) / 2 + 8), Math.max(8, (y1 - y0) / 2 + 8), 0, 0, Math.PI * 2);
+        c.stroke();
+        if (r.label) {
+          // Beside the picture, on the part's side, with a leader line to the ring: a label on
+          // the picture hid other parts and crossed the next ring (live check 2026-12-09).
+          // The part's side, unless the label would leave the canvas there (about 10 px a letter).
+          const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, need = (r.label.length * 10 + 30) * node.scale;
+          const roomL = node.x + (at.x - 14) * node.scale, roomR = W - (node.x + (at.x + at.iw + 14) * node.scale);
+          const right = cx >= 0 ? roomR >= need || roomR >= roomL : !(roomL >= need || roomL >= roomR);
+          const lx = right ? at.x + at.iw + 14 : at.x - 14;
+          const rx = right ? x1 + 8 : x0 - 8;
+          c.lineWidth = 2;
+          c.beginPath();
+          c.moveTo(rx, cy);
+          c.lineTo(lx, cy);
+          c.stroke();
+          K.drawLabel(c, r.label, lx, cy, { color: r.color || 'orange', bold: true, align: right ? 'left' : 'right' });
+        }
+        c.restore();
+      }
+      c.restore();
+    }, Object.assign({}, o, { w, h }));
+    // Resolves when the picture is here (true) or will not come (false); never waits over 10 s.
+    n.ready = (ms) => new Promise((resolve) => {
+      const p = photos[id] || (photosEnded ? (photos[id] = { failed: true }) : null);
+      if (p) { resolve(!p.failed); return; }
+      (photoWait[id] = photoWait[id] || []).push((x) => resolve(!!(x && !x.failed)));
+      K.wait(clamp(num(ms, 10000), 0, 30000)).then(() => resolve(!!(photos[id] && !photos[id].failed)));
+    });
+    n.has = (part) => { const p = photos[id]; return !!(p && p.boxes && p.boxes[partKey(part)]); };
+    // Ring one part (from the line's parts=) with a label; resolves when it is drawn.
+    n.ring = (part, label, ropts) => {
+      const key = partKey(part);
+      const ro = obj(ropts);
+      let r = rings.find((x) => x.part === key);
+      if (!r) { r = { part: key, label: '', color: '', a: 0 }; rings.push(r); }
+      r.label = label === undefined ? str(part).replace(/_/g, ' ') : str(label);
+      r.color = typeof ro.color === 'string' ? ro.color : 'orange';
+      return K.tween(r, { a: 1 }, num(ro.ms, 500), 'inOut').then(() => n);
+    };
+    n.unring = (part, ms) => {
+      const targets = part === undefined ? rings : rings.filter((x) => x.part === partKey(part));
+      return Promise.all(targets.map((r) => K.tween(r, { a: 0 }, num(ms, 300), 'inOut'))).then(() => n);
+    };
+    return n;
+  };
+
   /* ---------------------------------------------------------------- custom */
 
   K.custom = function (draw, opts) {
