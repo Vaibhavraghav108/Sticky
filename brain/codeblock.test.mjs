@@ -29,3 +29,16 @@ test('code blocks are unchanged', () => {
   assert.deepEqual(JSON.parse(out[0]), { do: 'code', id: 'c1', lang: 'js', title: 'Hi', code: 'x()' });
   assert.equal(out[1], 'code id=c1 line=1');
 });
+
+test('a long kit line is kept whole (a K.custom drawing on one line)', () => {
+  const long = `S.x = K.custom((c) => { ${'c.lineTo(1, 2); '.repeat(60)}}, { x: 0, y: 0 });`;
+  const out = collect(['kit caption="a"', `| ${long}`, 'end']);
+  assert.equal(JSON.parse(out[0]).code, long);
+});
+
+test('a kit head glued onto a code line starts the next step', () => {
+  const out = collect(['kit caption="one"', '| await K.wait(1500);kit caption="two" title="T"', '| S.b = K.box(\'b\');', 'end']);
+  assert.equal(out.length, 2);
+  assert.deepEqual(JSON.parse(out[0]), { do: 'kit', caption: 'one', code: 'await K.wait(1500);' });
+  assert.deepEqual(JSON.parse(out[1]), { do: 'kit', caption: 'two', code: "S.b = K.box('b');", title: 'T' });
+});

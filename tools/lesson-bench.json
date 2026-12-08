@@ -31,5 +31,17 @@
   { "name": "vaccine", "shape": "cause-effect", "q": "How does a vaccine work?" },
   { "name": "water-shape", "shape": "3d-shape", "q": "Why is a water molecule bent and not straight?" },
   { "name": "jet-engine", "shape": "3d-machine", "q": "How does a jet engine work?" },
-  { "name": "earth-layers", "shape": "3d-layers", "q": "What is inside the Earth?" }
+  { "name": "earth-layers", "shape": "3d-layers", "q": "What is inside the Earth?" },
+  { "name": "pythagoras", "shape": "math-proof", "q": "Why is the Pythagorean theorem true?" },
+  { "name": "derivative", "shape": "math-idea", "q": "What is a derivative in calculus?" },
+  { "name": "fractions", "shape": "math-procedure", "q": "How do you add fractions with different denominators?" },
+  { "name": "world-war-1", "shape": "history", "q": "What caused World War I?" },
+  { "name": "who-whom", "shape": "language", "q": "When do I use who and when do I use whom?" },
+  { "name": "python-loop", "shape": "code", "q": "How does a for loop work in Python?" },
+  { "name": "supply-demand", "shape": "economics", "q": "How do supply and demand set a price?" },
+  { "name": "earthquakes", "shape": "geography", "q": "Why do earthquakes happen?" },
+  { "name": "seasons", "shape": "geography", "q": "Why do we have seasons?" },
+  { "name": "animal-cell", "shape": "looks", "q": "What does an animal cell look like inside?" },
+  { "name": "mona-lisa", "shape": "art", "q": "Why is the Mona Lisa famous?" },
+  { "name": "microwave", "shape": "everyday", "q": "How does a microwave oven heat food?" }
 ]

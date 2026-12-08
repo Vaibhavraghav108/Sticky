@@ -12,7 +12,11 @@
 //   | S.h = K.heart({ x: 640, y: 380 });
 //   end
 
-const KIT_LINES = 120, KIT_LINE_CHARS = 400;
+// A kit line may be one long K.custom(...) drawing: 400 characters cut a real one (bench 2026-12-09).
+const KIT_LINES = 120, KIT_LINE_CHARS = 2000;
+// The next step's head glued onto a code line ("| await K.wait(1500);kit caption=…", Sonnet,
+// bench 2026-12-09): the step ends there and the head starts the next one.
+const GLUED_KIT_HEAD = /^(.*?[;}])\s*(kit\s+caption=".*)$/;
 const BLOCK_HEAD = /^\+?\s*(code|kit)\b/i;
 const isBlockHead = (t) => BLOCK_HEAD.test(t) && !/\b(text|code|line|row)=/.test(t);
 
@@ -36,7 +40,18 @@ function makeCodeCollector() {
   let block = null;
   const push = (line) => {
     if (block) {
-      if (/^\s*\|/.test(line)) { block.lines.push(line.replace(/^\s*\| ?/, '').slice(0, block.kit ? KIT_LINE_CHARS : 160)); return []; }
+      if (/^\s*\|/.test(line)) {
+        const text = line.replace(/^\s*\| ?/, '');
+        const glued = block.kit && text.match(GLUED_KIT_HEAD);
+        if (glued) {
+          block.lines.push(glued[1]);
+          const out = [codeJson(block)];
+          block = null;
+          return [...out, ...push(glued[2])];
+        }
+        block.lines.push(text.slice(0, block.kit ? KIT_LINE_CHARS : 160));
+        return [];
+      }
       const out = [codeJson(block)];
       block = null;
       if (/^\s*end\s*$/i.test(line)) return out;
