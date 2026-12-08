@@ -405,7 +405,7 @@ function summarizeScript(lines) {
     const line = String(raw).trim().replace(/^\+\s*/, '');
     const act = (line.match(/^(\w+)/) || [])[1]?.toLowerCase();
     if (line.startsWith('{')) {
-      try { const s = JSON.parse(line); if (s.do === 'code') { const all = String(s.code || '').split('\n'); cards.push(`code ${s.title || s.lang || ''}${all.length > 8 ? ' (first 8 lines only)' : ''}: ${all.slice(0, 8).join(' ⏎ ')}`); } } catch { /* not a JSON line: nothing to summarise */ }
+      try { const s = JSON.parse(line); if (s.do === 'kit') { board = true; if (s.caption) said.push(String(s.caption)); continue; } if (s.do === 'code') { const all = String(s.code || '').split('\n'); cards.push(`code ${s.title || s.lang || ''}${all.length > 8 ? ' (first 8 lines only)' : ''}: ${all.slice(0, 8).join(' ⏎ ')}`); } } catch { /* not a JSON line: nothing to summarise */ }
       continue;
     }
     if (act === 'say' || act === 'think') said.push(q(line, 'text'));

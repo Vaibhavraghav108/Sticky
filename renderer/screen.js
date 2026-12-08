@@ -1279,13 +1279,34 @@ export class ScreenRunner extends Runner {
   // A kit step (D-032): the AI's animation code for one step plays in the sandboxed kit card that
   // lies over the board (renderer/engine/kitcard.js); this waits until that step's animation is
   // over. A step that fails or never ends is logged and the lesson goes on (forgiving scripts).
+  // The caption shows in the kit's own caption bar, in the band the kit keeps free (a speech bubble
+  // covered the drawing: live check 2026-12-09); the stickman speaks it when the voice is on, and
+  // explains with his hands meanwhile. The next step waits for the animation and the voice.
   async do_kit(step) {
     if (!this.kitCard) {
       const titles = (this.played || []).filter((s) => s?.do === 'title' && s.text);
       this.kitCard = new KitCard({ stage: this.stage, layer: this.picUnder, title: step.title || titles[titles.length - 1]?.text || '' });
     }
-    const r = await this.kitCard.step(step.caption, step.code);
+    const caption = String(step.caption || '').trim();
+    const [r] = await Promise.all([this.kitCard.step(caption, step.code), this.speakCaption(caption)]);
     if (!r.ok) console.warn('kit step failed:', r.error);
+  }
+  async speakCaption(text) {
+    const a = this.main;
+    if (!a || !text) return;
+    await this.boardRun; // still running to the board: he starts explaining once there
+    if (this.stopRequested) return;
+    if (a.pose === 'stand' && !a.held) a.setPose('explain');
+    const spoken = this.voice?.on ? this.voice.speak(text, a.id, null) : null;
+    const sp = spoken && await spoken;
+    if (sp) {
+      a.talking = true;
+      a.voiceLevel = () => this.voice.level(); // the mouth follows the audio
+      await sp.end;
+      a.talking = false;
+      a.voiceLevel = null;
+    } else await this.clock.wait(1800);
+    if (a.pose === 'explain') a.setPose('stand');
   }
   closeKit() {
     if (!this.kitCard) return;
@@ -1465,6 +1486,10 @@ export class ScreenRunner extends Runner {
   async stop() {
     for (const p of this.pictures.values()) p.finish();
     this.pendingPart = null;
+    // A kit step waits for the card's own "done", which clock.abort() does not reach: end it now,
+    // or Stop would wait for the step's animation (it is called before super.stop sets
+    // stopRequested synchronously, so no later step starts).
+    if (this.playing) this.kitCard?.fail('lesson stopped');
     return super.stop();
   }
 

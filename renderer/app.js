@@ -1132,6 +1132,19 @@ if (SHOT_MODE && params.get('seq')) setTimeout(() => {
 // Dev: SHOT_SETTINGS=1 npm run shot → opens the settings panel (for frame captures).
 if (SHOT_MODE && params.get('settings') === 'gear') setTimeout(async () => { await openAsk(); setTimeout(() => document.querySelector('#chat [data-act="settings"]').click(), 900); }, 700); // SHOT_SETTINGS=gear: the real gear click from the chat
 else if (SHOT_MODE && params.get('settings')) setTimeout(async () => { await settingsPanel.open(); if (params.get('settings') === 'fun') document.querySelector('#settings details.fun')?.setAttribute('open', ''); if (params.get('settings').startsWith('tab:')) document.querySelector(`#settings [data-tab="${params.get('settings').slice(4)}"]`)?.click(); if (params.get('settings') === 'voice') setTimeout(() => document.querySelector('#settings [data-val="am_puck"]')?.click(), 2500); }, 700); // SHOT_SETTINGS=1|fun|voice (voice: clicks Puck, hear the sample)
+// SHOT_CONTROL="pause@9000,pause@15000,stop@22000": click the lesson bar's real buttons at those
+// times (ms after start; Pause toggles Pause/Resume). Logs [control] with the step playing.
+if (SHOT_MODE && params.get('control')) {
+  for (const part of params.get('control').split(',')) {
+    const [act, at] = part.trim().split('@');
+    setTimeout(() => {
+      const b = document.querySelector(`[data-act="${act}"]`);
+      console.log('[control]', act, b && !b.hidden ? 'clicked' : 'no button', 'playing', runner.playing, 'paused', !!stage.clock.paused, 'kit', !!runner.kitCard);
+      b?.click();
+      setTimeout(() => console.log('[control] after', act, 'playing', runner.playing, 'paused', !!stage.clock.paused, 'kit', !!runner.kitCard), 1500);
+    }, Number(at) || 0);
+  }
+}
 // SHOT_BOARD_MOVE=1: 9 s into the lesson, drag the board's handle up-left, then its bottom-right
 // corner smaller, then press ↺ at 21 s (real pointer events on the handles).
 if (SHOT_MODE && params.get('boardmove')) {
