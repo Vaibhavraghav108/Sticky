@@ -253,7 +253,8 @@ class Brain {
     // Own pictures by the model slider (owner 2026-12-02): Medium one, High one per scene, Low none.
     // Whiteboard off: never (owner 2026-12-04: "teach on the website itself, not with images").
     if (kitLesson) ctx.kit = true; // a Circle message asks for the kit lesson (buildScreenMessage)
-    if (!isReader && !isChat) ctx.pictures = answer === 'quick' || kitLesson ? null : tier === 'best' ? 'each' : tier === 'smart' ? 'one' : null;
+    // Kit lessons: one picture on Medium, up to two on High (K.picture); KIT_PICTURES=0 turns them off.
+    if (!isReader && !isChat) ctx.pictures = answer === 'quick' ? null : kitLesson ? (process.env.KIT_PICTURES === '0' || tier === 'fast' ? null : tier === 'best' ? 'two' : 'one') : tier === 'best' ? 'each' : tier === 'smart' ? 'one' : null;
     // Real pictures from Wikimedia Commons (brain/photo.js): any model, whiteboard lessons only,
     // unless Settings → Lessons → Real pictures is off.
     if (!isReader && !isChat && answer !== 'quick' && input?.photos) ctx.photos = true; // kit lessons show them with K.photo
@@ -394,7 +395,7 @@ class Brain {
         // Pictures Claude drew for this lesson come back from the cache too (free).
         // A 3D model the AI built (brain/model3d.js) is cached the same way (m3d: its code).
         for (const p of pics || []) {
-          const m3d = p.m3d ? { m3d: true } : {};
+          const m3d = p.m3d ? { m3d: true } : p.svgPic ? { svgPic: true } : {};
           this.emit({ type: 'pic', id: req.id, pic: p.pic, ...m3d, head: p.head, parts: p.parts, title: p.title, ...(p.boxes ? { boxes: p.boxes, w: p.w, h: p.h } : {}) });
           for (const piece of p.pieces) this.emit({ type: 'pic', id: req.id, pic: p.pic, ...m3d, ...piece });
           this.emit({ type: 'pic', id: req.id, pic: p.pic, ...m3d, done: true, ok: true });
@@ -434,13 +435,13 @@ class Brain {
     const startPicture = (line) => {
       if (isReader || isChat) return false;
       const spec = parsePictureLine(line);
-      const max = ctx.pictures === 'each' ? 4 : ctx.pictures === 'one' ? 1 : 0;
+      const max = ctx.pictures === 'each' ? 4 : ctx.pictures === 'two' ? 2 : ctx.pictures === 'one' ? 1 : 0;
       if (!spec || req.pics.filter((p) => p.kind === 'picture').length >= max || req.pics.some((p) => p.spec.id === spec.id)) return false;
       // The one picture of a lesson that already builds a 3D model would draw the same thing
       // again (~$0.03 to $0.04 of a ~$0.09 Smart lesson; tester 2026-12-05, I-94): the model is
       // the picture. On High (a picture per scene) the other scenes still get theirs.
       if (ctx.pictures === 'one' && req.pics.some((p) => p.kind === 'model3d')) { console.log('[brain] picture skipped: the lesson has a 3D model', spec.id); return false; }
-      const run = drawPicture(spec, { tier, cwd: this.workDir, compact: compactPicture, emit: (ev) => this.emit({ ...ev, id: req.id }), isCancelled: () => req.cancelled });
+      const run = drawPicture(spec, { tier, cwd: this.workDir, compact: compactPicture, emit: (ev) => this.emit({ ...ev, id: req.id, svgPic: true }), isCancelled: () => req.cancelled });
       run.done = run.done.then(logPic('picture', spec, tier));
       req.pics.push({ spec, run, kind: 'picture' });
       return true;
@@ -463,8 +464,9 @@ class Brain {
       const done = find.done.then(async (r) => {
         this.logUsage({ at: new Date().toISOString(), kind: 'photo', tier, ok: r.ok, why: r.why, tries: r.tries, source: r.source, model: r.model, parts: spec.parts.length, found: r.parts?.length || 0, ms: r.ms, costUsd: r.costUsd });
         if (r.ok) { emit({ type: 'pic', pic: spec.id, done: true, ok: true }); return r; }
-        const max = ctx.pictures === 'each' ? 4 : ctx.pictures === 'one' ? 1 : 0;
-        if (!req.cancelled && req.pics.filter((p) => p.kind === 'picture').length < max) {
+        const max = ctx.pictures === 'each' ? 4 : ctx.pictures === 'two' ? 2 : ctx.pictures === 'one' ? 1 : 0;
+        // Not in a kit lesson: its K.photo cannot show a drawing (the script carries on with its own drawings).
+        if (!kitLesson && !req.cancelled && req.pics.filter((p) => p.kind === 'picture').length < max) {
           const about = `${spec.query}${spec.parts.length ? ` (show: ${spec.parts.map((p) => spec.labels[p] || p).join(', ')})` : ''}`;
           draw = drawPicture({ id: spec.id, about, parts: spec.parts, title: spec.title }, { tier, cwd: this.workDir, compact: compactPicture, emit, isCancelled });
           return { ...logPic('picture', spec, tier)(await draw.done), drawn: true };
@@ -545,7 +547,7 @@ class Brain {
     // A part being fixed (repairModelPart) goes into the cached model too.
     for (let n = 0; n < req.repairs.length; n = req.repairs.length) await Promise.all(req.repairs.slice(n));
     if (req.cancelled) return;
-    const pics = picResults.filter(({ r }) => r.ok && r.head).map(({ spec, r }) => ({ pic: spec.id, ...(r.m3d ? { m3d: true } : {}), head: r.head, parts: r.parts || spec.parts, title: spec.title, ...(r.boxes ? { boxes: r.boxes, w: r.w, h: r.h } : {}), pieces: r.pieces }));
+    const pics = picResults.filter(({ r }) => r.ok && r.head).map(({ spec, kind, r }) => ({ pic: spec.id, ...(r.m3d ? { m3d: true } : {}), ...(kind === 'picture' ? { svgPic: true } : {}), head: r.head, parts: r.parts || spec.parts, title: spec.title, ...(r.boxes ? { boxes: r.boxes, w: r.w, h: r.h } : {}), pieces: r.pieces }));
 
     if (!res.ok) {
       this.emit({ type: 'error', id: req.id, message: friendlyError(res.error) });
@@ -556,7 +558,8 @@ class Brain {
       // A picture or photo that never came is left out of the replay (its card would wait empty).
       const gotPic = (l) => { const s = parsePhotoLine(l) || parsePictureLine(l) || parseModelLine(l); return !s || pics.some((p) => p.pic === s.id); };
       // A kit lesson for the library, kept once the overlay reports it watched to the end (kitOutcome).
-      if (kitLibOk && !this.temp && !req.noCache) this.kitPending = { id: req.id, question: ctx.question, depth: ctx.depth, level: kitLevel, lines: lines.slice() };
+      // Not with pictures or photos: the library keeps script lines only, and they would wait for nothing.
+      if (kitLibOk && !req.pics.length && !this.temp && !req.noCache) this.kitPending = { id: req.id, question: ctx.question, depth: ctx.depth, level: kitLevel, lines: lines.slice() };
       if (scriptLines >= 3 && !this.temp && !req.noCache) this.saveCache(cacheFile, lines.filter(gotPic), version, { ...meta, ...(pics.length ? { pics } : {}) });
       if (lessonId) this.lessonLines = { lines, cached: false };
     }

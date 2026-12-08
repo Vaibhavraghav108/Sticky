@@ -102,6 +102,16 @@ Common fields and methods: `x`, `y`, `scale`, `alpha`, `color`;
   will come (then carry on with drawings). `await node.ring('a', 'Label', { color })` rings a part
   named in parts= with a label; `node.unring(part?)`; `node.has(part)`.
 
+## Pictures (app, 2026-12-09)
+- `K.picture(id, { x, y, w = 560, h = 380, title })` → node: a coloured SVG picture the app's
+  illustrator draws for a script line `picture id=<id> about="…" parts="a,b,c"`, arriving part by
+  part while the lesson plays. Nothing shows until a part is shown. `await node.ready()` → true
+  when it is coming, false when it will not. `await node.show('a')` waits for that part and draws
+  it (a wipe); `node.showAll()`, `node.hide(part?)`, `node.has(part)`.
+  `await node.ring('a', 'Label', { color })`, `node.unring(part?)`.
+  `node.at('a')` → `{ x, y }` on the canvas, to aim an arrow, a packet or a flow at a part
+  (photos have `at` too).
+
 ## Rules for the kit
 - Never throw from a lesson call: bad arguments are clamped or ignored with `console.warn`.
 - All methods that animate return Promises; others return the node (chainable).

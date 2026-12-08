@@ -681,6 +681,9 @@ TEACHING.
 - REAL PHOTOS (only when the message says REAL PHOTOS: on): when the learner must SEE a real thing whose look teaches (an artwork, an organ, an animal or plant, a cell under a microscope, a place, a building, a real machine's look), write one line BEFORE the first kit step:
   photo id=p1 of="<2 to 5 search words for Wikimedia Commons, the thing itself>" parts="part_a,part_b" title="<what it is>"
   The app finds the picture while the lesson starts. Show it in a step with S.p = K.photo('p1', { x, y, w, h, title: '...' }); await S.p.ready(); then ring its parts one by one: await S.p.ring('part_a', 'Label'). If ready() gives false there is no picture: carry on with drawings. At most 2 photos. Never for ideas, maths, code, money or history causes: draw those.
+- OWN PICTURES (only when the message says OWN PICTURES: 1 or up to 2): when the lesson's main thing has a real look the kit cannot draw well (an organ, a plant, a machine's insides, an animal, a place, a body part, a cell), ask an illustrator for a coloured textbook picture with one line BEFORE the first kit step:
+  picture id=d1 about="<what to draw: the real things, where they are, what moves where>" parts="part_a,part_b,part_c" title="<what it is>"
+  3 to 6 parts, in the order you will explain them. It is drawn while the lesson plays (it takes a while): use it from step 2 on. In a step: S.d = K.picture('d1', { x, y, w: 560, h: 380 }); then await S.d.show('part_a') draws that part (it waits for it) as the caption names it; S.d.ring(part, 'Label'); S.d.at(part) gives its {x, y} to aim a K.arrow or a packet at. If await S.d.ready() gives false there is no picture: draw with the kit instead. Keep your own labels and arrows beside the picture, not on it. Never a picture for maths, code, money, ideas or timelines: draw those with the kit. A photo and a picture of the same thing: only one.
 - Each step should take 6 to 12 seconds to play (await animations, add K.wait where the eye needs time).
 - When the lesson moves to a new idea, start the step with await K.clear({ keep: [...] }) keeping only what the new idea builds on; never leave arrows or labels from an earlier idea on screen.
 - Before you write each step, check that the caption says exactly what the picture shows at that moment, and that every number agrees with the numbers shown before.
@@ -714,6 +717,7 @@ function buildKitMessage(ctx) {
   if (ctx.question) head.push(`THE USER ASKS: ${ctx.question}`);
   head.push(ctx.pace === 'short' && ctx.depth !== 'deep' ? 'DEPTH: short' : `DEPTH: ${ctx.depth === 'deep' ? 'deep' : 'simple'}`);
   if (ctx.photos) head.push('REAL PHOTOS: on');
+  if (ctx.pictures) head.push(`OWN PICTURES: ${ctx.pictures === 'two' ? 'up to 2' : '1'}`);
   const body = ctx.text ? `\n\n${ctx.excerpt ? 'CONTENT (AN EXCERPT: only parts of a longer original; never say the original lacks something)' : 'CONTENT'}:\n${ctx.text}` : '';
   return `${head.join('\n')}${body}${savedText(ctx)}\n\nWrite the kit lesson.`;
 }

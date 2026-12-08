@@ -145,6 +145,16 @@ export class KitCard {
       : { op: 'photo', id: String(id), failed: true }, '*')).catch(() => {});
   }
 
+  // One event of an SVG picture the illustrator draws (head, a <defs> base, a part, or done).
+  picture(id, ev) {
+    const m = { op: 'picture', id: String(id) };
+    if (typeof ev.head === 'string') Object.assign(m, { head: ev.head.slice(0, 2000), title: String(ev.title || '').slice(0, 80) });
+    if (typeof ev.base === 'string') m.base = ev.base.slice(0, 60000);
+    if (typeof ev.part === 'string' && typeof ev.svg === 'string') Object.assign(m, { part: ev.part, svg: ev.svg.slice(0, 120000) });
+    if (ev.done) Object.assign(m, { done: true, ok: !!ev.ok });
+    this.ready.then(() => this.frame?.contentWindow?.postMessage(m, '*')).catch(() => {});
+  }
+
   photosDone() { this.ready.then(() => this.frame?.contentWindow?.postMessage({ op: 'photosdone' }, '*')).catch(() => {}); }
 
   end() { this.ready.then(() => this.frame?.contentWindow?.postMessage({ op: 'end' }, '*')).catch(() => {}); }

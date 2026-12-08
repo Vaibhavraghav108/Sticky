@@ -2172,6 +2172,8 @@
   let photosEnded = false;    // the app has sent every picture it will send (the script is complete)
   K._photosDone = function () {
     photosEnded = true;
+    for (const id of Object.keys(pictures)) { const p = pictures[id]; if (!p.done) { p.done = true; p.ok = !!p.head; pictureSettled(id); } }
+    for (const id of Object.keys(pictureWait)) if (!pictures[id]) { pictures[id] = newPicture(); pictures[id].done = true; pictureSettled(id); }
     for (const id of Object.keys(photoWait)) if (!photos[id]) { photos[id] = { failed: true }; photoSettled(id); }
   };
   K._photoIn = function (id, d) {
@@ -2187,6 +2189,37 @@
     img.onerror = () => { photos[id] = { failed: true }; photoSettled(id); };
     img.src = d.src;
   };
+
+  // A ring round one part of a photo or picture, its label beside the picture with a leader line.
+  // at: where the picture lies in the node ({ x, iw }); bx: the part's box in node space.
+  function drawPartRing(c, node, at, r, bx) {
+    const [x0, y0, x1, y1] = bx;
+    const col = K.color(r.color, 'orange');
+    c.save();
+    c.globalAlpha *= r.a;
+    c.strokeStyle = col;
+    c.lineWidth = 4;
+    c.beginPath();
+    c.ellipse((x0 + x1) / 2, (y0 + y1) / 2, Math.max(8, (x1 - x0) / 2 + 8), Math.max(8, (y1 - y0) / 2 + 8), 0, 0, Math.PI * 2);
+    c.stroke();
+    if (r.label) {
+      // Beside the picture, on the part's side, with a leader line to the ring: a label on
+      // the picture hid other parts and crossed the next ring (live check 2026-12-09).
+      // The part's side, unless the label would leave the canvas there (about 10 px a letter).
+      const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, need = (r.label.length * 10 + 30) * node.scale;
+      const roomL = node.x + (at.x - 14) * node.scale, roomR = W - (node.x + (at.x + at.iw + 14) * node.scale);
+      const right = cx >= 0 ? roomR >= need || roomR >= roomL : !(roomL >= need || roomL >= roomR);
+      const lx = right ? at.x + at.iw + 14 : at.x - 14;
+      const rx = right ? x1 + 8 : x0 - 8;
+      c.lineWidth = 2;
+      c.beginPath();
+      c.moveTo(rx, cy);
+      c.lineTo(lx, cy);
+      c.stroke();
+      K.drawLabel(c, r.label, lx, cy, { color: r.color || 'orange', bold: true, align: right ? 'left' : 'right' });
+    }
+    c.restore();
+  }
 
   K.photo = function (id, opts) {
     id = str(id);
@@ -2235,32 +2268,7 @@
       for (const r of rings) {
         const b = at.p.boxes[r.part];
         if (!b || r.a <= 0.01) continue;
-        const x0 = at.x + b[0] * at.k, y0 = at.y + b[1] * at.k, x1 = at.x + b[2] * at.k, y1 = at.y + b[3] * at.k;
-        const col = K.color(r.color, 'orange');
-        c.save();
-        c.globalAlpha *= r.a;
-        c.strokeStyle = col;
-        c.lineWidth = 4;
-        c.beginPath();
-        c.ellipse((x0 + x1) / 2, (y0 + y1) / 2, Math.max(8, (x1 - x0) / 2 + 8), Math.max(8, (y1 - y0) / 2 + 8), 0, 0, Math.PI * 2);
-        c.stroke();
-        if (r.label) {
-          // Beside the picture, on the part's side, with a leader line to the ring: a label on
-          // the picture hid other parts and crossed the next ring (live check 2026-12-09).
-          // The part's side, unless the label would leave the canvas there (about 10 px a letter).
-          const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, need = (r.label.length * 10 + 30) * node.scale;
-          const roomL = node.x + (at.x - 14) * node.scale, roomR = W - (node.x + (at.x + at.iw + 14) * node.scale);
-          const right = cx >= 0 ? roomR >= need || roomR >= roomL : !(roomL >= need || roomL >= roomR);
-          const lx = right ? at.x + at.iw + 14 : at.x - 14;
-          const rx = right ? x1 + 8 : x0 - 8;
-          c.lineWidth = 2;
-          c.beginPath();
-          c.moveTo(rx, cy);
-          c.lineTo(lx, cy);
-          c.stroke();
-          K.drawLabel(c, r.label, lx, cy, { color: r.color || 'orange', bold: true, align: right ? 'left' : 'right' });
-        }
-        c.restore();
+        drawPartRing(c, node, at, r, [at.x + b[0] * at.k, at.y + b[1] * at.k, at.x + b[2] * at.k, at.y + b[3] * at.k]);
       }
       c.restore();
     }, Object.assign({}, o, { w, h }));
@@ -2272,6 +2280,12 @@
       K.wait(clamp(num(ms, 10000), 0, 30000)).then(() => resolve(!!(photos[id] && !photos[id].failed)));
     });
     n.has = (part) => { const p = photos[id]; return !!(p && p.boxes && p.boxes[partKey(part)]); };
+    n.at = (part) => {
+      const at = place();
+      const b = at && at.p.boxes[partKey(part)];
+      if (!b) return { x: n.x, y: n.y };
+      return { x: n.x + (at.x + (b[0] + b[2]) / 2 * at.k) * n.scale, y: n.y + (at.y + (b[1] + b[3]) / 2 * at.k) * n.scale };
+    };
     // Ring one part (from the line's parts=) with a label; resolves when it is drawn.
     n.ring = (part, label, ropts) => {
       const key = partKey(part);
@@ -2285,6 +2299,184 @@
     n.unring = (part, ms) => {
       const targets = part === undefined ? rings : rings.filter((x) => x.part === partKey(part));
       return Promise.all(targets.map((r) => K.tween(r, { a: 0 }, num(ms, 300), 'inOut'))).then(() => n);
+    };
+    return n;
+  };
+
+  /* ---------------------------------------------------------------- picture (app, D-032) */
+
+  // An SVG picture the app's illustrator draws for a script line
+  // `picture id=p1 about="what to draw" parts="a,b,c"`: it arrives part by part while the lesson
+  // plays (K._pictureIn), each part a top-level <g id="part">. Each part becomes its own image
+  // (the SVG head, its <defs>, that one part), so parts can appear one at a time; an image never
+  // runs script. A part's box (for rings and pointing) comes from its drawn pixels.
+  const pictures = {};        // id -> { head, vw, vh, base: [svg], parts: { name: { img, box } }, order, done, ok, title }
+  const pictureWait = {};     // id -> [fn] called on every change
+  function newPicture() { return { head: '', vw: 800, vh: 500, base: [], parts: {}, order: [], done: false, ok: false, title: '' }; }
+  function pictureSettled(id) { (pictureWait[id] || []).slice().forEach((f) => f()); }
+  function partImage(p, svg, name) {
+    const src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(p.head + p.base.join('') + svg + '</svg>');
+    const img = new Image();
+    const part = { img, box: null, loaded: false };
+    img.onload = () => {
+      part.loaded = true;
+      // Its box: the drawn pixels, at a quarter of the viewBox size.
+      try {
+        const k = 0.25, cw = Math.max(1, Math.round(p.vw * k)), ch = Math.max(1, Math.round(p.vh * k));
+        const cv = document.createElement('canvas');
+        cv.width = cw; cv.height = ch;
+        const g = cv.getContext('2d');
+        g.drawImage(img, 0, 0, cw, ch);
+        const d = g.getImageData(0, 0, cw, ch).data;
+        let x0 = cw, y0 = ch, x1 = -1, y1 = -1;
+        for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) if (d[(y * cw + x) * 4 + 3] > 24) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+        if (x1 >= 0) part.box = [x0 / k, y0 / k, (x1 + 1) / k, (y1 + 1) / k];
+      } catch (e) { /* a box is only for rings and pointing */ }
+      pictureSettled(p.id);
+    };
+    img.onerror = () => { part.loaded = true; part.failed = true; pictureSettled(p.id); };
+    img.src = src;
+    return part;
+  }
+  K._pictureIn = function (id, ev) {
+    id = str(id);
+    const e = obj(ev);
+    const p = pictures[id] || (pictures[id] = newPicture());
+    p.id = id;
+    if (typeof e.head === 'string' && !p.head) {
+      let head = e.head.slice(0, 2000);
+      const vb = head.match(/viewBox\s*=\s*["']\s*[-\d.]+[\s,]+[-\d.]+[\s,]+([\d.]+)[\s,]+([\d.]+)/i);
+      if (vb) { p.vw = clamp(num(+vb[1], 800), 10, 4000); p.vh = clamp(num(+vb[2], 500), 10, 4000); }
+      // Width and height make the image draw sharp at any size.
+      if (!/\swidth\s*=/.test(head)) head = head.replace(/^<svg/i, `<svg width="${p.vw}" height="${p.vh}"`);
+      p.head = head;
+      p.title = str(e.title).slice(0, 80);
+    }
+    if (typeof e.base === 'string' && p.head) p.base.push(e.base.slice(0, 60000));
+    if (typeof e.part === 'string' && typeof e.svg === 'string' && p.head) {
+      const name = partKey(e.part);
+      if (name && !p.parts[name]) { p.parts[name] = partImage(p, e.svg.slice(0, 120000), name); p.order.push(name); }
+    }
+    if (e.done) { p.done = true; p.ok = !!(e.ok && p.head); }
+    pictureSettled(id);
+  };
+  // Waits until test() is true or the picture can change no more; never over ms.
+  function pictureUntil(id, test, ms) {
+    return new Promise((resolve) => {
+      let over = false;
+      const check = () => {
+        if (over) return;
+        const p = pictures[id];
+        const v = test(p);
+        if (v !== undefined) { over = true; const l = pictureWait[id]; if (l) l.splice(l.indexOf(check), 1); resolve(v); }
+      };
+      (pictureWait[id] = pictureWait[id] || []).push(check);
+      check();
+      K.wait(clamp(num(ms, 30000), 0, 60000)).then(() => { if (!over) { over = true; const l = pictureWait[id]; if (l && l.indexOf(check) >= 0) l.splice(l.indexOf(check), 1); resolve(test(pictures[id]) || false); } });
+    });
+  }
+
+  K.picture = function (id, opts) {
+    id = str(id);
+    const o = obj(opts);
+    const w = clamp(num(o.w, 560), 80, W);
+    const h = clamp(num(o.h, 380), 60, H);
+    const title = str(o.title || o.label);
+    const shown = {};          // part -> { t } (0..1 drawn)
+    const rings = [];
+    const place = () => {
+      const p = pictures[id];
+      if (!p || !p.head) return null;
+      const k = Math.min((w - 20) / p.vw, (h - 20) / p.vh);
+      const iw = p.vw * k, ih = p.vh * k;
+      return { p, k, x: -iw / 2, y: -ih / 2, iw, ih };
+    };
+    const n = K.node((c, t, node) => {
+      softShadow(c);
+      roundRect(c, -w / 2, -h / 2, w, h, 14);
+      c.fillStyle = '#ffffff';
+      c.fill();
+      noShadow(c);
+      c.strokeStyle = 'rgba(31,41,55,0.22)';
+      c.lineWidth = 2;
+      c.stroke();
+      const at = place();
+      const any = at && Object.keys(shown).length;
+      if (!any) {
+        const p = pictures[id];
+        const f = fit(title || (p && p.done) || photosEnded ? title : 'drawing…', w - 40, 2, 20, !!title, 12);
+        lines(c, f, 0, 0, title ? INK : PALETTE.grey, !!title);
+      }
+      if (!at) return;
+      for (const name of at.p.order) {
+        const s = shown[name], part = at.p.parts[name];
+        if (!s || !part || !part.loaded || part.failed || s.t <= 0) continue;
+        c.save();
+        // It draws itself: a wipe from left to right over its own box.
+        const b = part.box || [0, 0, at.p.vw, at.p.vh];
+        if (s.t < 1) {
+          c.beginPath();
+          c.rect(at.x + b[0] * at.k - 4, at.y - 4, (b[2] - b[0]) * at.k * s.t + 8, at.ih + 8);
+          c.clip();
+          c.globalAlpha *= Math.min(1, 0.4 + s.t);
+        }
+        c.drawImage(part.img, at.x, at.y, at.iw, at.ih);
+        c.restore();
+      }
+      for (const r of rings) {
+        const part = at.p.parts[r.part];
+        if (!part || !part.box || r.a <= 0.01) continue;
+        const b = part.box;
+        drawPartRing(c, node, at, r, [at.x + b[0] * at.k, at.y + b[1] * at.k, at.x + b[2] * at.k, at.y + b[3] * at.k]);
+      }
+    }, Object.assign({}, o, { w, h }));
+    // True when the picture is coming (its first line is here), false when it will not.
+    n.ready = (ms) => pictureUntil(id, (p) => (p && p.head ? true : p && p.done ? false : (photosEnded ? false : undefined)), num(ms, 20000));
+    // Draws one part (it waits for the illustrator, up to ms); true when it was drawn.
+    n.show = (part, sopts) => {
+      const name = partKey(part);
+      const so = obj(sopts);
+      return pictureUntil(id, (p) => {
+        if (p && p.parts[name] && p.parts[name].loaded) return !p.parts[name].failed;
+        if (!p || p.done || photosEnded) return (p && p.done) || photosEnded ? false : undefined;
+        return undefined;
+      }, num(so.wait, 30000)).then((ok) => {
+        if (!ok) return false;
+        const s = shown[name] || (shown[name] = { t: 0 });
+        return K.tween(s, { t: 1 }, num(so.ms, 900), 'inOut').then(() => true);
+      });
+    };
+    n.showAll = async (sopts) => {
+      const p = pictures[id];
+      const names = p ? p.order.slice() : [];
+      for (const name of names) if (!shown[name]) await n.show(name, sopts);
+      return n;
+    };
+    n.hide = (part, ms) => {
+      const names = part === undefined ? Object.keys(shown) : [partKey(part)];
+      return Promise.all(names.filter((x) => shown[x]).map((x) => K.tween(shown[x], { t: 0 }, num(ms, 300), 'inOut'))).then(() => n);
+    };
+    n.has = (part) => { const p = pictures[id]; return !!(p && p.parts[partKey(part)]); };
+    n.ring = (part, label, ropts) => {
+      const key = partKey(part);
+      const ro = obj(ropts);
+      let r = rings.find((x) => x.part === key);
+      if (!r) { r = { part: key, label: '', color: '', a: 0 }; rings.push(r); }
+      r.label = label === undefined ? '' : str(label);
+      r.color = typeof ro.color === 'string' ? ro.color : 'orange';
+      return K.tween(r, { a: 1 }, num(ro.ms, 500), 'inOut').then(() => n);
+    };
+    n.unring = (part, ms) => {
+      const targets = part === undefined ? rings : rings.filter((x) => x.part === partKey(part));
+      return Promise.all(targets.map((r) => K.tween(r, { a: 0 }, num(ms, 300), 'inOut'))).then(() => n);
+    };
+    // Where a part is on the canvas ({ x, y }), to aim arrows, packets or the pointer at it.
+    n.at = (part) => {
+      const at = place();
+      const pt = at && at.p.parts[partKey(part)];
+      if (!pt || !pt.box) return { x: n.x, y: n.y };
+      const b = pt.box;
+      return { x: n.x + (at.x + (b[0] + b[2]) / 2 * at.k) * n.scale, y: n.y + (at.y + (b[1] + b[3]) / 2 * at.k) * n.scale };
     };
     return n;
   };

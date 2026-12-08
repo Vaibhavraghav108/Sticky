@@ -1287,6 +1287,13 @@ export class ScreenRunner extends Runner {
   kitPicture(ev) {
     const id = String(ev.pic || '');
     if (!id) return;
+    // An SVG picture (the illustrator's, ev.svgPic): its events go to the card in order, as they
+    // come; those before the card exists wait in a queue.
+    if (ev.svgPic) {
+      if (this.kitCard) this.kitCard.picture(id, ev);
+      else (this.kitSvgQueue ||= []).push(ev);
+      return;
+    }
     const p = (this.kitPhotos ||= new Map()).get(id) || {};
     if (ev.head) Object.assign(p, { boxes: ev.boxes || {}, w: ev.w, h: ev.h });
     if (ev.photo) Object.assign(p, { src: ev.photo, credit: ev.credit });
@@ -1309,6 +1316,7 @@ export class ScreenRunner extends Runner {
       const titles = (this.played || []).filter((s) => s?.do === 'title' && s.text);
       this.kitCard = new KitCard({ stage: this.stage, layer: this.picUnder, title: step.title || titles[titles.length - 1]?.text || '' });
       for (const [id, p] of this.kitPhotos || []) if (p.settled && !p.sent) { p.sent = true; this.kitCard.photo(id, p); }
+      for (const ev of (this.kitSvgQueue || []).splice(0)) this.kitCard.picture(String(ev.pic), ev);
       if (this.kitPhotosEnded) this.kitCard.photosDone();
     }
     const caption = String(step.caption || '').trim();
@@ -2300,6 +2308,7 @@ export class ScreenRunner extends Runner {
   // A real picture from Wikimedia Commons (brain/photo.js): the same card, filled by the brain.
   async do_photo(step) { if (this.kitLesson) return; return this.do_picture({ ...step, photo: true }); } // kit lesson: K.photo shows it
   async do_picture(step) {
+    if (this.kitLesson) return; // kit lesson: K.picture (or K.photo) shows it in the card
     const id = String(step.id || `pic${this.autoId++}`);
     if (this.pictures.has(id) || !this.picLayer) return;
     // Only while a Claude stream can still send its parts (a replay of My lessons can't).

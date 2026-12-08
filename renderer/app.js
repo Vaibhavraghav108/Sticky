@@ -300,6 +300,7 @@ overlay.onBrain((ev) => {
     runner.kitLesson = lessonKit;
     runner.kitPhotos = new Map(); // here, not at the lesson's start: a cached lesson's pictures come at once
     runner.kitPhotosEnded = false;
+    runner.kitSvgQueue = [];
     chat.started();
     queue?.end();
     queue = new StepQueue();
