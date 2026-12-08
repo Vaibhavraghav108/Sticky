@@ -50,37 +50,21 @@ test('the photo example names no real subject (it was copied word for word)', ()
   assert.ok(line && !/heart/i.test(line), line);
 });
 
-test('Hinglish questions get a LANGUAGE line and a last-line reminder; others do not', () => {
-  assert.equal(P.languageOf('photosynthesis samjhao simple mein'), 'Hinglish');
-  assert.equal(P.languageOf('aur oxygen kahan se aati hai?'), 'Hinglish');
-  for (const q of ['How does a binary search work?', 'que es la fotosintesis', 'what is a kya', 'नमस्ते कैसे हो', '']) assert.equal(P.languageOf(q), null, q);
-  const m = P.buildUserMessage({ kind: 'question', question: 'photosynthesis samjhao simple mein', answer: 'quick' });
-  assert.match(m, /^LANGUAGE: Hinglish/m);
-  assert.match(m.split('\n').at(-1), /Answer in Hinglish/);
-  assert.ok(!/LANGUAGE:/.test(P.buildUserMessage({ kind: 'question', question: 'How do vaccines work?', answer: 'quick' })));
-  assert.match(P.buildScreenMessage({ question: 'ye kya hai, samjhao', screenshot: { w: 100, h: 80 }, answer: 'quick' }), /LANGUAGE: Hinglish/);
-});
-
-test('a question asked out loud in Hindi (Devanagari) gets a Hinglish answer; typed Devanagari does not', () => {
-  const q = 'प्रकाश संश्लेषण कैसे काम करता है';
-  const spoken = P.buildUserMessage({ kind: 'question', question: q, answer: 'quick', spoken: 'hi' });
-  assert.match(spoken, /^LANGUAGE: Hinglish.*ASKED OUT LOUD in Hindi/m);
-  assert.match(spoken.split('\n').at(-1), /Answer in Hinglish/);
-  assert.match(P.buildScreenMessage({ question: q, screenshot: { w: 100, h: 80 }, answer: 'quick', spoken: 'hi' }), /LANGUAGE: Hinglish/);
-  const en = P.buildUserMessage({ kind: 'question', question: 'Why do they swap?', answer: 'quick', spoken: 'en', thread: ['Q: ye kya hai', 'A: Ye ek router hai'] });
-  assert.match(en, /^LANGUAGE: English\. The user ASKED OUT LOUD in English/m);
-  assert.ok(!/Answer in Hinglish/.test(en));
-  const typed = P.buildUserMessage({ kind: 'question', question: q, answer: 'quick' });
-  assert.ok(!/LANGUAGE:|Answer in Hinglish/.test(typed));
-});
-
-test('with the voice on, a Hindi or Hinglish answer speaks in Devanagari', () => {
-  assert.match(P.systemFor({ answer: 'quick', voice: true }).text, /speak= is ALWAYS in Devanagari/);
-  assert.ok(!P.systemFor({ answer: 'quick' }).text.includes('ALWAYS in Devanagari'));
-  const last = (ctx) => P.buildUserMessage({ kind: 'question', answer: 'quick', ...ctx }).split('\n').at(-1);
-  assert.match(last({ question: 'photosynthesis samjhao simple mein', voice: true }), /Only speak= is in Devanagari/);
-  assert.match(last({ question: 'प्रकाश संश्लेषण कैसे काम करता है', spoken: 'hi', voice: true }), /Only speak= is in Devanagari/);
-  assert.ok(!/Devanagari/.test(last({ question: 'photosynthesis samjhao simple mein' })));
+test('English only: every prompt says so, and no message carries another language', () => {
+  for (const answer of ['quick', 'board', 'auto']) {
+    for (const voice of [false, true]) {
+      const t = P.systemFor({ answer, voice }).text;
+      assert.match(t, /LANGUAGE: ENGLISH ONLY/, `${answer} voice=${voice}`);
+      assert.ok(!/Hindi|Hinglish|Devanagari/.test(t), `${answer} voice=${voice}`);
+    }
+  }
+  assert.match(P.CHAT_PROMPT, /English only/);
+  for (const question of ['photosynthesis samjhao simple mein', 'प्रकाश संश्लेषण कैसे काम करता है', 'How do vaccines work?']) {
+    const m = P.buildUserMessage({ kind: 'question', question, answer: 'quick', voice: true });
+    assert.ok(!/LANGUAGE:|Hinglish|Devanagari/.test(m), question);
+    assert.ok(!/LANGUAGE:|Hinglish/.test(P.buildScreenMessage({ question, screenshot: { w: 100, h: 80 }, answer: 'quick' })), question);
+  }
+  assert.equal(P.languageOf, undefined);
 });
 
 test('a 3D lesson asks for no picture and no photo', () => {

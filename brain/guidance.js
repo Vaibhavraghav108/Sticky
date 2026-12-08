@@ -76,9 +76,9 @@ class Guidance {
   }
 
   // screenshot: { img: nativeImage, bounds, workArea } taken with the overlay hidden (main.js lastShot).
-  async start({ goal, language = 'en', screenshot }) {
+  async start({ goal, screenshot }) {
     this.stop();
-    const run = { goal: String(goal || '').slice(0, 300), language, history: [], n: 0, busy: false, wait: null, last: null, cancel: null };
+    const run = { goal: String(goal || '').slice(0, 300), history: [], n: 0, busy: false, wait: null, last: null, cancel: null };
     run.watch = new StepWatch({
       onAsk: () => this.step(run),
       onMoved: () => { if (this.run === run) this.emit({ type: 'moved' }); },
@@ -191,7 +191,7 @@ class Guidance {
       let text = '';
       const warm = run.warmProc;
       run.warmProc = null;
-      const call = runModel({ system: GUIDE_PROMPT, user: buildGuideMessage({ goal: run.goal, w: sw, h: sh, history: run.history, same, language: run.language, said: run.said || '' }), tier: GUIDE_TIER, cwd: this.workDir, warm, images: [{ mediaType: 'image/jpeg', data }], onText: (t) => { text += t; } });
+      const call = runModel({ system: GUIDE_PROMPT, user: buildGuideMessage({ goal: run.goal, w: sw, h: sh, history: run.history, same, said: run.said || '' }), tier: GUIDE_TIER, cwd: this.workDir, warm, images: [{ mediaType: 'image/jpeg', data }], onText: (t) => { text += t; } });
       this.warm(run); // ready for the step after this one
       run.cancel = call.cancel;
       const res = await call.done;

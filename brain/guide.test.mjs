@@ -26,12 +26,11 @@ test('done and lost need no box', () => {
 });
 
 test('the message names the goal, the size and the steps so far', () => {
-  const m = buildGuideMessage({ goal: 'order biryani', w: 1280, h: 800, history: ['Tap the search bar', 'Type biryani'], same: true, language: 'hi' });
+  const m = buildGuideMessage({ goal: 'order biryani', w: 1280, h: 800, history: ['Tap the search bar', 'Type biryani'], same: true });
   assert.match(m, /Goal: order biryani/);
   assert.match(m, /1280×800/);
   assert.match(m, /You: Type biryani/);
   assert.match(m, /looks the same/);
-  assert.match(m, /Hinglish/);
 });
 
 test('a typing step keeps its box', () => {
@@ -41,7 +40,6 @@ test('a typing step keeps its box', () => {
 
 test('"tap the field and type" given as a tap step becomes a type step', () => {
   assert.equal(parseGuideReply('step n=1 of=3 box="562,289,884,328" say="Tap the search bar and type pizza."').kind, 'type');
-  assert.equal(parseGuideReply('step n=1 of=3 box="562,289,884,328" say="Search bar mein pizza likho"').kind, 'type');
   assert.equal(parseGuideReply('step n=2 of=3 box="562,289,884,328" say="Tap Pizza Hut"').kind, 'step');
 });
 

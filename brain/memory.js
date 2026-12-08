@@ -147,9 +147,9 @@ function oldest(d, filter) {
 }
 const findKey = (d, name) => { const l = name.toLowerCase(); return Object.keys(d).find((k) => k.toLowerCase() === l) ?? null; };
 
-// The level a question asks for in its own words, or null. English and common Hinglish.
+// The level a question asks for in its own words, or null (English only: D-031).
 const ASK_NEW = /\b(eli5|like (i'?m|i am|im) (5|five|a kid|a child)|like a (kid|child|5 year old)|for (a )?(kid|child|beginner|layman)s?|beginner|layman|from scratch|no background)\b/i;
-const ASK_EASY = /\b(simple|simply|simplest|plain|easy|easily|basic|basics|in short|aasan|asaan|aasaan|samjhao)\b/i;
+const ASK_EASY = /\b(simple|simply|simplest|plain|easy|easily|basic|basics|in short)\b/i;
 function askedLevel(question) {
   if (ASK_NEW.test(question)) return 'new';
   if (ASK_EASY.test(question)) return 'learning';

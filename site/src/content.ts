@@ -73,11 +73,10 @@ export const features = [
   { title: 'Drop a file or link', body: 'Reports, contracts, papers.', media: { poster: '/features/file.jpg', alt: 'Sticky’s ask box with Q3-board-report.pdf attached, ready to explain.' } },
   { title: 'He talks', body: 'Narrates as he draws.', sound: true, media: { poster: '/features/voice.jpg', src: '/features/voice.mp4', alt: 'Sticky talks through the heart diagram, one short bubble at a time, while arrows flow through it.' } },
   { title: 'Ask “wait, why?”', body: 'Tap him. The lesson pauses.', media: { poster: '/features/followup.jpg', alt: 'A lesson about the blue sky, paused, with a follow-up box reading “wait, why not violet?”' } },
-  { title: 'Any language', body: 'Hindi, Spanish, plain English.', media: { poster: '/features/language.jpg', alt: 'A whiteboard lesson on compound interest, written and spoken in Hindi.' } },
 ] as const
 
 // Who it's for: each uses features described in the README / product design (Circle, PDFs, code cards,
-// per-field learning levels, language and style instructions).
+// per-field learning levels, style instructions).
 export const audiences = [
   { who: 'Students', ask: 'Why does the left ventricle need thicker walls?', on: 'Textbook diagrams, lecture slides, notes' },
   { who: 'Developers', ask: 'What does this regex actually match?', on: 'Code, stack traces, docs' },
@@ -110,7 +109,7 @@ export const showcase = [
     title: 'Ask in your own words',
     body: 'Type a question, attach a file, or use the text you just selected or copied. The ask box follows the stickman, and follow-ups remember the thread.',
     image: { src: '/img/ask.png', width: 860, height: 940, alt: 'Sticky’s ask box with a typed DNS question and File and Circle buttons.' },
-    note: 'Writes in the language and style you ask for.',
+    note: 'Writes in plain English, in the style you ask for.',
   },
 ] as const
 

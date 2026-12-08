@@ -768,7 +768,7 @@ ipcMain.handle('guide:start', async (e, req) => {
     overlayBounds: () => (win && !win.isDestroyed() ? win.getBounds() : null),
   });
   console.log(`[guide] start: ${JSON.stringify(goal)}`);
-  guidance.start({ goal, language: req?.spoken === 'hi' ? 'hi' : 'en', screenshot: shot });
+  guidance.start({ goal, screenshot: shot });
   return { ok: true };
 });
 ipcMain.on('guide:next', (e) => { if (fromOverlay(e)) guidance?.next(); });
@@ -805,7 +805,7 @@ function explainScreen(input) {
   lastShot = null; // the full screenshot is never kept after the circled part is cut out
   // Where the image Claude sees sits on the overlay, so its px:x,y can be drawn back on screen.
   const question = String(input.question || '').slice(0, 500);
-  explain({ question, ...(input.spoken === 'hi' || input.spoken === 'en' ? { spoken: input.spoken } : {}), text: typeof input.text === 'string' ? input.text.slice(0, 4000) : undefined, screenMap: shot.map, screenshot: { data: shot.data, mediaType: shot.mediaType, w: shot.w, h: shot.h, area: shot.area, pixels: shot.pixels } });
+  explain({ question, text: typeof input.text === 'string' ? input.text.slice(0, 4000) : undefined, screenMap: shot.map, screenshot: { data: shot.data, mediaType: shot.mediaType, w: shot.w, h: shot.h, area: shot.area, pixels: shot.pixels } });
 }
 
 ipcMain.on('explain', async (e, input) => {
@@ -851,7 +851,7 @@ ipcMain.on('explain-ask', (e, req) => {
   }, { memory, threads });
   if (tempThreads) askBrain.setTemporary(tempThreads);
   askBrain.shareCrop(brain);
-  askBrain.explain({ question, answer: req.answer === 'board' ? 'board' : 'quick', usePrevious: req.usePrevious === true, ...(req.spoken === 'hi' || req.spoken === 'en' ? { spoken: req.spoken } : {}) }, { tier: settings.tier, depth: 'simple' });
+  askBrain.explain({ question, answer: req.answer === 'board' ? 'board' : 'quick', usePrevious: req.usePrevious === true }, { tier: settings.tier, depth: 'simple' });
 });
 ipcMain.on('cancel-part', () => { partBrain?.cancel(); askBrain?.cancel(); });
 app.on('will-quit', () => { partBrain?.dispose(); askBrain?.dispose(); escPortalStop?.(); });
@@ -864,7 +864,7 @@ ipcMain.on('ask-aside', (e, req) => {
   if (!asked) return;
   const lines = (Array.isArray(req.lines) ? req.lines : []).slice(-20).map((l) => clip(l, 300)).filter(Boolean);
   const titles = (Array.isArray(req.titles) ? req.titles : []).slice(-6).map((t) => clip(t, 80)).filter(Boolean);
-  console.log(`[talk] aside (${req.spoken || '?'}): ${JSON.stringify(asked)}`);
+  console.log(`[talk] aside: ${JSON.stringify(asked)}`);
   // Test runs: SHOT_ASIDE (a script file) is the answer, streamed like the AI's, no call.
   if (SHOT_MODE && process.env.SHOT_ASIDE) {
     const lines = fs.readFileSync(process.env.SHOT_ASIDE, 'utf8').split('\n').filter((l) => l.trim());
@@ -878,9 +878,9 @@ ipcMain.on('ask-aside', (e, req) => {
   const question = [
     `In the middle of a lesson${titles.length ? ` (scenes so far: ${titles.join(' / ')})` : ''}, the student interrupted and asked out loud: "${asked}"`,
     lines.length ? `What the lesson was just showing:\n${lines.join('\n')}` : '',
-    `Answer ONLY that question, in the language the student asked it in (not the lesson's), briefly: 2 to 5 short lines (say, and a note if it helps). The lesson goes on right after, so end with one short say that leads back to it (for example "Okay, back to where we were."). Write no title, meta, learn, memo, board or picture lines.`,
+    `Answer ONLY that question, in English, briefly: 2 to 5 short lines (say, and a note if it helps). The lesson goes on right after, so end with one short say that leads back to it (for example "Okay, back to where we were."). Write no title, meta, learn, memo, board or picture lines.`,
   ].filter(Boolean).join('\n\n');
-  partBrain.explain({ question, answer: 'quick', voice: !!settings.voice, ...(req.spoken === 'hi' || req.spoken === 'en' ? { spoken: req.spoken } : {}) }, { tier: settings.tier, depth: 'simple' });
+  partBrain.explain({ question, answer: 'quick', voice: !!settings.voice }, { tier: settings.tier, depth: 'simple' });
 });
 // How a Claude lesson ended on stage (renderer: runner.lastOutcome). Growth learns from it:
 // watched to the end → the moves Claude made in it are kept; stopped early → noted (and the
@@ -956,11 +956,11 @@ ipcMain.handle('get-settings', async () => ({
 ipcMain.handle('voice:say', (e, text, who, speed) => (fromOverlay(e) && voice ? voice.say(String(text || ''), String(who || ''), Number(speed) || 1) : null));
 ipcMain.on('voice:cancel', (e) => { if (fromOverlay(e)) voice?.cancel(); });
 // Hold-to-talk: the overlay recorded a question while the key was held (16 kHz mono, at most
-// 31 s); { text, language: 'en'|'hi' }, with text '' for silence, noise or a failure. The audio is not kept.
+// 31 s); { text }, with text '' for silence, noise or a failure. The audio is not kept.
 ipcMain.handle('hear:text', async (e, pcm) => {
-  if (!fromOverlay(e) || !hear || !(pcm instanceof Float32Array) || pcm.length < 1600 || pcm.length > 16000 * 31) return { text: '', language: 'en' };
+  if (!fromOverlay(e) || !hear || !(pcm instanceof Float32Array) || pcm.length < 1600 || pcm.length > 16000 * 31) return { text: '' };
   const r = await hear.hear(pcm);
-  return { text: cleanHeard(r?.text), language: r?.language === 'hi' ? 'hi' : 'en' };
+  return { text: cleanHeard(r?.text) };
 });
 ipcMain.handle('set-setting', (_e, key, value) => setSetting(String(key), value));
 ipcMain.handle('clear-cache', (e) => { if (!fromOverlay(e) || !brain) return false; try { brain.clearCache(); return true; } catch { return false; } });

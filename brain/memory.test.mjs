@@ -498,7 +498,6 @@ test('the question\'s own words lower the level for that request only', () => {
   assert.equal(askedLevel('explain DNS like im 5'), 'new');
   assert.equal(askedLevel('for a beginner please'), 'new');
   assert.equal(askedLevel('how a vaccine works in simple plain eng'), 'learning');
-  assert.equal(askedLevel('aasan bhasha mein samjhao'), 'learning');
   assert.equal(askedLevel('how does a vaccine work'), null);
   const m = mk();
   m.edit({ op: 'addDomain', domain: 'health', level: 'expert' });

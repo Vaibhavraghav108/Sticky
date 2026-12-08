@@ -37,12 +37,12 @@ Rules:
 - Do not press "pay", "place order", "delete" or "send" for them: point at it and say what it does; they decide.
 - If the picture shows the goal reached, answer "done".
 - If the screen is the same as before and they have not said anything, they may not have done it yet: point again and say it more clearly.
-- Write say in the person's language (Hinglish in Latin letters if they speak Hindi).`;
+- Write say in English, whatever language the person uses.`;
 
 // Which words start a guide is decided in the overlay (renderer/guide.js wantsGuide).
 // history: what was said so far, oldest first: { who: 'you' | 'them', text } (plain strings are
 // read as 'you', the old form). said: what the person just said (typed or spoken), if anything.
-function buildGuideMessage({ goal, w, h, history = [], same = false, language = 'en', said = '' } = {}) {
+function buildGuideMessage({ goal, w, h, history = [], same = false, said = '' } = {}) {
   const talk = history.slice(-14).map((e) => (typeof e === 'string' ? { who: 'you', text: e } : e))
     .map((e) => `${e.who === 'them' ? 'Them' : 'You'}: ${String(e.text || '').slice(0, 200)}`).join('\n');
   return [
@@ -51,7 +51,6 @@ function buildGuideMessage({ goal, w, h, history = [], same = false, language = 
     talk ? `So far:\n${talk}` : 'This is the start.',
     said ? `They just said: "${String(said).slice(0, 300)}" — answer this.` : '',
     same && !said ? 'They say they did the last thing, but the window looks the same.' : '',
-    language === 'hi' ? 'They speak Hindi: write say in Hinglish (Latin letters).' : '',
   ].filter(Boolean).join('\n');
 }
 
@@ -60,7 +59,7 @@ function buildGuideMessage({ goal, w, h, history = [], same = false, language = 
 // automatic, so no picture goes out while it is typed); "tap the search bar and type pizza"
 // given as a tap step is a 'type' step (it waits for the typing to pause).
 const SECRET = /\b(password|passcode|otp|one[- ]time (code|password)|pin|m?pin|cvv|cvc|card number|upi pin)\b/i;
-const TYPING = /\b(type|write|likh\w*|टाइप|लिख\S*)/i;
+const TYPING = /\b(type|write)/i;
 
 // "x0,y0,x1,y1" → a box inside the w×h picture, or null. A box with no height or width
 // ("55,163,320,163": the model gave a line under the thing) is grown round its centre to MIN_BOX

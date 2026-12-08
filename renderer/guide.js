@@ -6,23 +6,21 @@
 // Next (for "type it, then say done" steps, or to move on by hand) and ✕.
 
 // The user's words that ask for guidance rather than an explanation. Only "how do I…" in the
-// first person or as an instruction: "how does HTTPS work" / "ye kaise kaam karta hai" is a
-// question to explain, not a task to guide through.
+// first person or as an instruction: "how does HTTPS work" is a question to explain, not a task to guide through.
 // Broadened after the owner's "how i can search instagram", "take me to…" and a bare "guide me"
 // went as lessons (2026-12-07).
-const GUIDE_WORDS = /\b(how (do|can|should|would) i|how i (can|should|do)|how to|guide me|guide (karo|kar do|kijiye)|walk me through|show me (how|where)|take me (to|through)|where (do|should|can) i|where is the .+ (button|option|setting|menu)|help me (to )?(order|book|find|change|set|open|buy|send|pay|cancel|search|get|go|use|make|do)|navigate to)\b|\bkaise\b(\s+\S+){0,3}\s+(karu|karoon|karun|kare|karein|karna hai|karna|jaun|jau|jaaun|kholun|kholu|dhundhu)\b|कैसे(\s+\S+){0,3}\s+(करूँ|करूं|करू|करें|करना|जाऊं|जाऊँ|खोलूं)|कहाँ\s+(क्लिक|टैप|दबा)/i;
+const GUIDE_WORDS = /\b(how (do|can|should|would) i|how i (can|should|do)|how to|guide me|walk me through|show me (how|where)|take me (to|through)|where (do|should|can) i|where is the .+ (button|option|setting|menu)|help me (to )?(order|book|find|change|set|open|buy|send|pay|cancel|search|get|go|use|make|do)|navigate to)\b/i;
 // "guide me" / "show me how" with nothing after it: the goal is what they asked just before.
-const VAGUE_GUIDE = /^(please |pls |can you |could you |now |ok(ay)? |so )*(guide me|show me( how)?|walk me through( it| this| that)?|help me( with (it|this|that))?|how (do|can) i do (it|this|that)|how i can do (it|this|that)|guide (karo|kar do))( please| pls| now| through (it|this|that)| for (it|this|that))*$/i;
+const VAGUE_GUIDE = /^(please |pls |can you |could you |now |ok(ay)? |so )*(guide me|show me( how)?|walk me through( it| this| that)?|help me( with (it|this|that))?|how (do|can) i do (it|this|that)|how i can do (it|this|that))( please| pls| now| through (it|this|that)| for (it|this|that))*$/i;
 export function vagueGuide(text) {
-  return VAGUE_GUIDE.test(String(text || '').replace(/[.!?,।]/g, ' ').replace(/\s+/g, ' ').trim());
+  return VAGUE_GUIDE.test(String(text || '').replace(/[.!?,]/g, ' ').replace(/\s+/g, ' ').trim());
 }
 export function wantsGuide(text) { return GUIDE_WORDS.test(String(text || '')); }
-// While guiding, a held-key "done"/"next" moves on and "stop" ends it. Words end at a space
-// or the end, not \b: \b does not count Devanagari letters as word letters.
+// While guiding, a held-key "done"/"next" moves on and "stop" ends it.
 export function guideCommand(text) {
-  const t = String(text || '').toLowerCase().replace(/[.!?,।]/g, ' ').trim();
-  if (/^(stop|cancel|bas|ruko|band karo|रुको|बस)(?=\s|$)/.test(t)) return 'stop';
-  if (/^(done|next|ok(ay)?|did it|ho gaya|hogaya|kar (diya|liya)|aage|हो गया|आगे)(?=\s|$)/.test(t)) return 'next';
+  const t = String(text || '').toLowerCase().replace(/[.!?,]/g, ' ').trim();
+  if (/^(stop|cancel)(?=\s|$)/.test(t)) return 'stop';
+  if (/^(done|next|ok(ay)?|did it)(?=\s|$)/.test(t)) return 'next';
   return null;
 }
 
@@ -163,11 +161,11 @@ export function createGuide({ overlay, stage, runner, me, ScreenMark, parseLine,
 
   return {
     active: () => active,
-    async start(goal, spoken) {
+    async start(goal) {
       active = true;
       plan = null;
       badge('Getting ready to guide you…');
-      const r = await overlay.guideStart?.({ goal, spoken });
+      const r = await overlay.guideStart?.({ goal });
       if (!r?.ok) finish('I could not start guiding.');
     },
     next() { if (active) overlay.guideNext?.(); },

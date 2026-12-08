@@ -226,9 +226,6 @@ class Brain {
     if (answer) ctx.answer = answer;
     // Voice on: Claude also writes the spoken lines (speak=); off, it writes none (no tokens spent).
     if (!isReader && !isChat && input?.voice) ctx.voice = true;
-    // Asked out loud (hold-to-talk): the language it was heard in. Hindi (Devanagari) gets a
-    // Hinglish answer, English an English one (brain/prompt.js languageLine; owner 2026-12-06, I-123).
-    if (!isReader && !isChat && (input?.spoken === 'hi' || input?.spoken === 'en')) ctx.spoken = input.spoken;
     if (thread) ctx.thread = thread.lines;
     // Saved source text (M2). A question that brought text keeps a copy of all of it; one that
     // did not gets the parts of the earlier text it needs, chosen here without an AI call.

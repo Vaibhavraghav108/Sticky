@@ -71,13 +71,13 @@ contextBridge.exposeInMainWorld('overlay', {
   voiceSay: (text, voice, speed = 1) => ipcRenderer.invoke('voice:say', String(text || '').slice(0, 400), String(voice || ''), Number(speed) || 1),
   voiceCancel: () => ipcRenderer.send('voice:cancel'),
   onVoiceStatus: (fn) => ipcRenderer.on('voice-status', (_e, s) => fn(s)),
-  // Hold-to-talk (setting `talk`): the key went 'down' / 'up'; the recorded question → { text, language: 'en'|'hi' } (text '' = nothing heard).
+  // Hold-to-talk (setting `talk`): the key went 'down' / 'up'; the recorded question → { text } (text '' = nothing heard).
   onTalk: (fn) => ipcRenderer.on('talk', (_e, what) => fn(what === 'down' ? 'down' : 'up')),
   onTalkStatus: (fn) => ipcRenderer.on('talk-status', (_e, s) => fn(s)),
   // Glide to ask: the cursor (overlay px) while the talk key is held, from main's polling.
   onGlide: (fn) => ipcRenderer.on('glide', (_e, p) => fn({ x: Number(p?.x) || 0, y: Number(p?.y) || 0 })),
   // Guidance (D-030): "how do I…" one step at a time in the ONE window the user shares.
-  guideStart: (req) => ipcRenderer.invoke('guide:start', { goal: String(req?.goal || '').slice(0, 300), spoken: req?.spoken === 'hi' ? 'hi' : 'en' }),
+  guideStart: (req) => ipcRenderer.invoke('guide:start', { goal: String(req?.goal || '').slice(0, 300) }),
   guideNext: () => ipcRenderer.send('guide:next'),
   guideTell: (text) => ipcRenderer.invoke('guide:tell', String(text || '')),
   guideStop: () => ipcRenderer.send('guide:stop'),

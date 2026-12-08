@@ -1,6 +1,15 @@
 # Test and debug Sticky
 
-Run commands from the repository root after `npm install`. `package.json` currently provides `start` and `shot`, not an aggregate `npm test` script. Choose checks for the changed subsystem.
+Run commands from the repository root after `npm install`. Choose checks for the changed subsystem.
+
+## All unit tests
+
+```bash
+npm test          # node --test over brain/, reader/, renderer/ and renderer/engine/ (*.test.mjs); no AI, no window
+npm run test:py   # guidance's change grid (needs the system Python with GStreamer and cairo)
+```
+
+`npm test` also runs in GitHub Actions on every push and pull request ([.github/workflows/test.yml](../../.github/workflows/test.yml), Ubuntu, Node 24, `npm ci --ignore-scripts`, so Electron is not downloaded). It does not cover the rendered, desktop or live AI checks below.
 
 ## Node checks
 
@@ -56,12 +65,17 @@ node --test renderer/engine/lineformat.test.mjs     # script line parser: unquot
 node --test brain/modellib.test.mjs                 # 3D model library: subject matching, replay, adapt, clear
 node --test renderer/engine/model3d-check.test.mjs  # free 3D model checks: floating and tiny parts
 node --test renderer/voice.test.mjs                 # voice loudness the mouth follows
-node --test brain/hindi-speech.test.mjs             # Hindi speech: Devanagari to Kokoro phonemes, the Hindi voice for each voice
 node --test brain/usage.test.mjs                    # Settings usage: pictures, photos and 3D models are parts of a lesson, not lessons
 node tools/lesson-bench.js cache                    # score lessons in the app's cache (free)
 node tools/lesson-bench.js script tools/lessons/alexnet-scan.txt
 node tools/lesson-bench.js live --tier fast --limit 5   # real AI calls: costs usage
+node tools/bench-render.js shots/bench/<run>             # replay each script in the app, measure the screen (no AI call)
+node tools/bench-render.js shots/bench/<run> --judge     # plus one vision call per lesson (smart tier): costs usage
 ```
+
+[bench-render.js](../../tools/bench-render.js) scores what the learner sees, where `lessoncheck` scores only the script text. For each `<name>.txt` in the folder (with `<name>.pics.json` when there is one) it replays the lesson with `npm run shot` in a temporary config folder, reads the app's own logs (`[lesson-end]`, `[overlap-summary]` from [overlapcheck.js](../../renderer/overlapcheck.js), renderer warnings), and makes a contact sheet of up to 8 frames with [bench-sheet.py](../../tools/bench-sheet.py) (`myenv/` Python with Pillow). The sheet also gives **board use**: the mean share of a 10 × 6 grid of board cells with something drawn in them (low means small things on a big empty board, I-100). With `--judge`, the sheet and the question go to the selected provider with a fixed rubric (understand, visual, readable, layout, motion, correct, overall, 1 to 10) and the three main problems and fixes. Output: `<run>/render-<time>/report.md`, `results.json`, the sheets and the frames. Options: `--only a,b`, `--limit n`, `--every ms` (2500), `--max ms` (180000 per lesson), `--tiles n`, `--judge-tier fast|smart|best`. It needs a display and opens the real overlay, so keep the mouse off it (I-21); a lesson takes about as long as it plays.
+
+The judge sees still frames, not motion or speech, and it can be wrong: on 2026-12-08 it said a DNS table highlighted the wrong row when the sheet showed the right one. Treat its scores as a trend over many lessons and read the sheets before acting on one lesson's problems. Compare runs with the same judge tier.
 
 [lessoncheck.js](../../brain/lessoncheck.js) is a heuristic: it counts whether scenes show changes or only talk, and flags still scenes, objects rebuilt per scene, and picture-heavy lessons. It does not judge correctness. It also reports `moods` (different feelings the stickman shows) and `meActs` (lines where the stickman takes part in the story), and `longSays` (bubbles over the learner level's word limit), `remade` (a thing written out again with the same id in a later scene, where naming it would bring it back), `unused` (made and never named again) and `echoes` (a `speak=` that only repeats its bubble); these are measured, not scored, so bench scores stay comparable. `live` runs [lesson-bench.json](../../tools/lesson-bench.json) (30 questions over ten explanation shapes) through the real brain in a temporary data folder, then writes `shots/bench/<time>/report.md`, a replayable `<name>.txt` per question and, when it had pictures or photos, `<name>.pics.json`. Real pictures are on (`--no-photos` turns them off); in plain Node the vision call sees see-through diagrams on black, so its rings can be worse than in the app. Compare runs with the same provider, tier and depth.
 
@@ -134,7 +148,7 @@ One-time setup:
 
 The app starts in the Mac's logged-in GUI session through `launchctl asuser`. macOS may ask for Screen Recording or Accessibility permission for Electron on first run; grant it on the Mac.
 
-`SHOT_TALK` needs `SHOT_VOICE=1` (Kokoro makes the audio) and the Whisper model already downloaded (or it downloads, about 490 MB); point `XDG_CONFIG_HOME` at a temporary folder with `stickman-tutor/voice` and `stickman-tutor/hear` linked to the real model folders to keep other state isolated. `SHOT_MUTE=1` mutes the overlay's audio. `node --test brain/talkkey.test.mjs` checks the hold key's down/up logic; `node --test brain/hear-language.test.mjs` checks the English/Hindi choice on made-up scores; the real key, the portal permission dialog and a real microphone need a person.
+`SHOT_TALK` needs `SHOT_VOICE=1` (Kokoro makes the audio) and the Whisper model already downloaded (or it downloads, about 490 MB); point `XDG_CONFIG_HOME` at a temporary folder with `stickman-tutor/voice` and `stickman-tutor/hear` linked to the real model folders to keep other state isolated. `SHOT_MUTE=1` mutes the overlay's audio. `node --test brain/talkkey.test.mjs` checks the hold key's down/up logic; the real key, the portal permission dialog and a real microphone need a person.
 
 ## Live AI checks
 

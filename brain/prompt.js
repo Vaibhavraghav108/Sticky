@@ -46,7 +46,7 @@ const RECIPES = recipeLines(RECIPE_TEXT);
 // v43: one system prompt per answer form (quick answers no longer carry the board's rules),
 // photo example without a real subject, flow routes, molecules, 3D without pictures (I-86, I-101).
 // v44: speak= may stress one key word with *stars* (renderer/voice.js phrases).
-const PROMPT_VERSION = `v44-${crypto.createHash('sha1').update(RECIPE_TEXT).digest('hex').slice(0, 6)}`;
+const PROMPT_VERSION = `v45-${crypto.createHash('sha1').update(RECIPE_TEXT).digest('hex').slice(0, 6)}`;
 
 // SYSTEM_PROMPT is assembled from parts so the reader prompt can reuse the board rules
 // (BOARD_RULES). The assembled text is identical to the old single string.
@@ -156,9 +156,9 @@ note id=tts pick=Piper
 const ANSWER_RULES = `${ANSWER_RULES_HEAD}\n${THREAD_RULES}\n${CODE_RULES}\n${ANSWER_MODES}\n${QUICK_EXAMPLE}`;
 
 const PROMPT_FIRST = `THE USER'S PROMPT COMES FIRST
-- THE USER ASKS is a prompt, like one typed into a chatbot: answer exactly that, in the way it asks, and let it override the rules below. Style: "like a kid" / "like I'm 5" = level new with child-friendly comparisons; "with ease", "simply" = plain words, one idea at a time; "for my exam" = the points an examiner wants. Language: "in Hindi", "in Spanish"… = every say, think and label in that language; "in Hinglish" = Hindi written in English letters mixed with English words ("Ye router data ko sahi address pe bhejta hai"), never Devanagari. "proper", "properly", "technical", "how it really works" = the real mechanism with its real terms (each with a short plain meaning), a comparison only as a first hint. Length: "quickly", "in short" = 2 scenes, 12 to 20 lines; "in detail" = the deep form. Who they say they are ("I'm a law student") sets the level.
+- THE USER ASKS is a prompt, like one typed into a chatbot: answer exactly that, in the way it asks, and let it override the rules below. Style: "like a kid" / "like I'm 5" = level new with child-friendly comparisons; "with ease", "simply" = plain words, one idea at a time; "for my exam" = the points an examiner wants. "proper", "properly", "technical", "how it really works" = the real mechanism with its real terms (each with a short plain meaning), a comparison only as a first hint. Length: "quickly", "in short" = 2 scenes, 12 to 20 lines; "in detail" = the deep form. Who they say they are ("I'm a law student") sets the level.
 - CONTENT from a web page or file: the first scene says in one sentence what it is about (point at its title), then explains its main points the way the prompt asks.
-- LANGUAGE: write every say, think, note and label in the language the user asks for, else the language of their question (a LANGUAGE line in the message says which), else of the content. A question in Hinglish gets a Hinglish answer.
+- LANGUAGE: ENGLISH ONLY. Write every say, think, speak, note and label in plain English, even when the question, the content or an earlier turn is in another language or asks for one.
 - CLEAR BY DEFAULT: the user never has to ask for "clearly" or "simply". Plain words; one idea per bubble; a new term comes with its meaning in the same bubble ("a filter: a tiny grid of numbers").`;
 
 const WHITEBOARD_RULES = `HOW TO EXPLAIN ON THE WHITEBOARD (the user must understand fully, with no doubt left)
@@ -188,9 +188,7 @@ Every say of me also gets speak="...": what me says ALOUD, while the bubble keep
 - Lead the eyes when something appears or moves: "Look here.", "Watch this.", "See how it moves?"
 - Build up to the key idea with "..." (a pause), then the reveal: "And here's the trick... it keeps only the *biggest* number." Stars mark the ONE word to stress (a little pause before it, said slower): only in speak=, at most one per line, only on reveals, not every line.
 - Ask, then let them think: "So what do you think happens next?" and the next say answers it.
-- React like a person: "Whoa, look at that!", "Hmm, that's odd, right?", "Yes! That's it." Mix how lines start; never "Great question"; never read a whole list or code aloud.
-- HINDI OR HINGLISH answer: speak= is ALWAYS in Devanagari (Hindi script), also when the bubble is Hinglish in English letters: the Hindi voice reads only Devanagari. English words as an Indian teacher says them, in Devanagari (राउटर, डेटा, स्वैप); numbers in words (दो, पाँच). This is the one exception to "never Devanagari":
-  say who=me text="Bada number aage jaata hai" speak="देखो... बड़ा नंबर हमेशा *आगे* चला जाता है, इसलिए स्वैप होता है।" mood=aha`;
+- React like a person: "Whoa, look at that!", "Hmm, that's odd, right?", "Yes! That's it." Mix how lines start; never "Great question"; never read a whole list or code aloud.`;
 
 const BOARD_STYLE = `WHITEBOARD PIECES
 - People are stickmen (spawn). Many people (an army, a crowd, workers, a team) = group, never one stickman. Animals, objects and places (a wall, a fort) are icons. Carried things: holder=actor.
@@ -439,8 +437,6 @@ function buildScreenMessage(ctx) {
   const head = [...audienceLines(ctx), 'TYPE: screen', ...(Array.isArray(ctx.growth) ? ctx.growth : []), ...threadLines(ctx)];
   if (ctx.selection) head.push(`THE USER SELECTED: "${String(ctx.selection).replace(/\s+/g, ' ').slice(0, 600)}"`);
   head.push(`THE USER ASKS: ${ctx.question || 'explain the circled part'}`);
-  const lang = languageLine(ctx);
-  if (lang) head.push(lang);
   head.push(ctx.pace === 'short' && ctx.depth !== 'deep' ? 'DEPTH: short' : `DEPTH: ${ctx.depth === 'deep' ? 'deep' : 'simple'}`);
   if (ctx.pictures) head.push(`OWN PICTURES: ${ctx.pictures}`);
   if (ctx.photos) head.push('REAL PHOTOS: on');
@@ -451,7 +447,7 @@ function buildScreenMessage(ctx) {
   let ask = ctx.answer === 'board' ? 'Write the script about the circled part: start with point who=me at=circ and one say, then board, then explain it on the board.'
     : `Write the script about the circled part: start with point who=me at=circ and explain it right there ON THE PAGE (never board, icons or pictures${WANTS_3D.test(String(ctx.question || '')) ? '; a 3D model beside you is fine' : ''}): mark the parts, flow what moves along its real path, pulse what beats, arrow between marks, step by step.`;
   ask += ' Do what THE USER ASKS, at its length; start with the big picture in one line.';
-  ask += pictureAsk(ctx) + photoAsk(ctx) + model3dAsk(ctx) + voiceAsk(ctx) + languageAsk(ctx);
+  ask += pictureAsk(ctx) + photoAsk(ctx) + model3dAsk(ctx) + voiceAsk(ctx);
   return `${head.join('\n')}${savedText(ctx)}\n\n${ask}`;
 }
 
@@ -495,35 +491,6 @@ function pictureAsk(ctx) {
   return '';
 }
 
-// Hindi written in English letters ("photosynthesis samjhao simple mein"): Haiku answered such
-// questions in English although the prompt says to answer in the question's language (I-97).
-// A LANGUAGE line, and a reminder in the last line, name it. Two or more of these words (not
-// English words) = Hinglish. Other languages are left to the model: it follows them already.
-const HINGLISH = new Set('hai hain kya kyu kyun kyon kaise kaisa kaisi kahan kaha kab kaun kitna kitne kitni mein mujhe mujhko humko tum aap apna samjhao samjha samjhaiye samjhado batao bataiye bata nahi nahin matlab yeh woh wo toh bhi aur karta karti karte karna hota hoti hote hua hui wala wali wale se ka ki ke ko par lekin kuch sab accha acha theek thik chahiye raha rahi rahe sakta sakti kyunki isko usko iska uska'.split(' '));
-const HINGLISH_STRONG = new Set('hai hain kya kyu kyun kyon kaise kahan kaun samjhao samjha samjhaiye batao bataiye nahi nahin matlab mein mujhe chahiye kyunki hota hoti karta karte aati aata'.split(' '));
-function languageOf(question) {
-  const q = String(question || '');
-  if (!q.trim() || /[^\x00-\x7F’‘“”–—…]/.test(q)) return null; // another script: the model sees it
-  const words = q.toLowerCase().match(/[a-z]+/g) || [];
-  const hits = new Set(words.filter((w) => HINGLISH.has(w)));
-  return hits.size >= 2 && words.some((w) => HINGLISH_STRONG.has(w)) ? 'Hinglish' : null;
-}
-// A question asked out loud in Hindi arrives in Devanagari (Whisper's spelling) but gets a
-// Hinglish answer, which the English-only voice can read aloud (I-45, I-123).
-// A question asked out loud in English names English, so an earlier Hindi lesson or turn does
-// not carry over into the answer.
-const wantsHinglish = (ctx) => ctx.spoken === 'hi' || (ctx.spoken !== 'en' && !!languageOf(ctx.question));
-function languageLine(ctx) {
-  if (ctx.spoken === 'en') return 'LANGUAGE: English. The user ASKED OUT LOUD in English: answer in English, even if earlier answers or the lesson were in Hindi or Hinglish.';
-  if (ctx.spoken === 'hi') return 'LANGUAGE: Hinglish (Hindi in English letters, mixed with English words; never Devanagari). The user ASKED OUT LOUD in Hindi; their words were written down in Devanagari.';
-  return wantsHinglish(ctx) ? 'LANGUAGE: Hinglish (Hindi in English letters, mixed with English words; never Devanagari)' : null;
-}
-function languageAsk(ctx) {
-  if (!wantsHinglish(ctx)) return '';
-  return ' Answer in Hinglish like the user: every say, think, note item and label in Hindi written in English letters, mixed with English words ("Chalo dekhte hain ye kaise kaam karta hai").'
-    + (ctx.voice ? ' Only speak= is in Devanagari (the Hindi voice reads it).' : '');
-}
-
 // "Shorter" after an answer that was already short came back about the same length (I-111).
 // Added after the other line counts it lost to them, so for a quick answer it replaces them.
 const SHORTER_QUICK = ' The whiteboard is OFF: nothing opens and nothing is drawn. SHORTER: give your LAST answer again in much less. Exactly 1 say, then one note card with at most 2 items of at most 5 words each. Nothing else.';
@@ -535,8 +502,6 @@ function buildUserMessage(ctx) {
   if (ctx.title) head.push(`TITLE: ${ctx.title}`);
   if (ctx.focus) head.push(`THE USER IS STUCK ON: ${ctx.focus}`);
   if (ctx.question) head.push(`THE USER ASKS: ${ctx.question}`);
-  const lang = languageLine(ctx);
-  if (lang) head.push(lang);
   head.push(ctx.pace === 'short' && ctx.depth !== 'deep' ? 'DEPTH: short' : `DEPTH: ${ctx.depth === 'deep' ? 'deep' : 'simple'}`);
   if (ctx.pictures) head.push(`OWN PICTURES: ${ctx.pictures}`);
   if (ctx.photos) head.push('REAL PHOTOS: on');
@@ -550,7 +515,7 @@ function buildUserMessage(ctx) {
   else if (ctx.answer === 'board' || !ctx.answer) ask += ' Make it a WHITEBOARD LESSON: board right after meta.';
   else ask += ' First decide: a QUICK ANSWER next to me, or a WHITEBOARD LESSON (board right after meta) only if a drawing really helps.';
   if (ctx.shorter && ctx.answer !== 'quick') ask += SHORTER_BOARD;
-  ask += pictureAsk(ctx) + photoAsk(ctx) + model3dAsk(ctx) + voiceAsk(ctx) + languageAsk(ctx);
+  ask += pictureAsk(ctx) + photoAsk(ctx) + model3dAsk(ctx) + voiceAsk(ctx);
   return `${head.join('\n')}${body}${savedText(ctx)}\n\n${ask}`;
 }
 
@@ -627,7 +592,7 @@ function buildReaderUserMessage(ctx) {
 // Reader chat: the user asks a doubt while the stickman explains a PDF page. The doubt is
 // a DETOUR: a short chat answer, maybe a small whiteboard scene, then a `back` line. The
 // app (not the model) pauses and resumes the main lesson. Static text, own version.
-const CHAT_PROMPT_VERSION = 'c5';
+const CHAT_PROMPT_VERSION = 'c6';
 
 const CHAT_INTRO = `You direct a stickman who is READING A PDF PAGE WITH THE USER. The user stops the stickman and asks a doubt. The PDF page is on the left of the screen and a 1000x600 whiteboard is on the right. The AUDIENCE line in the message says who it is for. They must understand it from what they hear and SEE. Output ONLY script lines: one action per line, no prose, no markdown, no code fences.
 Do not plan or deliberate first: start writing script lines immediately and plan as you go.
@@ -646,7 +611,7 @@ const CHAT_RULES = `HOW TO ANSWER A DOUBT (the message gives MAIN TOPIC, LAST SA
 - If the doubt is far from the topic (not about this page or its subject): write ONLY two lines: a chat line that still really answers it in one short sentence and then says gently it is a side road, then the back line. No title, no board actions, no page actions.
 - Follow-ups: use CHAT SO FAR to understand words like "it", "that" or "why?".
 - Last line, always: back text="..." with at most 14 words that link the answer to the current scene (if there is no main lesson, a one-line takeaway instead).
-- Write in the language of the user's question.
+- Write in English only, whatever language the question is in.
 - DEPTH deep: you may use up to 16 lines for the detour and zoom into the key part; simple: keep it small.`;
 
 const CHAT_EXAMPLE = `EXAMPLE (doubt "what is a resolver?" while the main scene is "2. Ask the phonebook")
@@ -686,7 +651,7 @@ function buildChatUserMessage(ctx) {
 module.exports = {
   MOVE_PROMPT, buildMoveMessage,
   SYSTEM_PROMPT, buildUserMessage, DRAW_WORDS, BOARD_WORDS, QUICK_WORDS,
-  buildScreenMessage, systemFor, languageOf, CACHE_BOUNDARY, stripBoundary,
+  buildScreenMessage, systemFor, CACHE_BOUNDARY, stripBoundary,
   READER_PROMPT, READER_PROMPT_VERSION, buildReaderUserMessage,
   CHAT_PROMPT, CHAT_PROMPT_VERSION, buildChatUserMessage,
 };

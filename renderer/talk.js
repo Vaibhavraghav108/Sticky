@@ -157,18 +157,17 @@ export function createTalk({ overlay, stage, me, onHeard, onMiss = () => false, 
   async function heard(pcm) {
     busy = true;
     show('hearing', 'Hmm…');
-    let text = '', language = 'en';
+    let text = '';
     try {
       const r = await overlay.hearText(pcm);
       text = String(r?.text || '').trim();
-      if (r?.language === 'hi') language = 'hi';
     } catch (e) { console.warn('[talk] hear failed:', e?.message || e); }
     busy = false;
-    console.log(`[talk] heard (${language}) ${JSON.stringify(text)}`);
+    console.log(`[talk] heard ${JSON.stringify(text)}`);
     resume();
     if (!text) { if (onMiss('unclear')) hide(); else show('note', 'Sorry, I didn’t catch that.', 2500); return; }
     show('heard', `“${text}”`, 3500);
-    onHeard(text, language);
+    onHeard(text);
   }
 
   overlay.onTalk?.((what) => (what === 'down' ? down() : up()));
