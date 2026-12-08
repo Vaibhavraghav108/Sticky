@@ -11,6 +11,8 @@ notice), **low** (cosmetic or rare).
 
 | ID | Area | Severity | Issue | Found | Notes |
 |---|---|---|---|---|---|
+| I-153 | kit card | medium | The stickman stands at the board's lower left, inside the kit card's 1280x720 drawing, and can cover what the kit draws there (heart demo: the "Body" icon, 2026-12-09). | 2026-12-09, kit card replay | Part of I-152 step 2: stand him outside the card or keep the kit's left edge free. |
+| I-154 | bench | low | `tools/bench-render.js` reports board use "-" for kit lessons: the kit paints its own background (`#f7f5f0`), not the board paper colour the sheet tool looks for. | 2026-12-09 | Count the kit's background as paper in `tools/bench-sheet.py`. |
 | I-1 | brain / privacy | high | In one Haiku script an actor was named `asta`, the username, probably from the working-directory path Claude Code puts in its context. | session 2 | Brain now normally runs the CLI in a private temporary directory (with a user-data fallback); not yet re-checked what the CLI sends with `--system-prompt`. Must be checked before selling ([testing guide](docs/how-to/testing.md)). |
 | I-2 | reader marks | low | `circle quote=` starts about one character early. | 2026-11-28, #6 | [architecture](docs/explanation/architecture.md). |
 | I-3 | reader board | low | A `closeup` can cut an icon's label at the board edge. | 2026-11-28, #6 | [architecture](docs/explanation/architecture.md). |
@@ -103,6 +105,7 @@ These items preserve unfinished work from the former AGENTS.md. They are plans, 
 | ID | Area | Work | Status / next step |
 | --- | --- | --- | --- |
 | I-48 | engine | Sandboxed drawing-function escape hatch | First realised for 3D models (D-019, I-83: no Node/files/network, a time limit, cached). Still planned: 2D drawing functions and promotion of good code into reusable data. SVG pictures already exist and are separate. |
+| I-152 | lessons / D-032 | Kit lessons: Claude draws with the animation kit, the engine directs | 1) Kit card in the app: done, owner checked 2026-12-09. 2) Prompt and stickman: the brain asks Sonnet for `kit` steps on board lessons, the stickman stands off the drawing (I-153) and speaks each caption, captions not shown twice. 3) Fallback to engine lines when the card fails. 4) Library: keep lessons that pass checks and replay them. 5) Grow the kit from bench findings (stale arrows, label crowding left in kit v2: judge 7.1). |
 | I-49 | engine | General timeline, zones/maps, and transformation primitives | Evaluate needs against existing recipes before adding verbs. |
 | I-50 | lessons | Detailed-mode quality, skip scene, and deeper explanation of one selected part | Check current model behavior; preserve per-domain learning levels. See I-18 and I-40. |
 | I-51 | growth | User-defined recipes and reader growth | Learned desktop recipes exist; general recipe definition and reader integration remain planned. |

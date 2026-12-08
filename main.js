@@ -1017,8 +1017,9 @@ ipcMain.on('copy-text', (e, text) => { if (fromOverlay(e) && typeof text === 'st
 // "My lessons" panel: saved lessons, replayed for free.
 ipcMain.handle('lessons:list', (e) => (fromOverlay(e) ? brain?.listLessons() || [] : []));
 ipcMain.handle('lessons:get', (e, id) => (fromOverlay(e) ? brain?.getLesson(id) || null : null));
-// The 3D model sandbox (renderer/sandbox3d.html, D-019) runs at an opaque origin, which cannot
-// load the app's files: the overlay passes it three.js and the builder as text, read here once.
+// The 3D model sandbox (renderer/sandbox3d.html, D-019) and the kit card (renderer/kitcard.html,
+// D-032) run at an opaque origin, which cannot load the app's files: the overlay passes them
+// three.js, the builder and the animation kit as text, read here once.
 let sandboxSources = null;
 ipcMain.handle('sandbox-sources', (e) => {
   if (!fromOverlay(e)) return null;
@@ -1026,6 +1027,7 @@ ipcMain.handle('sandbox-sources', (e) => {
     sandboxSources ||= {
       three: fs.readFileSync(path.join(__dirname, 'node_modules', 'three', 'build', 'three.core.js'), 'utf8'),
       builder: fs.readFileSync(path.join(__dirname, 'renderer', 'engine', 'model3d-build.js'), 'utf8'),
+      kit: fs.readFileSync(path.join(__dirname, 'renderer', 'kit', 'kit.js'), 'utf8'),
     };
   } catch (err) { console.log('[sandbox] sources unreadable', err.message); return null; }
   return sandboxSources;

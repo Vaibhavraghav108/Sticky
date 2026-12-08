@@ -63,6 +63,16 @@ code id=example lang=python title="A small function"
 end
 ```
 
+- `kit caption title`, pipe-prefixed JavaScript lines, `end`: one step of a kit animation ([D-032](../../history.md#d-032--claude-draws-with-an-animation-kit-the-engine-directs)). The code uses the animation kit `K` ([kit.js](../../renderer/kit/kit.js); API in [kit-spec.md](../../tools/spike-kit/kit-spec.md)) and keeps what later steps need on `S`. The first kit step opens the kit card over the whole board (`title` goes on its first step); each step plays to its end before the script goes on. Up to 120 lines of 400 characters. Board lessons only: with the Whiteboard off the step is skipped. A step with a syntax error or a runtime error is skipped with a warning; stuck code closes the card ([kitcard.js](../../renderer/engine/kitcard.js)). Not yet written by the AI: the prompts do not offer it (I-152). Sample scripts: [tools/kit-demos](../../tools/kit-demos).
+
+```text
+kit caption="Your heart is a double pump." title="How your heart pumps blood"
+| S.heart = K.heart({ x: 640, y: 360, size: 1.15 });
+| S.heart.beat(true, 70);
+| await K.wait(5000);
+end
+```
+
 ## Reader actions
 
 [ReaderRunner](../../reader/readerrunner.js) adds `page n`, `scroll quote=`, quote-based pointing/highlight/underline/circle, `note quote= text=`, and `pluck quote= id=`. Quotes refer to text in the app's PDF reader, not arbitrary application DOM. Reader chat adds `chat` and `back` through its own prompt and runner. See [demo-lines.txt](../../reader/demo-lines.txt) and [demo-chat-lines.txt](../../reader/demo-chat-lines.txt).

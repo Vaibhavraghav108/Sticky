@@ -9,6 +9,7 @@
    bands; if it would overlap, it slides up or down to the nearest free place. Older text stays,
    newer text moves. Speech bubbles and the title/caption chrome are not moved.
 3. Glows are emphasis for the current step: they switch off when the next step starts.
+4. K.paused = true stops the kit's clock (the app's Pause button).
 The source is edited by exact string replacement, so a kit that differs fails loudly here.
 """
 import sys
@@ -114,6 +115,11 @@ sub("""  K.end = function () {""", """  // v2: K.clear({ keep: [nodes], ms }) or
   };
 
   K.end = function () {""")
+
+# --- 4. pause (the app's Pause button): while K.paused, the kit's clock stands still -----------------
+sub("""    const dt = clamp(stamp - lastStamp, 0, 100);
+    lastStamp = stamp;""", """    const dt = K.paused ? 0 : clamp(stamp - lastStamp, 0, 100); // v2: K.paused freezes tweens and waits
+    lastStamp = stamp;""")
 
 open(dst, 'w', encoding='utf8').write(s)
 print('kit v2:', dst, len(s), 'chars')

@@ -555,6 +555,9 @@ export class Stage {
       ctx.roundRect(p.x * this.s + this.ox, p.y * this.s + this.oy, p.w * k, p.h * k, 14 * k);
       ctx.fill();
     }
+    // The kit card (D-032, renderer/engine/kitcard.js) lies over the whole paper.
+    const kw = this.kitWindow;
+    if (kw) { ctx.globalAlpha = Math.min(1, kw.alpha); ctx.beginPath(); ctx.roundRect(kw.x, kw.y, kw.w, kw.h, 12); ctx.fill(); }
     ctx.restore();
   }
 

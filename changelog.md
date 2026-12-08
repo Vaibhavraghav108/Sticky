@@ -2,6 +2,13 @@
 
 Every task producing a lasting result belongs here: code, docs, or useful investigation findings. Skip routine Q&A/status checks. Major decisions get a summary here and full reasoning in [history.md](history.md). New entries use timestamps with timezone; historical imports retain only known dates.
 
+## 2026-12-09T01:30:00+05:30 — Kit card in the app (D-032 step 1, awaiting owner check)
+
+- Decision: [D-032](history.md#d-032--claude-draws-with-an-animation-kit-the-engine-directs), Claude draws with an animation kit and the engine directs (owner: "okay go ahead", 2026-12-09). Plan and status in [I-152](issues.md).
+- Added: the kit ([renderer/kit/kit.js](renderer/kit/kit.js), kit v2 plus a pause patch), the sandboxed kit card ([renderer/kitcard.html](renderer/kitcard.html), [renderer/engine/kitcard.js](renderer/engine/kitcard.js)), the `kit caption title` / `| code` / `end` script block ([brain/codeblock.js](brain/codeblock.js), `mergeCodeBlocks`), `ScreenRunner.do_kit`, `Stage.kitWindow`, the kit source in `sandbox-sources`, and two sample scripts in [tools/kit-demos](tools/kit-demos). The prompts do not offer `kit` yet (step 2).
+- Verification (Linux X11, 2026-12-09, no AI call): `npm test` passes, including the new [brain/codeblock.test.mjs](brain/codeblock.test.mjs). The rendered bench replayed `tools/kit-demos/heart.txt` and `binary-search.txt` in the app: both played to the end, with no warnings and no text overlaps; the card lay on the board under the stickman and lesson bar and faded with the board. A step stuck in `while (true) {}` froze only the card: the overlay played on, the heartbeat closed the card after 3 s and the lesson ended at 15 s. Owner checked, 2026-12-09 ("continue i checked").
+- Commit: `feat: kit card, sandboxed kit animations on the board (D-032 step 1)` on `english-only-and-test-baseline`.
+
 ## 2026-12-09T00:45:00+05:30 — Spike 2, round 2: kit v2 (investigation, no product change)
 
 - Changed (spike only): [tools/spike-kit/make-kit-v2.py](tools/spike-kit/make-kit-v2.py) patches the AI-written kit: `K.clear({ keep })` removes everything else between ideas; text that would land on other text (or in the title and caption bands) slides to the nearest free place each frame; glows end with their step. [gen-lessons.js](tools/spike-kit/gen-lessons.js) compiles each step on its own (a broken step is skipped, not the page), takes `--effort`, and asks for `K.clear` at new ideas and captions that match the picture. A newline-escaping bug of the agent's in the page builder first broke all 14 pages; fixed in the generator and the saved pages repaired without new calls.

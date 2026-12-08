@@ -1,0 +1,82 @@
+kit caption="Your heart is a muscular double pump, beating about 70 times a minute." title="How Your Heart Pumps Blood"
+| S.heart = K.heart({ x: 640, y: 360, size: 1.15 });
+| S.heart.beat(true, 70);
+| K.text('Your right side', { x: 250, y: 360, size: 24, color: 'blue', bold: true });
+| K.text('Your left side', { x: 1030, y: 360, size: 24, color: 'red', bold: true });
+| await K.wait(5000);
+end
+kit caption="Four chambers: two atria receive blood, two ventricles push it out."
+| await K.clear({ keep: [S.heart] });
+| S.heart.beat(false);
+| await S.heart.phase('relax', 600);
+| const names = [['RA','Right atrium'],['LA','Left atrium'],['RV','Right ventricle'],['LV','Left ventricle']];
+| for (const [p, n] of names) {
+|   S.heart.label(p, n);
+|   S.heart.highlight(p, 'yellow');
+|   await K.wait(1700);
+| }
+end
+kit caption="Oxygen-poor blood returns from the body, filling the right side."
+| await K.clear({ keep: [S.heart] });
+| S.heart.label('venaCava', 'Vena cava: from body');
+| S.heart.label('RA', 'Right atrium');
+| S.heart.label('RV', 'Right ventricle');
+| S.heart.label('tricuspid', 'Tricuspid valve open');
+| S.body = K.icon('person', { x: 140, y: 360, size: 90, label: 'Body: oxygen used' });
+| K.packet(S.body, S.heart.pos('venaCava'), { text: 'low O₂', color: 'blue', ms: 1800 });
+| await K.wait(1200);
+| await S.heart.phase('fill', 3000);
+| await S.heart.phase('atria', 2500);
+| await K.wait(1000);
+end
+kit caption="Meanwhile, oxygen-rich blood from the lungs fills the left side."
+| await K.clear({ keep: [S.heart] });
+| S.heart.label('pulmonaryVeins', 'Pulmonary veins: from lungs');
+| S.heart.label('LA', 'Left atrium');
+| S.heart.label('LV', 'Left ventricle');
+| S.heart.label('mitral', 'Mitral valve open');
+| S.lungs = K.box('Lungs', { x: 1140, y: 200, w: 150, color: 'red', sub: 'add oxygen' });
+| K.packet(S.lungs, S.heart.pos('pulmonaryVeins'), { text: 'high O₂', color: 'red', ms: 1800 });
+| await K.wait(1200);
+| await S.heart.phase('fill', 3000);
+| await S.heart.phase('atria', 2500);
+| await K.wait(1000);
+end
+kit caption="Ventricles squeeze: inlet valves snap shut, outlet valves open."
+| await K.clear({ keep: [S.heart] });
+| S.heart.label('pulmonaryArtery', 'Pulmonary artery: to lungs');
+| S.heart.label('aorta', 'Aorta: to body');
+| S.heart.label('tricuspid', 'Tricuspid shut');
+| S.heart.label('mitral', 'Mitral shut');
+| await S.heart.phase('ventricles', 2500);
+| K.packet(S.heart.pos('pulmonaryArtery'), [140, 200], { text: 'to lungs', color: 'blue', ms: 2000 });
+| await K.packet(S.heart.pos('aorta'), [1140, 200], { text: 'to body', color: 'red', ms: 2000 });
+| await K.wait(1500);
+| await S.heart.phase('relax', 1500);
+end
+kit caption="It's one loop: heart, lungs, heart, body, and back again."
+| await K.clear();
+| S.r = K.box('Right heart', { x: 500, y: 360, color: 'blue', sub: 'pumps to lungs' });
+| S.l = K.box('Left heart', { x: 780, y: 360, color: 'red', sub: 'pumps to body' });
+| S.lu = K.box('Lungs', { x: 640, y: 150, color: 'teal', sub: 'pick up O₂' });
+| S.bo = K.box('Body', { x: 640, y: 560, color: 'purple', sub: 'uses O₂' });
+| K.flow([S.r.at('top'), [460, 180], S.lu.at('left')], { color: 'blue', label: 'low O₂' });
+| K.flow([S.lu.at('right'), [820, 180], S.l.at('top')], { color: 'red', label: 'high O₂' });
+| K.flow([S.l.at('bottom'), [820, 540], S.bo.at('right')], { color: 'red' });
+| K.flow([S.bo.at('left'), [460, 540], S.r.at('bottom')], { color: 'blue' });
+| await K.wait(8000);
+end
+kit caption="Recap: fill, atria top up, ventricles pump, then relax."
+| await K.clear();
+| S.h2 = K.heart({ x: 480, y: 360, size: 1.15 });
+| S.list = K.list('One heartbeat', ['Fill: blood flows in', 'Atria squeeze', 'Ventricles squeeze', 'Relax'], { x: 1000, y: 330, w: 320 });
+| const ph = ['fill', 'atria', 'ventricles', 'relax'];
+| for (let i = 0; i < 4; i++) {
+|   S.list.active(i);
+|   await S.h2.phase(ph[i], 1500);
+|   await K.wait(300);
+|   S.list.done(i);
+| }
+| S.h2.beat(true, 70);
+| await K.wait(3000);
+end

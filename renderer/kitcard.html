@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<!--
+  The kit card (D-032): an animation the AI writes with the kit (renderer/kit/kit.js), one step at
+  a time. The overlay loads this page in an <iframe sandbox="allow-scripts"> (no allow-same-origin),
+  so it has an opaque origin: no app bridge (preload), no access to the overlay page, no cookies
+  or storage. The policy below forbids every network request. The overlay sends the kit as text
+  (an opaque origin cannot load the app's files) and then each step's code; it never runs that
+  code itself. Each lesson gets a fresh frame, so nothing carries over between lessons.
+  Messages in:  init { kit, title } · step { id, caption, code } · end · pause { on }
+  Messages out: loaded · started { error? } · done { id, ok, error? } · warn { text } · alive (every
+  500 ms: code stuck in a loop stops it, and the overlay closes the frame).
+-->
+<html>
+<head>
+<meta charset="utf-8" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:" />
+<style>
+  html, body { height: 100%; overflow: hidden; }
+  body { margin: 0; display: flex; align-items: center; justify-content: center; }
+</style>
+</head>
+<body>
+<script>
+'use strict';
+const reply = (msg) => parent.postMessage(msg, '*');
+// The kit warns through console.warn; the overlay logs it (lesson checks see it).
+const warn0 = console.warn.bind(console);
+console.warn = (...a) => { warn0(...a); reply({ op: 'warn', text: a.map(String).join(' ').slice(0, 300) }); };
+window.onerror = (m) => { reply({ op: 'warn', text: `error: ${String(m).slice(0, 300)}` }); };
+window.onunhandledrejection = (e) => { reply({ op: 'warn', text: `error: ${String(e.reason?.message || e.reason).slice(0, 300)}` }); };
+
+let started = false;
+const S = {}; // what one step leaves for the next (the AI's own names: S.heart, S.arrow...)
+
+function addStep(id, caption, code) {
+  let fn = null;
+  // Each step is compiled on its own: a syntax error skips that step, the lesson goes on.
+  try { fn = new Function('S', 'K', `return (async () => {\n${code}\n})();`); } catch (e) {
+    reply({ op: 'warn', text: `step skipped: ${e.message}` });
+  }
+  window.K.step(caption, async () => {
+    let error = fn ? null : 'syntax error';
+    if (fn) { try { await fn(S, window.K); } catch (e) { error = String(e?.message || e).slice(0, 240); } }
+    reply({ op: 'done', id, ok: !error, ...(error ? { error } : {}) });
+  });
+}
+
+window.addEventListener('message', (e) => {
+  if (e.source !== parent) return;
+  const m = e.data || {};
+  if (m.op === 'init' && !started && typeof m.kit === 'string') {
+    started = true;
+    try {
+      (0, eval)(m.kit);
+      window.K.lesson(String(m.title || ''));
+      reply({ op: 'started' });
+    } catch (err) { reply({ op: 'started', error: String(err?.message || err).slice(0, 240) }); }
+    return;
+  }
+  if (!started || !window.K) return;
+  if (m.op === 'step' && typeof m.id === 'number') addStep(m.id, String(m.caption || ''), String(m.code || ''));
+  else if (m.op === 'end') window.K.end();
+  else if (m.op === 'pause') window.K.paused = !!m.on;
+});
+setInterval(() => reply({ op: 'alive' }), 500);
+reply({ op: 'loaded' });
+</script>
+</body>
+</html>
