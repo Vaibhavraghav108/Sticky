@@ -683,7 +683,9 @@ TEACHING.
 - Answer what THE USER ASKS, about the CONTENT when there is some; follow the AUDIENCE line (words a child knows for a child, exact terms for an expert). Write in English only.
 - Earlier turns (THREAD SO FAR) are context: build on them, never repeat a lesson already given.`;
 const KIT_PROMPT = withExtras(KIT_CORE, []);
-const KIT_PROMPT_VERSION = `k1-${hash8(KIT_PROMPT + fs.readFileSync(path.join(__dirname, '..', 'renderer', 'kit', 'kit.js'), 'utf8'))}`;
+// The kit's own code version: stored kit lessons (brain/kitlib.js) are kept only for the same kit.
+const KIT_CODE_VERSION = hash8(fs.readFileSync(path.join(__dirname, '..', 'renderer', 'kit', 'kit.js'), 'utf8'));
+const KIT_PROMPT_VERSION = `k1-${hash8(KIT_PROMPT + KIT_CODE_VERSION)}`;
 
 function buildKitMessage(ctx) {
   const head = [`TYPE: ${ctx.kind}`, ...audienceLines(ctx), ...threadLines(ctx)];
@@ -696,7 +698,7 @@ function buildKitMessage(ctx) {
 }
 
 module.exports = {
-  KIT_PROMPT, KIT_PROMPT_VERSION, buildKitMessage,
+  KIT_PROMPT, KIT_PROMPT_VERSION, KIT_CODE_VERSION, buildKitMessage,
   MOVE_PROMPT, buildMoveMessage,
   SYSTEM_PROMPT, buildUserMessage, DRAW_WORDS, BOARD_WORDS, QUICK_WORDS,
   buildScreenMessage, systemFor, CACHE_BOUNDARY, stripBoundary,

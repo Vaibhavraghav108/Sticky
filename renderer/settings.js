@@ -158,7 +158,7 @@ export function createSettings({ overlay, stage, me, voice = null, isBusy = () =
     const cache = card('Saved explanations', cacheMsg === 'confirm'
       ? `<div class="note">Remove cached explanations, including the replays in My lessons? Your conversations and learning profile stay saved.</div>
          <div class="foot"><button class="link" data-act="clear-yes">Clear saved explanations</button> <button class="link" data-act="clear-no">Cancel</button></div>`
-      : `<div class="note">Sticky saves explanations so you can replay them without another AI request.</div>
+      : `<div class="note">Sticky saves explanations so you can replay them without another AI request. Animated whiteboard lessons that played well also answer the same question asked in other words.</div>
          <div class="foot"><button class="link" data-act="clear">Clear saved explanations</button><span class="done" role="status">${status}</span></div>`, '', 'wide');
     const habits = card('Lesson habits', '<div class="note">Sticky also remembers repeated questions, preferred pace and depth, and familiar animation moves. These can guide future desktop lessons even when your learning profile is off.</div>', '', 'wide');
     return profile + conv + cache + habits;
