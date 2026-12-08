@@ -2,6 +2,12 @@
 
 Every task producing a lasting result belongs here: code, docs, or useful investigation findings. Skip routine Q&A/status checks. Major decisions get a summary here and full reasoning in [history.md](history.md). New entries use timestamps with timezone; historical imports retain only known dates.
 
+## 2026-12-09T03:55:00+05:30 — Kit lesson library (D-032 step 4)
+
+- Added: [brain/kitlib.js](brain/kitlib.js). A kit lesson for a plain question (no selected text or file, not a follow-up) that the overlay reports watched to the end, with at least 3 kit steps and none failed, is kept in `<userData>/kit-library.json`. A later plain question at the same depth and audience level whose content words are all covered by a stored question and share at least 75% of its words replays it before any AI call (usage log `library`). Kept per kit code version (`KIT_CODE_VERSION`), at most 300, removed if it breaks on replay, emptied by Settings → Clear saved explanations (note added there).
+- Verification (Linux X11, 2026-12-09): `npm test` passes, with new [brain/kitlib.test.mjs](brain/kitlib.test.mjs) (matching, a new word not matched, depth and level, kit version, removal, clearing). Live, Sonnet, one temporary config: "How does a fridge keep food cold?" played 7 kit steps with none failed and was kept; then "how do fridges keep food cold" was served from the library in 10 ms with no model call and played all 7 steps. Owner checked, 2026-12-09 ("continue i checked").
+- Commit: `feat: kit lesson library (D-032 step 4)` on `english-only-and-test-baseline`.
+
 ## 2026-12-09T03:20:00+05:30 — Engine fallback for broken kit lessons (D-032 step 3)
 
 - Changed: a kit lesson whose card cannot start or gets stuck, whose first step fails, or with two failed steps in a row (`kitBroken`, [renderer/engine/kitcard.js](renderer/engine/kitcard.js)), or that ends without any kit step, is replaced once by an engine lesson for the same question: `kit:failed` (overlay) → `Brain.dropKitLesson` (turn recorded as answered, lesson kept out of the cache or deleted from it) → the same question with `noKit` and `fallback` (no new turn). The broken lesson's end no longer sets the chat to Stopped. Dev: `SHOT_KIT_BREAK=error|stuck`.

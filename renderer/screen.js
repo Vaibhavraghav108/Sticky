@@ -1294,6 +1294,7 @@ export class ScreenRunner extends Runner {
     const [r] = await Promise.all([this.kitCard.step(caption, step.code), this.speakCaption(caption)]);
     if (r.ok) { this.kitOk = (this.kitOk || 0) + 1; this.kitFailsInRow = 0; return; }
     console.warn('kit step failed:', r.error);
+    this.kitFails = (this.kitFails || 0) + 1;
     if (this.stopRequested) return;
     this.kitFailsInRow = (this.kitFailsInRow || 0) + 1;
     const why = kitBroken({ card: !!r.card, ok: this.kitOk || 0, failsInRow: this.kitFailsInRow });
@@ -1324,7 +1325,7 @@ export class ScreenRunner extends Runner {
     if (a.pose === 'explain') a.setPose('stand');
   }
   closeKit() {
-    this.kitOk = 0; this.kitFailsInRow = 0; this.kitRuns = 0; this.kitFailed = null;
+    this.kitOk = 0; this.kitFails = 0; this.kitFailsInRow = 0; this.kitRuns = 0; this.kitFailed = null;
     if (!this.kitCard) return;
     this.kitCard.remove();
     this.kitCard = null;
@@ -1678,6 +1679,8 @@ export class ScreenRunner extends Runner {
     st.setBoardLeft(false);
     if (st.boardPlace) st.setBoardPlace(null);
     st.boardOpaque = false;
+    // For the kit library (brain kitOutcome): how its kit steps went. Set before closeKit resets them.
+    if (this.lastOutcome && this.kitRuns) Object.assign(this.lastOutcome, { kitSteps: this.kitOk || 0, kitFails: this.kitFails || 0 });
     this.closeKit(); // it faded with the board (KitCard.sync follows the backdrop)
     for (const p of this.pictures.values()) p.remove();
     this.pictures.clear();

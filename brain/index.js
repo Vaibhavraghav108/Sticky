@@ -26,7 +26,8 @@ const { ModelLibrary, replayModel } = require('./modellib');
 let parseMemoryLine;
 try { ({ parseMemoryLine } = require('./memory')); } catch { parseMemoryLine = (raw) => (/^\+?\s*(meta|learn)\b/.test(raw) ? { do: 'ignored' } : null); }
 const { snapLine, validPixels } = require('./snap');
-const { KIT_PROMPT, KIT_PROMPT_VERSION, buildKitMessage, BOARD_WORDS, QUICK_WORDS, DRAW_WORDS, systemFor, buildScreenMessage, MOVE_PROMPT, buildMoveMessage, buildUserMessage, READER_PROMPT, READER_PROMPT_VERSION, buildReaderUserMessage, CHAT_PROMPT, CHAT_PROMPT_VERSION, buildChatUserMessage } = require('./prompt');
+const { KitLibrary } = require('./kitlib');
+const { KIT_PROMPT, KIT_PROMPT_VERSION, KIT_CODE_VERSION, buildKitMessage, BOARD_WORDS, QUICK_WORDS, DRAW_WORDS, systemFor, buildScreenMessage, MOVE_PROMPT, buildMoveMessage, buildUserMessage, READER_PROMPT, READER_PROMPT_VERSION, buildReaderUserMessage, CHAT_PROMPT, CHAT_PROMPT_VERSION, buildChatUserMessage } = require('./prompt');
 
 const CACHE_MAX_FILES = 400;
 // A pre-started Claude process waits at most this long for a question, then it is
@@ -60,6 +61,8 @@ class Brain {
     this.lastAudience = null; // { domain, topics, docKey } of the last request, for Too simple/hard
 
     this.cacheDir = path.join(dataDir, 'cache');
+    this.kitLib = new KitLibrary(dataDir, KIT_CODE_VERSION); // D-032 step 4
+    this.kitPending = null; // a kit lesson that may join the library once watched to the end
     this.modelLib = new ModelLibrary(dataDir); // 3D models kept for later lessons (brain/modellib.js)
     this.lastModels = new Map();               // the latest lesson's made models, for modelReport
     // Claude runs in an empty, private temp dir: no project files, and no username in
@@ -89,12 +92,27 @@ class Brain {
     this.warm = proc;
   }
 
+  // How a kit lesson ended on stage (main.js 'lesson-outcome'): watched to the end, all its kit
+  // steps played (at least 3), none failed → it joins the kit library (D-032 step 4).
+  kitOutcome(o) {
+    const p = this.kitPending;
+    if (!p || !o || Number(o.id) !== p.id) return null;
+    this.kitPending = null;
+    const good = !o.stopped && o.ended && (Number(o.kitFails) || 0) === 0 && (Number(o.kitSteps) || 0) >= 3;
+    if (!good) return null;
+    const l = this.kitLib.add(p);
+    if (l) console.log(`[kitlib] kept "${l.q}" (${l.words})`);
+    return l;
+  }
+
   // The overlay found this kit lesson broken (D-032 step 3): never keep it (still streaming: it
   // will not be saved; saved, from this run or the cache: deleted). True if it was the last kit lesson.
   dropKitLesson(id) {
     const k = this.lastKit;
     if (!k || k.id !== id) return false;
     k.req.noCache = true;
+    if (k.libId) this.kitLib.remove(k.libId); // a stored lesson that broke is never offered again
+    if (this.kitPending?.id === id) this.kitPending = null;
     // The engine's lesson (fallback, no turn of its own) answers this turn: record it as answered
     // now, before the new request cancels this one (which would record it as stopped).
     k.req.settle?.('answered');
@@ -334,7 +352,31 @@ class Brain {
     const key = crypto.createHash('sha256').update(isReader || isChat ? keyParts.join('\n') : `${version}\n${ktier}\n${user}${shot ? `\n${sha(shot.data)}` : ''}${ctxImage ? `\nctx:${sha(ctxImage.data)}` : ''}`).digest('hex').slice(0, 32);
     const cacheFile = path.join(this.cacheDir, `${key}.json`);
     if (kitLesson && this.lastKit?.id === req.id) this.lastKit.cacheFile = cacheFile;
+    // The kit library (brain/kitlib.js) serves plain questions only: no selected text or file,
+    // not a follow-up in a conversation, no saved earlier text. Same depth and audience level.
+    const kitLevel = (String((Array.isArray(ctx.audience) && ctx.audience[0]) || '').match(/level=([\w-]+)/) || [])[1] || 'learning';
+    const kitLibOk = kitLesson && !isScreen && !ctx.text && !ctx.focus && !ctx.recall && !ctx.episodes && !(Array.isArray(ctx.thread) && ctx.thread.length) && !!String(ctx.question || '').trim();
     const log = { at: new Date().toISOString(), kind: ctx.kind, ...(kitLesson ? { kit: true } : {}), ...(shot ? { screenshot: `${shot.w}x${shot.h}${shot.area ? ' circled' : ''}` } : {}), ...(isReader ? { file: ctx.file, page: ctx.page } : isChat ? { page: ctx.page } : {}), tier, depth: ctx.depth, contentTokensApprox: approxTokens(ctx.text), ...(req.recall ? { recall: req.recall } : {}) };
+
+    // 0) The kit library: a well-played kit lesson about the same thing, worded differently.
+    const libHit = kitLibOk && !(!this.temp && fs.existsSync(cacheFile)) ? this.kitLib.find({ question: ctx.question, depth: ctx.depth, level: kitLevel }) : null;
+    if (libHit) {
+      const { lines } = libHit.lesson;
+      const code = makeCodeCollector();
+      for (const line of [...lines.flatMap((l) => code.push(l)), ...code.finish()]) {
+        if (takeRecipeLine(line) || takeMemoryLine(line, true) || isMemo(line)) continue;
+        this.emit({ type: 'line', id: req.id, line });
+      }
+      this.emit({ type: 'end', id: req.id, cached: true });
+      script = lines;
+      req.settle?.('answered');
+      if (this.lastKit?.id === req.id) this.lastKit.libId = libHit.lesson.id;
+      this.kitLib.played(libHit.lesson.id);
+      dropReqWarm();
+      this.logUsage({ ...log, cached: true, library: { id: libHit.lesson.id, q: libHit.lesson.q, likeness: Math.round(libHit.likeness * 100) / 100 }, ms: Date.now() - t0 });
+      this.current = null;
+      return;
+    }
 
     // 1) Cache hit: instant and free.
     if (!this.temp && fs.existsSync(cacheFile)) {
@@ -512,6 +554,8 @@ class Brain {
       const meta = isReader || isChat || isScreen ? {} : { ...(thread ? { threads: [thread.id] } : {}), q: String(ctx.question || ctx.title || ctx.text || '').replace(/\s+/g, ' ').trim().slice(0, 90), kind: ctx.kind, depth: ctx.depth, tier, at: Date.now() };
       // A picture or photo that never came is left out of the replay (its card would wait empty).
       const gotPic = (l) => { const s = parsePhotoLine(l) || parsePictureLine(l) || parseModelLine(l); return !s || pics.some((p) => p.pic === s.id); };
+      // A kit lesson for the library, kept once the overlay reports it watched to the end (kitOutcome).
+      if (kitLibOk && !this.temp && !req.noCache) this.kitPending = { id: req.id, question: ctx.question, depth: ctx.depth, level: kitLevel, lines: lines.slice() };
       if (scriptLines >= 3 && !this.temp && !req.noCache) this.saveCache(cacheFile, lines.filter(gotPic), version, { ...meta, ...(pics.length ? { pics } : {}) });
       if (lessonId) this.lessonLines = { lines, cached: false };
     }
@@ -687,6 +731,8 @@ class Brain {
   clearCache() {
     for (const f of fs.readdirSync(this.cacheDir)) fs.rmSync(path.join(this.cacheDir, f), { force: true });
     this.modelLib.clear();
+    this.kitLib.clear();
+    this.kitPending = null;
   }
 
   logUsage(entry) {

@@ -898,6 +898,7 @@ ipcMain.on('ask-aside', (e, req) => {
 // lesson doesn't count as "understood" for memory).
 ipcMain.on('lesson-outcome', (e, o) => {
   if (!win || win.isDestroyed() || e.sender !== win.webContents || !o || typeof o !== 'object') return;
+  brain?.kitOutcome(o); // a kit lesson watched to the end joins the kit library (D-032)
   if (!growth || !brain?.lessonId || o.id !== brain.lessonReq) return;
   const steps = Math.max(0, Number(o.steps) || 0), got = Math.max(0, Number(o.got) || 0);
   // Stopped while Claude was still writing: the full length isn't known, assume a usual lesson.
