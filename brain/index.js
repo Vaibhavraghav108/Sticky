@@ -89,6 +89,20 @@ class Brain {
     this.warm = proc;
   }
 
+  // The overlay found this kit lesson broken (D-032 step 3): never keep it (still streaming: it
+  // will not be saved; saved, from this run or the cache: deleted). True if it was the last kit lesson.
+  dropKitLesson(id) {
+    const k = this.lastKit;
+    if (!k || k.id !== id) return false;
+    k.req.noCache = true;
+    // The engine's lesson (fallback, no turn of its own) answers this turn: record it as answered
+    // now, before the new request cancels this one (which would record it as stopped).
+    k.req.settle?.('answered');
+    if (k.cacheFile) { try { fs.rmSync(k.cacheFile, { force: true }); } catch (e) { console.log('[brain] kit lesson not removed from the cache:', e.message); } }
+    this.lastKit = null;
+    return true;
+  }
+
   takeWarm(tier) {
     const w = this.warm;
     this.warm = null;
@@ -159,7 +173,9 @@ class Brain {
     // How to answer (desktop only): 'auto' = Claude picks a quick answer next to the stickman or
     // a whiteboard lesson; the renderer starts without the board unless it is 'board'.
     const answer = input?.reader || input?.chat ? null : answerMode(input);
-    this.emit({ type: 'start', id: req.id, ...(answer ? { answer } : {}) });
+    const kitLesson = !input?.chat && !input?.reader && !input?.noKit && kitLessonFor({ answer, screen: !!input?.screenshot, tier });
+    if (kitLesson) this.lastKit = { id: req.id, req, cacheFile: null };
+    this.emit({ type: 'start', id: req.id, ...(answer ? { answer } : {}), ...(kitLesson ? { kit: true } : {}) });
     // Start the provider now (or take the one started when the ask box opened), so startup
     // overlaps reading the page/PDF. Killed again on a cache hit or an error.
     // Reader and chat use their own system prompt; a warm process with another prompt is useless.
@@ -167,7 +183,8 @@ class Brain {
     const shot = input?.screenshot && typeof input.screenshot.data === 'string' && input.screenshot.data.length < 4_000_000 ? input.screenshot : null;
     // Threads (desktop only): the last circled image of a conversation is held in memory, never on
     // disk, and sent again only when the user switches on "Previous circle" (I-36, D-024).
-    const useThread = !!this.threads && !input?.reader && !input?.chat;
+    // A kit lesson's engine replay (input.fallback, D-032) answers the same turn: not a new one.
+    const useThread = !!this.threads && !input?.reader && !input?.chat && !input?.fallback;
     const curThread = useThread ? this.threads.current() : null;
     const held = !shot && curThread && this.hasCrop(curThread.id) ? this.lastCircle : null;
     const ctxImage = input?.usePrevious ? held : null;
@@ -190,7 +207,6 @@ class Brain {
     // Screenshots used to be forced onto Sonnet (Haiku marked little on them, 2026-11-30). Owner,
     // 2026-12-02: the model slider decides for everything, Low = Haiku also for Circle it.
     // Desktop and Circle: one system prompt per answer form and settings (brain/prompt.js systemFor).
-    const kitLesson = !input?.chat && !input?.reader && kitLessonFor({ answer, screen: !!shot, tier });
     const overlay = input?.chat || input?.reader ? null : kitLesson ? { text: KIT_PROMPT, version: KIT_PROMPT_VERSION } : overlaySystem({ answer, screen: !!shot, tier, photos: !!input?.photos, voice: !!input?.voice });
     const earlySystem = input?.chat ? CHAT_PROMPT : input?.reader ? READER_PROMPT : overlay.text;
     const taken = this.takeWarm(tier);
@@ -317,6 +333,7 @@ class Brain {
     const keyParts = isChat ? [version, ktier, 'chat', user] : isReader ? [version, ktier, 'reader', ctx.file, ctx.page, ctx.question, ctx.depth, user] : [version, ktier, user];
     const key = crypto.createHash('sha256').update(isReader || isChat ? keyParts.join('\n') : `${version}\n${ktier}\n${user}${shot ? `\n${sha(shot.data)}` : ''}${ctxImage ? `\nctx:${sha(ctxImage.data)}` : ''}`).digest('hex').slice(0, 32);
     const cacheFile = path.join(this.cacheDir, `${key}.json`);
+    if (kitLesson && this.lastKit?.id === req.id) this.lastKit.cacheFile = cacheFile;
     const log = { at: new Date().toISOString(), kind: ctx.kind, ...(kitLesson ? { kit: true } : {}), ...(shot ? { screenshot: `${shot.w}x${shot.h}${shot.area ? ' circled' : ''}` } : {}), ...(isReader ? { file: ctx.file, page: ctx.page } : isChat ? { page: ctx.page } : {}), tier, depth: ctx.depth, contentTokensApprox: approxTokens(ctx.text), ...(req.recall ? { recall: req.recall } : {}) };
 
     // 1) Cache hit: instant and free.
@@ -495,7 +512,7 @@ class Brain {
       const meta = isReader || isChat || isScreen ? {} : { ...(thread ? { threads: [thread.id] } : {}), q: String(ctx.question || ctx.title || ctx.text || '').replace(/\s+/g, ' ').trim().slice(0, 90), kind: ctx.kind, depth: ctx.depth, tier, at: Date.now() };
       // A picture or photo that never came is left out of the replay (its card would wait empty).
       const gotPic = (l) => { const s = parsePhotoLine(l) || parsePictureLine(l) || parseModelLine(l); return !s || pics.some((p) => p.pic === s.id); };
-      if (scriptLines >= 3 && !this.temp) this.saveCache(cacheFile, lines.filter(gotPic), version, { ...meta, ...(pics.length ? { pics } : {}) });
+      if (scriptLines >= 3 && !this.temp && !req.noCache) this.saveCache(cacheFile, lines.filter(gotPic), version, { ...meta, ...(pics.length ? { pics } : {}) });
       if (lessonId) this.lessonLines = { lines, cached: false };
     }
     this.logUsage({

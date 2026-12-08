@@ -21,7 +21,7 @@ import { ease } from './engine/clock.js';
 import { Card3D } from './engine/card3d.js';
 import { buildInSandbox, CAPS as SANDBOX_CAPS } from './engine/sandbox3d.js';
 import { checkModel } from './engine/model3d-check.js';
-import { KitCard } from './engine/kitcard.js';
+import { KitCard, kitBroken } from './engine/kitcard.js';
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const MARK_COLOR = '#e8590c';
@@ -1283,13 +1283,28 @@ export class ScreenRunner extends Runner {
   // covered the drawing: live check 2026-12-09); the stickman speaks it when the voice is on, and
   // explains with his hands meanwhile. The next step waits for the animation and the voice.
   async do_kit(step) {
+    if (this.kitFailed) return; // broken: the engine's lesson is on its way (onKitBroken)
+    if (this.shotKitBreak && !this.kitRuns) step = { ...step, code: this.shotKitBreak === 'stuck' ? 'while (true) {}' : 'throw new Error(\'test break\')' }; // dev: SHOT_KIT_BREAK
+    this.kitRuns = (this.kitRuns || 0) + 1;
     if (!this.kitCard) {
       const titles = (this.played || []).filter((s) => s?.do === 'title' && s.text);
       this.kitCard = new KitCard({ stage: this.stage, layer: this.picUnder, title: step.title || titles[titles.length - 1]?.text || '' });
     }
     const caption = String(step.caption || '').trim();
     const [r] = await Promise.all([this.kitCard.step(caption, step.code), this.speakCaption(caption)]);
-    if (!r.ok) console.warn('kit step failed:', r.error);
+    if (r.ok) { this.kitOk = (this.kitOk || 0) + 1; this.kitFailsInRow = 0; return; }
+    console.warn('kit step failed:', r.error);
+    if (this.stopRequested) return;
+    this.kitFailsInRow = (this.kitFailsInRow || 0) + 1;
+    const why = kitBroken({ card: !!r.card, ok: this.kitOk || 0, failsInRow: this.kitFailsInRow });
+    if (why) this.breakKit(why);
+  }
+  // The kit lesson is broken: no more kit steps; app.js asks for the engine's lesson instead.
+  breakKit(why) {
+    if (this.kitFailed) return;
+    this.kitFailed = why;
+    console.warn('kit lesson broken:', why);
+    this.onKitBroken?.(why);
   }
   async speakCaption(text) {
     const a = this.main;
@@ -1309,6 +1324,7 @@ export class ScreenRunner extends Runner {
     if (a.pose === 'explain') a.setPose('stand');
   }
   closeKit() {
+    this.kitOk = 0; this.kitFailsInRow = 0; this.kitRuns = 0; this.kitFailed = null;
     if (!this.kitCard) return;
     this.kitCard.remove();
     this.kitCard = null;
