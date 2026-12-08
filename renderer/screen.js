@@ -1308,13 +1308,74 @@ export class ScreenRunner extends Runner {
     for (const [id, p] of this.kitPhotos || []) if (!p.settled) { p.settled = true; p.failed = !p.src; }
     if (this.kitCard) { for (const [id, p] of this.kitPhotos || []) if (!p.sent) { p.sent = true; this.kitCard.photo(id, p); } this.kitCard.photosDone(); }
   }
+  // What the kit asks of the app (K.model3d in kit.js): a 3D card made by a `model3d` line of this
+  // lesson, laid over the kit's canvas where the kit keeps its place, then driven by the kit's code.
+  // Only models of this lesson, only these verbs, values as short text.
+  async kitHost(req) {
+    const id = String(req.id || '').slice(0, 24);
+    const spec = this.kitModels?.get(id);
+    if (!spec || !this.kitCard) return false;
+    // The kit does not wait for its place to be made before asking for more (ready, show…):
+    // every other request waits for the card.
+    this.kitMaking ||= new Map();
+    if (req.do !== 'model3d') await this.kitMaking.get(id);
+    else if (!this.kitMaking.has(id)) {
+      const making = this.kitPlaceModel(id, spec, req);
+      this.kitMaking.set(id, making.catch(() => false));
+      return making;
+    }
+    const card = this.made3d.get(id);
+    const live = card && this.stage.props.get(id) === card;
+    const num = (v, d) => (Number.isFinite(+v) ? +v : d);
+    if (req.do === 'model3d') { // a second place for the same model: it moves there
+      if (!live) return false;
+      const [cx, cy] = this.kitCard.kitToStage(num(req.x, 640), num(req.y, 360));
+      card.x = cx; card.y = cy; card.alpha = 1;
+      return true;
+    }
+    if (!live) return false;
+    if (req.do === 'hide') { this.fadeRemove(card, 300); return true; }
+    if (req.do === 'ready') {
+      const until = performance.now() + Math.max(0, Math.min(60000, num(req.ms, 25000)));
+      while (!card.model.parts.length && !card.done && performance.now() < until && !this.stopRequested) await new Promise((r) => setTimeout(r, 200));
+      return card.model.parts.length > 0;
+    }
+    if (req.do === 'show') { await this.showMade(card, req.part == null ? null : String(req.part).slice(0, 40)); return true; }
+    if (req.do === 'set') {
+      const o = {};
+      for (const key of ['view', 'spin', 'cut', 'explode', 'run', 'glow', 'labels', 'flow', 'stop']) {
+        const v = req.opts?.[key];
+        if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') o[key] = String(v).slice(0, 200);
+      }
+      if (Object.keys(o).length) await this.clock.wait(card.setOptions(o));
+      return true;
+    }
+    if (req.do === 'at') {
+      const p = card.model.parts.find((x) => x.id === madeName(String(req.part || '')));
+      const at = p && card.partPoint(p.id);
+      return at ? this.kitCard.stageToKit(at[0], at[1]) : false;
+    }
+    return false;
+  }
+  async kitPlaceModel(id, spec, req) {
+    const num = (v, d) => (Number.isFinite(+v) ? +v : d);
+    const kx = num(req.x, 640), ky = num(req.y, 360), kw = Math.max(100, num(req.w, 600)), kh = Math.max(80, num(req.h, 420));
+    const k = this.kitCard.kitScale();
+    const size = Math.max(0.4, Math.min(1.6, Math.min((kw * k) / 600, (kh * k) / 400)));
+    await this.do_model3d({ ...spec, _kit: true, size });
+    const made = this.made3d.get(id);
+    if (!made || !this.kitCard) return false;
+    const [cx, cy] = this.kitCard.kitToStage(kx, ky);
+    made.x = cx; made.y = cy;
+    return true;
+  }
   async do_kit(step) {
     if (this.kitFailed) return; // broken: the engine's lesson is on its way (onKitBroken)
     if (this.shotKitBreak && !this.kitRuns) step = { ...step, code: this.shotKitBreak === 'stuck' ? 'while (true) {}' : 'throw new Error(\'test break\')' }; // dev: SHOT_KIT_BREAK
     this.kitRuns = (this.kitRuns || 0) + 1;
     if (!this.kitCard) {
       const titles = (this.played || []).filter((s) => s?.do === 'title' && s.text);
-      this.kitCard = new KitCard({ stage: this.stage, layer: this.picUnder, title: step.title || titles[titles.length - 1]?.text || '' });
+      this.kitCard = new KitCard({ stage: this.stage, layer: this.picUnder, title: step.title || titles[titles.length - 1]?.text || '', onHost: (req) => this.kitHost(req) });
       for (const [id, p] of this.kitPhotos || []) if (p.settled && !p.sent) { p.sent = true; this.kitCard.photo(id, p); }
       for (const ev of (this.kitSvgQueue || []).splice(0)) this.kitCard.picture(String(ev.pic), ev);
       if (this.kitPhotosEnded) this.kitCard.photosDone();
@@ -2177,6 +2238,8 @@ export class ScreenRunner extends Runner {
   async do_model3d(step) {
     const id = String(step.id || '');
     const make = step.make ?? step.of ?? step.about;
+    // A kit lesson: the line only asks for the model; the kit's K.model3d places it (kitHost).
+    if (this.kitLesson && !step._kit) { if (id && make != null) (this.kitModels ||= new Map()).set(id, { ...step }); return; }
     if (this.skipped3d.has(id)) return;
     if (make == null || !id || this.thing(id)) return super.do_model3d(step);
     // A replay with no saved model (My lessons): nothing could fill the card.
@@ -2185,7 +2248,7 @@ export class ScreenRunner extends Runner {
     // spot (top left, then the nearest free place) put the 600x400 card over me at 90,540
     // and under my bubbles; the prompt keeps the left side for the lesson's own things.
     const size = Math.max(0.6, Math.min(1.6, Number.parseFloat(step.size) || 1));
-    const where = this.onScreen || readPlacement(step).rel || step.at != null ? step : { ...step, at: [988 - 8 - 300 * size, 70 + 8 + 200 * size] };
+    const where = this.onScreen || step._kit || readPlacement(step).rel || step.at != null ? step : { ...step, at: [988 - 8 - 300 * size, 70 + 8 + 200 * size] };
     const card = await this.makeCard3d(id, where, { kind3d: 'made', model: { layout: 'free', parts: [] }, label: step.label || step.title || '' }, 450);
     card.stream = this.picStream;
     card.order = String(step.parts || '').split(/[,;|]/).map(madeName).filter(Boolean);

@@ -112,6 +112,16 @@ Common fields and methods: `x`, `y`, `scale`, `alpha`, `color`;
   `node.at('a')` → `{ x, y }` on the canvas, to aim an arrow, a packet or a flow at a part
   (photos have `at` too).
 
+## 3D models (app, 2026-12-09)
+- `K.model3d(id, { x, y, w = 600, h = 420 })` → node that keeps a place on the canvas for a 3D
+  model the app's modeller builds for a script line `model3d id=<id> make="…" parts="a,b"`. The
+  app lays its own turning 3D card over that place (the kit never runs 3D code). All methods give
+  promises: `ready(ms)` → true once the first part is built, false when no model comes;
+  `show(part?)` (the next part when none is named; the teacher points at it), `cut(on?)`,
+  `explode(on?)`, `run(on?)` (parts spin, flows run), `spin(on?)`, `view('front'|'side'|'top'|'tilt'|'back')`,
+  `glow(part | [parts] | undefined = off)`, `labels(on?)`, `set({ … })`, `at(part)` → `{ x, y }` on
+  the canvas. Removing the node (or `K.clear`) hides the model.
+
 ## Rules for the kit
 - Never throw from a lesson call: bad arguments are clamped or ignored with `console.warn`.
 - All methods that animate return Promises; others return the node (chainable).

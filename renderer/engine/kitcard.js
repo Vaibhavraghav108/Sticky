@@ -28,7 +28,8 @@ async function loadKit() {
 }
 
 export class KitCard {
-  constructor({ stage, layer, title = '', captions = true, onWarn }) {
+  constructor({ stage, layer, title = '', captions = true, onWarn, onHost }) {
+    this.onHost = onHost || null; // kit → app requests (a 3D card over the canvas): (req) → value
     this.captions = captions !== false;
     this.stage = stage;
     this.layer = layer;
@@ -81,6 +82,10 @@ export class KitCard {
     if (f) { this.onceFns.delete(m.op); f(m); return; }
     if (m.op === 'alive') this.quiet = 0;
     else if (m.op === 'warn') this.onWarn(String(m.text || ''));
+    else if (m.op === 'host' && Number.isInteger(m.seq)) {
+      const answer = (value) => this.frame?.contentWindow?.postMessage({ op: 'hostreply', seq: m.seq, value: value ?? false }, '*');
+      Promise.resolve(this.onHost ? this.onHost(m.req && typeof m.req === 'object' ? m.req : {}) : false).then(answer, () => answer(false));
+    }
     else if (m.op === 'done' && this.waiting.has(m.id)) { const w = this.waiting.get(m.id); this.waiting.delete(m.id); w.resolve(m); }
   }
 
@@ -125,6 +130,17 @@ export class KitCard {
     const y0 = -30 + (660 - h) / 2;
     return { x: x0 * k + st.ox, y: y0 * k + st.oy, w: w * k, h: h * k };
   }
+
+  // Kit canvas (1280 x 720) ↔ stage units, through where the frame is on the screen.
+  kitToStage(kx, ky) {
+    const r = this.rect();
+    return this.stage.toStage(r.x + (kx / 1280) * r.w, r.y + (ky / 720) * r.h);
+  }
+  stageToKit(x, y) {
+    const r = this.rect(), st = this.stage;
+    return { x: ((x * st.s + st.ox - r.x) / r.w) * 1280, y: ((y * st.s + st.oy - r.y) / r.h) * 720 };
+  }
+  kitScale() { return this.rect().w / 1280 / this.stage.s; } // stage units per kit px
 
   sync() {
     const r = this.rect();

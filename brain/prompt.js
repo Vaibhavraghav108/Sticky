@@ -449,6 +449,7 @@ function buildScreenMessage(ctx) {
     : `Write the script about the circled part: start with point who=me at=circ and explain it right there ON THE PAGE (never board, icons or pictures${WANTS_3D.test(String(ctx.question || '')) ? '; a 3D model beside you is fine' : ''}): mark the parts, flow what moves along its real path, pulse what beats, arrow between marks, step by step.`;
   ask += ' Do what THE USER ASKS, at its length; start with the big picture in one line.';
   if (!ctx.kit) ask += pictureAsk(ctx) + photoAsk(ctx) + model3dAsk(ctx) + voiceAsk(ctx);
+  else if (WANTS_3D.test(String(ctx.question || ''))) ask += ' 3D: the user wants to see it in 3D (see 3D MODEL).';
   return `${head.join('\n')}${savedText(ctx)}\n\n${ask}`;
 }
 
@@ -684,6 +685,9 @@ TEACHING.
 - OWN PICTURES (only when the message says OWN PICTURES: 1 or up to 2): when the lesson's main thing has a real look the kit cannot draw well (an organ, a plant, a machine's insides, an animal, a place, a body part, a cell), ask an illustrator for a coloured textbook picture with one line BEFORE the first kit step:
   picture id=d1 about="<what to draw: the real things, where they are, what moves where>" parts="part_a,part_b,part_c" title="<what it is>"
   3 to 6 parts, in the order you will explain them. It is drawn while the lesson plays (it takes a while): use it from step 2 on. In a step: S.d = K.picture('d1', { x, y, w: 560, h: 380 }); then await S.d.show('part_a') draws that part (it waits for it) as the caption names it; S.d.ring(part, 'Label'); S.d.at(part) gives its {x, y} to aim a K.arrow or a packet at. If await S.d.ready() gives false there is no picture: draw with the kit instead. Keep your own labels and arrows beside the picture, not on it. Never a picture for maths, code, money, ideas or timelines: draw those with the kit. A photo and a picture of the same thing: only one.
+- 3D MODEL (only when the message says 3D: the user wants to see it in 3D): a modeller builds the real thing in 3D; ask for it with one line BEFORE the first kit step:
+  model3d id=m1 make="<the real thing and what the learner must see inside>" parts="outside_part,inner_a,inner_b" label="<2-3 words>"
+  3 to 8 parts, outside first, in the order you explain them. It takes a while: step 1 introduces the thing with the kit, and the model comes in step 2. In a step: S.m = K.model3d('m1', { x, y, w: 620, h: 440 }) keeps a place on the canvas where the app shows the turning model (put your own labels and notes beside it, never on it); if await S.m.ready() gives false there is no model: carry on with the kit. Then await S.m.show('part') shows each part (the teacher points at it), await S.m.cut() opens the casing, await S.m.run() makes it work (parts spin, flows run), S.m.view('side'|'top'|'front'), S.m.explode(), S.m.glow('part'), await S.m.at('part') gives its {x, y} for a kit arrow. A lesson with a 3D model has no photo and no picture; a molecule is drawn with the kit.
 - Each step should take 6 to 12 seconds to play (await animations, add K.wait where the eye needs time).
 - When the lesson moves to a new idea, start the step with await K.clear({ keep: [...] }) keeping only what the new idea builds on; never leave arrows or labels from an earlier idea on screen.
 - Before you write each step, check that the caption says exactly what the picture shows at that moment, and that every number agrees with the numbers shown before.
@@ -718,6 +722,7 @@ function buildKitMessage(ctx) {
   head.push(ctx.pace === 'short' && ctx.depth !== 'deep' ? 'DEPTH: short' : `DEPTH: ${ctx.depth === 'deep' ? 'deep' : 'simple'}`);
   if (ctx.photos) head.push('REAL PHOTOS: on');
   if (ctx.pictures) head.push(`OWN PICTURES: ${ctx.pictures === 'two' ? 'up to 2' : '1'}`);
+  if (WANTS_3D.test(String(ctx.question || ''))) head.push('3D: the user wants to see it in 3D');
   const body = ctx.text ? `\n\n${ctx.excerpt ? 'CONTENT (AN EXCERPT: only parts of a longer original; never say the original lacks something)' : 'CONTENT'}:\n${ctx.text}` : '';
   return `${head.join('\n')}${body}${savedText(ctx)}\n\nWrite the kit lesson.`;
 }
