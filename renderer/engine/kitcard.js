@@ -136,6 +136,17 @@ export class KitCard {
     s.opacity = String(a);
   }
 
+  // A picture the app found for a `photo` line (or { failed: true }): sent in as data.
+  photo(id, data) {
+    const src = String(data?.src || '');
+    const ok = !data?.failed && /^data:image\/(jpeg|png|webp|gif);base64,/.test(src);
+    this.ready.then(() => this.frame?.contentWindow?.postMessage(ok
+      ? { op: 'photo', id: String(id), src, w: Number(data.w) || 0, h: Number(data.h) || 0, credit: String(data.credit || '').slice(0, 200), boxes: data.boxes && typeof data.boxes === 'object' ? data.boxes : {} }
+      : { op: 'photo', id: String(id), failed: true }, '*')).catch(() => {});
+  }
+
+  photosDone() { this.ready.then(() => this.frame?.contentWindow?.postMessage({ op: 'photosdone' }, '*')).catch(() => {}); }
+
   end() { this.ready.then(() => this.frame?.contentWindow?.postMessage({ op: 'end' }, '*')).catch(() => {}); }
 
   fail(error, extra = {}) {

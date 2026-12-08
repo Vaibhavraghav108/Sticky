@@ -282,6 +282,9 @@ function kitFallback(why) {
 }
 runner.onKitBroken = (why) => kitFallback(why);
 if (SHOT_MODE && params.get('kitbreak')) runner.shotKitBreak = params.get('kitbreak'); // SHOT_KIT_BREAK=stuck|error
+// Dev: a SHOT_SCRIPT with kit blocks replays as a kit lesson: its SHOT_PICS pictures (sent at
+// page load, before the script starts) go to K.photo, not to engine picture cards.
+if (SHOT_MODE && /^\s*(kit\b|\{"do":"kit")/m.test(params.get('script') || '')) { runner.kitLesson = true; runner.kitPhotos = new Map(); runner.kitPhotosEnded = false; }
 overlay.onBrain((ev) => {
   if (ev.type === 'memory') { showMemoryChip(ev.change); return; }
   // Screen mode: where the screenshot Claude sees sits on the overlay (sent just before 'start').
@@ -294,6 +297,9 @@ overlay.onBrain((ev) => {
     activeId = ev.id;
     lessonKit = !!ev.kit;
     kitLines = 0;
+    runner.kitLesson = lessonKit;
+    runner.kitPhotos = new Map(); // here, not at the lesson's start: a cached lesson's pictures come at once
+    runner.kitPhotosEnded = false;
     chat.started();
     queue?.end();
     queue = new StepQueue();
@@ -304,8 +310,8 @@ overlay.onBrain((ev) => {
     return;
   }
   // Dev (SHOT_PICS): pre-made picture events for the canned lesson about to play.
-  if (ev.type === 'pic' && SHOT_MODE && ev.shot) { runner.nextLive = true; runner.onPicture(ev); return; }
-  if (ev.type === 'pic') { if (ev.id === activeId) runner.onPicture(ev); return; }
+  if (ev.type === 'pic' && SHOT_MODE && ev.shot) { if (runner.kitLesson && !ev.m3d) { runner.kitPicture(ev); return; } runner.nextLive = true; runner.onPicture(ev); return; }
+  if (ev.type === 'pic') { if (ev.id === activeId) { if (lessonKit && !ev.m3d) runner.kitPicture(ev); else runner.onPicture(ev); } return; }
   if (ev.id !== activeId || !queue) return;
   if (ev.type === 'recipes') { runner.addRecipes(ev.text); return; } // learned / just-defined moves
   if (ev.type === 'line') {
@@ -314,6 +320,7 @@ overlay.onBrain((ev) => {
     else console.warn('skipped line:', ev.line);
   } else if (ev.type === 'end') {
     if (lessonKit && !kitLines) kitFallback('no kit steps'); // Claude wrote none it could use
+    if (lessonKit) runner.kitPhotosDone();
     if (playingLesson?.id === ev.id) playingLesson.ended = true;
     chat.ended();
     queue.end();

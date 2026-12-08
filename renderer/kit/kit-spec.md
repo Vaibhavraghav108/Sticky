@@ -94,6 +94,14 @@ Common fields and methods: `x`, `y`, `scale`, `alpha`, `color`;
   (bottom 92 px). Still place things with room for their labels.
 - A glow lasts for its step: glows switch off when the next step starts.
 
+## Photos (app, 2026-12-09)
+- `K.photo(id, { x, y, w = 480, h = 360, title })` → node: a framed real photo or textbook diagram
+  that the app found for a script line `photo id=<id> of="search words" parts="a,b"` (the kit
+  itself never fetches). Until it arrives the frame shows the title; it fades in when it comes,
+  with its credit underneath. `await node.ready()` → true when it is there, false when no picture
+  will come (then carry on with drawings). `await node.ring('a', 'Label', { color })` rings a part
+  named in parts= with a label; `node.unring(part?)`; `node.has(part)`.
+
 ## Rules for the kit
 - Never throw from a lesson call: bad arguments are clamped or ignored with `console.warn`.
 - All methods that animate return Promises; others return the node (chainable).

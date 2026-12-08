@@ -6,7 +6,8 @@
   or storage. The policy below forbids every network request. The overlay sends the kit as text
   (an opaque origin cannot load the app's files) and then each step's code; it never runs that
   code itself. Each lesson gets a fresh frame, so nothing carries over between lessons.
-  Messages in:  init { kit, title, captions } · step { id, caption, code } · end · pause { on }
+  Messages in:  init { kit, title, captions } · step { id, caption, code } · end · pause { on } ·
+                photo { id, src, w, h, credit, boxes } or photo { id, failed } (a found picture, as data) · photosdone (no more pictures will come)
   Messages out: loaded · started { error? } · done { id, ok, error? } · warn { text } · alive (every
   500 ms: code stuck in a loop stops it, and the overlay closes the frame).
 -->
@@ -62,6 +63,8 @@ window.addEventListener('message', (e) => {
   if (m.op === 'step' && typeof m.id === 'number') addStep(m.id, String(m.caption || ''), String(m.code || ''));
   else if (m.op === 'end') window.K.end();
   else if (m.op === 'pause') window.K.paused = !!m.on;
+  else if (m.op === 'photosdone') window.K._photosDone();
+  else if (m.op === 'photo' && typeof m.id === 'string') window.K._photoIn(m.id, m.failed ? { failed: true } : { src: String(m.src || ''), w: m.w, h: m.h, credit: String(m.credit || ''), boxes: m.boxes });
 });
 setInterval(() => reply({ op: 'alive' }), 500);
 reply({ op: 'loaded' });

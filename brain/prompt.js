@@ -677,6 +677,9 @@ TEACHING.
 - Real names and real values; correct science; a recap step at the end that runs the whole thing once more.
 - The caption shows in the caption bar (the bottom 92 px) while the teacher says it. Use the whole canvas between the title (top 70 px) and the caption bar; place things with real coordinates; nothing overlapping; labels on everything.
 - Prefer kit parts; use K.custom(draw) only for something the kit has no part for, and keep it short.
+- REAL PHOTOS (only when the message says REAL PHOTOS: on): when the learner must SEE a real thing whose look teaches (an artwork, an organ, an animal or plant, a cell under a microscope, a place, a building, a real machine's look), write one line BEFORE the first kit step:
+  photo id=p1 of="<2 to 5 search words for Wikimedia Commons, the thing itself>" parts="part_a,part_b" title="<what it is>"
+  The app finds the picture while the lesson starts. Show it in a step with S.p = K.photo('p1', { x, y, w, h, title: '...' }); await S.p.ready(); then ring its parts one by one: await S.p.ring('part_a', 'Label'). If ready() gives false there is no picture: carry on with drawings. At most 2 photos. Never for ideas, maths, code, money or history causes: draw those.
 - Each step should take 6 to 12 seconds to play (await animations, add K.wait where the eye needs time).
 - When the lesson moves to a new idea, start the step with await K.clear({ keep: [...] }) keeping only what the new idea builds on; never leave arrows or labels from an earlier idea on screen.
 - Before you write each step, check that the caption says exactly what the picture shows at that moment, and that every number agrees with the numbers shown before.
@@ -693,6 +696,7 @@ function buildKitMessage(ctx) {
   if (ctx.focus) head.push(`THE USER IS STUCK ON: ${ctx.focus}`);
   if (ctx.question) head.push(`THE USER ASKS: ${ctx.question}`);
   head.push(ctx.pace === 'short' && ctx.depth !== 'deep' ? 'DEPTH: short' : `DEPTH: ${ctx.depth === 'deep' ? 'deep' : 'simple'}`);
+  if (ctx.photos) head.push('REAL PHOTOS: on');
   const body = ctx.text ? `\n\n${ctx.excerpt ? 'CONTENT (AN EXCERPT: only parts of a longer original; never say the original lacks something)' : 'CONTENT'}:\n${ctx.text}` : '';
   return `${head.join('\n')}${body}${savedText(ctx)}\n\nWrite the kit lesson.`;
 }
