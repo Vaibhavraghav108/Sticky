@@ -3,6 +3,7 @@
 // the board's paper, under the stage canvas (with picUnder), so the stickman, bubbles and the
 // lesson bar stay in front of it; the stage cuts a window in the paper there (Stage.kitWindow).
 
+const INSET_LEFT = 140;     // board units left free for the stickman (the paper starts at -30)
 const STEP_MAX_MS = 45000; // a step that never says done (stuck code): the lesson moves on
 const START_MS = 5000;
 const STUCK_MS = 3000;     // no heartbeat for this long (not paused): the code is stuck in a loop
@@ -17,7 +18,8 @@ async function loadKit() {
 }
 
 export class KitCard {
-  constructor({ stage, layer, title = '', onWarn }) {
+  constructor({ stage, layer, title = '', captions = true, onWarn }) {
+    this.captions = captions !== false;
     this.stage = stage;
     this.layer = layer;
     this.title = String(title || '');
@@ -53,7 +55,7 @@ export class KitCard {
     this.sync();
     await withTimeout(loaded, START_MS, 'kit card did not load');
     const started = this.once('started');
-    f.contentWindow.postMessage({ op: 'init', kit, title: this.title }, '*');
+    f.contentWindow.postMessage({ op: 'init', kit, title: this.title, captions: this.captions }, '*');
     const m = await withTimeout(started, START_MS, 'kit card did not start');
     if (m.error) throw new Error(`kit card: ${m.error}`);
     this.alpha = 1;
@@ -105,10 +107,13 @@ export class KitCard {
     }
   }
 
-  // The board paper's rectangle on screen (px), with the camera.
+  // Where the card lies on screen (px), with the camera: the board paper minus a strip on the
+  // left where the stickman stands (he runs to x 90; I-153), at the kit's own 16:9 shape.
   rect() {
     const st = this.stage, k = st.s;
-    return { x: -30 * k + st.ox, y: -30 * k + st.oy, w: 1060 * k, h: 660 * k };
+    const x0 = INSET_LEFT, x1 = 1022, w = x1 - x0, h = w * 9 / 16;
+    const y0 = -30 + (660 - h) / 2;
+    return { x: x0 * k + st.ox, y: y0 * k + st.oy, w: w * k, h: h * k };
   }
 
   sync() {

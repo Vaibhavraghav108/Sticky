@@ -193,6 +193,13 @@ const j = JSON.parse(out[1]);
 ok(out.length === 5 && j.do === 'code' && j.code === '    x = 1\ny = "a; b"', 'code block → one JSON step, indentation kept');
 ok(out[3] === 'code id=c1 line=2' && JSON.parse(out[4]).code === 'z', 'line= is a normal line; an unclosed block ends at the end');
 
+{
+  // A kit lesson (D-032) is summarised by its captions.
+  const s = summarizeScript(['memo text="The heart"', JSON.stringify({ do: 'kit', caption: 'Blood comes in.', code: 'K.wait(1)' }), JSON.stringify({ do: 'kit', caption: 'The ventricles squeeze.', code: '' })]);
+  ok(s.said === 'Blood comes in. / The ventricles squeeze.' && s.board === true && s.memo === 'The heart', 'kit captions are what was said');
+}
+
 fs.rmSync(dir, { recursive: true, force: true });
 console.log(failed ? `${failed} of ${n} FAILED` : `${n} tests passed`);
 process.exit(failed ? 1 : 0);
+

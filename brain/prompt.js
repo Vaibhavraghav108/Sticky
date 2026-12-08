@@ -648,7 +648,55 @@ function buildChatUserMessage(ctx) {
   return `${head.join('\n')}\n\nPAGE ${ctx.page}:\n${ctx.text}\n\nWrite the reply.`;
 }
 
+// ---------------------------------------------------------------------------------
+// Kit lessons (D-032): on a whiteboard lesson with Medium or High, Claude writes the animation
+// itself with the animation kit (renderer/kit/kit-spec.md), as `kit` blocks that play in the
+// sandboxed kit card (renderer/kitcard.html) while the stickman says each caption. Own static
+// prompt (the kit's spec is most of it) and its own version; the kit's code is in the hash, so a
+// kit change makes new cache keys. Rules from the spike (tools/spike-kit, judge 7.1 vs 4.4).
+const KIT_SPEC = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'kit', 'kit-spec.md'), 'utf8');
+const KIT_CORE = `You write animated whiteboard lessons as short scripts for the animation kit K below (a great teacher at a whiteboard, the polish of 3Blue1Brown). The kit draws on a 1280 x 720 canvas; a stickman teacher stands beside it and says each step's caption. The kit draws; you direct.
+Do not plan or deliberate first: start writing the first step immediately and plan as you go.
+
+${KIT_SPEC}
+
+FORMAT. Reply with ONLY these lines, no prose, no markdown, no code fence:
+memo text="..."   (only when the message has CONTENT: 1 or 2 lines, at most 200 characters, what it shows: its title, key facts, names, numbers; never drawn)
+kit caption="<what the teacher says during this step, at most 14 words, no double quotes>" title="<a short lesson title: on the FIRST kit step only>"
+| <JavaScript for this step, every line starting with "| ": the body of an async function>
+end
+kit caption="..."
+| ...
+end
+... 5 to 8 kit steps in all (DEPTH: short: 3 or 4).
+In the code: await the animations that should finish before the next step. Keep anything later steps need on the shared object S (S.heart = K.heart({...})); never redeclare S. Never use double quotes inside caption= or title=; inside the code use single quotes.
+
+TEACHING.
+- Step 1 is short and starts moving at once: a picture the learner already knows or the main parts appearing. It must be FAST to write: at most 6 lines of code.
+- Show the MECHANISM moving: flows, packets, compares and swaps, strokes, phases, meters changing. Every step changes something visible; captions only name it.
+- Real names and real values; correct science; a recap step at the end that runs the whole thing once more.
+- The caption shows in the caption bar (the bottom 92 px) while the teacher says it. Use the whole canvas between the title (top 70 px) and the caption bar; place things with real coordinates; nothing overlapping; labels on everything.
+- Prefer kit parts; use K.custom(draw) only for something the kit has no part for, and keep it short.
+- Each step should take 6 to 12 seconds to play (await animations, add K.wait where the eye needs time).
+- When the lesson moves to a new idea, start the step with await K.clear({ keep: [...] }) keeping only what the new idea builds on; never leave arrows or labels from an earlier idea on screen.
+- Before you write each step, check that the caption says exactly what the picture shows at that moment, and that every number agrees with the numbers shown before.
+- Answer what THE USER ASKS, about the CONTENT when there is some; follow the AUDIENCE line (words a child knows for a child, exact terms for an expert). Write in English only.
+- Earlier turns (THREAD SO FAR) are context: build on them, never repeat a lesson already given.`;
+const KIT_PROMPT = withExtras(KIT_CORE, []);
+const KIT_PROMPT_VERSION = `k1-${hash8(KIT_PROMPT + fs.readFileSync(path.join(__dirname, '..', 'renderer', 'kit', 'kit.js'), 'utf8'))}`;
+
+function buildKitMessage(ctx) {
+  const head = [`TYPE: ${ctx.kind}`, ...audienceLines(ctx), ...threadLines(ctx)];
+  if (ctx.title) head.push(`TITLE: ${ctx.title}`);
+  if (ctx.focus) head.push(`THE USER IS STUCK ON: ${ctx.focus}`);
+  if (ctx.question) head.push(`THE USER ASKS: ${ctx.question}`);
+  head.push(ctx.pace === 'short' && ctx.depth !== 'deep' ? 'DEPTH: short' : `DEPTH: ${ctx.depth === 'deep' ? 'deep' : 'simple'}`);
+  const body = ctx.text ? `\n\n${ctx.excerpt ? 'CONTENT (AN EXCERPT: only parts of a longer original; never say the original lacks something)' : 'CONTENT'}:\n${ctx.text}` : '';
+  return `${head.join('\n')}${body}${savedText(ctx)}\n\nWrite the kit lesson.`;
+}
+
 module.exports = {
+  KIT_PROMPT, KIT_PROMPT_VERSION, buildKitMessage,
   MOVE_PROMPT, buildMoveMessage,
   SYSTEM_PROMPT, buildUserMessage, DRAW_WORDS, BOARD_WORDS, QUICK_WORDS,
   buildScreenMessage, systemFor, CACHE_BOUNDARY, stripBoundary,

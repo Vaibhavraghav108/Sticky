@@ -6,7 +6,7 @@
   or storage. The policy below forbids every network request. The overlay sends the kit as text
   (an opaque origin cannot load the app's files) and then each step's code; it never runs that
   code itself. Each lesson gets a fresh frame, so nothing carries over between lessons.
-  Messages in:  init { kit, title } · step { id, caption, code } · end · pause { on }
+  Messages in:  init { kit, title, captions } · step { id, caption, code } · end · pause { on }
   Messages out: loaded · started { error? } · done { id, ok, error? } · warn { text } · alive (every
   500 ms: code stuck in a loop stops it, and the overlay closes the frame).
 -->
@@ -52,6 +52,7 @@ window.addEventListener('message', (e) => {
     started = true;
     try {
       (0, eval)(m.kit);
+      if (m.captions === false) window.K.captions = false;
       window.K.lesson(String(m.title || ''));
       reply({ op: 'started' });
     } catch (err) { reply({ op: 'started', error: String(err?.message || err).slice(0, 240) }); }

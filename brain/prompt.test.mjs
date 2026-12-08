@@ -98,3 +98,15 @@ test('cache line: one per prompt, a core no setting changes above it, something 
   const plain = P.stripBoundary(P.systemFor({ answer: 'board', voice: true, screen: true }).text);
   assert.ok(!plain.includes(P.CACHE_BOUNDARY) && plain.includes('CIRCLE MODE') && plain.includes('ME TALKS LIKE A TEACHER'));
 });
+
+test('kit lessons (D-032): own prompt and version, message without engine asks', () => {
+  const { KIT_PROMPT, KIT_PROMPT_VERSION, buildKitMessage } = P;
+  assert.match(KIT_PROMPT_VERSION, /^k1-[0-9a-f]{8}$/);
+  assert.match(KIT_PROMPT, /K\.clear/);
+  assert.match(KIT_PROMPT, /kit caption=/);
+  const msg = buildKitMessage({ kind: 'question', question: 'how does a heart pump?', depth: 'simple', text: 'The heart has four chambers.' });
+  assert.match(msg, /THE USER ASKS: how does a heart pump\?/);
+  assert.match(msg, /CONTENT:\nThe heart has four chambers\./);
+  assert.match(msg, /Write the kit lesson\.$/);
+  assert.doesNotMatch(msg, /WHITEBOARD LESSON|OWN PICTURES|VOICE/);
+});

@@ -1,6 +1,6 @@
 // The animation kit (D-032): Claude-written (tools/spike-kit/build-kit.js, Sonnet, 2026-12-08) and
 // patched by tools/spike-kit/make-kit-v2.py (clear, text avoidance, glows per step, pause).
-// From here on this file is the maintained copy: edit it here. API: tools/spike-kit/kit-spec.md.
+// From here on this file is the maintained copy: edit it here. API: renderer/kit/kit-spec.md.
 // It runs ONLY inside renderer/kitcard.html (a sandboxed iframe), never in the overlay or Node.
 
 (function () {
@@ -748,6 +748,7 @@
   };
 
   function drawCaption(text, a) {
+    if (K.captions === false) return; // the app: the stickman says the caption in his bubble
     if (!text || a <= 0.003) return;
     const f = fit(text, 1036, 2, 26, false, 18);
     const w = Math.min(1100, f.width + 64);

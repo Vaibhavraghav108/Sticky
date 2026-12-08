@@ -150,6 +150,10 @@ The app starts in the Mac's logged-in GUI session through `launchctl asuser`. ma
 
 `SHOT_TALK` needs `SHOT_VOICE=1` (Kokoro makes the audio) and the Whisper model already downloaded (or it downloads, about 490 MB); point `XDG_CONFIG_HOME` at a temporary folder with `stickman-tutor/voice` and `stickman-tutor/hear` linked to the real model folders to keep other state isolated. `SHOT_MUTE=1` mutes the overlay's audio. `node --test brain/talkkey.test.mjs` checks the hold key's down/up logic; the real key, the portal permission dialog and a real microphone need a person.
 
+## Kit lessons
+
+Kit lessons (D-032) replay without an AI call from a script of `kit` blocks: `SHOT_ANSWER=board SHOT_SCRIPT="$PWD/tools/kit-demos/heart.txt" npm run shot`, or many at once with `node tools/bench-render.js <folder of .txt scripts>`. `SHOT_CONTROL="pause@9000,pause@15000,stop@22000"` clicks the lesson bar's real Pause (a toggle) and Stop buttons at those times and logs `[control]`; with `SHOT_BOARD_MOVE=1` the kit card should follow the board. A step stuck in a loop should log `kit card stopped: its code was stuck` within about 3 s while the lesson goes on. A live kit lesson (costs usage, about $0.02–0.05 with Sonnet): `XDG_CONFIG_HOME=$(mktemp -d) SHOT_TIER=smart SHOT_ANSWER=board SHOT_ASK='How does a fridge keep food cold?' npm run shot`; the `[brain]` line shows `"kit":true` and `firstLineMs`. `STICKY_KIT=0` gives the same question the engine's lesson, for comparison.
+
 ## Live AI checks
 
 These use the selected CLI and can consume allowance:

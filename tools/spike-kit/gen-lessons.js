@@ -20,7 +20,7 @@ const path = require('path');
 
 const ROOT = path.join(__dirname, '..', '..');
 const QUESTIONS = JSON.parse(fs.readFileSync(path.join(ROOT, 'tools', 'lesson-bench.json'), 'utf8'));
-const SPEC = fs.readFileSync(path.join(__dirname, 'kit-spec.md'), 'utf8');
+const SPEC = fs.readFileSync(path.join(__dirname, '..', '..', 'renderer', 'kit', 'kit-spec.md'), 'utf8');
 const argv = process.argv.slice(2);
 const arg = (n, d) => { const i = argv.indexOf(`--${n}`); return i >= 0 && argv[i + 1] ? argv[i + 1] : d; };
 

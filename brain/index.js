@@ -26,7 +26,7 @@ const { ModelLibrary, replayModel } = require('./modellib');
 let parseMemoryLine;
 try { ({ parseMemoryLine } = require('./memory')); } catch { parseMemoryLine = (raw) => (/^\+?\s*(meta|learn)\b/.test(raw) ? { do: 'ignored' } : null); }
 const { snapLine, validPixels } = require('./snap');
-const { BOARD_WORDS, QUICK_WORDS, DRAW_WORDS, systemFor, buildScreenMessage, MOVE_PROMPT, buildMoveMessage, buildUserMessage, READER_PROMPT, READER_PROMPT_VERSION, buildReaderUserMessage, CHAT_PROMPT, CHAT_PROMPT_VERSION, buildChatUserMessage } = require('./prompt');
+const { KIT_PROMPT, KIT_PROMPT_VERSION, buildKitMessage, BOARD_WORDS, QUICK_WORDS, DRAW_WORDS, systemFor, buildScreenMessage, MOVE_PROMPT, buildMoveMessage, buildUserMessage, READER_PROMPT, READER_PROMPT_VERSION, buildReaderUserMessage, CHAT_PROMPT, CHAT_PROMPT_VERSION, buildChatUserMessage } = require('./prompt');
 
 const CACHE_MAX_FILES = 400;
 // A pre-started Claude process waits at most this long for a question, then it is
@@ -79,7 +79,7 @@ class Brain {
   prewarm(tier = 'fast', kind = '', opts = {}) {
     // A circle question uses the circle prompt (on the user's model, Haiku too: owner 2026-12-02).
     const answer = ['quick', 'board', 'auto'].includes(opts.answer) ? opts.answer : 'quick';
-    const system = overlaySystem({ answer, screen: kind === 'screen', tier, photos: opts.photos !== false, voice: !!opts.voice }).text;
+    const system = kitLessonFor({ answer, screen: kind === 'screen', tier }) ? KIT_PROMPT : overlaySystem({ answer, screen: kind === 'screen', tier, photos: opts.photos !== false, voice: !!opts.voice }).text;
     const w = this.warm;
     if (w && w.alive() && w.tier === tier && w.system === system && Date.now() - w.at < WARM_MAX_MS - 10000) return;
     this.dropWarm();
@@ -190,7 +190,8 @@ class Brain {
     // Screenshots used to be forced onto Sonnet (Haiku marked little on them, 2026-11-30). Owner,
     // 2026-12-02: the model slider decides for everything, Low = Haiku also for Circle it.
     // Desktop and Circle: one system prompt per answer form and settings (brain/prompt.js systemFor).
-    const overlay = input?.chat || input?.reader ? null : overlaySystem({ answer, screen: !!shot, tier, photos: !!input?.photos, voice: !!input?.voice });
+    const kitLesson = !input?.chat && !input?.reader && kitLessonFor({ answer, screen: !!shot, tier });
+    const overlay = input?.chat || input?.reader ? null : kitLesson ? { text: KIT_PROMPT, version: KIT_PROMPT_VERSION } : overlaySystem({ answer, screen: !!shot, tier, photos: !!input?.photos, voice: !!input?.voice });
     const earlySystem = input?.chat ? CHAT_PROMPT : input?.reader ? READER_PROMPT : overlay.text;
     const taken = this.takeWarm(tier);
     if (taken && taken.system !== earlySystem) taken.kill();
@@ -217,10 +218,10 @@ class Brain {
     const isScreen = !!ctx.screen;
     // Own pictures by the model slider (owner 2026-12-02): Medium one, High one per scene, Low none.
     // Whiteboard off: never (owner 2026-12-04: "teach on the website itself, not with images").
-    if (!isReader && !isChat) ctx.pictures = answer === 'quick' ? null : tier === 'best' ? 'each' : tier === 'smart' ? 'one' : null;
+    if (!isReader && !isChat) ctx.pictures = answer === 'quick' || kitLesson ? null : tier === 'best' ? 'each' : tier === 'smart' ? 'one' : null;
     // Real pictures from Wikimedia Commons (brain/photo.js): any model, whiteboard lessons only,
     // unless Settings → Lessons → Real pictures is off.
-    if (!isReader && !isChat && answer !== 'quick' && input?.photos) ctx.photos = true;
+    if (!isReader && !isChat && answer !== 'quick' && !kitLesson && input?.photos) ctx.photos = true; // the kit draws its own
     const compactPicture = ctx.pictures === 'one' && getProvider() === 'codex';
     ctx.compactPicture = compactPicture;
     if (answer) ctx.answer = answer;
@@ -307,7 +308,7 @@ class Brain {
     // The 3D modeller's prompt is part of a lesson's cache key: a cached lesson replays its model.
     const baseVersion = isReader || isChat ? promptVersion : `${promptVersion}-${MODEL3D_VERSION}`;
     const version = compactPicture ? `${baseVersion}-${COMPACT_PICTURE_VERSION}` : baseVersion;
-    const user = isChat ? buildChatUserMessage(ctx) : isReader ? buildReaderUserMessage(ctx) : isScreen ? buildScreenMessage(ctx) : buildUserMessage(ctx);
+    const user = isChat ? buildChatUserMessage(ctx) : isReader ? buildReaderUserMessage(ctx) : isScreen ? buildScreenMessage(ctx) : kitLesson ? buildKitMessage(ctx) : buildUserMessage(ctx);
     // Reader: version, file, page, question, depth and tier are all in the key (the user
     // message repeats most of them, along with the page text). Chat: the user message already
     // holds topic, history, question, page text and depth, so the key is version + tier + message.
@@ -316,7 +317,7 @@ class Brain {
     const keyParts = isChat ? [version, ktier, 'chat', user] : isReader ? [version, ktier, 'reader', ctx.file, ctx.page, ctx.question, ctx.depth, user] : [version, ktier, user];
     const key = crypto.createHash('sha256').update(isReader || isChat ? keyParts.join('\n') : `${version}\n${ktier}\n${user}${shot ? `\n${sha(shot.data)}` : ''}${ctxImage ? `\nctx:${sha(ctxImage.data)}` : ''}`).digest('hex').slice(0, 32);
     const cacheFile = path.join(this.cacheDir, `${key}.json`);
-    const log = { at: new Date().toISOString(), kind: ctx.kind, ...(shot ? { screenshot: `${shot.w}x${shot.h}${shot.area ? ' circled' : ''}` } : {}), ...(isReader ? { file: ctx.file, page: ctx.page } : isChat ? { page: ctx.page } : {}), tier, depth: ctx.depth, contentTokensApprox: approxTokens(ctx.text), ...(req.recall ? { recall: req.recall } : {}) };
+    const log = { at: new Date().toISOString(), kind: ctx.kind, ...(kitLesson ? { kit: true } : {}), ...(shot ? { screenshot: `${shot.w}x${shot.h}${shot.area ? ' circled' : ''}` } : {}), ...(isReader ? { file: ctx.file, page: ctx.page } : isChat ? { page: ctx.page } : {}), tier, depth: ctx.depth, contentTokensApprox: approxTokens(ctx.text), ...(req.recall ? { recall: req.recall } : {}) };
 
     // 1) Cache hit: instant and free.
     if (!this.temp && fs.existsSync(cacheFile)) {
@@ -681,6 +682,13 @@ class Brain {
     }
     try { fs.appendFileSync(this.usageLog, JSON.stringify(entry) + '\n'); } catch (e) { console.warn('[brain] usage not logged:', e?.message || e); }
   }
+}
+
+// Kit lessons (D-032): a desktop whiteboard lesson on Medium or High is drawn by Claude with the
+// animation kit (Haiku with the kit judged 3.4, below the engine: Low keeps the engine). Circle
+// keeps the engine for now (it marks the real page first). STICKY_KIT=0 turns them off (tests).
+function kitLessonFor({ answer, screen, tier }) {
+  return answer === 'board' && !screen && tier !== 'fast' && process.env.STICKY_KIT !== '0';
 }
 
 // The overlay's system prompt for this answer form and settings: own pictures come with Medium
