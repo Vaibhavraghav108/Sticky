@@ -2,6 +2,12 @@
 
 Every task producing a lasting result belongs here: code, docs, or useful investigation findings. Skip routine Q&A/status checks. Major decisions get a summary here and full reasoning in [history.md](history.md). New entries use timestamps with timezone; historical imports retain only known dates.
 
+## 2026-12-09T11:05:33+05:30 — Low kit lessons fall back to the engine when Haiku is silent (I-159)
+
+- Added (behind the test switch `STICKY_KIT_LOW=1` only; Low without it is unchanged): when a Low kit lesson has written no text `STICKY_KIT_LOW_WAIT_MS` after the call starts (default 4000; Haiku writes at about 1.3 s when it does not think, and 7 to 32 s when it does), the brain sends `kitslow` ([index.js](brain/index.js)), and the overlay takes the broken-kit path ([app.js](renderer/app.js) → `kit:failed`): the kit call is dropped and the same question is asked again as an engine lesson, with no new conversation turn. The abandoned call is not in the usage log (as for any cancelled request).
+- Verification (Linux X11, 2026-12-09): `npm test` passes (one earlier run had an intermittent failure, likely I-157; the rerun passed). Live, Haiku, temporary config, `STICKY_KIT_LOW_WAIT_MS=500` to force it: "What causes inflation?" logged `Low kit lesson silent after 500 ms`, then `[kit] lesson 1 broken (slow start)`, and the engine lesson's first line came 1.4 s after it; the frames show the engine lesson on the board and the chat at "1 question". The default 4 s wait was not tried live by the agent. Owner checked (2026-12-09). Documented in [architecture.md](docs/explanation/architecture.md) and [testing.md](docs/how-to/testing.md).
+- Commit: `feat: Low kit lessons fall back to the engine when Haiku is silent (I-159)` on `english-only-and-test-baseline`.
+
 ## 2026-12-09T10:52:00+05:30 — Haiku kit thinking: not only the photo line (I-159)
 
 - Result (investigation, no product change): raw stream captures of Haiku kit calls on 5 questions (pythagoras, inflation, python-loop, seasons, animal-cell; Linux, Claude Code 2.1.340, 2026-12-09). With the clearer photo line in the message, 3 of 5 still began with a thinking block (7 to 27 s before any text). With photos off, 4 of 5 wrote text from 1.2 to 1.5 s, but animal-cell thought for 32 s (it had started at 1.5 s with photos on, writing a photo line). So Haiku decides per question whether to think before writing kit code; the photo line makes it more likely, and no CLI setting tried turns it off. About 10 Haiku calls, under $0.03.

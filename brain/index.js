@@ -544,7 +544,18 @@ class Brain {
       onText: (t) => { textChars += t.length; pending += t; flush(false); },
     });
     req.warm = null;
+    // Low kit lessons (STICKY_KIT_LOW, I-159): Haiku sometimes thinks for 7-32 s before its first
+    // kit step and no setting stops it. No text after KIT_LOW_WAIT_MS (it writes at ~1.3 s when it
+    // does not think): the overlay drops the kit lesson and the engine answers (kit:failed path).
+    const slowTimer = kitLesson && tier === 'fast'
+      ? setTimeout(() => {
+        if (textChars || req.cancelled) return;
+        console.log(`[brain] Low kit lesson silent after ${KIT_LOW_WAIT_MS} ms: the engine's lesson instead`);
+        this.emit({ type: 'kitslow', id: req.id });
+      }, KIT_LOW_WAIT_MS)
+      : null;
     const res = await req.run.done;
+    if (slowTimer) clearTimeout(slowTimer);
     if (req.cancelled) return;
     flush(true);
     // The turn is complete once the script is: pictures may take much longer, or be stopped.
@@ -762,6 +773,9 @@ class Brain {
 // Kit lessons (D-032): a desktop whiteboard lesson on Medium or High is drawn by Claude with the
 // animation kit (Haiku with the kit judged 3.4, below the engine: Low keeps the engine). Circle
 // keeps the engine for now (it marks the real page first). STICKY_KIT=0 turns them off (tests).
+// How long a Low kit lesson may stay silent before the engine answers instead (I-159).
+const KIT_LOW_WAIT_MS = Number(process.env.STICKY_KIT_LOW_WAIT_MS) || 4000;
+
 function kitLessonFor({ answer, screen, tier }) {
   // Circle too (I-156) when the Whiteboard is on; STICKY_KIT_CIRCLE=0 keeps Circle on the engine.
   // Low (Haiku) only with STICKY_KIT_LOW=1 while it is being tried (2026-12-09).
