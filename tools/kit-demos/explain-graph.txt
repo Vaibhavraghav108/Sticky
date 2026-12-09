@@ -1,0 +1,13 @@
+kit caption="Demand falls as price rises; supply rises with price." title="Supply and demand (K.graph)"
+| S.g = K.graph({ x: 560, y: 370, w: 620, h: 400, xMax: 100, yMax: 6, xLabel: 'apples sold per day', yLabel: 'price', yUnit: '$' });
+| await S.g.line('demand', [[10, 5.5], [90, 1.5]], { color: 'blue', label: 'Demand' });
+| await S.g.line('supply', [[10, 1], [90, 5]], { color: 'green', label: 'Supply' });
+end
+kit caption="The market settles where they cross: that is the price."
+| await S.g.cross('demand', 'supply', { label: 'equilibrium' });
+| await K.wait(1500);
+end
+kit caption="A heat wave: everyone wants apples, so demand shifts right."
+| await S.g.shift('demand', 20, 0, 1800);
+| await K.wait(1500);
+end

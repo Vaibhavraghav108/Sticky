@@ -1,0 +1,14 @@
+kit caption="TCP and UDP both send data, but they make different promises." title="TCP vs UDP (K.compare)"
+| S.t = K.compare(['TCP', 'UDP'], [['Arrives in order', 'Always', 'Not promised'], ['Lost packets', 'Sent again', 'Gone'], ['Speed', 'Slower', 'Faster'], ['Used for', 'Web pages, email', 'Games, video calls']], { y: 380 });
+| await K.wait(800);
+end
+kit caption="TCP checks every packet arrives, in order."
+| await S.t.next('a');
+| await S.t.next('a');
+| await K.wait(600);
+end
+kit caption="UDP skips the checks, so it is faster."
+| await S.t.next('b');
+| await S.t.next();
+| await K.wait(800);
+end

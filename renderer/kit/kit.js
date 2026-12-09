@@ -1158,8 +1158,23 @@
     mountain: 'grey', wave: 'blue', house: 'orange', battery: 'green', magnet: 'red', search: 'blue'
   };
 
+  // Common names Claude reaches for that the kit draws under another name: a near icon beats the
+  // two-letter fallback ("BA" for bank, bench 2026-12-09).
+  const ICON_ALIAS = {
+    bank: 'database', money: 'database', coin: 'database', coins: 'database', cash: 'database', dollar: 'database', savings: 'database', wallet: 'database',
+    shop: 'house', store: 'house', home: 'house', building: 'house', school: 'house',
+    user: 'person', people: 'person', worker: 'person', buyer: 'person', customer: 'person', student: 'person',
+    computer: 'laptop', pc: 'laptop', mobile: 'phone', idea: 'bulb', light: 'bulb', water: 'drop', rain: 'drop',
+    plant: 'leaf', tree: 'leaf', time: 'clock', timer: 'clock', settings: 'gear', cog: 'gear', file: 'document',
+    paper: 'document', book: 'document', earth: 'globe', world: 'globe', internet: 'globe', web: 'globe',
+    security: 'lock', password: 'key', cpu: 'chip', processor: 'chip', energy: 'battery', power: 'battery',
+    industry: 'factory', hill: 'mountain', ocean: 'wave', sea: 'wave', look: 'eye', find: 'search'
+  };
+  const iconKind = (kind) => { const k = str(kind).toLowerCase(); return has(ICONS, k) ? k : has(ICON_ALIAS, k) ? ICON_ALIAS[k] : str(kind); };
+
   // K.drawIcon(ctx, kind, size, color): draws an icon centred on the current origin.
   function drawIcon(c, kind, size, color) {
+    kind = iconKind(kind);
     const col = K.color(color, has(ICON_COLORS, kind) ? ICON_COLORS[kind] : 'ink');
     const s = Math.max(1, num(size, 64));
     c.save();
@@ -1187,7 +1202,7 @@
 
   K.icon = function (kind, opts) {
     const o = obj(opts);
-    const k = str(kind);
+    const k = iconKind(kind);
     const size = clamp(num(o.size, 64), 8, 600);
     const known = has(ICONS, k);
     if (!known) warn('unknown icon kind', kind);
@@ -2167,6 +2182,906 @@
         if (k >= 0) rows[k].text = str(text);
       }
       return n;
+    };
+    return n;
+  };
+
+  /* ---------------------------------------------------------------- explainers (2026-12-09) */
+
+  // Ready-made explainers for common concept shapes (a cause-and-effect chain, code running line by
+  // line, a graph whose lines shift). One call replaces dozens of boxes, arrows and coordinates
+  // (kit lessons spent most of their output on those, bench 2026-12-09), and the part keeps its
+  // own numbers consistent: the judge's most common "correct" complaint was a caption, a variable
+  // or a crossing point that contradicted what was shown.
+
+  // A rectangle (local coordinates) other text must stay off: text drawn straight with fillText
+  // (code, values in a table) is not in `placed` otherwise.
+  function reserve(c, x, y, w, h) { if (placed && !inLabel) placed.push(toCanvas(c, x, y, w, h)); }
+  const MONO = 'ui-monospace, "SFMono-Regular", "Cascadia Mono", "DejaVu Sans Mono", Menlo, Consolas, monospace';
+  // Money and similar units go before the number, the rest after it ('%' without a space).
+  function withUnit(v, unit) {
+    const u = str(unit);
+    const s = fmt(typeof v === 'number' ? Math.round(v * 100) / 100 : v);
+    if (!u) return s;
+    if (/^[$€£₹¥]$/.test(u)) return u + s;
+    return s + (u === '%' ? '' : ' ') + u;
+  }
+
+  // One item of an explainer (chain, cycle, timeline): a rounded card with an optional icon, a bold
+  // label and a grey sub line, shrunk to fit; `it.a` fades it in, `it.lit` lights it up.
+  function itemBox(c, x, y, bw, bh, it, col) {
+    const a = clamp(it.a, 0, 1);
+    if (a <= 0.01) return;
+    c.save();
+    c.globalAlpha *= a;
+    const s = 0.85 + 0.15 * a;
+    c.translate(x, y);
+    c.scale(s, s);
+    const ic = K.color(it.color || col);
+    if (it.lit > 0.01) { c.shadowColor = K.rgba(ic, 0.6 * it.lit); c.shadowBlur = 26 * it.lit; } else softShadow(c);
+    roundRect(c, -bw / 2, -bh / 2, bw, bh, 16);
+    c.fillStyle = it.lit > 0.5 ? tint(ic, 0.2) : tint(ic, 0.1);
+    c.fill();
+    noShadow(c);
+    c.strokeStyle = ic;
+    c.lineWidth = 3 + 2 * it.lit;
+    c.stroke();
+    let top = -bh / 2 + 10;
+    if (it.icon) {
+      c.save();
+      c.translate(0, top + 24);
+      drawIcon(c, it.icon, 44, ic);
+      c.restore();
+      top += 52;
+    }
+    // Shrinks until the text fits the room under the icon (or the box), as K.box does.
+    const room = bh / 2 - 10 - top;
+    let f, fs, mh, sh;
+    // Starts big (the judge's most common complaint about explainers was tiny text in thin rows).
+    for (let ms = 27, ss = 18; ; ms -= 1, ss = Math.max(11, ss - 1)) {
+      f = fit(it.label, bw - 20, it.sub ? 2 : 3, ms, true, Math.min(ms, 13), true);
+      fs = it.sub ? fit(it.sub, bw - 20, 2, ss, false, 11) : null;
+      mh = f.lines.length * f.lh;
+      sh = fs ? fs.lines.length * fs.lh + 2 : 0;
+      if (mh + sh <= room || ms <= 13) break;
+    }
+    // Text centred in the room left under the icon (or in the whole box).
+    const cy = it.icon ? (top + bh / 2 - 8) / 2 : 0;
+    const start = cy - (mh + sh) / 2;
+    lines(c, f, 0, start + mh / 2, INK, true);
+    if (fs) lines(c, fs, 0, start + mh + sh / 2, PALETTE.grey, false);
+    c.restore();
+  }
+  // Items as given to an explainer: strings or { label, sub, icon, color }.
+  function itemsOf(items, max) {
+    return (Array.isArray(items) ? items : []).slice(0, max).map((it) => {
+      const v = typeof it === 'string' || typeof it === 'number' ? { label: String(it) } : obj(it);
+      return { label: str(v.label), sub: str(v.sub || v.date), icon: v.icon ? str(v.icon) : '', color: typeof v.color === 'string' ? v.color : '', date: str(v.date), a: 0, lit: 0 };
+    });
+  }
+  function arrowHead(c, x, y, ang, size) {
+    c.beginPath();
+    c.moveTo(x, y);
+    c.lineTo(x - Math.cos(ang - 0.5) * size, y - Math.sin(ang - 0.5) * size);
+    c.lineTo(x - Math.cos(ang + 0.5) * size, y - Math.sin(ang + 0.5) * size);
+    c.closePath();
+    c.fill();
+  }
+
+  /* chain: cause -> effect -> effect, revealed link by link */
+  K.chain = function (items, opts) {
+    const o = obj(opts);
+    const list = (Array.isArray(items) ? items : []).slice(0, 6).map((it) => {
+      const v = typeof it === 'string' || typeof it === 'number' ? { label: String(it) } : obj(it);
+      return { label: str(v.label), sub: str(v.sub), icon: v.icon ? str(v.icon) : '', color: typeof v.color === 'string' ? v.color : '', a: 0, lit: 0 };
+    });
+    if (!list.length) warn('chain needs a list of items');
+    const count = Math.max(1, list.length);
+    const linkText = (Array.isArray(o.links) ? o.links : []).map(str);
+    const w = clamp(num(o.w, 1180), 200, 1240);
+    const gap = clamp(num(o.gap, count > 4 ? 48 : 64), 36, 200);
+    const bw = clamp((w - gap * (count - 1)) / count, 90, 300);
+    const hasIcon = list.some((it) => it.icon);
+    const bh = clamp(num(o.h, hasIcon ? 180 : 140), 60, 260);
+    const total = bw * count + gap * (count - 1);
+    const bx = (i) => -total / 2 + bw / 2 + i * (bw + gap);
+    const links = list.slice(1).map(() => ({ p: 0, pk: -1 }));
+    const back = { p: 0, pk: -1, label: '' };
+    let shown = 0; // items shown so far
+
+    function boxDraw(c, it, i, col) { itemBox(c, bx(i), 0, bw, bh, it, col); }
+    function arrowDraw(c, x0, x1, p, label, col, pk) {
+      if (p <= 0.001) return;
+      const xe = lerp(x0, x1, p);
+      c.save();
+      c.strokeStyle = col;
+      c.fillStyle = col;
+      c.lineWidth = 4;
+      c.lineCap = 'round';
+      c.beginPath();
+      c.moveTo(x0, 0);
+      c.lineTo(xe - 8, 0);
+      c.stroke();
+      c.beginPath();
+      c.moveTo(xe, 0);
+      c.lineTo(xe - 14, -8);
+      c.lineTo(xe - 14, 8);
+      c.closePath();
+      c.fill();
+      if (pk >= 0 && pk <= 1) {
+        c.shadowColor = K.rgba(col, 0.8);
+        c.shadowBlur = 12;
+        dot(c, lerp(x0, x1, pk), 0, 8, col);
+        c.shadowBlur = 0;
+      }
+      if (label && p > 0.6) {
+        c.globalAlpha *= clamp((p - 0.6) / 0.4, 0, 1);
+        K.drawLabel(c, label, (x0 + x1) / 2, -bh / 2 - 24, { size: 16, border: col, maxWidth: Math.max(80, gap + bw * 0.8) });
+      }
+      c.restore();
+    }
+
+    const n = K.node((c, t, node) => {
+      const col = K.color(node.color, 'blue');
+      const arrowCol = K.color(o.arrowColor || 'ink');
+      links.forEach((L, i) => arrowDraw(c, bx(i) + bw / 2 + 6, bx(i + 1) - bw / 2 - 6, L.p, linkText[i] || '', arrowCol, L.pk));
+      if (back.p > 0.001 && list.length > 1) {
+        // The loop back (a cycle): under the boxes, from the last to the first.
+        const x0 = bx(list.length - 1), x1 = bx(0), yb = bh / 2 + 8, dip = 70;
+        const pts = [];
+        for (let k = 0; k <= 40; k++) {
+          const u = (k / 40) * back.p;
+          const x = lerp(x0, x1, u);
+          pts.push([x, yb + Math.sin(Math.PI * u) * dip + (u < 0.08 ? 0 : 0)]);
+        }
+        c.save();
+        c.strokeStyle = arrowCol;
+        c.fillStyle = arrowCol;
+        c.lineWidth = 4;
+        c.setLineDash([10, 8]);
+        c.beginPath();
+        pts.forEach((p, k) => (k ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1])));
+        c.stroke();
+        c.setLineDash([]);
+        const tip = pts[pts.length - 1], prev = pts[Math.max(0, pts.length - 4)];
+        const ang = Math.atan2(tip[1] - prev[1], tip[0] - prev[0]);
+        c.beginPath();
+        c.moveTo(tip[0], tip[1]);
+        c.lineTo(tip[0] - Math.cos(ang - 0.5) * 16, tip[1] - Math.sin(ang - 0.5) * 16);
+        c.lineTo(tip[0] - Math.cos(ang + 0.5) * 16, tip[1] - Math.sin(ang + 0.5) * 16);
+        c.closePath();
+        c.fill();
+        if (back.pk >= 0 && back.pk <= 1) dot(c, lerp(x0, x1, back.pk), yb + Math.sin(Math.PI * back.pk) * dip, 8, arrowCol);
+        if (back.label && back.p > 0.6) K.drawLabel(c, back.label, (x0 + x1) / 2, yb + dip + 4, { size: 16, border: arrowCol, maxWidth: 360 });
+        c.restore();
+      }
+      list.forEach((it, i) => boxDraw(c, it, i, col));
+    }, Object.assign({}, o, {
+      color: o.color || 'blue',
+      glowShape: 'none',
+      bounds: () => ({ x: -total / 2, y: -bh / 2 - 30, w: total, h: bh + 30 + (back.p > 0 ? 110 : 0) })
+    }));
+
+    const reveal = (i, ms) => { list[i].a = Math.max(list[i].a, 0.001); return K.tween(list[i], { a: 1 }, ms, 'out'); };
+    const lightOnly = (i) => list.forEach((it, k) => K.tween(it, { lit: k === i ? 1 : 0 }, 300, 'out'));
+    if (list.length) { shown = o.all ? list.length : 1; for (let i = 0; i < shown; i++) reveal(i, 300); if (!o.all) lightOnly(0); }
+    if (o.all) links.forEach((L) => K.tween(L, { p: 1 }, 400, 'inOut'));
+
+    // The next link: its arrow draws, a pulse runs along it, the next item appears and lights up.
+    n.next = (label, ms) => {
+      if (shown >= list.length) return done(n);
+      const i = shown - 1;
+      if (label !== undefined && label !== null && label !== '') linkText[i] = str(label);
+      shown++;
+      const L = links[i];
+      const d = clamp(num(ms, 1300), 200, 6000);
+      return K.tween(L, { p: 1 }, d * 0.45, 'inOut')
+        .then(() => { L.pk = 0; return K.tween(L, { pk: 1 }, d * 0.35, 'inOut'); })
+        .then(() => { L.pk = -1; lightOnly(i + 1); return reveal(i + 1, d * 0.2 + 100); })
+        .then(() => n);
+    };
+    n.showAll = () => { while (shown < list.length) { reveal(shown, 300); shown++; } links.forEach((L) => K.tween(L, { p: 1 }, 400, 'inOut')); return n; };
+    // Runs a pulse through the whole chain again, lighting each item in turn (a recap).
+    n.run = async (ms) => {
+      n.showAll();
+      const d = clamp(num(ms, 600), 150, 4000);
+      for (let i = 0; i < list.length; i++) {
+        lightOnly(i);
+        await K.wait(d * 0.5);
+        if (i < links.length) { links[i].pk = 0; await K.tween(links[i], { pk: 1 }, d * 0.5, 'inOut'); links[i].pk = -1; }
+      }
+      if (back.p > 0.5) { back.pk = 0; await K.tween(back, { pk: 1 }, d, 'inOut'); back.pk = -1; lightOnly(0); }
+      return n;
+    };
+    // A cycle: an arrow from the last item back to the first (under the chain).
+    n.loop = (label, ms) => { n.showAll(); back.label = str(label); return K.tween(back, { p: 1 }, clamp(num(ms, 700), 100, 5000), 'inOut').then(() => n); };
+    n.light = (i) => { const k = index(i, list.length, 'chain.light'); if (k >= 0) lightOnly(k); return n; };
+    n.set = (i, label, sub) => {
+      const k = index(i, list.length, 'chain.set');
+      if (k >= 0) { if (label !== undefined) list[k].label = str(label); if (sub !== undefined) list[k].sub = str(sub); }
+      return n;
+    };
+    // [x, y] on the canvas of item i (its top, bottom or centre), to aim a K.arrow or a K.packet.
+    n.itemAt = (i, side) => {
+      const k = index(i, list.length, 'chain.itemAt');
+      const x = bx(Math.max(0, k)), y = side === 'top' ? -bh / 2 : side === 'bottom' ? bh / 2 : 0;
+      return [n.x + x * n.scale, n.y + y * n.scale];
+    };
+    return n;
+  };
+
+  /* trace: code that runs line by line, with its variables and output beside it */
+  K.trace = function (code, opts) {
+    const o = obj(opts);
+    const src = (Array.isArray(code) ? code.map(str) : str(code).split('\n')).slice(0, 24);
+    const w = clamp(num(o.w, 1040), 400, 1240);
+    const codeW = clamp(num(o.codeW, w * 0.58), 220, w - 180);
+    const sideW = w - codeW - 20;
+    const lineH = clamp(num(o.lineH, src.length > 12 ? 30 : src.length > 8 ? 38 : 46), 20, 52);
+    const h = clamp(num(o.h, Math.max(260, src.length * lineH + 70)), 160, 600);
+    const cur = { i: 0, a: 0 };
+    const vars = [];
+    const out = [];
+    const title = str(o.title || o.lang || '');
+    Object.keys(obj(o.vars)).forEach((k) => vars.push({ name: k, value: fmt(o.vars[k]), flash: 0 }));
+    const VAR_H = 46;
+    const varsH = Math.min(h * 0.55, 60 + Math.max(2, vars.length + 1) * VAR_H);
+
+    function panel(c, x, y, pw, ph, head) {
+      softShadow(c);
+      roundRect(c, x, y, pw, ph, 14);
+      c.fillStyle = '#ffffff';
+      c.fill();
+      noShadow(c);
+      c.strokeStyle = '#ddd8ce';
+      c.lineWidth = 2;
+      c.stroke();
+      if (head) lines(c, fit(head, pw - 30, 1, 18, true, 11), x + 16, y + 22, PALETTE.grey, true, 'left');
+    }
+    function monoFont(size) { return '500 ' + size + 'px ' + MONO; }
+
+    const n = K.node((c, t, node) => {
+      const col = K.color(node.color, 'purple');
+      const left = -w / 2, top = -h / 2;
+      // Code panel
+      panel(c, left, top, codeW, h, title || 'code');
+      reserve(c, left, top, codeW, h);
+      const y0 = top + 46;
+      let size = Math.round(lineH * 0.6);
+      c.font = monoFont(size);
+      const widest = src.reduce((m, l) => Math.max(m, c.measureText(l).width), 0);
+      if (widest > codeW - 70) size = Math.max(11, Math.floor(size * (codeW - 70) / widest));
+      if (cur.a > 0.01 && src.length) {
+        const yy = y0 + clamp(cur.i, 0, src.length - 1) * lineH;
+        c.save();
+        c.globalAlpha *= cur.a;
+        roundRect(c, left + 8, yy, codeW - 16, lineH, 8);
+        c.fillStyle = tint(col, 0.18);
+        c.fill();
+        c.fillStyle = col;
+        c.beginPath();
+        c.moveTo(left + 12, yy + lineH / 2 - 8);
+        c.lineTo(left + 24, yy + lineH / 2);
+        c.lineTo(left + 12, yy + lineH / 2 + 8);
+        c.closePath();
+        c.fill();
+        c.restore();
+      }
+      c.font = monoFont(size);
+      c.textAlign = 'left';
+      c.textBaseline = 'middle';
+      src.forEach((l, i) => {
+        const on = cur.a > 0.5 && Math.round(cur.i) === i;
+        c.fillStyle = PALETTE.grey;
+        c.font = monoFont(Math.round(size * 0.8));
+        c.fillText(String(i + 1), left + 30, y0 + i * lineH + lineH / 2);
+        c.font = monoFont(size);
+        c.fillStyle = on ? INK : '#374151';
+        c.fillText(l, left + 58, y0 + i * lineH + lineH / 2);
+      });
+      // Variables panel
+      const vx = left + codeW + 20;
+      panel(c, vx, top, sideW, varsH, 'variables');
+      reserve(c, vx, top, sideW, varsH);
+      vars.forEach((v, i) => {
+        const yy = top + 50 + i * VAR_H;
+        if (yy + VAR_H - 6 > top + varsH) return;
+        if (v.flash > 0.01) {
+          c.save();
+          c.globalAlpha *= v.flash;
+          roundRect(c, vx + 8, yy, sideW - 16, VAR_H - 6, 8);
+          c.fillStyle = tint(PALETTE.yellow, 0.45);
+          c.fill();
+          c.restore();
+        }
+        c.font = monoFont(24);
+        c.textAlign = 'left';
+        c.fillStyle = INK;
+        c.fillText(v.name, vx + 18, yy + (VAR_H - 6) / 2);
+        c.textAlign = 'right';
+        c.fillStyle = col;
+        let s = v.value;
+        const room = sideW - 40 - c.measureText(v.name + ' ').width;
+        while (s.length > 1 && c.measureText(s).width > room) s = s.slice(0, -2) + '…';
+        c.fillText(s, vx + sideW - 18, yy + (VAR_H - 6) / 2);
+      });
+      // Output panel
+      const oy = top + varsH + 16, oh = h - varsH - 16;
+      if (oh > 60) {
+        panel(c, vx, oy, sideW, oh, 'output');
+        reserve(c, vx, oy, sideW, oh);
+        const fitN = Math.max(1, Math.floor((oh - 46) / 34));
+        out.slice(-fitN).forEach((l, i) => {
+          c.save();
+          c.globalAlpha *= clamp(l.a, 0, 1);
+          c.font = monoFont(23);
+          c.textAlign = 'left';
+          c.fillStyle = INK;
+          let s = l.text;
+          while (s.length > 1 && c.measureText(s).width > sideW - 34) s = s.slice(0, -2) + '…';
+          c.fillText(s, vx + 16, oy + 52 + i * 34);
+          c.restore();
+        });
+      }
+    }, Object.assign({}, o, { color: o.color || 'purple', glowShape: 'none', bounds: () => ({ x: -w / 2, y: -h / 2, w, h }) }));
+
+    const lineIndex = (k) => clamp(Math.round(num(k, 1)) - 1, 0, Math.max(0, src.length - 1));
+    // Lines are numbered from 1, as shown.
+    n.line = (k, ms) => {
+      const i = lineIndex(k);
+      if (cur.a < 0.05) cur.i = i;
+      return Promise.all([K.tween(cur, { i, a: 1 }, clamp(num(ms, 350), 0, 3000), 'inOut')]).then(() => n);
+    };
+    n.set = (name, value) => {
+      const key = str(name);
+      if (!key) return n;
+      let v = vars.find((x) => x.name === key);
+      if (!v) { v = { name: key, value: '', flash: 0 }; vars.push(v); }
+      v.value = fmt(value);
+      v.flash = 1;
+      K.tween(v, { flash: 0 }, 900, 'in');
+      return n;
+    };
+    n.print = (text) => {
+      const l = { text: str(text), a: 0 };
+      out.push(l);
+      if (out.length > 40) out.shift();
+      K.tween(l, { a: 1 }, 250, 'out');
+      return n;
+    };
+    // One execution step: highlight line k, then update the variables and print, then pause.
+    n.step = (k, s, ms) => {
+      const st = obj(s);
+      return n.line(k).then(() => {
+        Object.keys(obj(st.vars)).forEach((name) => n.set(name, st.vars[name]));
+        if (st.out !== undefined && st.out !== null) n.print(st.out);
+        return K.wait(clamp(num(ms !== undefined ? ms : st.ms, 900), 0, 10000));
+      }).then(() => n);
+    };
+    n.done = () => { K.tween(cur, { a: 0 }, 300, 'inOut'); return n; };
+    n.lineAt = (k) => [n.x + (-w / 2 + codeW) * n.scale, n.y + (-h / 2 + 46 + lineIndex(k) * lineH + lineH / 2) * n.scale];
+    n.varAt = (name) => {
+      const i = Math.max(0, vars.findIndex((x) => x.name === str(name)));
+      return [n.x + (-w / 2 + codeW + 20) * n.scale, n.y + (-h / 2 + 50 + i * VAR_H + (VAR_H - 6) / 2) * n.scale];
+    };
+    return n;
+  };
+
+  /* graph: axes, lines and curves that can shift, and where two lines cross */
+  K.graph = function (opts) {
+    const o = obj(opts);
+    const w = clamp(num(o.w, 560), 160, 1200);
+    const h = clamp(num(o.h, 380), 120, 560);
+    const x0 = num(o.xMin, 0), x1 = num(o.xMax, 10) > x0 ? num(o.xMax, 10) : x0 + 10;
+    const y0 = num(o.yMin, 0), y1 = num(o.yMax, 10) > y0 ? num(o.yMax, 10) : y0 + 10;
+    const xLabel = str(o.xLabel), yLabel = str(o.yLabel);
+    const xUnit = str(o.xUnit), yUnit = str(o.yUnit);
+    const L = -w / 2, B = h / 2;
+    const px = (x) => L + ((x - x0) / (x1 - x0)) * w;
+    const py = (y) => B - ((y - y0) / (y1 - y0)) * h;
+    const curves = new Map(); // name -> { pts (data), dx, dy, p, color, label }
+    const crosses = [];       // { a, b, label, color, a_: alpha }
+    const dots = new Map();   // name -> { x, y, label, color, a }
+    const show = { a: 0 };
+
+    const ptsOf = (cv) => cv.pts.map(([x, y]) => [x + cv.dx, y + cv.dy]);
+    function crossOf(a, b) {
+      const A = curves.get(a), Bc = curves.get(b);
+      if (!A || !Bc) return null;
+      const pa = ptsOf(A), pb = ptsOf(Bc);
+      for (let i = 1; i < pa.length; i++) {
+        for (let j = 1; j < pb.length; j++) {
+          const [ax, ay] = pa[i - 1], [bx, by] = pa[i], [cx, cy] = pb[j - 1], [dx, dy] = pb[j];
+          const den = (bx - ax) * (dy - cy) - (by - ay) * (dx - cx);
+          if (Math.abs(den) < 1e-12) continue;
+          const u = ((cx - ax) * (dy - cy) - (cy - ay) * (dx - cx)) / den;
+          const v = ((cx - ax) * (by - ay) - (cy - ay) * (bx - ax)) / den;
+          if (u >= 0 && u <= 1 && v >= 0 && v <= 1) return { x: ax + u * (bx - ax), y: ay + u * (by - ay) };
+        }
+      }
+      return null;
+    }
+
+    const n = K.node((c, t, node) => {
+      const ink = INK;
+      c.save();
+      c.globalAlpha *= clamp(show.a, 0, 1);
+      // Axes
+      c.strokeStyle = ink;
+      c.fillStyle = ink;
+      c.lineWidth = 3;
+      c.lineCap = 'round';
+      c.beginPath();
+      c.moveTo(L, B - h - 10);
+      c.lineTo(L, B);
+      c.lineTo(L + w + 10, B);
+      c.stroke();
+      [[L, B - h - 18, -Math.PI / 2], [L + w + 18, B, 0]].forEach(([x, y, a]) => {
+        c.beginPath();
+        c.moveTo(x, y);
+        c.lineTo(x - Math.cos(a - 0.5) * 12, y - Math.sin(a - 0.5) * 12);
+        c.lineTo(x - Math.cos(a + 0.5) * 12, y - Math.sin(a + 0.5) * 12);
+        c.closePath();
+        c.fill();
+      });
+      if (xLabel) lines(c, fit(xLabel, Math.max(120, w * 0.6), 1, 18, true, 11), L + w, B + 46, PALETTE.grey, true, 'right');
+      if (yLabel) lines(c, fit(yLabel, 300, 1, 18, true, 11), L - 4, B - h - 34, PALETTE.grey, true, 'left');
+      c.restore();
+      // Curves
+      const ends = [];
+      curves.forEach((cv) => {
+        if (cv.p <= 0.001) return;
+        const pts = ptsOf(cv).map(([x, y]) => [px(x), py(y)]);
+        const col = K.color(cv.color);
+        let total = 0;
+        for (let i = 1; i < pts.length; i++) total += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+        const lim = total * clamp(cv.p, 0, 1);
+        c.save();
+        c.beginPath();
+        c.rect(L - 2, B - h - 4, w + 8, h + 6);
+        c.clip();
+        c.strokeStyle = col;
+        c.lineWidth = 5;
+        c.lineJoin = 'round';
+        c.lineCap = 'round';
+        c.beginPath();
+        let run = 0, end = pts[0];
+        c.moveTo(pts[0][0], pts[0][1]);
+        for (let i = 1; i < pts.length; i++) {
+          const seg = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+          if (run + seg >= lim) { const k = seg ? (lim - run) / seg : 0; end = [lerp(pts[i - 1][0], pts[i][0], k), lerp(pts[i - 1][1], pts[i][1], k)]; c.lineTo(end[0], end[1]); break; }
+          run += seg;
+          end = pts[i];
+          c.lineTo(end[0], end[1]);
+        }
+        c.stroke();
+        c.restore();
+        if (cv.label && cv.p > 0.95) {
+          const last = pts[pts.length - 1];
+          ends.push({ cv, x: clamp(last[0], L + 20, L + w - 20), y: clamp(last[1], B - h, B) - 22 });
+        }
+      });
+      // Line names at the line ends, pushed apart: two lines ending close together put their
+      // names on top of each other (compound vs simple interest, bench 2026-12-09).
+      ends.sort((p, q) => p.y - q.y);
+      for (let i = 1; i < ends.length; i++) if (ends[i].y - ends[i - 1].y < 34 && Math.abs(ends[i].x - ends[i - 1].x) < 200) ends[i].y = ends[i - 1].y + 34;
+      ends.forEach((e) => K.drawLabel(c, e.cv.label, e.x, e.y, { size: 18, color: e.cv.color, border: e.cv.color, bold: true, maxWidth: 220 }));
+      // Crossing points: dashed guides to both axes with their values (computed, so they always agree)
+      crosses.forEach((cr) => {
+        if (cr.a <= 0.01) return;
+        const p = crossOf(cr.a_name, cr.b_name);
+        if (!p) return;
+        const X = px(p.x), Y = py(p.y);
+        const col = K.color(cr.color);
+        c.save();
+        c.globalAlpha *= clamp(cr.a, 0, 1);
+        c.strokeStyle = col;
+        c.lineWidth = 2;
+        c.setLineDash([7, 6]);
+        c.beginPath();
+        c.moveTo(X, Y);
+        c.lineTo(L, Y);
+        c.moveTo(X, Y);
+        c.lineTo(X, B);
+        c.stroke();
+        c.setLineDash([]);
+        c.shadowColor = K.rgba(col, 0.7);
+        c.shadowBlur = 14;
+        dot(c, X, Y, 9, col);
+        c.shadowBlur = 0;
+        const round = (v, span) => { const d = span >= 50 ? 0 : span >= 5 ? 1 : 2; return Math.round(v * 10 ** d) / 10 ** d; };
+        K.drawLabel(c, withUnit(round(p.y, y1 - y0), yUnit), L - 8, Y, { size: 17, color: col, border: col, bold: true, align: 'right', maxWidth: 140 });
+        K.drawLabel(c, withUnit(round(p.x, x1 - x0), xUnit), X, B + 20, { size: 17, color: col, border: col, bold: true, maxWidth: 140 });
+        if (cr.label) K.drawLabel(c, cr.label, X + 16, Y - 26, { size: 18, border: col, align: 'left', maxWidth: 240 });
+        c.restore();
+      });
+      dots.forEach((d) => {
+        if (d.a <= 0.01) return;
+        const col = K.color(d.color);
+        c.save();
+        c.globalAlpha *= clamp(d.a, 0, 1);
+        dot(c, px(d.x), py(d.y), 9, col);
+        if (d.label) K.drawLabel(c, d.label, px(d.x) + 14, py(d.y) - 22, { size: 17, border: col, align: 'left', maxWidth: 220 });
+        c.restore();
+      });
+    }, Object.assign({}, o, { glowShape: 'none', bounds: () => ({ x: L - 60, y: B - h - 50, w: w + 80, h: h + 110 }) }));
+    K.tween(show, { a: 1 }, 300, 'out');
+
+    // line(name, [[x, y], …] or (x) => y, { color, label, ms }): draws itself in (data units).
+    n.line = (name, data, lo) => {
+      const key = str(name) || 'line' + (curves.size + 1);
+      const op = obj(lo);
+      let pts = [];
+      if (typeof data === 'function') {
+        for (let i = 0; i <= 80; i++) {
+          const x = x0 + ((x1 - x0) * i) / 80;
+          let y = NaN;
+          try { y = Number(data(x)); } catch (e) { y = NaN; }
+          if (Number.isFinite(y)) pts.push([x, y]);
+        }
+      } else if (Array.isArray(data)) pts = data.filter((p) => Array.isArray(p) && Number.isFinite(Number(p[0])) && Number.isFinite(Number(p[1]))).map((p) => [Number(p[0]), Number(p[1])]);
+      if (pts.length < 2) { warn('graph.line needs 2 points or a function', name); return done(n); }
+      const cv = { pts, dx: 0, dy: 0, p: 0, color: typeof op.color === 'string' ? op.color : 'blue', label: str(op.label) };
+      curves.set(key, cv);
+      return K.tween(cv, { p: 1 }, clamp(num(op.ms, 900), 0, 6000), 'inOut').then(() => n);
+    };
+    // shift(name, dx, dy, ms): moves a whole line (a demand curve shifting right); crossings follow.
+    n.shift = (name, dx, dy, ms) => {
+      const cv = curves.get(str(name));
+      if (!cv) { warn('graph.shift: no line', name); return done(n); }
+      return K.tween(cv, { dx: cv.dx + num(dx, 0), dy: cv.dy + num(dy, 0) }, clamp(num(ms, 1200), 0, 8000), 'inOut').then(() => n);
+    };
+    // cross(a, b, { label, color }): marks where lines a and b cross, with its values on the axes.
+    n.cross = (a, b, co) => {
+      const op = obj(co);
+      const cr = { a_name: str(a), b_name: str(b), label: str(op.label), color: typeof op.color === 'string' ? op.color : 'orange', a: 0 };
+      crosses.push(cr);
+      return K.tween(cr, { a: 1 }, 400, 'out').then(() => n);
+    };
+    // crossAt(a, b) → { x, y } in data units (null when they do not cross): say the real numbers.
+    n.crossAt = (a, b) => crossOf(str(a), str(b));
+    n.dot = (name, x, y, dopts) => {
+      const op = obj(dopts);
+      const key = str(name) || 'dot' + (dots.size + 1);
+      let d = dots.get(key);
+      if (!d) { d = { x: num(x, x0), y: num(y, y0), label: '', color: 'red', a: 0 }; dots.set(key, d); }
+      d.label = op.label !== undefined ? str(op.label) : d.label;
+      if (typeof op.color === 'string') d.color = op.color;
+      const ms = clamp(num(op.ms, 600), 0, 8000);
+      return K.tween(d, { x: num(x, d.x), y: num(y, d.y), a: 1 }, ms, 'inOut').then(() => n);
+    };
+    n.erase = (name) => {
+      const key = str(name);
+      const cv = curves.get(key), d = dots.get(key);
+      if (cv) K.tween(cv, { p: 0 }, 300, 'inOut').then(() => curves.delete(key));
+      if (d) K.tween(d, { a: 0 }, 300, 'inOut').then(() => dots.delete(key));
+      for (let i = crosses.length - 1; i >= 0; i--) if (crosses[i].a_name === key || crosses[i].b_name === key) crosses.splice(i, 1);
+      return n;
+    };
+    // at(x, y) → [x, y] on the canvas for a data point, to aim a K.arrow or a K.packet.
+    n.pointAt = (x, y) => [n.x + px(num(x, x0)) * n.scale, n.y + py(num(y, y0)) * n.scale];
+    return n;
+  };
+
+  /* cycle: steps round a circle that come back to the start (water cycle, Krebs cycle) */
+  K.cycle = function (items, opts) {
+    const o = obj(opts);
+    const list = itemsOf(items, 8);
+    if (list.length < 2) warn('cycle needs 2 or more items');
+    const N = Math.max(1, list.length);
+    const R = clamp(num(o.r, N > 5 ? 190 : 170), 100, 280);
+    const hasIcon = list.some((it) => it.icon);
+    const hasSub = list.some((it) => it.sub);
+    const bw = clamp(num(o.w, N > 5 ? 210 : 250), 100, 300), bh = clamp(num(o.h, hasIcon ? (hasSub ? 150 : 130) : 100), 56, 200);
+    const center = str(o.center || o.title);
+    // Ellipse wider than tall (the canvas is 16:9), kept inside the canvas below the title strip:
+    // a ring with r: 300 ran off the right edge (bench 2026-12-09).
+    const RX = Math.min(R * 1.7, 610 - bw / 2), RY = Math.min(R, 275 - bh / 2);
+    const ang = (i) => -Math.PI / 2 + (i * Math.PI * 2) / N;
+    const at = (i) => [Math.cos(ang(i)) * RX, Math.sin(ang(i)) * RY];
+    const links = list.map(() => ({ p: 0, pk: -1, label: '' }));
+    let shown = 0;
+    // Arc between two boxes along the ellipse, trimmed so it starts and ends outside them.
+    function arc(i) {
+      const a0 = ang(i), a1 = ang(i) + (Math.PI * 2) / N, pts = [];
+      for (let k = 0; k <= 48; k++) { const a = lerp(a0, a1, k / 48); pts.push([Math.cos(a) * RX, Math.sin(a) * RY]); }
+      const [sx, sy] = at(i), [ex, ey] = at((i + 1) % N);
+      const out = (p, cx, cy) => Math.abs(p[0] - cx) > bw / 2 + 8 || Math.abs(p[1] - cy) > bh / 2 + 8;
+      let s0 = 0, s1 = pts.length - 1;
+      while (s0 < s1 && !out(pts[s0], sx, sy)) s0++;
+      while (s1 > s0 && !out(pts[s1], ex, ey)) s1--;
+      return pts.slice(s0, s1 + 1);
+    }
+    const n = K.node((c, t, node) => {
+      const col = K.color(node.color, 'blue');
+      const ac = K.color(o.arrowColor || 'ink');
+      if (center) lines(c, fit(center, RX * 0.9, 2, 26, true, 14), 0, 0, PALETTE.grey, true);
+      links.forEach((L, i) => {
+        if (L.p <= 0.001 || N < 2) return;
+        const pts = arc(i);
+        if (pts.length < 2) return;
+        const m = Math.max(2, Math.round(pts.length * clamp(L.p, 0, 1)));
+        c.save();
+        c.strokeStyle = ac;
+        c.fillStyle = ac;
+        c.lineWidth = 4;
+        c.lineCap = 'round';
+        c.beginPath();
+        pts.slice(0, m).forEach((p, k) => (k ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1])));
+        c.stroke();
+        const tip = pts[m - 1], prev = pts[Math.max(0, m - 3)];
+        arrowHead(c, tip[0], tip[1], Math.atan2(tip[1] - prev[1], tip[0] - prev[0]), 16);
+        if (L.pk >= 0 && L.pk <= 1) { const q = pts[Math.min(pts.length - 1, Math.round(L.pk * (pts.length - 1)))]; c.shadowColor = K.rgba(ac, 0.8); c.shadowBlur = 12; dot(c, q[0], q[1], 8, ac); c.shadowBlur = 0; }
+        if (L.label && L.p > 0.6) {
+          // Outside the ring, at the middle of the arc, so it does not cover the centre title.
+          const mid = pts[Math.floor(pts.length / 2)], d = Math.hypot(mid[0], mid[1]) || 1;
+          c.globalAlpha *= clamp((L.p - 0.6) / 0.4, 0, 1);
+          K.drawLabel(c, L.label, mid[0] + (mid[0] / d) * 34, mid[1] + (mid[1] / d) * 30, { size: 16, border: ac, maxWidth: 200 });
+        }
+        c.restore();
+      });
+      list.forEach((it, i) => { const [x, y] = at(i); itemBox(c, x, y, bw, bh, it, col); });
+    }, Object.assign({}, o, { color: o.color || 'blue', glowShape: 'none', bounds: () => ({ x: -RX - bw / 2, y: -RY - bh / 2, w: RX * 2 + bw, h: RY * 2 + bh }) }));
+    const reveal = (i, ms) => { list[i].a = Math.max(list[i].a, 0.001); return K.tween(list[i], { a: 1 }, ms, 'out'); };
+    const lightOnly = (i) => list.forEach((it, k) => K.tween(it, { lit: k === i ? 1 : 0 }, 300, 'out'));
+    if (list.length) { shown = o.all ? N : 1; for (let i = 0; i < shown; i++) reveal(i, 300); if (o.all) links.forEach((L) => K.tween(L, { p: 1 }, 400, 'inOut')); else lightOnly(0); }
+    const go = (i, d) => K.tween(links[i], { p: 1 }, d * 0.45, 'inOut')
+      .then(() => { links[i].pk = 0; return K.tween(links[i], { pk: 1 }, d * 0.35, 'inOut'); })
+      .then(() => { links[i].pk = -1; lightOnly((i + 1) % N); });
+    // The next step: an arrow round the ring to the next item (after the last, back to the first).
+    n.next = (label, ms) => {
+      const d = clamp(num(ms, 1300), 200, 6000);
+      const i = shown - 1;
+      if (i >= N || N < 2 || (i === N - 1 && links[i].p >= 1)) return done(n);
+      if (label !== undefined && label !== null && label !== '') links[i].label = str(label);
+      if (shown < N) { shown++; return go(i, d).then(() => reveal(i + 1, d * 0.2 + 100)).then(() => n); }
+      return go(i, d).then(() => n); // closes the loop
+    };
+    n.showAll = () => { while (shown < N) { reveal(shown, 300); shown++; } links.forEach((L) => K.tween(L, { p: 1 }, 400, 'inOut')); return n; };
+    // Goes round the whole cycle again, lighting each item in turn (a recap); `times` laps.
+    n.run = async (ms, times) => {
+      n.showAll();
+      const d = clamp(num(ms, 600), 150, 4000);
+      for (let lap = 0; lap < clamp(num(times, 1), 1, 3); lap++) {
+        for (let i = 0; i < N; i++) { lightOnly(i); links[i].pk = 0; await K.tween(links[i], { pk: 1 }, d, 'inOut'); links[i].pk = -1; }
+      }
+      lightOnly(0);
+      return n;
+    };
+    n.light = (i) => { const k = index(i, N, 'cycle.light'); if (k >= 0) lightOnly(k); return n; };
+    n.set = (i, label, sub) => { const k = index(i, N, 'cycle.set'); if (k >= 0) { if (label !== undefined) list[k].label = str(label); if (sub !== undefined) list[k].sub = str(sub); } return n; };
+    n.itemAt = (i, side) => { const k = Math.max(0, index(i, N, 'cycle.itemAt')); const [x, y] = at(k); const dy = side === 'top' ? -bh / 2 : side === 'bottom' ? bh / 2 : 0; return [n.x + x * n.scale, n.y + (y + dy) * n.scale]; };
+    return n;
+  };
+
+  /* compare: two things side by side, one row (aspect) at a time */
+  K.compare = function (names, rows, opts) {
+    const o = obj(opts);
+    const nm = (Array.isArray(names) ? names : []).map(str);
+    const A = nm[0] || 'A', Bn = nm[1] || 'B';
+    const rs = (Array.isArray(rows) ? rows : []).slice(0, 8).map((r) => {
+      const v = Array.isArray(r) ? r : [obj(r).aspect, obj(r).a, obj(r).b];
+      return { k: str(v[0]), a: str(v[1]), b: str(v[2]), al: 0, win: '', wa: 0 };
+    });
+    if (!rs.length) warn('compare needs rows: [aspect, first, second]');
+    const w = clamp(num(o.w, 1000), 400, 1240);
+    const ca = typeof o.colors?.[0] === 'string' ? o.colors[0] : 'blue', cb = typeof o.colors?.[1] === 'string' ? o.colors[1] : 'orange';
+    const kw = w * 0.26, vw = (w - kw) / 2;
+    const rh = clamp(num(o.rowH, rs.length > 5 ? 58 : 70), 40, 110);
+    const hh = 64, h = hh + rs.length * rh;
+    const L = -w / 2, T = -h / 2;
+    let shown = 0;
+    const head = { a: 0 };
+    const n = K.node((c) => {
+      const colA = K.color(ca), colB = K.color(cb);
+      c.save();
+      c.globalAlpha *= clamp(head.a, 0, 1);
+      [[A, colA, L + kw], [Bn, colB, L + kw + vw]].forEach(([t, col, x]) => {
+        roundRect(c, x + 6, T, vw - 12, hh - 8, 14);
+        c.fillStyle = tint(col, 0.16);
+        c.fill();
+        c.strokeStyle = col;
+        c.lineWidth = 3;
+        c.stroke();
+        lines(c, fit(t, vw - 30, 1, 24, true, 12), x + vw / 2, T + (hh - 8) / 2, col, true);
+      });
+      c.restore();
+      rs.forEach((r, i) => {
+        if (r.al <= 0.01) return;
+        const y = T + hh + i * rh;
+        c.save();
+        c.globalAlpha *= clamp(r.al, 0, 1);
+        if (i % 2 === 0) { roundRect(c, L, y + 2, w, rh - 4, 10); c.fillStyle = 'rgba(0,0,0,0.035)'; c.fill(); }
+        lines(c, fit(r.k, kw - 20, 2, 19, true, 11), L + 12, y + rh / 2, PALETTE.grey, true, 'left');
+        [[r.a, 'a', colA, L + kw], [r.b, 'b', colB, L + kw + vw]].forEach(([t, side, col, x]) => {
+          if (r.win === side && r.wa > 0.01) {
+            c.save();
+            c.globalAlpha *= r.wa;
+            roundRect(c, x + 10, y + 5, vw - 20, rh - 10, 10);
+            c.strokeStyle = col;
+            c.lineWidth = 3;
+            c.shadowColor = K.rgba(col, 0.5);
+            c.shadowBlur = 14;
+            c.stroke();
+            c.restore();
+          }
+          lines(c, fit(t, vw - 36, 2, 19, false, 11), x + vw / 2, y + rh / 2, INK, r.win === side);
+        });
+        reserve(c, L, y, w, rh);
+        c.restore();
+      });
+    }, Object.assign({}, o, { glowShape: 'none', bounds: () => ({ x: L, y: T, w, h }) }));
+    K.tween(head, { a: 1 }, 400, 'out');
+    if (o.all) { rs.forEach((r) => K.tween(r, { al: 1 }, 400, 'out')); shown = rs.length; }
+    // The next row (aspect) appears; `win` ('a' or 'b', or the name) rings the side that wins it.
+    n.next = (win, ms) => {
+      if (shown >= rs.length) return done(n);
+      const r = rs[shown++];
+      const p = K.tween(r, { al: 1 }, clamp(num(ms, 600), 0, 4000), 'out');
+      if (win) n.mark(shown - 1, win);
+      return p.then(() => n);
+    };
+    n.showAll = () => { rs.forEach((r) => K.tween(r, { al: 1 }, 400, 'out')); shown = rs.length; return n; };
+    n.mark = (i, side) => {
+      const k = index(i, rs.length, 'compare.mark');
+      if (k < 0) return n;
+      const sd = str(side).toLowerCase();
+      rs[k].win = sd === 'a' || sd === A.toLowerCase() || sd === 'left' ? 'a' : sd === 'b' || sd === Bn.toLowerCase() || sd === 'right' ? 'b' : '';
+      K.tween(rs[k], { wa: 1 }, 400, 'out');
+      return n;
+    };
+    n.rowAt = (i, side) => {
+      const k = Math.max(0, index(i, rs.length, 'compare.rowAt'));
+      const sd = str(side).toLowerCase();
+      const x = sd === 'a' || sd === 'left' ? L + kw + vw / 2 : sd === 'b' || sd === 'right' ? L + kw + vw * 1.5 : L + kw / 2;
+      return [n.x + x * n.scale, n.y + (T + hh + k * rh + rh / 2) * n.scale];
+    };
+    return n;
+  };
+
+  /* timeline: events along a line in time order, revealed one by one */
+  K.timeline = function (events, opts) {
+    const o = obj(opts);
+    const list = itemsOf(events, 8);
+    if (!list.length) warn('timeline needs events');
+    const N = Math.max(1, list.length);
+    const w = clamp(num(o.w, 1120), 300, 1240);
+    const gap = w / N;
+    const bw = clamp(num(o.itemW, gap - 16), 100, 300);
+    const hasIcon = list.some((it) => it.icon);
+    const bh = clamp(num(o.h, hasIcon ? 160 : 120), 56, 220);
+    const ex = (i) => -w / 2 + gap / 2 + i * gap;
+    // Alternate above and below the line so neighbours do not touch (only when they are narrow).
+    const alt = N > 4;
+    const ey = (i) => (alt ? (i % 2 ? 1 : -1) : -1) * (bh / 2 + 52);
+    const line = { p: 0 };
+    const marker = { x: 0, a: 0 };
+    let shown = 0;
+    const n = K.node((c, t, node) => {
+      const col = K.color(node.color, 'blue');
+      const xe = lerp(-w / 2, w / 2, clamp(line.p, 0, 1));
+      c.save();
+      c.strokeStyle = INK;
+      c.fillStyle = INK;
+      c.lineWidth = 4;
+      c.lineCap = 'round';
+      c.beginPath();
+      c.moveTo(-w / 2, 0);
+      c.lineTo(xe, 0);
+      c.stroke();
+      if (line.p > 0.98) arrowHead(c, w / 2 + 10, 0, 0, 16);
+      c.restore();
+      list.forEach((it, i) => {
+        if (it.a <= 0.01) return;
+        const x = ex(i), y = ey(i);
+        c.save();
+        c.globalAlpha *= clamp(it.a, 0, 1);
+        c.strokeStyle = K.color(it.color || col);
+        c.lineWidth = 2;
+        c.beginPath();
+        c.moveTo(x, 0);
+        c.lineTo(x, y + (y < 0 ? bh / 2 : -bh / 2));
+        c.stroke();
+        dot(c, x, 0, 9 + 4 * it.lit, K.color(it.color || col));
+        // The date on the other side of the line from the card.
+        if (it.date) K.drawLabel(c, it.date, x, y < 0 ? 26 : -26, { size: 17, bold: true, color: it.color || node.color, border: it.color || node.color, maxWidth: gap - 6 });
+        c.restore();
+        itemBox(c, x, y, bw, bh, { ...it, sub: it.date && it.sub === it.date ? '' : it.sub }, col);
+      });
+      // The current event: a ring round its dot (an arrow above the line covered the date).
+      if (marker.a > 0.01) {
+        c.save();
+        c.globalAlpha *= marker.a;
+        c.strokeStyle = K.color('orange');
+        c.lineWidth = 4;
+        c.beginPath();
+        c.arc(marker.x, 0, 19, 0, Math.PI * 2);
+        c.stroke();
+        c.restore();
+      }
+    }, Object.assign({}, o, { color: o.color || 'blue', glowShape: 'none', bounds: () => ({ x: -w / 2, y: -bh - 60, w: w + 20, h: (bh + 60) * 2 }) }));
+    const lightOnly = (i) => list.forEach((it, k) => K.tween(it, { lit: k === i ? 1 : 0 }, 300, 'out'));
+    K.tween(line, { p: 1 }, 600, 'inOut');
+    const reveal = (i, d) => { list[i].a = Math.max(list[i].a, 0.001); lightOnly(i); K.tween(marker, { x: ex(i), a: 1 }, d * 0.6, 'inOut'); return K.tween(list[i], { a: 1 }, d, 'out'); };
+    if (o.all) { list.forEach((it, i) => K.tween(it, { a: 1 }, 400, 'out')); shown = N; }
+    // The next event: the marker moves along the line and its card appears.
+    n.next = (ms) => {
+      if (shown >= list.length) return done(n);
+      return reveal(shown++, clamp(num(ms, 1100), 100, 5000)).then(() => n);
+    };
+    n.showAll = () => { while (shown < list.length) reveal(shown++, 300); return n; };
+    n.light = (i) => { const k = index(i, N, 'timeline.light'); if (k >= 0) { lightOnly(k); K.tween(marker, { x: ex(k), a: 1 }, 500, 'inOut'); } return n; };
+    n.itemAt = (i) => { const k = Math.max(0, index(i, N, 'timeline.itemAt')); return [n.x + ex(k) * n.scale, n.y + ey(k) * n.scale]; };
+    return n;
+  };
+
+  /* math: a formula, typeset properly (the app turns TeX into a picture, brain/mathsvg.js) */
+
+  // K.math(tex, { x, y, size = 44, color = 'ink', label }) → node. The card cannot typeset: it
+  // asks the app (K._host) and draws the SVG it gets back. `m.show(tex, ms)` changes the formula
+  // with a crossfade (one line of a derivation after another); \color{red}{...} in the TeX
+  // highlights a part. Bad TeX warns and shows the text plainly, so the lesson goes on.
+  K.math = function (tex, opts) {
+    const o = obj(opts);
+    const size = clamp(num(o.size, 44), 14, 140);
+    const label = str(o.label);
+    const ink = K.color(o.color || 'ink');
+    const shown = { cur: null, old: null, mix: 1 };
+    const plain = (t) => str(t).replace(/\\(frac|dfrac)\{([^}]*)\}\{([^}]*)\}/g, '($2)/($3)').replace(/\\(cdot|times)/g, '×').replace(/\\color\{[^}]*\}/g, '')
+      .replace(/\\[a-zA-Z]+/g, '').replace(/[{}]/g, '').replace(/\s+/g, ' ').trim();
+    // A single backslash in a JS string turns \frac, \times, \beta, \rho, \vec, \nu into control
+    // characters: put them back (other single-backslash commands lose the backslash and show plainly).
+    const unescape = (t) => str(t).replace(/\f/g, '\\f').replace(/\t/g, '\\t').replace(/\x08/g, '\\b').replace(/\r/g, '\\r').replace(/\v/g, '\\v').replace(/\n(?=[a-z])/g, '\\n');
+    function load(t) {
+      t = unescape(t);
+      return host({ do: 'math', tex: t }, 4000).then((r) => new Promise((resolve) => {
+        if (!r || !r.svg) {
+          if (r && r.error) warn('math: could not read', str(t).slice(0, 60), '(' + r.error + ')');
+          resolve({ text: plain(t), w: 0, h: 0 });
+          return;
+        }
+        const img = new Image();
+        img.onload = () => resolve({ img, w: num(r.w, 1), h: num(r.h, 1) });
+        img.onerror = () => resolve({ text: plain(t), w: 0, h: 0 });
+        img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(String(r.svg).slice(0, 400000).replace(/currentColor/g, ink)); // not str(): it cuts at 2000
+      }));
+    }
+    const dims = (f) => (f && f.img ? [f.w * size, f.h * size] : f && f.text ? [Math.max(60, f.text.length * size * 0.5), size * 1.3] : [size * 3, size]);
+    function paint(c, f, a) {
+      if (!f || a <= 0.01) return;
+      c.save();
+      c.globalAlpha *= a;
+      if (f.img) {
+        const [w, h] = dims(f);
+        c.drawImage(f.img, -w / 2, -h / 2, w, h);
+      } else if (f.text) {
+        c.fillStyle = ink;
+        c.font = font(size * 0.8, false);
+        c.textAlign = 'center';
+        c.textBaseline = 'middle';
+        c.fillText(f.text, 0, 0);
+      }
+      c.restore();
+    }
+    const box = () => {
+      const [w, h] = dims(shown.cur);
+      return { x: -w / 2 - 8, y: -h / 2 - 8, w: w + 16, h: h + 16 + (label ? 34 : 0) };
+    };
+    const n = K.node((c) => {
+      paint(c, shown.old, 1 - shown.mix);
+      paint(c, shown.cur, shown.mix);
+      const b = box();
+      if (shown.cur) reserve(c, b.x, b.y, b.w, b.h - (label ? 34 : 0));
+      if (label && shown.cur) lines(c, fit(label, Math.max(200, b.w), 1, 18, false, 12), 0, b.y + b.h - 18, PALETTE.grey, false);
+    }, Object.assign({}, o, { glowShape: 'none', bounds: box }));
+    let queue = load(tex).then((f) => { shown.cur = f; shown.mix = 0; return K.tween(shown, { mix: 1 }, 400, 'out'); });
+    n.ready = () => queue.then(() => n);
+    // Shows the next formula in place of this one (a step of working); resolves once it is in.
+    n.show = (next, ms) => {
+      const d = clamp(num(ms, 600), 0, 4000);
+      const coming = load(next);
+      queue = queue.then(() => coming).then((f) => { shown.old = shown.cur; shown.cur = f; shown.mix = 0; return K.tween(shown, { mix: 1 }, d, 'inOut'); }).then(() => { shown.old = null; });
+      return queue.then(() => n);
     };
     return n;
   };

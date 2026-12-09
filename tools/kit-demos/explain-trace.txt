@@ -1,0 +1,18 @@
+kit caption="A for loop runs its body once for each item in the list." title="How a for loop works (K.trace)"
+| S.t = K.trace(['nums = [3, 7, 1]', 'total = 0', 'for n in nums:', '    total = total + n', 'print(total)'], { y: 370, title: 'python' });
+| await S.t.step(1, { vars: { nums: '[3, 7, 1]' } });
+| await S.t.step(2, { vars: { total: 0 } });
+end
+kit caption="Each pass, n takes the next item and the body adds it to total."
+| await S.t.step(3, { vars: { n: 3 } }, 600);
+| await S.t.step(4, { vars: { total: 3 } });
+| await S.t.step(3, { vars: { n: 7 } }, 600);
+| await S.t.step(4, { vars: { total: 10 } });
+| await S.t.step(3, { vars: { n: 1 } }, 600);
+| await S.t.step(4, { vars: { total: 11 } });
+end
+kit caption="No items left, so the loop ends and the next line prints 11."
+| await S.t.step(3, {}, 500);
+| await S.t.step(5, { out: '11' }, 1500);
+| S.t.done();
+end

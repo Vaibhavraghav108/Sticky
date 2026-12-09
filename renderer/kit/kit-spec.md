@@ -94,6 +94,14 @@ Common fields and methods: `x`, `y`, `scale`, `alpha`, `color`;
   (bottom 92 px). Still place things with room for their labels.
 - A glow lasts for its step: glows switch off when the next step starts.
 
+## Formulas (2026-12-09)
+- `K.math(tex, { x, y, size = 44, color, label })`: a formula, typeset properly from TeX
+  (`'a^2 + b^2 = c^2'`, `'\\frac{d}{dx} x^2 = 2x'`: double each backslash inside a JS string).
+  `await m.ready()`; `await m.show(tex)` changes it in place (a step of working, a value put in);
+  `\\color{red}{...}` highlights a part. Every formula, equation or unit sum goes in `K.math`,
+  never in `K.text`.
+
+
 ## Photos (app, 2026-12-09)
 - `K.photo(id, { x, y, w = 480, h = 360, title })` → node: a framed real photo or textbook diagram
   that the app found for a script line `photo id=<id> of="search words" parts="a,b"` (the kit

@@ -1027,6 +1027,8 @@ ipcMain.handle('threads:temporary', (e, on) => {
 // A code card's Copy button (overlay only).
 ipcMain.on('copy-text', (e, text) => { if (fromOverlay(e) && typeof text === 'string') clipboard.writeText(text.slice(0, 20000)); });
 // "My lessons" panel: saved lessons, replayed for free.
+// A maths formula for a kit lesson (K.math), as an SVG picture (brain/mathsvg.js).
+ipcMain.handle('math:svg', (e, tex) => (fromOverlay(e) ? require('./brain/mathsvg').render(String(tex || '')) : null));
 ipcMain.handle('lessons:list', (e) => (fromOverlay(e) ? brain?.listLessons() || [] : []));
 ipcMain.handle('lessons:get', (e, id) => (fromOverlay(e) ? brain?.getLesson(id) || null : null));
 // The 3D model sandbox (renderer/sandbox3d.html, D-019) and the kit card (renderer/kitcard.html,
