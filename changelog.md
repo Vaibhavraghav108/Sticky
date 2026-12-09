@@ -2,6 +2,12 @@
 
 Every task producing a lasting result belongs here: code, docs, or useful investigation findings. Skip routine Q&A/status checks. Major decisions get a summary here and full reasoning in [history.md](history.md). New entries use timestamps with timezone; historical imports retain only known dates.
 
+## 2026-12-09T10:44:56+05:30 — Bigger text in kit cards
+
+- Changed: the kit card shows the 1280-wide canvas at about 0.7 on a 1920 x 1200 screen (the board in bench replays: the card about 880 px wide), so 18 px labels read as about 12 px and box subtitles as 10 (bench judge 2026-12-09: "text tiny"). `fit()` in [kit.js](renderer/kit/kit.js) now draws text under 24 px 1.25x bigger (`TEXT_K`), with its width limits unchanged, so long text still wraps or shrinks; captions and titles keep their sizes. Two follow-ups found in the replays: a meter's value grew and squeezed its label smaller, so meter values keep their old size; a box's title and subtitle overflowed short boxes, so box text now also shrinks until it fits the box's height. Label side checks in the heart and engine parts measure at the new size. Noted in [kit-spec.md](renderer/kit/kit-spec.md), so the kit prompt's version changes.
+- Verification (Linux X11, 2026-12-09): `npm test` passes. Replays of saved Sonnet bench lessons with no AI call (python-loop, inflation, protein-synthesis, supply-demand, electric-circuit): 0 overlaps, 0 warnings; compared by eye with the same frames from before: labels, cards, chips, checklists, bar values and sub-captions visibly larger and not clipped; boxes with a subtitle stay at about their old size. Not judged by the vision judge. Owner checked (2026-12-09). Evidence: `shots/bench/2026-12-08T20-58-43-claude-smart/render-2026-12-09T05-05-03/` and `render-2026-12-09T05-13-47/`.
+- Commit: `feat: bigger text in kit cards` on `english-only-and-test-baseline`.
+
 ## 2026-12-09T10:29:40+05:30 — Kit card opens before the first step is written; bench judge parse fix (I-160)
 
 - Where the kit's first movement goes (Linux X11, 2026-12-09): in a replay the card is ready 50 ms after the first step reaches the overlay, so the wait is the model. Live raw streams on Sonnet: the first step's `kit caption=` line came at 2.9 to 3.3 s (cold process), its `end` 0.9 to 1.3 s later (350 to 400 characters of code). Nothing showed in that time.
