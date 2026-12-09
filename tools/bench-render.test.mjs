@@ -31,3 +31,10 @@ test('a judge reply with a missing or out-of-range score is rejected', () => {
 test('the rubric names every score the parser needs', () => {
   for (const k of ['understand', 'visual', 'readable', 'layout', 'motion', 'correct', 'overall']) assert.match(JUDGE_PROMPT, new RegExp(`"${k}":n`));
 });
+
+test('a judge reply with a correction after its JSON is read from the first object (I-160)', () => {
+  const first = '{"understand":6,"visual":7,"readable":3,"layout":4,"motion":5,"correct":6,"overall":5,"problems":["a {brace} in text"],"fixes":[]}';
+  const j = parseJudge(`${first}\n\nCorrection, strictly: {"overall":4}`);
+  assert.equal(j.overall, 5);
+  assert.deepEqual(j.problems, ['a {brace} in text']);
+});

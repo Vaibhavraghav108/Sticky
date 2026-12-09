@@ -20,9 +20,14 @@ const GLUED_KIT_HEAD = /^(.*?[;}])\s*(kit\s+caption=".*)$/;
 const BLOCK_HEAD = /^\+?\s*(code|kit)\b/i;
 const isBlockHead = (t) => BLOCK_HEAD.test(t) && !/\b(text|code|line|row)=/.test(t);
 
-function kitJson(block) {
+function kitHead(head) {
   const kv = {};
-  block.head.replace(/^\+?\s*kit\s*/i, '').replace(/(\w+)=("([^"]*)"|(\S+))/g, (_, k, __, q, b) => { kv[k.toLowerCase()] = q ?? b; return ''; });
+  head.replace(/^\+?\s*kit\s*/i, '').replace(/(\w+)=("([^"]*)"|(\S+))/g, (_, k, __, q, b) => { kv[k.toLowerCase()] = q ?? b; return ''; });
+  return kv;
+}
+
+function kitJson(block) {
+  const kv = kitHead(block.head);
   const step = { do: 'kit', caption: String(kv.caption || '').slice(0, 200), code: block.lines.slice(0, KIT_LINES).join('\n') };
   if (kv.title) step.title = String(kv.title).slice(0, 80);
   return `${block.head.startsWith('+') ? '+' : ''}${JSON.stringify(step)}`;
@@ -36,7 +41,10 @@ function codeJson(block) {
   return `${block.head.startsWith('+') ? '+' : ''}${JSON.stringify(step)}`;
 }
 
-function makeCodeCollector() {
+// onKitHead({ caption, title }): called when a kit step's head arrives, before its code: the
+// overlay opens the kit card with its title while the first step is still being written (the
+// code took 0.9-1.3 s more on Sonnet, 2026-12-09).
+function makeCodeCollector({ onKitHead } = {}) {
   let block = null;
   const push = (line) => {
     if (block) {
@@ -58,7 +66,14 @@ function makeCodeCollector() {
       return [...out, ...push(line)];
     }
     // `code id=c1 line=3` (light up a line) is an ordinary line, not a block.
-    if (isBlockHead(line.trim())) { block = { head: line.trim(), lines: [], kit: /^\+?\s*kit\b/i.test(line.trim()) }; return []; }
+    if (isBlockHead(line.trim())) {
+      block = { head: line.trim(), lines: [], kit: /^\+?\s*kit\b/i.test(line.trim()) };
+      if (block.kit && onKitHead) {
+        const kv = kitHead(block.head);
+        try { onKitHead({ caption: String(kv.caption || '').slice(0, 200), title: String(kv.title || '').slice(0, 80) }); } catch { /* only a head start */ }
+      }
+      return [];
+    }
     return [line];
   };
   const finish = () => { if (!block) return []; const out = [codeJson(block)]; block = null; return out; };

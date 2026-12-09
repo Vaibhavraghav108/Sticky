@@ -2,6 +2,14 @@
 
 Every task producing a lasting result belongs here: code, docs, or useful investigation findings. Skip routine Q&A/status checks. Major decisions get a summary here and full reasoning in [history.md](history.md). New entries use timestamps with timezone; historical imports retain only known dates.
 
+## 2026-12-09T10:29:40+05:30 — Kit card opens before the first step is written; bench judge parse fix (I-160)
+
+- Where the kit's first movement goes (Linux X11, 2026-12-09): in a replay the card is ready 50 ms after the first step reaches the overlay, so the wait is the model. Live raw streams on Sonnet: the first step's `kit caption=` line came at 2.9 to 3.3 s (cold process), its `end` 0.9 to 1.3 s later (350 to 400 characters of code). Nothing showed in that time.
+- Changed: [codeblock.js](brain/codeblock.js) calls `onKitHead({ caption, title })` when a kit step's head arrives; the brain sends the first one as a `kithead` event and logs `kitHeadMs`; the overlay (`ScreenRunner.kitHead`, [screen.js](renderer/screen.js); [app.js](renderer/app.js)) opens the kit card with its title then, while the step's code is still coming. Not on the real page of a Circle (the board opens with the first kit step there, as before). Not a prompt change.
+- Fixed (I-160): `parseJudge` in [tools/bench-render.js](tools/bench-render.js) reads the first complete JSON object; the 5 saved Haiku kit replies now all parse (5, 3, 3, 5, 3).
+- Verification: `npm test` passes (186 tests, plus a new collector test and a new judge test). Live through the brain, Sonnet, 2 questions (python-loop, inflation; $0.029): `kithead` came 0.74 s before the first full step both times (2.23 against 2.98 s, 3.45 against 4.18 s). Owner checked (2026-12-09).
+- Commit: `feat: open the kit card before its first step is written; bench judge reads the first JSON (I-160)` on `english-only-and-test-baseline`.
+
 ## 2026-12-09T10:18:53+05:30 — Haiku (Low) kit lessons: judged, and why the first line is slow
 
 - Result (investigation, no product change): the 5 saved Haiku kit lessons and the 5 engine lessons for the same questions were rendered and judged (`tools/bench-render.js --judge`, Sonnet judge). Overall mean: kit 3.8 (animal-cell 5, python-loop 5, inflation 3, pythagoras 3, seasons 3), engine 2.0 (1 to 3); understand 4.6 against 2.8. Both are far below Sonnet kit lessons (6.7). Haiku kit lessons are short: 4 steps, 18 to 27 s; the judge's main complaints were tiny text, the board mostly empty around a small card, pythagoras with no proof, and contradictory labels in seasons.

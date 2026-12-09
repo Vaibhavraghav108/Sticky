@@ -42,3 +42,14 @@ test('a kit head glued onto a code line starts the next step', () => {
   assert.deepEqual(JSON.parse(out[0]), { do: 'kit', caption: 'one', code: 'await K.wait(1500);' });
   assert.deepEqual(JSON.parse(out[1]), { do: 'kit', caption: 'two', code: "S.b = K.box('b');", title: 'T' });
 });
+
+test('a kit head is announced before its code arrives (the card opens early)', () => {
+  const heads = [];
+  const c = makeCodeCollector({ onKitHead: (h) => heads.push(h) });
+  assert.deepEqual(c.push('kit caption="Water boils" title="Steam"'), []);
+  assert.deepEqual(heads, [{ caption: 'Water boils', title: 'Steam' }]);
+  c.push('| S.a = K.box(\'a\');');
+  c.push('end');
+  c.push('code id=c1 lang=js');
+  assert.equal(heads.length, 1); // code blocks are not announced
+});

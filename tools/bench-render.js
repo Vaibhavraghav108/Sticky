@@ -54,11 +54,27 @@ Reply with ONLY one JSON object, no prose, no code fence:
 
 const JUDGE_KEYS = ['understand', 'visual', 'readable', 'layout', 'motion', 'correct', 'overall'];
 
+// The first complete JSON object only: the judge sometimes adds a "Correction:" and a second
+// object after it, and first-{-to-last-} did not parse (I-160, 2026-12-09).
+function firstObject(s) {
+  const start = s.indexOf('{');
+  if (start < 0) return null;
+  let depth = 0, inStr = false, esc = false;
+  for (let i = start; i < s.length; i++) {
+    const ch = s[i];
+    if (inStr) { if (esc) esc = false; else if (ch === '\\') esc = true; else if (ch === '"') inStr = false; continue; }
+    if (ch === '"') inStr = true;
+    else if (ch === '{') depth++;
+    else if (ch === '}' && --depth === 0) return s.slice(start, i + 1);
+  }
+  return null;
+}
+
 function parseJudge(text) {
-  const m = String(text || '').match(/\{[\s\S]*\}/);
+  const m = firstObject(String(text || ''));
   if (!m) return null;
   try {
-    const j = JSON.parse(m[0]);
+    const j = JSON.parse(m);
     const out = {};
     for (const k of JUDGE_KEYS) { const v = Number(j[k]); if (!(v >= 1 && v <= 10)) return null; out[k] = v; }
     out.problems = (Array.isArray(j.problems) ? j.problems : []).map(String).slice(0, 3);

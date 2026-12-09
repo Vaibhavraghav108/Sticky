@@ -1369,16 +1369,26 @@ export class ScreenRunner extends Runner {
     made.x = cx; made.y = cy;
     return true;
   }
+  openKitCard(title) {
+    this.kitCard = new KitCard({ stage: this.stage, layer: this.picUnder, title, onHost: (req) => this.kitHost(req) });
+    for (const [id, p] of this.kitPhotos || []) if (p.settled && !p.sent) { p.sent = true; this.kitCard.photo(id, p); }
+    for (const ev of (this.kitSvgQueue || []).splice(0)) this.kitCard.picture(String(ev.pic), ev);
+    if (this.kitPhotosEnded) this.kitCard.photosDone();
+  }
+  // The brain's 'kithead': the first kit step's caption line came, its code is still being
+  // written (0.9-1.3 s on Sonnet, 2026-12-09). The card opens now with the lesson's title, so the
+  // board shows the lesson starting a second sooner; do_kit then finds the card made.
+  kitHead({ title } = {}) {
+    if (!this.kitLesson || this.kitCard || this.kitFailed || this.onScreen) return;
+    this.openKitCard(String(title || ''));
+  }
   async do_kit(step) {
     if (this.kitFailed) return; // broken: the engine's lesson is on its way (onKitBroken)
     if (this.shotKitBreak && !this.kitRuns) step = { ...step, code: this.shotKitBreak === 'stuck' ? 'while (true) {}' : 'throw new Error(\'test break\')' }; // dev: SHOT_KIT_BREAK
     this.kitRuns = (this.kitRuns || 0) + 1;
     if (!this.kitCard) {
       const titles = (this.played || []).filter((s) => s?.do === 'title' && s.text);
-      this.kitCard = new KitCard({ stage: this.stage, layer: this.picUnder, title: step.title || titles[titles.length - 1]?.text || '', onHost: (req) => this.kitHost(req) });
-      for (const [id, p] of this.kitPhotos || []) if (p.settled && !p.sent) { p.sent = true; this.kitCard.photo(id, p); }
-      for (const ev of (this.kitSvgQueue || []).splice(0)) this.kitCard.picture(String(ev.pic), ev);
-      if (this.kitPhotosEnded) this.kitCard.photosDone();
+      this.openKitCard(step.title || titles[titles.length - 1]?.text || '');
     }
     const caption = String(step.caption || '').trim();
     const [r] = await Promise.all([this.kitCard.step(caption, step.code), this.speakCaption(caption)]);
