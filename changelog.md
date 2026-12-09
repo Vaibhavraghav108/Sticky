@@ -16,6 +16,12 @@ Every task producing a lasting result belongs here: code, docs, or useful invest
 - Decision: MathJax rather than KaTeX, [D-033](history.md#d-033--mathjax-for-formulas-in-kit-lessons); the owner approved the commit 2026-12-09.
 - Planned: automatic layout with dagre (I-163). Open: later first line in these rounds (I-164).
 
+## 2026-12-09T11:13:37+05:30 — Steadier snap timing test (I-157)
+
+- Fixed (I-157): "a large box on a large image is fast enough to run on every line" in [snap.test.mjs](brain/snap.test.mjs) timed one cold call, which took 204 ms now and then while the test files run in parallel. It now warms up once and takes the best of 3 timed calls; the 200 ms limit is unchanged.
+- Verification (Linux, 2026-12-09): `npm test` passed 8 runs in a row (187 tests each).
+- Commit: `test: steadier snap timing test (I-157)` on `english-only-and-test-baseline`.
+
 ## 2026-12-09T11:05:33+05:30 — Low kit lessons fall back to the engine when Haiku is silent (I-159)
 
 - Added (behind the test switch `STICKY_KIT_LOW=1` only; Low without it is unchanged): when a Low kit lesson has written no text `STICKY_KIT_LOW_WAIT_MS` after the call starts (default 4000; Haiku writes at about 1.3 s when it does not think, and 7 to 32 s when it does), the brain sends `kitslow` ([index.js](brain/index.js)), and the overlay takes the broken-kit path ([app.js](renderer/app.js) → `kit:failed`): the kit call is dropped and the same question is asked again as an engine lesson, with no new conversation turn. The abandoned call is not in the usage log (as for any cancelled request).
