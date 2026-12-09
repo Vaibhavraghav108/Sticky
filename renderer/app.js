@@ -318,6 +318,7 @@ overlay.onBrain((ev) => {
   if (ev.id !== activeId || !queue) return;
   if (ev.type === 'recipes') { runner.addRecipes(ev.text); return; } // learned / just-defined moves
   if (ev.type === 'kithead') { if (lessonKit) runner.kitHead(ev); return; } // open the kit card early
+  if (ev.type === 'kitslow') { if (lessonKit && !kitLines) kitFallback('slow start'); return; } // Low kit lesson still silent (I-159)
   if (ev.type === 'line') {
     const item = parseLine(ev.line);
     if (item) { chat.line(); queue.push(item); if (item.step?.do === 'kit') kitLines++; }
