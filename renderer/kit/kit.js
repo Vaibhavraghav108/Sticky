@@ -2192,16 +2192,18 @@
 
   // A ring round one part of a photo or picture, its label beside the picture with a leader line.
   // at: where the picture lies in the node ({ x, iw }); bx: the part's box in node space.
-  function drawPartRing(c, node, at, r, bx) {
+  function drawPartRing(c, node, at, r, bx, noEllipse) {
     const [x0, y0, x1, y1] = bx;
     const col = K.color(r.color, 'orange');
     c.save();
     c.globalAlpha *= r.a;
     c.strokeStyle = col;
     c.lineWidth = 4;
-    c.beginPath();
-    c.ellipse((x0 + x1) / 2, (y0 + y1) / 2, Math.max(8, (x1 - x0) / 2 + 8), Math.max(8, (y1 - y0) / 2 + 8), 0, 0, Math.PI * 2);
-    c.stroke();
+    if (!noEllipse) {
+      c.beginPath();
+      c.ellipse((x0 + x1) / 2, (y0 + y1) / 2, Math.max(8, (x1 - x0) / 2 + 8), Math.max(8, (y1 - y0) / 2 + 8), 0, 0, Math.PI * 2);
+      c.stroke();
+    }
     if (r.label) {
       // Beside the picture, on the part's side, with a leader line to the ring: a label on
       // the picture hid other parts and crossed the next ring (live check 2026-12-09).
@@ -2315,27 +2317,37 @@
   function newPicture() { return { head: '', vw: 800, vh: 500, base: [], parts: {}, order: [], done: false, ok: false, title: '' }; }
   function pictureSettled(id) { (pictureWait[id] || []).slice().forEach((f) => f()); }
   function partImage(p, svg, name) {
-    const src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(p.head + p.base.join('') + svg + '</svg>');
+    const wrap = (x) => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(p.head + p.base.join('') + x + '</svg>');
     const img = new Image();
-    const part = { img, box: null, loaded: false };
-    img.onload = () => {
-      part.loaded = true;
-      // Its box: the drawn pixels, at a quarter of the viewBox size.
+    const part = { img, box: null, loaded: false, named: /<text\b/i.test(svg) };
+    // The box is measured on the part without its words: its label and a leader line to it made
+    // rings circle most of a cell (I-158, bench 2026-12-09).
+    const bare = new Image();
+    let bareDone = false, imgDone = false;
+    const measured = () => { if (bareDone && imgDone) { part.loaded = true; pictureSettled(p.id); } };
+    bare.onload = () => { bareDone = true; part.box = boxOf(bare) || part.box; measured(); };
+    bare.onerror = () => { bareDone = true; measured(); };
+    function boxOf(im) {
       try {
         const k = 0.25, cw = Math.max(1, Math.round(p.vw * k)), ch = Math.max(1, Math.round(p.vh * k));
         const cv = document.createElement('canvas');
         cv.width = cw; cv.height = ch;
         const g = cv.getContext('2d');
-        g.drawImage(img, 0, 0, cw, ch);
+        g.drawImage(im, 0, 0, cw, ch);
         const d = g.getImageData(0, 0, cw, ch).data;
         let x0 = cw, y0 = ch, x1 = -1, y1 = -1;
         for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) if (d[(y * cw + x) * 4 + 3] > 24) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
-        if (x1 >= 0) part.box = [x0 / k, y0 / k, (x1 + 1) / k, (y1 + 1) / k];
-      } catch (e) { /* a box is only for rings and pointing */ }
-      pictureSettled(p.id);
+        return x1 >= 0 ? [x0 / k, y0 / k, (x1 + 1) / k, (y1 + 1) / k] : null;
+      } catch (e) { return null; }
+    }
+    img.onload = () => {
+      imgDone = true;
+      if (!part.box) part.box = boxOf(img);
+      measured();
     };
-    img.onerror = () => { part.loaded = true; part.failed = true; pictureSettled(p.id); };
-    img.src = src;
+    img.onerror = () => { imgDone = true; part.failed = true; measured(); };
+    bare.src = wrap(svg.replace(/<text\b[\s\S]*?<\/text>/gi, ''));
+    img.src = wrap(svg);
     return part;
   }
   K._pictureIn = function (id, ev) {
@@ -2408,6 +2420,7 @@
         lines(c, f, 0, 0, title ? INK : PALETTE.grey, !!title);
       }
       if (!at) return;
+      const focus = rings.reduce((m, x) => Math.max(m, at.p.parts[x.part] ? x.a : 0), 0);
       for (const name of at.p.order) {
         const s = shown[name], part = at.p.parts[name];
         if (!s || !part || !part.loaded || part.failed || s.t <= 0) continue;
@@ -2420,14 +2433,25 @@
           c.clip();
           c.globalAlpha *= Math.min(1, 0.4 + s.t);
         }
+        // A ringed part is lit up in its own shape (a glow) and the other parts fade back: an
+        // ellipse round a measured box missed scattered or labelled parts (I-158).
+        const r = rings.find((x) => x.part === name && x.a > 0.01);
+        if (r) {
+          c.shadowColor = K.rgba(K.color(r.color, 'orange'), 0.95 * r.a);
+          c.shadowBlur = 22;
+          c.drawImage(part.img, at.x, at.y, at.iw, at.ih);
+          c.shadowBlur = 10;
+        } else if (focus > 0) c.globalAlpha *= 1 - 0.6 * focus;
         c.drawImage(part.img, at.x, at.y, at.iw, at.ih);
         c.restore();
       }
       for (const r of rings) {
         const part = at.p.parts[r.part];
-        if (!part || !part.box || r.a <= 0.01) continue;
+        // A part that carries its own name in the picture needs no second label beside it (it
+        // repeated the name and ran under the kit's own panels: bench 2026-12-09).
+        if (!part || !part.box || r.a <= 0.01 || !r.label || (part.named && !r.force)) continue;
         const b = part.box;
-        drawPartRing(c, node, at, r, [at.x + b[0] * at.k, at.y + b[1] * at.k, at.x + b[2] * at.k, at.y + b[3] * at.k]);
+        drawPartRing(c, node, at, r, [at.x + b[0] * at.k, at.y + b[1] * at.k, at.x + b[2] * at.k, at.y + b[3] * at.k], true);
       }
     }, Object.assign({}, o, { w, h }));
     // True when the picture is coming (its first line is here), false when it will not.
@@ -2457,15 +2481,20 @@
       return Promise.all(names.filter((x) => shown[x]).map((x) => K.tween(shown[x], { t: 0 }, num(ms, 300), 'inOut'))).then(() => n);
     };
     n.has = (part) => { const p = pictures[id]; return !!(p && p.parts[partKey(part)]); };
-    n.ring = (part, label, ropts) => {
+    // Lights one part up (a glow in its own shape, the rest fades back) with a label beside the
+    // picture; a part not shown yet is shown first.
+    n.ring = (part, label, ropts) => (shown[partKey(part)] ? Promise.resolve(true) : n.show(part)).then(() => {
       const key = partKey(part);
       const ro = obj(ropts);
       let r = rings.find((x) => x.part === key);
       if (!r) { r = { part: key, label: '', color: '', a: 0 }; rings.push(r); }
       r.label = label === undefined ? '' : str(label);
       r.color = typeof ro.color === 'string' ? ro.color : 'orange';
+      r.force = !!ro.label;
+      // One part lit at a time: the one before goes out.
+      for (const o of rings) if (o !== r && o.a > 0) K.tween(o, { a: 0 }, 300, 'inOut');
       return K.tween(r, { a: 1 }, num(ro.ms, 500), 'inOut').then(() => n);
-    };
+    });
     n.unring = (part, ms) => {
       const targets = part === undefined ? rings : rings.filter((x) => x.part === partKey(part));
       return Promise.all(targets.map((r) => K.tween(r, { a: 0 }, num(ms, 300), 'inOut'))).then(() => n);

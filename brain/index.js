@@ -756,7 +756,8 @@ class Brain {
 // keeps the engine for now (it marks the real page first). STICKY_KIT=0 turns them off (tests).
 function kitLessonFor({ answer, screen, tier }) {
   // Circle too (I-156) when the Whiteboard is on; STICKY_KIT_CIRCLE=0 keeps Circle on the engine.
-  return answer === 'board' && (!screen || process.env.STICKY_KIT_CIRCLE !== '0') && tier !== 'fast' && process.env.STICKY_KIT !== '0';
+  // Low (Haiku) only with STICKY_KIT_LOW=1 while it is being tried (2026-12-09).
+  return answer === 'board' && (!screen || process.env.STICKY_KIT_CIRCLE !== '0') && (tier !== 'fast' || process.env.STICKY_KIT_LOW === '1') && process.env.STICKY_KIT !== '0';
 }
 
 // The overlay's system prompt for this answer form and settings: own pictures come with Medium
