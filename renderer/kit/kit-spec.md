@@ -108,7 +108,9 @@ Common fields and methods: `x`, `y`, `scale`, `alpha`, `color`;
   part while the lesson plays. Nothing shows until a part is shown. `await node.ready()` → true
   when it is coming, false when it will not. `await node.show('a')` waits for that part and draws
   it (a wipe); `node.showAll()`, `node.hide(part?)`, `node.has(part)`.
-  `await node.ring('a', 'Label', { color })`, `node.unring(part?)`.
+  `await node.ring('a', 'Label', { color })` lights that part up in its own shape (the other
+  parts fade back; one part at a time) with the label beside the picture, unless the drawn part
+  already shows its name (`{ label: true }` forces it); `node.unring(part?)`.
   `node.at('a')` → `{ x, y }` on the canvas, to aim an arrow, a packet or a flow at a part
   (photos have `at` too).
 
