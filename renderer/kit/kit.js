@@ -690,6 +690,9 @@
     return K;
   };
 
+  // The app hides the caption bar while the stickman runs across it (K._captionHold).
+  const capHold = { a: 1 };
+  K._captionHold = function (on) { K.tween(capHold, { a: on ? 0 : 1 }, on ? 120 : 300, 'inOut'); };
   function setCaption(text) {
     if (text === caption) return;
     oldCaption = caption;
@@ -800,8 +803,9 @@
       ctx.restore();
     }
     const m = clamp(chrome.mix, 0, 1);
-    drawCaption(oldCaption, clamp(1 - m * 2, 0, 1));
-    drawCaption(caption, oldCaption ? clamp(m * 2 - 1, 0, 1) : m);
+    const hold = clamp(capHold.a, 0, 1);
+    drawCaption(oldCaption, clamp(1 - m * 2, 0, 1) * hold);
+    drawCaption(caption, (oldCaption ? clamp(m * 2 - 1, 0, 1) : m) * hold);
   }
 
   function render() {

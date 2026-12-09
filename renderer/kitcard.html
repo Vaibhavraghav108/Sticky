@@ -8,7 +8,7 @@
   code itself. Each lesson gets a fresh frame, so nothing carries over between lessons.
   Messages in:  init { kit, title, captions } · step { id, caption, code } · end · pause { on } ·
                 photo { id, src, w, h, credit, boxes } or photo { id, failed } (a found picture, as data) · photosdone (no more pictures will come) · hostreply { seq, value } ·
-                picture { id, head | base | part+svg | done+ok } (the illustrator's SVG, part by part)
+                picture { id, head | base | part+svg | done+ok } (the illustrator's SVG, part by part) · caption { hold } (hide the caption bar while the stickman runs across it)
   Messages out: loaded · started { error? } · done { id, ok, error? } · warn { text } · alive (every
   500 ms: code stuck in a loop stops it, and the overlay closes the frame).
 -->
@@ -70,6 +70,7 @@ window.addEventListener('message', (e) => {
   else if (m.op === 'end') window.K.end();
   else if (m.op === 'pause') window.K.paused = !!m.on;
   else if (m.op === 'photosdone') window.K._photosDone();
+  else if (m.op === 'caption') window.K._captionHold?.(!!m.hold);
   else if (m.op === 'hostreply' && hostWait.has(m.seq)) { const f = hostWait.get(m.seq); hostWait.delete(m.seq); f(m.value); }
   else if (m.op === 'picture' && typeof m.id === 'string') window.K._pictureIn(m.id, { head: m.head, base: m.base, part: m.part, svg: m.svg, title: m.title, done: !!m.done, ok: !!m.ok });
   else if (m.op === 'photo' && typeof m.id === 'string') window.K._photoIn(m.id, m.failed ? { failed: true } : { src: String(m.src || ''), w: m.w, h: m.h, credit: String(m.credit || ''), boxes: m.boxes });

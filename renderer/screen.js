@@ -1380,6 +1380,9 @@ export class ScreenRunner extends Runner {
     for (const [id, p] of this.kitPhotos || []) if (p.settled && !p.sent) { p.sent = true; this.kitCard.photo(id, p); }
     for (const ev of (this.kitSvgQueue || []).splice(0)) this.kitCard.picture(String(ev.pic), ev);
     if (this.kitPhotosEnded) this.kitCard.photosDone();
+    // Still running to the board: the caption bar waits until he is there (he covered it).
+    const run = this.boardRun, card = this.kitCard;
+    if (run) { card.holdCaption(true); run.then(() => card.holdCaption(false), () => card.holdCaption(false)); }
   }
   // The brain's 'kithead': the first kit step's caption line came, its code is still being
   // written (0.9-1.3 s on Sonnet, 2026-12-09). The card opens now with the lesson's title, so the

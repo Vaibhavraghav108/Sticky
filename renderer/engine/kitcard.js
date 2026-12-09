@@ -171,6 +171,9 @@ export class KitCard {
     this.ready.then(() => this.frame?.contentWindow?.postMessage(m, '*')).catch(() => {});
   }
 
+  // The caption bar waits while the stickman runs to the board: he crossed it and covered its
+  // words in the first frames of every kit lesson (judge, 2026-12-09). The card fades it in after.
+  holdCaption(on) { this.ready.then(() => this.frame?.contentWindow?.postMessage({ op: 'caption', hold: !!on }, '*')).catch(() => {}); }
   photosDone() { this.ready.then(() => this.frame?.contentWindow?.postMessage({ op: 'photosdone' }, '*')).catch(() => {}); }
 
   end() { this.ready.then(() => this.frame?.contentWindow?.postMessage({ op: 'end' }, '*')).catch(() => {}); }
