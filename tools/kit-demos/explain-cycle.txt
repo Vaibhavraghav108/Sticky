@@ -1,0 +1,17 @@
+kit caption="Water goes round and round between the sea, the sky and the land." title="The water cycle (K.cycle)"
+| S.c = K.cycle([{ label: 'Evaporation', sub: 'sun heats the sea', icon: 'sun' }, { label: 'Condensation', sub: 'vapour forms clouds', icon: 'cloud' }, { label: 'Rain', sub: 'drops fall', icon: 'drop' }, { label: 'Collection', sub: 'rivers run to the sea', icon: 'wave' }], { y: 380, center: 'Water cycle' });
+| await K.wait(1000);
+end
+kit caption="The sun warms the sea and water rises as vapour, which cools into clouds."
+| await S.c.next('rises and cools');
+| await K.wait(600);
+end
+kit caption="Heavy clouds drop rain, and rivers carry it back to the sea."
+| await S.c.next('too heavy');
+| await S.c.next('runs downhill');
+| await S.c.next('starts again');
+| await K.wait(600);
+end
+kit caption="Then it all starts again: the same water, over and over."
+| await S.c.run(500);
+end

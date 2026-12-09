@@ -1,0 +1,18 @@
+kit caption="In a right triangle, the two short sides tell you the long one." title="Pythagoras (K.math)"
+| S.m = K.math('a^2 + b^2 = c^2', { y: 260, size: 64 });
+| await S.m.ready();
+| await K.wait(800);
+end
+kit caption="With sides 3 and 4, put them in."
+| await S.m.show('\\color{blue}{3}^2 + \\color{orange}{4}^2 = c^2');
+| await K.wait(700);
+| await S.m.show('9 + 16 = c^2');
+| await K.wait(700);
+| await S.m.show('c = \\sqrt{25} = \\color{green}{5}');
+| S.g = K.math('\\frac{d}{dx}\\,x^2 = 2x', { y: 480, size: 44, label: 'a fraction works too' });
+| await K.wait(1200);
+end
+kit caption="A broken formula is shown as plain text and the lesson goes on."
+| S.b = K.math('\\frac{1}{2', { y: 600, size: 36 });
+| await K.wait(1000);
+end

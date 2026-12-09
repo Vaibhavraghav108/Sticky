@@ -1312,6 +1312,12 @@ export class ScreenRunner extends Runner {
   // lesson, laid over the kit's canvas where the kit keeps its place, then driven by the kit's code.
   // Only models of this lesson, only these verbs, values as short text.
   async kitHost(req) {
+    // A maths formula (K.math): the app draws it as an SVG; the card only gets the picture.
+    if (req.do === 'math') {
+      if (!window.overlay?.mathSvg) return false;
+      const r = await window.overlay.mathSvg(String(req.tex || '').slice(0, 400)).catch(() => null);
+      return r && (r.svg || r.error) ? { svg: r.svg ? String(r.svg) : '', w: Number(r.w) || 0, h: Number(r.h) || 0, error: r.error ? String(r.error) : '' } : false;
+    }
     const id = String(req.id || '').slice(0, 24);
     const spec = this.kitModels?.get(id);
     if (!spec || !this.kitCard) return false;

@@ -37,6 +37,7 @@ contextBridge.exposeInMainWorld('overlay', {
   prewarm: (kind) => ipcRenderer.send('prewarm', kind || ''),
   attachFile: () => ipcRenderer.invoke('attach-file'),
   lessonState: (state) => ipcRenderer.send('lesson-state', state),
+  mathSvg: (tex) => ipcRenderer.invoke('math:svg', String(tex || '').slice(0, 400)),
   listLessons: () => ipcRenderer.invoke('lessons:list'),
   getLesson: (id) => ipcRenderer.invoke('lessons:get', id),
   goDeeper: () => ipcRenderer.send('lesson-deeper'),

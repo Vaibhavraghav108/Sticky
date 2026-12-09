@@ -2,6 +2,14 @@
 
 Every task producing a lasting result belongs here: code, docs, or useful investigation findings. Skip routine Q&A/status checks. Major decisions get a summary here and full reasoning in [history.md](history.md). New entries use timestamps with timezone; historical imports retain only known dates.
 
+## 2026-12-09T12:56:41+05:30 — Maths formulas in kit lessons; explainer parts built but kept out of the prompt (I-161 to I-164)
+
+- New: `K.math(tex)` draws typeset formulas. [mathsvg.js](brain/mathsvg.js) runs MathJax 3 (`mathjax-full`, a new dependency) in the main process and turns TeX into an SVG; the kit card asks for it through `K._host` ([screen.js](renderer/screen.js), [preload.js](preload.js), [main.js](main.js)) and draws the picture. Bad TeX warns and shows plain text. MathJax rather than KaTeX because KaTeX needs fonts the sealed card cannot load.
+- New in [kit.js](renderer/kit/kit.js), not in the prompt: `K.chain`, `K.trace`, `K.graph`, `K.cycle`, `K.compare`, `K.timeline`. Their docs are in [kit-explainers.md](renderer/kit/kit-explainers.md). Also: icon aliases (bank, money, shop and others draw the nearest icon); graph line names kept apart.
+- Verification (2026-12-09, Linux): `npm test` 190 passed, 0 failed; demo replays of every part in `tools/kit-demos/explain-*.txt`. Four live rounds of 5 Sonnet questions with the parts in the prompt: 20-45% fewer output tokens, but the judge scored them lower each time (6.2-6.6 → 4.8-5.2), so they were taken out of the prompt (I-161). The state that ships (only `K.math` added to the prompt) has not had a live round.
+- Decision: MathJax rather than KaTeX, [D-033](history.md#d-033--mathjax-for-formulas-in-kit-lessons); the owner approved the commit 2026-12-09.
+- Planned: automatic layout with dagre (I-163). Open: later first line in these rounds (I-164).
+
 ## 2026-12-09T11:05:33+05:30 — Low kit lessons fall back to the engine when Haiku is silent (I-159)
 
 - Added (behind the test switch `STICKY_KIT_LOW=1` only; Low without it is unchanged): when a Low kit lesson has written no text `STICKY_KIT_LOW_WAIT_MS` after the call starts (default 4000; Haiku writes at about 1.3 s when it does not think, and 7 to 32 s when it does), the brain sends `kitslow` ([index.js](brain/index.js)), and the overlay takes the broken-kit path ([app.js](renderer/app.js) → `kit:failed`): the kit call is dropped and the same question is asked again as an engine lesson, with no new conversation turn. The abandoned call is not in the usage log (as for any cancelled request).

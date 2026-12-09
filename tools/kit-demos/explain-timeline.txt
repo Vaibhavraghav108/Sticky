@@ -1,0 +1,15 @@
+kit caption="The French Revolution happened in a few big steps." title="French Revolution (K.timeline)"
+| S.t = K.timeline([{ date: '1789', label: 'Bastille stormed', icon: 'house' }, { date: '1791', label: 'New constitution', icon: 'document' }, { date: '1793', label: 'King executed' }, { date: '1794', label: 'Terror ends' }, { date: '1799', label: 'Napoleon takes power', icon: 'person' }], { y: 380 });
+| await K.wait(600);
+end
+kit caption="In 1789 angry crowds stormed a royal prison."
+| await S.t.next();
+| await S.t.next();
+| await K.wait(600);
+end
+kit caption="Then the king was executed and the Terror began."
+| await S.t.next();
+| await S.t.next();
+| await S.t.next();
+| await K.wait(800);
+end

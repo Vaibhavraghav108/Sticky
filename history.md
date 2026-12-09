@@ -4,6 +4,15 @@ This file records why major choices were made. Current behavior lives in [docs](
 
 Historical entries below were extracted from the former AGENTS.md. Their dates are known; exact times were not recorded. Full original notes are recoverable with `git show 37bb0fa:AGENTS.md`. Historical measurements are observations from those runs, not current price or performance guarantees.
 
+## D-033 — MathJax for formulas in kit lessons
+
+Date: 2026-12-09. Status: approved by the owner ("okay keep mathjax, commit it", 2026-12-09); implemented.
+Context: kit lessons showed formulas as plain text (`A = 1000 x 1.10^t`). Claude writes LaTeX well and in few tokens. The kit card is sealed (no files, no network) and draws everything on one canvas, so the zoom, fades and overlap checks apply to all of it.
+Decision: `K.math(tex)` asks the app through `K._host`; the main process typesets the TeX with MathJax 3 (`mathjax-full`, loaded on first use, results cached) into an SVG whose glyphs are paths, and the card draws it on the canvas like a photo. Bad TeX warns and shows plain text. This is a second exception to the dependency-free rule (after three.js, D-017); it runs in the main process, never in the card.
+Alternatives: KaTeX (smaller and faster, but its output is HTML that needs its font files: the card cannot load them, so it would need fonts packed into every formula or HTML floated over the canvas outside the kit's zoom, fades and overlap checks); formulas from K.text pieces (what lessons did; unreadable for fractions and roots); Mermaid-style libraries (not for formulas).
+Consequences: a larger app download (MathJax is bigger than KaTeX; not measured). 2-13 ms a formula after a ~120 ms first load. Claude must double backslashes inside JS strings; the kit repairs the common single-backslash cases.
+References: [brain/mathsvg.js](brain/mathsvg.js), [renderer/kit/kit.js](renderer/kit/kit.js) (`K.math`), [renderer/kit/kit-spec.md](renderer/kit/kit-spec.md), I-162.
+
 ## D-032 — Claude draws with an animation kit; the engine directs
 
 Date: 2026-12-09. Status: approved by the owner ("okay go ahead", 2026-12-09); being built, not yet in the app.

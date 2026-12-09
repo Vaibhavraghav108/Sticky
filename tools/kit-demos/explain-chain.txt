@@ -1,0 +1,18 @@
+kit caption="Inflation starts when people want more than shops can make." title="What causes inflation? (K.chain)"
+| S.c = K.chain([{ label: 'More money to spend', icon: 'person' }, { label: 'More buyers per loaf', sub: '100 loaves, 150 buyers' }, { label: 'Shops raise prices', icon: 'house' }, { label: 'Same loaf costs more', sub: '$2 → $3' }], { y: 330 });
+| await K.wait(1200);
+end
+kit caption="More money means more buyers chasing the same bread."
+| await S.c.next('demand grows');
+| await K.wait(800);
+end
+kit caption="With too few loaves, shops can charge more."
+| await S.c.next('shortage');
+| await S.c.next('prices rise');
+| await K.wait(800);
+end
+kit caption="Higher prices make workers ask for more pay, and it goes round again."
+| await S.c.loop('wages rise, so costs rise');
+| await S.c.run();
+| await K.wait(600);
+end
