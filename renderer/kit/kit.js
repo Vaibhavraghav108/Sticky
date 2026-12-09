@@ -235,6 +235,7 @@
   }
   K.roundRect = roundRect;
 
+  const TEXT_K = 1.25;
   const font = (size, bold) => (bold ? '700 ' : '400 ') + size + 'px ' + FONT;
 
   function wrap(c, text, maxW) {
@@ -260,9 +261,13 @@
 
   const fitCache = new Map();
   // Wraps text into at most maxLines, shrinking the font (then adding an ellipsis) as needed.
-  function fit(text, maxW, maxLines, size, bold, minSize) {
+  function fit(text, maxW, maxLines, size, bold, minSize, raw) {
     ensureStage();
-    const key = [text, maxW, maxLines, size, bold, minSize].join('|');
+    // The card shows the 1280-wide canvas at about 0.7 on a 1920 screen, so 18 px labels read as
+    // 12 px and box subtitles as 10 (bench judge 2026-12-09: "text tiny"). Text under 24 px is
+    // drawn 1.25x bigger; the width limits stay, so long text still wraps or shrinks to fit.
+    if (size < 24 && !raw) { size = Math.round(size * TEXT_K); minSize = Math.round(minSize * TEXT_K); }
+    const key = [text, maxW, maxLines, size, bold, minSize, !!raw].join('|');
     const hit = fitCache.get(key);
     if (hit) return hit;
     ctx.save();
@@ -872,10 +877,16 @@
       }
       const tw = Math.max(10, w / 2 - 10 - left);
       const tx = left + tw / 2;
-      const f = fit(main, tw, h >= 66 && !sub ? 3 : h >= 56 ? 2 : 1, 20, true, 11);
-      const fs = sub ? fit(sub, tw, 1, 16, false, 10) : null;
-      const mh = main ? f.lines.length * f.lh : 0;
-      const sh = fs ? fs.lh + 2 : 0;
+      // The text must also fit the box's height (the bigger kit text, TEXT_K, overflowed short
+      // boxes with a subtitle): smaller sizes until it does.
+      let f, fs, mh, sh;
+      for (let ms = 20, ss = 16; ; ms -= 1, ss = Math.max(10, ss - 1)) {
+        f = fit(main, tw, h >= 66 && !sub ? 3 : h >= 56 ? 2 : 1, ms, true, Math.min(ms, 11));
+        fs = sub ? fit(sub, tw, 1, ss, false, 10) : null;
+        mh = main ? f.lines.length * f.lh : 0;
+        sh = fs ? fs.lh + 2 : 0;
+        if (mh + sh <= h - 22 || ms <= 11) break;
+      }
       const top = -(mh + sh) / 2;
       if (main) lines(c, f, tx, top + mh / 2 + 1, INK, true);
       if (fs) lines(c, fs, tx, top + mh + sh / 2 + 1, PALETTE.grey, false);
@@ -2012,7 +2023,8 @@
       const col = K.color(node.color, 'red');
       const digits = Number.isInteger(target) ? (max <= 5 && !Number.isInteger(state.v) ? 1 : 0) : 1;
       const value = state.v.toFixed(digits) + (unit ? (unit === '%' ? '' : ' ') + unit : '');
-      const fv = fit(value, w * 0.55, 1, 22, true, 11);
+      // The value keeps its size (raw): grown, it squeezed the meter's label smaller (2026-12-09).
+      const fv = fit(value, w * 0.55, 1, 22, true, 11, true);
       lines(c, fit(text, Math.max(20, w - fv.width - 12), 1, 20, false, 11), -w / 2, -17, INK, false, 'left');
       lines(c, fv, w / 2, -17, col, true, 'right');
       roundRect(c, -w / 2, 3, w, 20, 10);
@@ -3227,7 +3239,7 @@
           const room = side < 0 ? node.x + x * sc - 8 : W - 8 - (node.x + x * sc);
           const maxWidth = clamp(room / sc - 22, 100, 200);
           c.save();
-          c.font = '400 18px ' + FONT;
+          c.font = '400 23px ' + FONT; // size 18 labels draw at 23 (TEXT_K in fit)
           const need = (Math.min(maxWidth, c.measureText(it.l.text).width) + 22) * sc;
           c.restore();
           if (room < need) {
@@ -4158,7 +4170,7 @@
         if (tag.a <= 0.01 || !tag.text) return;
         let side = LABELS[part][0];
         const y = LABELS[part][1] * s;
-        c.font = '400 18px ' + FONT;
+        c.font = '400 23px ' + FONT; // size 18 labels draw at 23 (TEXT_K in fit)
         const width = Math.min(220, c.measureText(tag.text).width + 22);
         const minX = (6 - node.x) / sc;
         const maxX = (1274 - node.x) / sc;

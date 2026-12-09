@@ -128,3 +128,4 @@ Common fields and methods: `x`, `y`, `scale`, `alpha`, `color`;
 - Never throw from a lesson call: bad arguments are clamped or ignored with `console.warn`.
 - All methods that animate return Promises; others return the node (chainable).
 - Hit nothing outside 0..1280 x 0..720; parts are drawn at the size given, centred on x, y unless said.
+- Text under 24 px is drawn 1.25x bigger than its size (the card is shown at about 0.7 of the canvas): a `K.text` of size 20 takes about 25 px. Leave room for it; text still wraps or shrinks inside widths and boxes.
