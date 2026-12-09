@@ -2,6 +2,12 @@
 
 Every task producing a lasting result belongs here: code, docs, or useful investigation findings. Skip routine Q&A/status checks. Major decisions get a summary here and full reasoning in [history.md](history.md). New entries use timestamps with timezone; historical imports retain only known dates.
 
+## 2026-12-09T10:52:00+05:30 — Haiku kit thinking: not only the photo line (I-159)
+
+- Result (investigation, no product change): raw stream captures of Haiku kit calls on 5 questions (pythagoras, inflation, python-loop, seasons, animal-cell; Linux, Claude Code 2.1.340, 2026-12-09). With the clearer photo line in the message, 3 of 5 still began with a thinking block (7 to 27 s before any text). With photos off, 4 of 5 wrote text from 1.2 to 1.5 s, but animal-cell thought for 32 s (it had started at 1.5 s with photos on, writing a photo line). So Haiku decides per question whether to think before writing kit code; the photo line makes it more likely, and no CLI setting tried turns it off. About 10 Haiku calls, under $0.03.
+- Consequence: Low stays on engine lessons (default); `STICKY_KIT_LOW=1` remains a test switch.
+- Commit: `docs: Haiku kit thinking is not only the photo line (I-159)` on `english-only-and-test-baseline`.
+
 ## 2026-12-09T10:44:56+05:30 — Bigger text in kit cards
 
 - Changed: the kit card shows the 1280-wide canvas at about 0.7 on a 1920 x 1200 screen (the board in bench replays: the card about 880 px wide), so 18 px labels read as about 12 px and box subtitles as 10 (bench judge 2026-12-09: "text tiny"). `fit()` in [kit.js](renderer/kit/kit.js) now draws text under 24 px 1.25x bigger (`TEXT_K`), with its width limits unchanged, so long text still wraps or shrinks; captions and titles keep their sizes. Two follow-ups found in the replays: a meter's value grew and squeezed its label smaller, so meter values keep their old size; a box's title and subtitle overflowed short boxes, so box text now also shrinks until it fits the box's height. Label side checks in the heart and engine parts measure at the new size. Noted in [kit-spec.md](renderer/kit/kit-spec.md), so the kit prompt's version changes.
