@@ -35,6 +35,7 @@ function arg(name, dflt) {
 }
 
 const pad = (s, n) => String(s).slice(0, n).padEnd(n);
+const med = (a) => { const b = a.filter((x) => x != null).sort((x, y) => x - y); return b.length ? b[Math.floor(b.length / 2)] : '-'; };
 const avg = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0);
 
 function table(rows) {
@@ -116,7 +117,7 @@ async function live() {
   const photos = usage.filter((u) => u.kind === 'photo');
   const pics = usage.filter((u) => u.kind === 'picture');
   const sum = (a, f) => a.reduce((s, u) => s + (f(u) || 0), 0);
-  const cost = `lesson calls ${lessons.length}: output ${sum(lessons, (u) => u.usage?.output)} tokens, $${sum(lessons, (u) => u.costUsd).toFixed(3)} · picture calls ${pics.length}: output ${sum(pics, (u) => u.usage?.output)} tokens, $${sum(pics, (u) => u.costUsd).toFixed(3)} · photos ${photos.filter((u) => u.ok).length}/${photos.length} found, $${sum(photos, (u) => u.costUsd).toFixed(4)} · median first line ${lessons.map((u) => u.firstLineMs).filter(Boolean).sort((a, b) => a - b)[Math.floor(lessons.length / 2)] ?? '-'} ms`;
+  const cost = `lesson calls ${lessons.length}: output ${sum(lessons, (u) => u.usage?.output)} tokens, $${sum(lessons, (u) => u.costUsd).toFixed(3)} · picture calls ${pics.length}: output ${sum(pics, (u) => u.usage?.output)} tokens, $${sum(pics, (u) => u.costUsd).toFixed(3)} · photos ${photos.filter((u) => u.ok).length}/${photos.length} found, $${sum(photos, (u) => u.costUsd).toFixed(4)} · median first line ${med(lessons.map((u) => u.firstLineMs))} ms (API first event ${med(lessons.map((u) => u.apiStartMs))} ms)`;
 
   const md = `# Lesson bench ${stamp}\n\nProvider ${provider}, tier ${tier}, depth ${depth}. Scores from brain/lessoncheck.js (heuristic: shows vs talks; not correctness).\n\n${summary(rows)}\n\n${cost}\n\n${table(rows)}\n`;
   fs.writeFileSync(path.join(out, 'report.md'), md);
