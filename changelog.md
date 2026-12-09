@@ -2,6 +2,13 @@
 
 Every task producing a lasting result belongs here: code, docs, or useful investigation findings. Skip routine Q&A/status checks. Major decisions get a summary here and full reasoning in [history.md](history.md). New entries use timestamps with timezone; historical imports retain only known dates.
 
+## 2026-12-09T15:41:36+05:30 — Later first line in kit lessons is the API's wait (I-164)
+
+- Finding: the later first line on 2026-12-09 (median 2.3 s → 3.0-4.8 s) is time before Claude writes anything, on the API side. Writing speed, the first step's length and hidden output were unchanged; a run with the older, shorter prompt was already slow; Claude Code 2.1.339 and 2.1.340 make the same single request, and a one-word Sonnet reply waited 0.9-4.9 s for its first event on both. Details in [issues.md](issues.md) (I-164).
+- Added: `apiStartMs` in the usage log, the time from sending the question to the API's first event ([claude.js](brain/claude.js), [index.js](brain/index.js)); `tools/lesson-bench.js` prints its median next to the median first line. How to read it: [testing guide](docs/how-to/testing.md).
+- Verification (2026-12-09, Linux): `npm test` 190 passed, 0 failed; one real one-word Sonnet call returned `apiStartMs: 3016`.
+- Commit: `feat: log the API's first-event time per lesson (I-164)` on `english-only-and-test-baseline`.
+
 ## 2026-12-09T13:04:39+05:30 — Kit caption waits for the stickman (I-165)
 
 - Fixed: at the start of a kit lesson the stickman ran across the kit card's caption bar and covered its words. The caption bar is now hidden while he runs to the board and fades in when he arrives, when he starts saying it ([kitcard.js](renderer/engine/kitcard.js) `holdCaption`, [kitcard.html](renderer/kitcard.html), [kit.js](renderer/kit/kit.js) `K._captionHold`, [screen.js](renderer/screen.js) `openKitCard`).

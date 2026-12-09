@@ -594,6 +594,7 @@ class Brain {
       // never show (the research estimate was 25-40% of output). Measured, not used.
       textChars,
       firstLineMs,
+      ...(res.apiStartMs != null ? { apiStartMs: res.apiStartMs } : {}), // the API's first event (I-164)
       ...(kitHeadMs !== null ? { kitHeadMs } : {}),
       // Whiteboard lessons: how much the board shows vs talks (brain/lessoncheck.js; no AI call).
       check: res.ok && lines.some((l) => /^\+?\s*title\b/.test(l)) ? checkSummary(lines, { level: (String(ctx.audience?.[0] || '').match(/\blevel=(\w+)/) || [])[1] }) : undefined,

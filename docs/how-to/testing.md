@@ -164,7 +164,7 @@ SHOT_EXPLAIN='https://example.com' npm run shot
 SHOT_SCREEN='What does this mean?' SHOT_CIRCLE='100,100,500,300' npm run shot
 ```
 
-For provider latency checks, use the same text question, tier, and answer mode with an isolated, empty cache for each run. Compare `firstLineMs` with `ms` in `usage.jsonl`. For Codex, `transport: "app-server"` identifies streaming and `transport: "exec"` identifies the compatibility path.
+For provider latency checks, use the same text question, tier, and answer mode with an isolated, empty cache for each run. Compare `firstLineMs` with `ms` in `usage.jsonl`. Claude lessons also log `apiStartMs`, the time from sending the question to the API's first event (it includes the CLI's start, about 0.2-0.5 s, when no warm process was ready). `firstLineMs` minus `apiStartMs` is the time Claude spent writing the first line; when a later first line comes with a later `apiStartMs`, the service was slower, not the prompt (I-164). Compare runs from the same hour: the API's first event varied from 0.9 to 4.9 s for a one-word Sonnet reply on 2026-12-09. For Codex, `transport: "app-server"` identifies streaming and `transport: "exec"` identifies the compatibility path.
 
 The last captures real desktop content within the chosen region. Use sample material, never private content. For scripted fixtures:
 

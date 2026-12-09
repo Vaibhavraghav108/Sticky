@@ -120,6 +120,10 @@ function runClaude({ system, user, tier = 'fast', cwd, onText, warm, images, cac
     ? [...images.map((i) => ({ type: 'image', source: { type: 'base64', media_type: i.mediaType || 'image/jpeg', data: i.data } })), { type: 'text', text: user }]
     : user;
   child.stdin.end(JSON.stringify({ type: 'user', message: { role: 'user', content } }) + '\n');
+  // When the API's first event arrived, from the question being written (I-164): the wait before
+  // Claude writes anything is mostly this, and it is the service's, not the prompt's.
+  const askedAt = Date.now();
+  let apiStartMs = null;
 
   let buf = '';
   let stderr = '';
@@ -138,7 +142,10 @@ function runClaude({ system, user, tier = 'fast', cwd, onText, warm, images, cac
       try { msg = JSON.parse(line); } catch { continue; }
       if (msg.type === 'stream_event') {
         const ev = msg.event;
-        if (ev?.type === 'message_start') modelUsed = ev.message?.model || modelUsed;
+        if (ev?.type === 'message_start') {
+          modelUsed = ev.message?.model || modelUsed;
+          if (apiStartMs === null) apiStartMs = Date.now() - askedAt;
+        }
         if (ev?.type === 'content_block_delta' && ev.delta?.type === 'text_delta') {
           gotText = true;
           onText(ev.delta.text);
@@ -168,6 +175,7 @@ function runClaude({ system, user, tier = 'fast', cwd, onText, warm, images, cac
         usage: result?.usage,
         costUsd: result?.total_cost_usd,
         model: modelUsed,
+        apiStartMs,
         warm: !!useWarm,
       });
     };
