@@ -317,6 +317,7 @@ overlay.onBrain((ev) => {
   if (ev.type === 'pic') { if (ev.id === activeId) { if (lessonKit && !ev.m3d) runner.kitPicture(ev); else runner.onPicture(ev); } return; }
   if (ev.id !== activeId || !queue) return;
   if (ev.type === 'recipes') { runner.addRecipes(ev.text); return; } // learned / just-defined moves
+  if (ev.type === 'kithead') { if (lessonKit) runner.kitHead(ev); return; } // open the kit card early
   if (ev.type === 'line') {
     const item = parseLine(ev.line);
     if (item) { chat.line(); queue.push(item); if (item.step?.do === 'kit') kitLines++; }

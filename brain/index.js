@@ -511,7 +511,14 @@ class Brain {
       }
       if (final) for (const l of code.finish()) playLine(l);
     };
-    const code = makeCodeCollector(); // `code` … `| line` … `end` → one step
+    // The first kit step's head: the overlay opens the kit card while that step is still written.
+    let kitHeadMs = null;
+    const onKitHead = kitLesson ? ({ caption, title }) => {
+      if (kitHeadMs !== null || req.cancelled) return;
+      kitHeadMs = Date.now() - t0;
+      this.emit({ type: 'kithead', id: req.id, caption, title });
+    } : undefined;
+    const code = makeCodeCollector({ onKitHead }); // `code` … `| line` … `end` → one step
     const playLine = (line) => {
       if (takeRecipeLine(line) || isMemo(line)) return;
       if (!req.cancelled && takeMemoryLine(line, false)) return;
@@ -576,6 +583,7 @@ class Brain {
       // never show (the research estimate was 25-40% of output). Measured, not used.
       textChars,
       firstLineMs,
+      ...(kitHeadMs !== null ? { kitHeadMs } : {}),
       // Whiteboard lessons: how much the board shows vs talks (brain/lessoncheck.js; no AI call).
       check: res.ok && lines.some((l) => /^\+?\s*title\b/.test(l)) ? checkSummary(lines, { level: (String(ctx.audience?.[0] || '').match(/\blevel=(\w+)/) || [])[1] }) : undefined,
       ms: Date.now() - t0,
