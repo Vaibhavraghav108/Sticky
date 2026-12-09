@@ -2,6 +2,12 @@
 
 Every task producing a lasting result belongs here: code, docs, or useful investigation findings. Skip routine Q&A/status checks. Major decisions get a summary here and full reasoning in [history.md](history.md). New entries use timestamps with timezone; historical imports retain only known dates.
 
+## 2026-12-09T13:04:39+05:30 — Kit caption waits for the stickman (I-165)
+
+- Fixed: at the start of a kit lesson the stickman ran across the kit card's caption bar and covered its words. The caption bar is now hidden while he runs to the board and fades in when he arrives, when he starts saying it ([kitcard.js](renderer/engine/kitcard.js) `holdCaption`, [kitcard.html](renderer/kitcard.html), [kit.js](renderer/kit/kit.js) `K._captionHold`, [screen.js](renderer/screen.js) `openKitCard`).
+- Verification (2026-12-09, Linux): replay of `tools/kit-demos/heart.txt` at 1 s frames: no caption while he runs, caption after he arrives. `npm test` 190 passed, 0 failed. Owner checked in the app, 2026-12-09.
+- Commit: `fix: kit caption waits for the stickman (I-165)` on `english-only-and-test-baseline`.
+
 ## 2026-12-09T12:56:41+05:30 — Maths formulas in kit lessons; explainer parts built but kept out of the prompt (I-161 to I-164)
 
 - New: `K.math(tex)` draws typeset formulas. [mathsvg.js](brain/mathsvg.js) runs MathJax 3 (`mathjax-full`, a new dependency) in the main process and turns TeX into an SVG; the kit card asks for it through `K._host` ([screen.js](renderer/screen.js), [preload.js](preload.js), [main.js](main.js)) and draws the picture. Bad TeX warns and shows plain text. MathJax rather than KaTeX because KaTeX needs fonts the sealed card cannot load.
