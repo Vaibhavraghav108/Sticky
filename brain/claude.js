@@ -61,7 +61,9 @@ setImmediate(() => { const bin = findClaude(); if (bin) askVersion(bin); });
 const ttlFor = (tier, cacheTtl) => (cacheTtl === '5m' || cacheTtl === '1h' ? cacheTtl : tier === 'best' ? '5m' : null);
 
 function buildArgs(system, tier) {
-  const { model, effort } = TIERS[tier] || TIERS.fast;
+  const { model, effort: tierEffort } = TIERS[tier] || TIERS.fast;
+  // Test switch: STICKY_EFFORT=low|medium|high overrides the tier's effort (bench comparisons only).
+  const effort = /^(low|medium|high)$/.test(process.env.STICKY_EFFORT || '') ? process.env.STICKY_EFFORT : tierEffort;
   return [
     '-p',
     '--input-format', 'stream-json',

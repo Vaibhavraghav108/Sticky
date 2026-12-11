@@ -1,105 +1,213 @@
-/* The one chat surface (renderer/chat.js, markup in index.html #chat).
-   Astryx tokens (astryx-tokens.css) for colour, space, radius and focus, so it follows the
-   system or chosen Light/Dark theme. Hallmark rules: labels in the body face and sentence case,
-   one surface with hairlines (no card in a card), one primary button, a focus ring on every
-   control, only transform and opacity animate, and a reduced-motion path. */
-#chat { position: fixed; z-index: 4; left: 50%; bottom: 14px; transform: translateX(-50%); width: 520px; max-width: calc(100vw - 24px); box-sizing: border-box; padding: var(--spacing-3); display: flex; flex-direction: column; gap: var(--spacing-2); background: var(--color-background-popover); color: var(--color-text-primary); border: var(--border-width) solid var(--color-border-emphasized); border-radius: var(--radius-container); box-shadow: var(--shadow-high); font: var(--font-size-sm)/1.4 var(--font-family-body); animation: ch-in var(--duration-fast) var(--ease-standard); }
-@keyframes ch-in { from { opacity: 0; transform: translateX(-50%) translateY(8px); } }
+/* The answer card (renderer/chat.js, markup in index.html #chat; docs/working/answer-card.md).
+   One card beside the stickman: asking, the answer, the lesson controls and the sources.
+   Warm paper and ink in the light theme, a dark sheet in the dark one (light-dark() follows the
+   system or the chosen Theme, settings.js applyTheme). Astryx tokens for focus, size and motion.
+   Only transform and opacity animate; there is a reduced-motion path. */
+#chat {
+  --ac-paper: light-dark(#fffdf6, #24262b);
+  --ac-ink: light-dark(#1f2328, #ece9e1);
+  --ac-soft: light-dark(#57606a, #b5b9c0);
+  --ac-faint: light-dark(#8c959f, #858b94);
+  --ac-line: light-dark(#1f232822, #ece9e126);
+  --ac-well: light-dark(#ffffff, #1b1c20);
+  --ac-hover: light-dark(#fff3bf, #3a3524);
+  --ac-yellow: #ffe66d;
+  --ac-mark: light-dark(#ffe66d66, #ffe66d33);
+  --ac-head: light-dark(#1f3a8a, #9db4ff);
+  position: fixed; z-index: 4; left: 0; bottom: 16px; width: 420px; max-height: var(--ac-max, calc(100vh - 72px));
+  box-sizing: border-box; display: flex; flex-direction: column; gap: 8px; padding: 12px 14px 10px;
+  background: var(--ac-paper); color: var(--ac-ink); border: 1.5px solid var(--ac-ink); border-radius: 16px;
+  box-shadow: 0 0 0 2px light-dark(#ffffffb3, #00000066), 0 10px 28px #00000033;
+  font: 13px/1.4 system-ui, -apple-system, 'Segoe UI', sans-serif; animation: ac-in var(--duration-fast) var(--ease-standard);
+}
+@keyframes ac-in { from { opacity: 0; transform: translateY(8px); } }
 #chat[hidden], #chat [hidden] { display: none !important; }
+#chat.dragging { animation: none; user-select: none; }
 
-/* Every control: same shape, quiet until hovered, one visible focus ring. */
-#chat button { font: inherit; display: inline-flex; align-items: center; gap: var(--spacing-1); min-height: var(--size-element-sm); padding: 0 var(--spacing-2); border: var(--border-width) solid transparent; border-radius: var(--radius-element); background: transparent; color: var(--color-text-secondary); cursor: pointer; white-space: nowrap; }
-#chat button:hover:not(:disabled) { background: var(--color-overlay-hover); color: var(--color-text-primary); }
-#chat button:active:not(:disabled) { background: var(--color-overlay-pressed); }
-#chat button:disabled { color: var(--color-text-disabled); cursor: default; }
-#chat :focus-visible { outline: var(--focus-outline-width) var(--focus-outline-style) var(--focus-outline-color); outline-offset: 1px; }
+/* Every control: quiet until hovered, one visible focus ring. */
+#chat button, #chat select { font: inherit; display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-height: 28px; padding: 0 8px;
+  border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--ac-soft); cursor: pointer; white-space: nowrap; }
+#chat button:hover:not(:disabled), #chat select:hover { background: var(--ac-hover); color: var(--ac-ink); }
+#chat button:disabled { opacity: .45; cursor: default; }
+#chat :focus-visible { outline: var(--focus-outline-width) solid var(--focus-outline-color); outline-offset: 1px; }
 #chat .ch-ico { display: inline-flex; flex: none; }
-#chat .ch-iconbtn { width: var(--size-element-sm); padding: 0; justify-content: center; }
+#chat .ch-iconbtn { min-width: 28px; padding: 0 4px; }
 
-/* Header: the conversation. */
-.ch-head { display: flex; align-items: center; gap: var(--spacing-1); }
-.ch-name { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: var(--spacing-2); }
-.ch-title { font-size: var(--font-size-base); font-weight: var(--font-weight-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ch-count { color: var(--color-text-secondary); white-space: nowrap; }
-#chat [data-act="continue"] { max-width: 220px; }
-#chat [data-act="continue"] .ch-lbl { display: block; overflow: hidden; text-overflow: ellipsis; }
-#chat [data-act="history"][aria-expanded="true"] { background: var(--color-overlay-hover); color: var(--color-text-primary); }
+/* Header: the question in the hand font, ⚙ and ×. The header drags the card. */
+.ac-head { display: flex; align-items: flex-start; gap: 2px; cursor: grab; touch-action: none; user-select: none; }
+#chat.dragging .ac-head { cursor: grabbing; }
+.ac-title { flex: 1; min-width: 0; padding-top: 1px; }
+.ac-q { margin: 0; font: 22px/1.12 'Patrick Hand', 'Comic Sans MS', cursive; color: var(--ac-ink); overflow-wrap: anywhere;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } /* one line; the whole question on hover (R-14) */
+#chat[data-state="idle"] .ac-q { color: var(--ac-soft); }
+.ac-thread { display: block; font-size: 11px; color: var(--ac-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ac-thread b { font-weight: 600; }
+#chat:not(.temp) .ac-thread { display: none; } /* only a temporary chat names itself: nothing is saved */
+.ac-welcome { margin: 0; padding: 8px 10px; border-radius: 10px; background: var(--ac-mark); color: var(--ac-ink); font-size: 14px; }
+#chat [data-act="history"][aria-expanded="true"] { background: var(--ac-hover); color: var(--ac-ink); }
 
-/* Status: one line, text only. */
-.ch-state-row { display: flex; align-items: center; gap: var(--spacing-2); }
-.ch-state { font-weight: var(--font-weight-medium); white-space: nowrap; }
-#chat[data-state="error"] .ch-state { color: var(--color-text-error); }
-.ch-q { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-text-secondary); }
+/* Other meanings of an ambiguous word (kind=alt): chips under the question. */
+.ac-alts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: -2px; }
+.ac-alts-lbl { color: var(--ac-faint); font-size: 12px; margin-right: 2px; }
+#chat .ac-alt { min-height: 24px; padding: 0 9px; border: 1px dashed var(--ac-soft); border-radius: 999px; font-size: 12px; color: var(--ac-ink); }
 
-/* What goes with the next question: selected text, a file or the circled part. */
-.ch-source { display: flex; align-items: center; gap: var(--spacing-1); padding-left: var(--spacing-1); border-left: 2px solid var(--color-accent); }
-#chat .ch-source-text { flex: 1; min-width: 0; display: block; text-align: left; overflow: hidden; text-overflow: ellipsis; color: var(--color-text-primary); }
-#chat .ch-source-text:disabled { color: var(--color-text-primary); cursor: default; }
-.ch-source.reading .ch-source-text { color: var(--color-text-secondary); font-style: italic; }
-.ch-preview { max-height: 96px; overflow: auto; padding: var(--spacing-2); background: var(--color-background-muted); border-radius: var(--radius-element); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+/* Chips (actions after an answer, the alt chips): pill shaped; Show me is the one yellow one. */
+#chat .ac-chip { min-height: 28px; padding: 0 11px; border: 1.5px solid var(--ac-line); border-radius: 999px; color: var(--ac-ink); }
+#chat .ac-yellow { background: var(--ac-yellow); border-color: #1f2328; color: #1f2328; font-weight: 600; }
+#chat .ac-yellow:hover:not(:disabled) { background: #ffdc4a; color: #1f2328; }
+#chat .ac-link { min-height: 22px; padding: 0 4px; color: var(--color-text-accent); text-decoration: underline; }
+.ac-fill { flex: 1; }
+
+/* Source strip: the screenshot thumbnail, the selected text or the file. */
+.ch-source { display: flex; align-items: center; gap: 6px; padding: 4px 4px 4px 6px; border: 1px solid var(--ac-line); border-radius: 10px; background: var(--ac-well); }
+#chat .ac-thumb { flex: none; width: 64px; height: 40px; padding: 0; border: 1px solid var(--ac-line); border-radius: 6px; overflow: hidden; background: #fff; }
+#chat .ac-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+#chat .ac-thumb[aria-pressed="true"] { outline: 2px solid var(--ac-yellow); }
+#chat .ch-source-text { flex: 1; min-width: 0; display: block; text-align: left; overflow: hidden; text-overflow: ellipsis; color: var(--ac-ink); }
+#chat .ch-source-text:disabled { opacity: 1; cursor: default; }
+.ch-source.reading .ch-source-text { color: var(--ac-soft); font-style: italic; }
+.ch-preview { max-height: 96px; overflow: auto; padding: 8px; background: var(--ac-well); border-radius: 8px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 #chat .ch-allow { align-self: flex-start; color: var(--color-text-accent); text-decoration: underline; }
 
-/* The one field and its one primary button. */
-.ch-compose { display: flex; align-items: flex-end; gap: var(--spacing-2); }
-#chat textarea { flex: 1; min-width: 0; box-sizing: border-box; resize: none; min-height: var(--size-element-lg); max-height: 120px; padding: 7px var(--spacing-3); font: var(--font-size-base)/1.4 var(--font-family-body); color: var(--color-text-primary); background: var(--color-background-surface); border: var(--border-width) solid var(--color-border-control); border-radius: var(--radius-element); }
-#chat textarea::placeholder { color: var(--color-text-secondary); }
-#chat textarea:focus-visible { outline-offset: 0; border-color: var(--color-accent); }
-#chat .ch-primary { min-height: var(--size-element-lg); padding: 0 var(--spacing-3); background: var(--color-accent); color: var(--color-on-accent); font-weight: var(--font-weight-semibold); }
-#chat .ch-primary:hover:not(:disabled) { background: var(--color-accent); color: var(--color-on-accent); filter: brightness(1.1); }
-#chat .ch-primary:disabled { background: var(--color-neutral); color: var(--color-text-disabled); }
-#chat [data-act="replace"] { min-height: var(--size-element-lg); border-color: var(--color-border-control); color: var(--color-text-primary); }
+/* Status: thinking (a shimmer), stopped, couldn't answer (+ Retry). */
+.ch-state-row { display: flex; align-items: center; gap: 8px; min-height: 28px; }
+.ch-state { font-weight: 500; flex: 1; }
+#chat[data-state="error"] .ch-state { color: var(--color-text-error); }
+.ac-shimmer { display: none; width: 46px; height: 8px; border-radius: 4px; background: linear-gradient(90deg, var(--ac-line) 0%, var(--ac-yellow) 50%, var(--ac-line) 100%); background-size: 200% 100%; animation: ac-shimmer 1.2s linear infinite; }
+#chat[data-state="preparing"] .ac-shimmer { display: inline-block; }
+@keyframes ac-shimmer { to { background-position: -200% 0; } }
 
-/* Tools and answer options: two quiet rows under the field. */
-.ch-tools, .ch-opts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--spacing-1); }
-.ch-opts { gap: var(--spacing-2); padding-top: var(--spacing-2); border-top: var(--border-width) solid var(--color-border); }
-#chat [data-act="prev"], #chat .ch-chip { border-color: var(--color-border-control); border-style: dashed; }
-#chat [aria-pressed="true"][data-act="prev"], #chat .ch-chip[aria-pressed="true"] { border-style: solid; border-color: var(--color-accent); background: var(--color-accent-muted); color: var(--color-text-primary); }
-#chat .ch-chip { margin-left: auto; }
-.ch-opt-label { color: var(--color-text-secondary); }
-#chat .ch-switch { padding-right: var(--spacing-1); }
-.ch-track { position: relative; width: 28px; height: 16px; border-radius: var(--radius-full); background: var(--color-border-control); }
-.ch-track::after { content: ''; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--color-background-surface); transition: transform var(--duration-fast) var(--ease-standard); }
-.ch-switch[aria-checked="true"] .ch-track { background: var(--color-accent); }
-.ch-switch[aria-checked="true"] .ch-track::after { transform: translateX(12px); }
-.ch-model { display: inline-flex; border: var(--border-width) solid var(--color-border-control); border-radius: var(--radius-element); overflow: hidden; }
-#chat .ch-model button { border: none; border-radius: 0; min-height: calc(var(--size-element-sm) - 2px); }
-#chat .ch-model button[aria-checked="true"] { background: var(--color-accent); color: var(--color-on-accent); }
-#chat .ch-model button:focus-visible { outline-offset: -2px; }
-.ch-model-name { color: var(--color-text-secondary); }
+/* The answer: scrolls; the line of the step being drawn is marked. */
+.ac-answer { flex: 1 1 auto; min-height: 0; overflow-y: auto; margin: 0 -6px; padding: 0 6px 2px; user-select: text; font-size: var(--np-font, 15px); line-height: 1.45; }
+.ac-body > :first-child { margin-top: 0; }
+.np-h { margin: 10px 0 3px; font-size: 1.05em; font-weight: 700; color: var(--ac-head); }
+.np-item { margin: 4px 0; padding-left: 12px; position: relative; }
+.np-item::before { content: ''; position: absolute; left: 0; top: 0.62em; width: 5px; height: 5px; border-radius: 50%; background: var(--ac-faint); }
+.np-item b { font-weight: 650; }
+/* A numbered line ("1. …", "Step 2: …") is its own marker: no dot before it (R-15). */
+.np-item.np-num { padding-left: 0; }
+.np-item.np-num::before { display: none; }
+.np-item.np-num.np-current { padding-left: 8px; }
+/* Code in an answer (`range(1, 5)`), R-16. */
+.ac-body code { font: 0.92em/1.3 var(--font-family-code, ui-monospace, 'DejaVu Sans Mono', monospace); padding: 0 3px; border-radius: 4px; background: var(--ac-well); border: 1px solid var(--ac-line); }
+.np-lead { margin: 2px 0 6px; font-size: 1.06em; }
+.np-tip { margin: 8px 0 4px; padding: 6px 10px; border-radius: 8px; background: var(--ac-mark); }
+.np-tip::before { content: 'Remember: '; font-weight: 700; }
+.np-table { width: 100%; border-collapse: collapse; margin: 6px 0; font-size: 0.9em; }
+.np-table th { text-align: left; background: light-dark(#1f2328, #3a3d44); color: #fff; font-weight: 600; padding: 4px 6px; }
+.np-table th:first-child { border-radius: 6px 0 0 0; } .np-table th:last-child { border-radius: 0 6px 0 0; }
+.np-table tr { position: relative; }
+#chat .np-table .np-anim { right: 4px; top: 50%; transform: translateY(-50%); }
+.np-table tr:hover .np-anim, .np-table tr:focus-within .np-anim { opacity: 1; }
+.np-table td { padding: 4px 6px; border-bottom: 1px solid var(--ac-line); vertical-align: top; }
+.np-current { background: var(--ac-mark); box-shadow: inset 3px 0 0 #e0b400; border-radius: 4px; }
+.np-table tr.np-current td { background: var(--ac-mark); }
+#chat .np-anim { position: absolute; right: 0; top: 0; min-height: 20px; margin: 0; padding: 0 8px; font-size: 11.5px; font-weight: 600; color: #5c4400; background: var(--ac-yellow);
+  border: 1px solid #e0b400; border-radius: 999px; opacity: 0; transition: opacity .15s; box-shadow: 0 0 0 3px var(--ac-paper); }
+.np-can-anim { position: relative; }
+.np-can-anim:hover .np-anim, #chat .np-anim:focus-visible, .np-animating .np-anim { opacity: 1; }
+.np-playing .np-anim, .np-busy .np-can-anim:not(.np-animating) .np-anim { display: none !important; }
+.np-animating { background: var(--ac-mark); border-radius: 4px; }
+.np-new { animation: np-line 1.6s ease-out; }
+@keyframes np-line { 0% { opacity: 0; transform: translateY(4px); } 15% { opacity: 1; transform: none; } }
 
-/* Drawer above the field: History, All chats. Flat rows and hairlines, never cards. */
-.ch-drawer { display: flex; flex-direction: column; gap: var(--spacing-2); padding-bottom: var(--spacing-2); border-bottom: var(--border-width) solid var(--color-border); }
-.ch-drawer-bar { display: flex; align-items: center; gap: var(--spacing-1); }
-.ch-drawer-bar [data-tab][aria-pressed="true"] { background: var(--color-overlay-pressed); color: var(--color-text-primary); font-weight: var(--font-weight-medium); }
+/* Step bar: only while a drawing plays. One row (R-7): ◀ ❚❚ ▶ · dots and "Step x of n" ·
+   I don't get it · ⤢ · ■. The step buttons read as buttons (tester, 2026-12-11: bare glyphs looked
+   like text): outlined pills, the play/pause one filled, Stop in a warning tint. */
+.ac-steps { display: flex; align-items: center; gap: 6px; padding-top: 6px; border-top: 1px solid var(--ac-line); min-width: 0; }
+.ac-where { flex: 1; min-width: 64px; /* the step label stays readable (one row, V-1) */ display: flex; flex-direction: column; gap: 3px; padding: 0 2px; }
+.ac-dots { display: flex; gap: 4px; }
+.ac-dots:empty { display: none; }
+.ac-dots i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--ac-line); }
+.ac-dots i.done { background: var(--ac-soft); }
+.ac-dots i.now { background: var(--ac-yellow); box-shadow: 0 0 0 1.5px var(--ac-ink); }
+.ac-stepno { color: var(--ac-soft); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#chat .ac-steps [data-act="back"], #chat .ac-steps [data-act="pause"], #chat .ac-steps [data-act="next"],
+#chat .ac-steps [data-act="didntGet"], #chat .ac-steps [data-act="stop"], #chat .ac-steps [data-act="slower"] {
+  min-height: 30px; padding: 0 10px; border: 1.5px solid var(--ac-line); border-radius: 999px; color: var(--ac-ink); font-size: 13px; }
+#chat .ac-steps [data-act="back"], #chat .ac-steps [data-act="next"], #chat .ac-steps [data-act="stop"] { min-width: 32px; padding: 0 6px; }
+#chat .ac-steps [data-act="slower"] { padding: 0 9px; white-space: nowrap; }
+#chat .ac-steps [data-act="slower"][aria-pressed="true"] { background: var(--ac-yellow); border-color: var(--ac-ink); color: #1f2328; }
+#chat .ac-steps [data-act="stop"] { padding: 0 9px; white-space: nowrap; } /* a word, not only ■ (N-8) */
+#chat .ac-steps [data-act="pause"] { min-width: 40px; background: var(--ac-ink); border-color: var(--ac-ink); color: var(--ac-paper); }
+#chat .ac-steps [data-act="pause"]:hover:not(:disabled) { background: var(--ac-soft); color: var(--ac-paper); }
+#chat .ac-steps [data-act="didntGet"] { border-style: dashed; }
+#chat .ac-steps [data-act="back"]:disabled { opacity: .35; }
+#chat [data-act="pause"][aria-pressed="true"] { background: var(--ac-yellow); border-color: #1f2328; color: #1f2328; }
+#chat [data-act="stop"] { color: light-dark(#a1260f, #ff9b85); border-color: light-dark(#a1260f55, #ff9b8566); }
+
+/* After an answer: Show me, Simpler, Example, Copy (+ replay, text size, level). */
+.ac-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-top: 6px; border-top: 1px solid var(--ac-line); }
+.ac-level { margin-left: auto; display: flex; align-items: center; gap: 2px; font-size: 12px; color: var(--ac-faint); } /* in the chip row (R-8) */
+#chat .ac-actions .ac-chip[data-act="replay"]::before { content: '↻'; margin-right: 2px; }
+
+/* Composer: one field, Ask, File, a hint. */
+.ch-compose { display: flex; align-items: flex-end; gap: 8px; border: 1.5px solid light-dark(#cfd2d8, #4a4e57); border-radius: 12px; background: var(--ac-well); padding: 6px 6px 6px 10px; }
+.ch-compose:focus-within { border-color: var(--ac-soft); box-shadow: 0 0 0 2px var(--ac-hover); }
+/* One focus ring, on the composer (R-18): the field inside it draws none of its own. */
+#chat textarea:focus, #chat textarea:focus-visible { outline: none; }
+#chat textarea { flex: 1; min-width: 0; box-sizing: border-box; resize: none; min-height: 30px; max-height: 120px; padding: 4px 0; border: none; background: transparent;
+  font: 15px/1.45 system-ui, sans-serif; color: var(--ac-ink); caret-color: var(--ac-ink); outline: none; overflow-y: hidden; }
+#chat textarea::placeholder { color: var(--ac-faint); }
+#chat .ch-primary { min-height: 32px; padding: 0 14px; border-radius: 9px; background: var(--ac-yellow); border: 1.5px solid #1f2328; color: #1f2328; font-weight: 600; }
+#chat .ch-primary:hover:not(:disabled) { background: #ffdc4a; color: #1f2328; }
+/* Disabled: a ghost, clearly not pressable (R-18: the olive fill read as an enabled button). */
+#chat .ch-primary:disabled { background: transparent; border: 1.5px dashed var(--ac-line); color: var(--ac-faint); opacity: .6; }
+#chat [data-act="replace"] { min-height: 32px; border-color: var(--ac-line); color: var(--ac-ink); }
+.ch-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }
+.ch-hint { font-size: 11px; color: var(--ac-faint); white-space: nowrap; }
+#chat [data-act="prev"], #chat .ch-chip { border-color: var(--ac-line); border-style: dashed; }
+#chat [aria-pressed="true"][data-act="prev"], #chat .ch-chip[aria-pressed="true"] { border-style: solid; border-color: #e0b400; background: var(--ac-hover); color: var(--ac-ink); }
+/* A busy card (an answer up) is about the answer: the composer is one line. */
+#chat.has-answer textarea { min-height: 30px; }
+
+
+/* History drawer: flat rows and hairlines. */
+.ch-drawer { display: flex; flex-direction: column; gap: 8px; padding-bottom: 8px; border-bottom: 1px solid var(--ac-line); min-height: 0; }
+.ch-drawer-bar { display: flex; align-items: center; gap: 4px; }
+.ch-drawer-bar [data-tab][aria-pressed="true"] { background: var(--ac-hover) !important; color: var(--ac-ink) !important; font-weight: 500; }
 .ch-drawer-bar [data-act="new"] { margin-left: auto; }
-.ch-log, .ch-rows { display: flex; flex-direction: column; max-height: min(320px, 45vh); overflow: auto; user-select: text; }
-.ch-all { display: flex; flex-direction: column; gap: var(--spacing-2); }
-#chat .ch-find, #chat .ch-rename { box-sizing: border-box; width: 100%; min-height: var(--size-element-md); padding: 0 var(--spacing-3); font: inherit; color: var(--color-text-primary); background: var(--color-background-surface); border: var(--border-width) solid var(--color-border-control); border-radius: var(--radius-element); }
-.ch-row { display: flex; align-items: center; gap: var(--spacing-0-5); border-top: var(--border-width) solid var(--color-border); }
+.ch-log, .ch-rows { display: flex; flex-direction: column; max-height: min(320px, 40vh); overflow: auto; user-select: text; }
+.ch-all { display: flex; flex-direction: column; gap: 8px; }
+#chat .ch-find, #chat .ch-rename { box-sizing: border-box; width: 100%; min-height: 30px; padding: 0 10px; font: inherit; color: var(--ac-ink); background: var(--ac-well); border: 1px solid var(--ac-line); border-radius: 8px; }
+.ch-row { display: flex; align-items: center; gap: 2px; border-top: 1px solid var(--ac-line); }
 .ch-row:first-child { border-top: none; }
-#chat .ch-pick { flex: 1; min-width: 0; display: grid; grid-template-columns: 1fr auto auto; gap: var(--spacing-3); justify-content: stretch; text-align: left; color: var(--color-text-primary); }
-#chat .ch-pick[aria-current="true"] { font-weight: var(--font-weight-semibold); box-shadow: inset 2px 0 0 var(--color-accent); }
+#chat .ch-pick { flex: 1; min-width: 0; display: grid; grid-template-columns: 1fr auto auto; gap: 12px; justify-content: stretch; text-align: left; color: var(--ac-ink); }
+#chat .ch-pick[aria-current="true"] { font-weight: 600; box-shadow: inset 2px 0 0 #e0b400; }
 .ch-r-title { overflow: hidden; text-overflow: ellipsis; }
-.ch-r-n, .ch-r-ago { color: var(--color-text-secondary); text-align: right; }
-.ch-r-n { min-width: 2ch; }
-.ch-r-ago { min-width: 5ch; }
-#chat .ch-icon { width: var(--size-element-sm); padding: 0; justify-content: center; }
-#chat .ch-del.sure { width: auto; padding: 0 var(--spacing-2); color: var(--color-text-error); border-color: var(--color-error); font-weight: var(--font-weight-semibold); }
-
-/* History turns: one flat row each, the rest on a click. */
-.turn { flex: none; border-top: var(--border-width) solid var(--color-border); }
+.ch-r-n, .ch-r-ago { color: var(--ac-faint); text-align: right; }
+.ch-r-n { min-width: 2ch; } .ch-r-ago { min-width: 5ch; }
+#chat .ch-icon { min-width: 28px; padding: 0; }
+#chat .ch-del.sure { padding: 0 8px; color: var(--color-text-error); border-color: var(--color-error); font-weight: 600; }
+.turn { flex: none; border-top: 1px solid var(--ac-line); }
 .turn:first-child { border-top: none; }
-.turn .turn-head, #chat .turn .turn-head { width: 100%; display: flex; flex-direction: column; align-items: stretch; gap: 1px; padding: var(--spacing-1-5) var(--spacing-1); text-align: left; white-space: normal; color: var(--color-text-primary); }
-.turn-head b { font-weight: var(--font-weight-semibold); overflow-wrap: anywhere; }
-.turn-head span { color: var(--color-text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#chat .turn .turn-head { width: 100%; display: flex; flex-direction: column; align-items: stretch; gap: 1px; padding: 6px 4px; text-align: left; white-space: normal; color: var(--ac-ink); }
+.turn-head b { font-weight: 600; overflow-wrap: anywhere; }
+.turn-head span { color: var(--ac-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .turn-head[aria-expanded="true"] span { display: none; }
-.turn-body { padding: 0 var(--spacing-1) var(--spacing-2); }
-.turn-body p { margin: 0 0 var(--spacing-1); padding-left: var(--spacing-2); border-left: 2px solid var(--color-accent); }
-.turn-body pre { margin: var(--spacing-1-5) 0; padding: var(--spacing-1-5) var(--spacing-2); background: var(--color-background-muted); border-radius: var(--radius-inner); font: var(--font-size-sm)/1.45 var(--font-family-code); white-space: pre-wrap; overflow-wrap: anywhere; }
-.turn-none { margin: var(--spacing-1) 0; color: var(--color-text-secondary); }
-
+.turn-body { padding: 0 4px 8px; }
+.turn-body p { margin: 0 0 4px; padding-left: 8px; border-left: 2px solid #e0b400; }
+.turn-body pre { margin: 6px 0; padding: 6px 8px; background: var(--ac-well); border-radius: 4px; font: 12px/1.45 var(--font-family-code); white-space: pre-wrap; overflow-wrap: anywhere; }
+.turn-none { margin: 4px 0; color: var(--ac-faint); }
 
 @media (prefers-reduced-motion: reduce) {
-  #chat { animation: none; }
-  .ch-track::after { transition: none; }
+  #chat, .np-new { animation: none; }
+  .ac-shimmer { animation: none; background: var(--ac-yellow); }
 }
+
+/* A written answer's real photo (Wikimedia Commons): above the answer, click for bigger. */
+.ac-photo { margin: 0 0 10px; }
+.ac-photo button { display: block; width: 100%; padding: 0; border: 1.5px solid var(--ac-ink, #1f2328); border-radius: 10px; overflow: hidden; background: #fff; cursor: zoom-in; }
+.ac-photo img { background: white; display: block; width: 100%; max-height: 190px; object-fit: contain; }
+.ac-photo.big button { cursor: zoom-out; overflow: auto; max-height: min(420px, 45vh); }
+.ac-photo.big img { width: auto; min-width: 100%; max-width: 1200px; max-height: none; }
+.ac-photo figcaption { margin-top: 3px; font: 11px/1.3 system-ui, sans-serif; color: #6e7781; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ac-photo[hidden] { display: none; }
+
+/* ⤢ Bigger in the drawing patch's top-right corner (UI review V-1). */
+#patch-bigger { position: fixed; z-index: 5; width: 30px; height: 30px; padding: 0; border-radius: 8px; cursor: pointer;
+  border: 1.5px solid #c9ccd1; background: #fffdf6; color: #1f2328; font: 16px/1 system-ui, sans-serif; box-shadow: 0 2px 6px rgba(0,0,0,.18); }
+#patch-bigger:hover { background: #fff3bf; }
+#patch-bigger[aria-pressed="true"] { background: #ffe66d; border-color: #1f2328; }
+/* A drawing that gave up says so in the card, not only in a passing bubble (UI review V-4). */
+.ac-note { margin: 4px 0 0; padding: 6px 8px; border-radius: 8px; background: var(--ac-well); color: var(--ac-soft); font-size: 12.5px; }

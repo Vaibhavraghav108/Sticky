@@ -68,6 +68,16 @@ export function obstacles(stage, { exclude = [], actors = true, bubbles = false 
     }
   }
   if (bubbles) for (const b of stage.bubbles) if (!ex.has(b)) list.push({ rect: b.bounds(), weight: 1, owner: b });
+  // A kit card (an iframe, not a prop): its drawing area is a hard obstacle, so speech bubbles go
+  // to its bottom strip (the 92 of 720 canvas px kept free) or beside it, never on the drawing.
+  const kw = stage.kitWindow;
+  if (kw && stage.s) {
+    const x = (kw.x - stage.ox) / stage.s, y = (kw.y - stage.oy) / stage.s;
+    list.push({ rect: { x, y, w: kw.w / stage.s, h: (kw.h / stage.s) * (628 / 720) }, weight: 4, owner: null });
+  }
+  // The notes panel (DOM, renderer/notes.js; screen px): bubbles never cover the answer text.
+  const nw = stage.notesWindow?.();
+  if (nw && stage.s) list.push({ rect: { x: (nw.x - stage.ox) / stage.s, y: (nw.y - stage.oy) / stage.s, w: nw.width / stage.s, h: nw.height / stage.s }, weight: 10, owner: null });
   // Page mode: the page's own text blocks (soft) and the words being explained (hard).
   if (stage.extraObstacles) list.push(...stage.extraObstacles());
   return list;
@@ -147,7 +157,8 @@ export function readPlacement(step) {
 // or beside the head; keep the one that covers the least. `rectFor(offset)` gives
 // the bubble's rect for an offset (the bubble clamps itself to the stage).
 // Returns [dx, dy] relative to the default spot.
-export function bubbleOffset(w, h, rectFor, obs) {
+// view (optional): the visible screen in stage units; a bubble partly off it costs as if covered.
+export function bubbleOffset(w, h, rectFor, obs, view = null) {
   const cands = [
     [0, 0, 0], [-0.5 * w, 0, 0], [0.5 * w, 0, 0], [-w, 0, 10], [0.8 * w, 0, 10],
     [0, -40, 0], [-0.6 * w, -40, 0], [0.6 * w, -40, 0], [0, -80, 0],
@@ -158,10 +169,21 @@ export function bubbleOffset(w, h, rectFor, obs) {
     [-w, -40, 30], [w, -40, 30], [-0.5 * w, -80, 20], [0.5 * w, -80, 20], [-w, -80, 40], [w, -80, 40],
     [0, -120, 40], [-0.6 * w, -120, 50], [0.6 * w, -120, 50], [0, -160, 70], [-w, -120, 60], [w, -120, 60],
     [w / 2 + 30, h / 2 + 50, 60], [-w / 2 - 80, h / 2 + 50, 60],
+    // Beside a tall answer card (DOM, screen px) at the screen's edge there is no free spot near
+    // the head: well above it, over the card's top (owner 2026-12-11: "Sticky speaking behind the
+    // chat window"). Only taken when nothing nearer is free.
+    ...[-240, -320, -400, -480, -560].flatMap((dy) => [[0, dy, 80], [-0.5 * w, dy, 80], [-w, dy, 90]]),
   ];
+  const outside = (r) => {
+    if (!view) return 0;
+    const ox = Math.max(0, view.x - r.x) + Math.max(0, r.x + r.w - (view.x + view.w));
+    const oy = Math.max(0, view.y - r.y) + Math.max(0, r.y + r.h - (view.y + view.h));
+    return (ox * r.h + oy * r.w) * 3;
+  };
   let best = [0, 0], bestScore = Infinity;
   for (const [dx, dy, extra] of cands) {
-    const score = cost(rectFor([dx, dy]), obs, 6) * 4 + Math.abs(dx) * 0.5 + Math.abs(dy) + extra;
+    const r = rectFor([dx, dy]);
+    const score = cost(r, obs, 6) * 4 + outside(r) + Math.abs(dx) * 0.5 + Math.abs(dy) + extra;
     if (score < bestScore) { bestScore = score; best = [dx, dy]; }
   }
   return best;

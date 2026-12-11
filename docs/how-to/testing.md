@@ -5,7 +5,7 @@ Run commands from the repository root after `npm install`. Choose checks for the
 ## All unit tests
 
 ```bash
-npm test          # node --test over brain/, reader/, renderer/ and renderer/engine/ (*.test.mjs); no AI, no window
+npm test          # node --test over brain/, renderer/, renderer/engine/ and tools/ (*.test.mjs); no AI, no window
 npm run test:py   # guidance's change grid (needs the system Python with GStreamer and cairo)
 ```
 
@@ -16,7 +16,6 @@ npm run test:py   # guidance's change grid (needs the system Python with GStream
 ```bash
 node --test brain/codex.test.mjs
 node brain/memory.test.mjs
-node brain/growth.test.mjs
 node brain/threads.test.mjs
 node --test brain/pass-through.test.mjs   # Linux click-through through the dim: hit rects and cursor decision (I-136)
 node --test brain/note.test.mjs           # the thread note and its budget
@@ -26,11 +25,14 @@ node tools/test-memory-recall.js --live --long   # 4 real calls: numbers buried 
 node tools/test-memory-recall.js --live --recap   # 12 real calls: five pages, then a recap
 node tools/test-memory-recall.js --live --circle   # 4 real calls; first run tools/render-fixtures.js in Electron
 node tools/test-memory-recall.js --live --shorter   # 6 real calls: is "shorter" shorter?
-node reader/quote.test.mjs
 node tools/test-memory-prompt.js
 node tools/test-memory-wiring.js
 node tools/test-moves.mjs
+node --test brain/qtype.test.mjs brain/answermode.test.mjs   # question types and when an answer is drawn (D-036)
+node --test renderer/card-layout.test.mjs                    # the answer card, drawing patch and screenshot places; the kit step's answer line
 ```
+
+All three also run in `npm test` (234 passed on 2026-12-11, Linux).
 
 Inspect a test's prerequisites before running it. Listing these commands is not a claim that every check was rerun for the documentation rewrite. `test-moves.mjs` compares motion math against the source convention.
 
@@ -45,7 +47,7 @@ node tools/test-mac-selection.js all
 
 Linux click-through while the screen is dimmed (I-136): `env -u ELECTRON_RUN_AS_NODE npx electron tools/test-clickthrough.js --ozone-platform=x11 --no-sandbox` opens a small see-through overlay at 140..640 × 140..440, changes its shape and mouse-ignore state as `main.js` does, and reads the X11 drawing and input shapes back (python3 with libX11 and libXext). It sends no input. It does not prove a click reaches another app: on GNOME XWayland XTest fake input does not move the pointer, so that needs a real mouse. `node --test brain/pass-through.test.mjs` checks the hit-rect messages and the cursor decision.
 
-The first uses the real renderer with fake IPC. The latter two drive macOS apps and real input: quit your normal Sticky instance first and keep the desktop available. Check fixture assertions when UI intentionally changes; do not equate a stale selector failure with a product regression.
+The first uses the real renderer with fake IPC; it drives the answer card (`#chat`) and passed on 2026-12-11 (Linux), after failing before the card on "history reachable without a current conversation". The latter two drive macOS apps and real input: quit your normal Sticky instance first and keep the desktop available. Check fixture assertions when UI intentionally changes; do not equate a stale selector failure with a product regression.
 
 On Ubuntu, an agent shell may report `No usable sandbox` because of user-namespace restrictions. Add `--no-sandbox` only to a test invocation when required; do not change production defaults.
 
@@ -60,11 +62,11 @@ node --test renderer/engine/label-sides.test.mjs    # 3D part names: nearest sid
 node --test brain/photo.test.mjs                    # real pictures: parsing, ranking, boxes, sizes (no network, no AI)
 node --test renderer/engine/model3d-build.test.mjs  # 3D builder: helpers, mirror/instances, failures, paths, checks
 node --test brain/model3d.test.mjs                  # 3D modeller: line parsing, streamed sections, its prompt example builds, part repair
+node --test brain/recipeblock.test.mjs              # a lesson's own recipe … end block: parsing and checks
 node --test brain/prompt.test.mjs                   # per-form system prompts: quick prompt has no board rules, versions differ, language line
 node --test renderer/engine/lineformat.test.mjs     # script line parser: unquoted multi-word values, bare [mood], junk lines
 node --test brain/modellib.test.mjs                 # 3D model library: subject matching, replay, adapt, clear
 node --test renderer/engine/model3d-check.test.mjs  # free 3D model checks: floating and tiny parts
-node --test renderer/voice.test.mjs                 # voice loudness the mouth follows
 node --test brain/usage.test.mjs                    # Settings usage: pictures, photos and 3D models are parts of a lesson, not lessons
 node tools/lesson-bench.js cache                    # score lessons in the app's cache (free)
 node tools/lesson-bench.js script tools/lessons/alexnet-scan.txt
@@ -79,7 +81,7 @@ The judge sees still frames, not motion or speech, and it can be wrong: on 2026-
 
 [lessoncheck.js](../../brain/lessoncheck.js) is a heuristic: it counts whether scenes show changes or only talk, and flags still scenes, objects rebuilt per scene, and picture-heavy lessons. It does not judge correctness. It also reports `moods` (different feelings the stickman shows) and `meActs` (lines where the stickman takes part in the story), and `longSays` (bubbles over the learner level's word limit), `remade` (a thing written out again with the same id in a later scene, where naming it would bring it back), `unused` (made and never named again) and `echoes` (a `speak=` that only repeats its bubble); these are measured, not scored, so bench scores stay comparable. `live` runs [lesson-bench.json](../../tools/lesson-bench.json) (30 questions over ten explanation shapes) through the real brain in a temporary data folder, then writes `shots/bench/<time>/report.md`, a replayable `<name>.txt` per question and, when it had pictures or photos, `<name>.pics.json`. Real pictures are on (`--no-photos` turns them off); in plain Node the vision call sees see-through diagrams on black, so its rings can be worse than in the app. Compare runs with the same provider, tier and depth.
 
-For a live Circle check without touching the app's real cache, usage log or settings, point the config folder at a temporary directory and use a fixture image (never a capture of a real desktop; `SHOT_SCREENSHOT` takes the file name in `shots/fixtures`, with or without `.png`, and a name that is not there stops the capture instead of using the real screen): `XDG_CONFIG_HOME=$(mktemp -d) SHOT_TIER=smart SHOT_SCREENSHOT=<name in shots/fixtures> SHOT_SCREEN="how does this work?" SHOT_CIRCLE="x,y,w,h" npm run shot` (Linux; costs usage). Composite the frames over `screen.png` in the shot folder to see the result. Without an AI call, replay a hand-written Circle script with `SHOT_CIRCLE="x,y,w,h" SHOT_SCRIPT=/absolute/path/to/lesson.txt npm run shot` (pixel coordinates are relative to the circle; the Whiteboard is off by default in a fresh config, so board lines log `whiteboard off: skipped`), and composite the frames over the fixture yourself.
+For a live Circle check without touching the app's real cache, usage log or settings, point the config folder at a temporary directory and use a fixture image (never a capture of a real desktop; `SHOT_SCREENSHOT` takes the file name in `shots/fixtures`, with or without `.png`, and a name that is not there stops the capture instead of using the real screen): `XDG_CONFIG_HOME=$(mktemp -d) SHOT_TIER=smart SHOT_SCREENSHOT=<name in shots/fixtures> SHOT_SCREEN="how does this work?" SHOT_CIRCLE="x,y,w,h" npm run shot` (Linux; costs usage). Composite the frames over `screen.png` in the shot folder to see the result. Without an AI call, replay a hand-written Circle script with `SHOT_CIRCLE="x,y,w,h" SHOT_SCRIPT=/absolute/path/to/lesson.txt npm run shot` (pixel coordinates are relative to the circle; a fresh config has Draw when I ask, and a canned script replays as a written answer unless `SHOT_ANSWER=board`, so board lines log `whiteboard off: skipped`), and composite the frames over the fixture yourself.
 
 ## Try the chat UI by hand
 
@@ -87,7 +89,7 @@ For a live Circle check without touching the app's real cache, usage log or sett
 env -u ELECTRON_RUN_AS_NODE npx electron tools/chat-playground.js
 ```
 
-The chat is the `#chat` element (text field `#chat-input`); the old `#ask` box and `#chat-dock` are gone. `tools/test-desktop-design.js` and the capture scripts drive `#chat`. `tools/test-ui-scenarios.js` and `tools/test-mac-selection.js` were changed to match but have not been run since (they need macOS and real input; I-117). The playground only needs the renderer files and the same IPC.
+The answer card is the `#chat` element (text field `#chat-input`; [D-036](../../history.md#d-036--one-answer-card-drawings-only-when-they-help-decided-from-the-questions-words)); the old `#ask` box, `#chat-dock`, notes panel and floating lesson bar are gone. `tools/test-desktop-design.js` and the capture scripts drive `#chat`; the capture and bench tools still assume the old layout in places (I-181). `tools/test-ui-scenarios.js` and `tools/test-mac-selection.js` were changed to match but have not been run since (they need macOS and real input; I-117). The playground only needs the renderer files and the same IPC.
 
 A normal window with the real renderer and thread store, canned answers, a temporary data folder, no AI calls and no screen capture. The **Playground** menu makes the next answer fail, pretends 31 minutes passed, starts Circle it or starts over. It does not prove overlay focus, click-through or global Esc: check those in the real app.
 
@@ -95,14 +97,16 @@ A normal window with the real renderer and thread store, canned answers, a tempo
 
 ```bash
 npm run shot
-SHOT_DEMO=hunter npm run shot
+SHOT_DEMO=dns npm run shot
 SHOT_SCRIPT=/absolute/path/to/lesson.txt npm run shot
 SHOT_SETTINGS=1 npm run shot
 SHOT_MOVES='backflip;wave' npm run shot
 SHOT_DRAG=throw npm run shot
-SHOT_VOICE=1 SHOT_MUTE=1 SHOT_ANSWER=board SHOT_SCRIPT=/absolute/path/to/lesson.txt SHOT_ASIDE=/absolute/path/to/aside.txt SHOT_TALK='Wait, why do they swap?@9000' npm run shot   # hold-to-talk without a microphone: the question is spoken by Kokoro, heard by the real Whisper, answered with the canned aside (no AI call); logs [talk] heard and [talk] aside
+SHOT_ANSWER=board SHOT_SCRIPT=/absolute/path/to/lesson.txt SHOT_ASIDE=/absolute/path/to/aside.txt SHOT_TALK=/absolute/path/to/question.wav@9000 npm run shot   # hold-to-talk without a microphone: the recorded question is heard by the real Whisper and answered with the canned aside (no AI call); logs [talk] heard and [talk] aside
 SHOT_GLIDE="x,y,w,h" SHOT_SCREENSHOT=blog-1 SHOT_SCRIPT=/absolute/path/to/lesson.txt npm run shot   # glide to ask without a key or mouse: a fake glide over that part (glowing trail, 1.5 s), then the lesson on it with no outline; logs [glide] test area. Or: python3 tools/visual-run.py blog-1 "530,100,860,540" tools/lessons/visual-light.txt glide-light --glide
-SHOT_GUIDE=$PWD/tools/lessons/guide-demo.txt SHOT_SCREENSHOT=blog-1 npm run shot   # guidance without a window share or AI calls: the file's reply lines play as steps 4 s apart (badge, orange ring, stickman pointing), then done
+SHOT_PICTURE=forex-page SHOT_SCRIPT=/absolute/path/to/lesson.txt npm run shot   # a fixture (shots/fixtures/<name>.png) arrives as a just-taken screenshot: a thumbnail in the answer card, the full picture beside the card when the script marks it, then the script plays on it (its px in the size the AI gets: longest side 1280). Without SHOT_SCRIPT, add SHOT_ASK=__open__ (else the demos play)
+SHOT_SHAPE=1 SHOT_PICTURE=forex-page SHOT_SCRIPT=/absolute/path/to/lesson.txt npm run shot   # logs the overlay's drawing region as [shape] [[x,y,w,h],…]: Linux draws only inside it (X11 shape) but shot frames ignore it, so check that the picture and the drawing patch are in it (I-180)
+SHOT_GUIDE=$PWD/tools/lessons/guide-demo.txt SHOT_SCREENSHOT=forex-page npm run shot   # guidance without a window share or AI calls: the file's reply lines play as steps 4 s apart (badge, orange ring, stickman pointing), then done
 /usr/bin/python3 -I brain/changegrid_test.py   # guidance's change detector on drawn frames through the real GStreamer shrink: typed words and cell values seen, a blinking caret not (system Python, no screen share)
 env -u ELECTRON_RUN_AS_NODE node_modules/.bin/electron --no-sandbox --ozone-platform=x11 tools/guide-eval --tier smart --cases menu-add,ide-run --max-calls 2   # guidance box accuracy on local scenes (REAL model calls: one per case, plus one per boxed case with --zoom <tier>); --dry is free
 SHOT_DRAG=turn3d SHOT_SCRIPT=/absolute/path/to/3d-lesson.txt npm run shot   # drags the first 3D card after 9 s; logs [turn3d] yaw before -> after
@@ -117,13 +121,13 @@ SHOT_ANSWER=board SHOT_PICS=$PWD/tools/lessons/jet-3d.pics.json SHOT_SCRIPT=$PWD
 
 `SHOT_DRAG=zoom3d` proves the 3D zoom persists (D-021): every `[zoom3d]` line shows `mag` (1 = as the lesson framed it), the grown view, the camera pan, and lesson state (`cut`, `explode`, `flow`, `pinned`, `playing`). The `zoomed in`, every `during lesson` and the `after lesson` line must show the same `mag` while `cut`, `explode` and `flow` change; `zoomed out` must show `mag 1.00`, `off 0,0`, `pan 0.00,0.00`. Give `SHOT_TOTAL` enough time for the lesson to end (the jet replay takes about 75 s quick, longer on the board). The events are synthetic; a real mouse wheel and touchpad need a hand check.
 
-`tools/lessons/jet-3d.pics.json` is built from the hand-written model code in `tools/lessons/jet-3d.model.txt`; rebuild it after editing that file (see the `jet-3d` entry in the changelog). `SHOT_ANSWER=quick` replays the same lesson with the whiteboard off.
+`tools/lessons/jet-3d.pics.json` is built from the hand-written model code in `tools/lessons/jet-3d.model.txt`; rebuild it after editing that file (see the `jet-3d` entry in the changelog). `SHOT_ANSWER=quick` replays the same lesson as a written answer.
 
-Default captures go to ignored `shots/`. Override `SHOT_DIR`, `SHOT_TOTAL` (milliseconds), and `SHOT_EVERY` (milliseconds). For a user's bad lesson, find the relevant JSON in their `cache/`, extract its script lines into a text file, then use `SHOT_SCRIPT`. Plain replay does not regenerate streamed SVG pictures or photos; pass their saved events with `SHOT_PICS` (the live bench writes `<name>.pics.json`). Environment values must not contain spaces: link a folder with a space to a path without one.
+Default captures go to ignored `shots/`. Override `SHOT_DIR`, `SHOT_TOTAL` (milliseconds), and `SHOT_EVERY` (milliseconds). For a user's bad lesson, find the relevant JSON in their `cache/`, extract its script lines into a text file, then use `SHOT_SCRIPT`. Plain replay does not regenerate streamed SVG pictures or photos; pass their saved events with `SHOT_PICS` (the live bench writes `<name>.pics.json`). Environment values must not contain spaces, or the shot run breaks; if the repository path has one (for example a folder named `Ground Truth`), link the folder to a path without one (`ln -s "$PWD" /tmp/sticky`) and use that path.
 
 Keep the screen awake: GNOME idle blanking previously reduced rendering to about 1 fps and invalidated timing and overlap conclusions. Real mouse input can change or stop an overlay capture (I-21). Run these when nobody uses the desktop. `--shot` isolates some state, not every cache/log write; see [data reference](../reference/settings-and-data.md#test-isolation).
 
-Useful modes: `SHOT_IDLE=1`, `SHOT_HOUR=8`, `SHOT_IDLE_MODE=lively`, `SHOT_SIZE=1.35`, `SHOT_SETTINGS=voice`, `SHOT_SETTINGS=fun`, `SHOT_SETTINGS=gear` (opens the chat and clicks its ⚙ button), `SHOT_DRAG=place`, `SHOT_DRAG=high`, `SHOT_TIER=fast|smart|best` (model slider), `SHOT_ANSWER=quick|board|auto`, `SHOT_DEMO=dns SHOT_BOARD_MOVE=1` (drag, resize and reset the whiteboard). Friend-game checks must use Lively mode to exercise interruption behavior; Still mode previously hid a real bug.
+Useful modes: `SHOT_IDLE=1`, `SHOT_HOUR=8`, `SHOT_IDLE_MODE=lively`, `SHOT_SIZE=1.35`, `SHOT_SETTINGS=tab:<id>` (opens that tab: `ai` for AI and cost, `lessons` for Answers, `look` for Stickman, `memory`; the old `talk` and `about` open Stickman and AI and cost), `SHOT_ASK=__welcome__` (the first-launch welcome line on the empty card), `SHOT_ANIMATE_WAIT=<ms>` (delays the canned Show me drawing, to see "Drawing it…"), `SHOT_SETTINGS=gear` (opens the chat and clicks its ⚙ button), `SHOT_DRAG=place` (logs `[place] dropped at` x, y), `SHOT_DRAG=high`, `SHOT_TIER=fast|smart|best` (model slider), `SHOT_ANSWER=quick|board|auto`, `SHOT_DEMO=dns SHOT_BOARD_MOVE=1` (drag, resize and reset the whiteboard). Idle-interruption checks must use Lively mode; Still mode previously hid a real bug.
 
 ## Test on the Mac from the Linux box
 
@@ -148,11 +152,11 @@ One-time setup:
 
 The app starts in the Mac's logged-in GUI session through `launchctl asuser`. macOS may ask for Screen Recording or Accessibility permission for Electron on first run; grant it on the Mac.
 
-`SHOT_TALK` needs `SHOT_VOICE=1` (Kokoro makes the audio) and the Whisper model already downloaded (or it downloads, about 490 MB); point `XDG_CONFIG_HOME` at a temporary folder with `stickman-tutor/voice` and `stickman-tutor/hear` linked to the real model folders to keep other state isolated. `SHOT_MUTE=1` mutes the overlay's audio. `node --test brain/talkkey.test.mjs` checks the hold key's down/up logic; the real key, the portal permission dialog and a real microphone need a person.
+`SHOT_TALK=<file.wav>@<ms>` feeds that recording (a WAV of 16-bit PCM or 32-bit float, any rate; the first channel, resampled to 16 kHz) to hold-to-talk at that time. It needs the Whisper model already downloaded (or it downloads, about 490 MB); point `XDG_CONFIG_HOME` at a temporary folder with `stickman-tutor/hear` linked to the real model folder to keep other state isolated. `node --test brain/talkkey.test.mjs` checks the hold key's down/up logic; the real key, the portal permission dialog and a real microphone need a person.
 
 ## Kit lessons
 
-Kit lessons (D-032) replay without an AI call from a script of `kit` blocks: `SHOT_ANSWER=board SHOT_SCRIPT="$PWD/tools/kit-demos/heart.txt" npm run shot`, or many at once with `node tools/bench-render.js <folder of .txt scripts>`. `SHOT_CONTROL="pause@9000,pause@15000,stop@22000"` clicks the lesson bar's real Pause (a toggle) and Stop buttons at those times and logs `[control]`; with `SHOT_BOARD_MOVE=1` the kit card should follow the board. A step stuck in a loop should log `kit card stopped: its code was stuck` within about 3 s while the lesson goes on. `SHOT_KIT_BREAK=error` (or `stuck`) breaks a live kit lesson's first step, to check the engine fallback: the log shows `[kit] lesson 1 broken (…): the engine's lesson instead`, then an engine lesson for the same question (two calls). A live kit lesson (costs usage, about $0.02–0.05 with Sonnet): `XDG_CONFIG_HOME=$(mktemp -d) SHOT_TIER=smart SHOT_ANSWER=board SHOT_ASK='How does a fridge keep food cold?' npm run shot`; the `[brain]` line shows `"kit":true` and `firstLineMs`. `STICKY_KIT=0` gives the same question the engine's lesson, for comparison. The Low fallback (I-159): `STICKY_KIT_LOW=1 STICKY_KIT_LOW_WAIT_MS=500 SHOT_TIER=fast SHOT_ASK='What causes inflation?'` always falls back (Haiku writes nothing before about 1.2 s): the log shows `Low kit lesson silent after 500 ms`, then `[kit] lesson 1 broken (slow start)` and an engine lesson (two Haiku calls). A live Circle kit lesson needs the Whiteboard on: write `{"answer":"board"}` to `stickman-tutor/settings.json` in the temporary config folder, then run with `SHOT_SCREENSHOT`, `SHOT_SCREEN` and `SHOT_CIRCLE` as in the Circle check above; the usage line shows `"kind":"screen","kit":true`. `STICKY_KIT_CIRCLE=0` gives the engine's Circle lesson instead. Own pictures in kit lessons: a question whose answer has a real look ("How do our lungs work?") usually gets a `picture` line; the usage log then has a `"kind":"picture"` line, and the frames show its parts appearing over several steps. `KIT_PICTURES=0` turns them off for a comparison. 3D in kit lessons: ask for it ("Show me a jet engine in 3D and how it works"); the usage log has a `"kind":"model3d"` line, and the frames should show the model over the kit's canvas from about step 2, its parts shown and glowing as the captions name them. A cache file with its `pics` replays the same with `SHOT_SCRIPT` and `SHOT_PICS` (no AI call). A kit script replayed with `SHOT_SCRIPT` and `SHOT_PICS` (or as `<name>.txt` and `<name>.pics.json` in a `tools/bench-render.js` folder; a cache file's `lines` and `pics` work as they are) plays as a kit lesson, its pictures shown by `K.photo`. Kit library: run a live kit question to the end, then a reworded one with the same `XDG_CONFIG_HOME`; the first logs `[kitlib] kept "…"`, the second a `[brain]` line with `"library":{…}` and no model call.
+Kit lessons (D-032) replay without an AI call from a script of `kit` blocks: `SHOT_ANSWER=board SHOT_SCRIPT="$PWD/tools/kit-demos/heart.txt" npm run shot`, or many at once with `node tools/bench-render.js <folder of .txt scripts>`. `SHOT_CONTROL="pause@9000,pause@15000,stop@22000"` clicks the answer card's real step-bar buttons at those times and logs `[control]`; any `data-act` works: `pause` (a toggle), `back`, `next`, `didntGet` (an AI call), `stop`, and `bigger` (⤢/⤡: the drawing patch to the board's size and back). A kit lesson draws in the drawing patch beside the card; with `SHOT_BOARD_MOVE=1` (engine board, or ⤢) the kit card should follow the board. A step stuck in a loop should log `kit card stopped: its code was stuck` within about 3 s while the lesson goes on. `SHOT_KIT_BREAK=error` (or `stuck`) breaks a live kit lesson's first step, to check the engine fallback: the log shows `[kit] lesson 1 broken (…): the engine's lesson instead`, then an engine lesson for the same question (two calls). A live kit lesson (costs usage, about $0.02–0.05 with Sonnet): `XDG_CONFIG_HOME=$(mktemp -d) SHOT_TIER=smart SHOT_ANSWER=board SHOT_ASK='How does a fridge keep food cold?' npm run shot` (a how question is drawn with `SHOT_ANSWER=quick` too; a Low request runs on Medium and logs `"tier":"smart","chosenTier":"fast"`); the `[brain]` line shows `"kit":true` and `firstLineMs`. `STICKY_KIT=0` gives the same question the engine's lesson, for comparison. The Low fallback (I-159; only with `STICKY_KIT_LOW=1`, which keeps Haiku for trials): `STICKY_KIT_LOW=1 STICKY_KIT_LOW_WAIT_MS=500 SHOT_TIER=fast SHOT_ASK='What causes inflation?'` always falls back (Haiku writes nothing before about 1.2 s): the log shows `Low kit lesson silent after 500 ms`, then `[kit] lesson 1 broken (slow start)` and an engine lesson (two Haiku calls). A live Circle kit lesson needs a drawn answer (a how question, draw words, or Always draw): for Always draw write `{"answer":"board"}` to `stickman-tutor/settings.json` in the temporary config folder, then run with `SHOT_SCREENSHOT`, `SHOT_SCREEN` and `SHOT_CIRCLE` as in the Circle check above; the usage line shows `"kind":"screen","kit":true`. `STICKY_KIT_CIRCLE=0` gives the engine's Circle lesson instead. Own pictures in kit lessons: a question whose answer has a real look ("How do our lungs work?") usually gets a `picture` line; the usage log then has a `"kind":"picture"` line, and the frames show its parts appearing over several steps. `KIT_PICTURES=0` turns them off for a comparison. 3D in kit lessons: ask for it ("Show me a jet engine in 3D and how it works"); the usage log has a `"kind":"model3d"` line, and the frames should show the model over the kit's canvas from about step 2, its parts shown and glowing as the captions name them. A cache file with its `pics` replays the same with `SHOT_SCRIPT` and `SHOT_PICS` (no AI call). A kit script replayed with `SHOT_SCRIPT` and `SHOT_PICS` (or as `<name>.txt` and `<name>.pics.json` in a `tools/bench-render.js` folder; a cache file's `lines` and `pics` work as they are) plays as a kit lesson, its pictures shown by `K.photo`. Kit library: run a live kit question to the end, then a reworded one with the same `XDG_CONFIG_HOME`; the first logs `[kitlib] kept "…"`, the second a `[brain]` line with `"library":{…}` and no model call.
 
 ## Live AI checks
 
@@ -175,16 +179,6 @@ node tools/test-scenarios.js quick-tts
 
 [scenarios.json](../../tools/scenarios.json) defines quick answers, board lessons, Circle follow-ups/clicks, and multi-page thread scenarios. The harness writes reports and contact sheets under `shots/scenarios/`, refuses a blanked GNOME screen, and uses fixture screenshots. Scenarios can make live Claude calls. Overlap sampling is diagnostic, not proof that nothing overlapped.
 
-## PDF reader
-
-```bash
-env -u ELECTRON_RUN_AS_NODE npx electron tools/make-sample-pdf.js
-SHOT_READER="$PWD/shots/sample.pdf" SHOT_READER_SCRIPT=reader/demo-lines.txt npm run shot
-SHOT_READER="$PWD/shots/sample.pdf" SHOT_READER_SCRIPT=reader/demo-lines.txt SHOT_READER_CHAT=reader/demo-chat-lines.txt npm run shot
-```
-
-`SHOT_READER_EXPLAIN=1` and `SHOT_READER_ASK='question'` instead trigger real AI calls. Reader captures are `reader-NNN.png`. Scanned PDFs, multi-column quote accuracy, permissions, and human interaction require separate testing.
-
 ## README images
 
 ```bash
@@ -199,11 +193,10 @@ Earlier evidence is imported from the original project notes, not rerun by this 
 
 | Date | Platform | Evidence | Limits |
 | --- | --- | --- | --- |
-| 2026-11-27–30 | Ubuntu GNOME/Wayland via XWayland | Owner used ask/lessons; automated cached replays, demos, idle/friend captures | Many later surfaces lacked human verification |
-| 2026-11-28 | macOS | Selection/UI harness results and PDF reader frame captures recorded | Permission denial paths and real-world PDFs incomplete |
-| 2026-11-29 | macOS / platform not always recorded | Reader chat, memory tests and live prompts | Do not infer full-platform approval |
+| 2026-11-27–30 | Ubuntu GNOME/Wayland via XWayland | Owner used ask/lessons; automated cached replays, demos, idle captures | Many later surfaces lacked human verification |
+| 2026-11-28 | macOS | Selection/UI harness results recorded | Permission denial paths incomplete |
+| 2026-11-29 | macOS / platform not always recorded | Memory tests and live prompts | Do not infer full-platform approval |
 | 2026-12-01 | Ubuntu GNOME/Wayland | Scenario rerun reported quick/Circle/thread success | Board runs interrupted by real input; overlap work incomplete |
-| 2026-12-02 | Ubuntu | Owner reported Kokoro speech worked well | Hinglish, speech speed, licensing and other platforms unresolved |
 
 New verification belongs in [changelog.md](../../changelog.md), including command, date, platform, result, and limits. Open test gaps remain in [issues.md](../../issues.md).
 

@@ -12,8 +12,10 @@ import { createChat } from './chat.js';
 import { Stage } from './engine/stage.js';
 import { Stickman } from './engine/stickman.js';
 import { ScreenRunner, ScreenMark, PICTURE_CSS, CODE_CSS, mergeCodeBlocks } from './screen.js';
+import { animateQuestion, showMeQuestion } from './notes.js';
+import { patchLayout, patchGain, GAP } from './card-layout.js';
+import { PictureCard, PIC_CARD_CSS } from './picture-card.js';
 import { parseLine, StepQueue } from './engine/lineformat.js';
-import { Voice } from './voice.js';
 import { DEMOS, TEXT_DEMOS } from './demos.js';
 import { setPictures } from './engine/iconlib.js';
 import { createLessonControls } from './lesson-controls.js';
@@ -22,7 +24,6 @@ import { createLessons } from './lessons.js';
 import { Idle } from './idle.js';
 import { loadMoves, findMove, playMove } from './engine/moves.js';
 import { throwMe, releaseVelocity, isFlying, THROW_SPEED } from './throw.js';
-import { createFriends } from './friends.js';
 import { startOverlapCheck } from './overlapcheck.js';
 import { createBoardHandles } from './boardhandles.js';
 import { createPartMenu } from './partmenu.js';
@@ -51,7 +52,7 @@ if (params.get('debug') === '1') window.__sticky = { me, stage, get runner() { r
 me.facing = me.facingVis = -1;
 // Pictures Claude draws itself live in a DOM layer over the canvas (renderer/screen.js).
 const picStyle = document.createElement('style');
-picStyle.textContent = PICTURE_CSS + CODE_CSS;
+picStyle.textContent = PICTURE_CSS + CODE_CSS + PIC_CARD_CSS;
 document.head.appendChild(picStyle);
 const picLayer = document.createElement('div');
 picLayer.id = 'pics';
@@ -67,23 +68,6 @@ stage.picsUnder = true;
 const runner = new ScreenRunner(stage, { picLayer, picUnder });
 stage.onReplay = () => runner.prepareReplay();
 runner.onCopy = (text) => overlay.copyText?.(text); // a code card's Copy button
-// The stickman's voice (setting `voice`, §3.8ad): each say/think line's audio is asked for
-// the moment the line arrives, so it is ready by the time the stickman says it.
-const voice = new Voice(overlay, stage.clock);
-voice.setOn(params.get('voice') === '1');
-voice.setMe(params.get('voicename') || 'af_heart');
-runner.voice = voice;
-window.voice = voice;
-{
-  const push = StepQueue.prototype.push;
-  StepQueue.prototype.push = function (item) { if (!this.closed) voice.prefetch(item?.step); return push.call(this, item); };
-  const stop = runner.stop.bind(runner);
-  runner.stop = (...a) => { if (runner.playing) voice.stop(); return stop(...a); };
-}
-overlay.onVoiceStatus?.((st) => {
-  if (st.state === 'error') console.warn('[voice] error:', st.message);
-  else if (st.state === 'ready') console.log('[voice] ready');
-});
 // Test runs measure things covering each other (renderer/overlapcheck.js, tools/test-scenarios.js).
 if (SHOT_MODE) startOverlapCheck({ stage, runner });
 // Test runs: say who stopped a playing lesson (a stray real mouse/key, or the code), since a
@@ -106,7 +90,7 @@ runner.setRecipes(params.get('recipes') || '');
 // Colour pictures are a beta setting (off = line icons, the default).
 setPictures(params.get('pictures') === '1');
 applyTheme(params.get('theme'));
-const settingsPanel = createSettings({ overlay, stage, me, voice, isBusy: () => runner.playing || askUp() });
+const settingsPanel = createSettings({ overlay, stage, me, isBusy: () => runner.playing || askUp() });
 // Hold-to-talk (setting `talk`, renderer/talk.js): a question asked out loud. With the chat
 // open for writing the words go into it (to edit or send); during a lesson they are answered as a detour and
 // the lesson goes on (askAside); otherwise they are asked like a typed question.
@@ -139,49 +123,36 @@ const idle = new Idle({
   hour: params.get('hour') != null ? Number(params.get('hour')) : null,
   canAct: () => !runner.playing && !askUp() && !dragging && !press && !isFlying(me) && !settingsPanel.isOpen()
     && !lessonsPanel.isOpen() && !memChips.size
-    // Ours talks in games with the friend ("Kick off!"): its bubble must not cancel the game (it
-    // did in Lively mode: the idle timer saw "not free" and stopped it right after the talking).
-    && (!me.bubble || idle.acting === 'friend') && (!me.moving || !!idle.acting),
+    && !me.bubble && (!me.moving || !!idle.acting),
 });
 window.idle = idle; // DevTools
 
-// Size (Settings → Size): ours and the friend, outside lessons. Grows/shrinks smoothly.
+// Size (Settings → Size): the stickman, outside lessons. Grows/shrinks smoothly.
 let userSize = Number(params.get('size')) || 1;
 function resize(z) {
-  const all = () => [me, ...friends.list()];
   const from = me.size;
   if (Math.abs(from - z) < 0.001) return;
-  stage.clock.tween(350, (k) => { for (const a of all()) a.size = from + (z - from) * k; }).then(() => { for (const a of all()) a.size = z; });
+  stage.clock.tween(350, (k) => { me.size = from + (z - from) * k; }).then(() => { me.size = z; });
 }
 function setSize(z) { if (z > 0) { userSize = z; if (!runner.playing) resize(z); } }
 
-// Fun extras (settings panel → "Just for fun"): our colour, a friend, window climbing. All local, 0 tokens.
+// Fun extras (settings panel → "Just for fun"): our colour. All local, 0 tokens.
 let fun = {};
 try { fun = JSON.parse(params.get('fun') || '{}'); } catch { /* no or bad test value: defaults */ }
-// When the user last used the stickman (tap, drag, ask box, lesson): a friend only visits ours
-// when it has been alone a while, and runs off when the user is back (renderer/friends.js).
-let lastUser = performance.now();
-function userBack() { lastUser = performance.now(); friends.userBack(); }
-const friends = createFriends({ stage, runner, me, borrowMe: (fn) => idle.borrow(fn),
-  aloneFor: () => (runner.playing || idle.asleep || askUp() ? 0 : (performance.now() - lastUser) / 1000),
-  // Ours lost a game (sword fight, boxing…): it's knocked over, flies a little and gets up.
-  knockMe: (vx, vy) => { idle.interrupt(); return throwMe({ stage, me, vx, vy, gentle: true }).then(() => idle.poke()); } });
-window.friends = friends; // DevTools: friends.play('football')
 function applyFun(s) {
   fun = { ...fun, ...s };
-  if (fun.color) { me.color = fun.color; friends.setMainColor(fun.color); }
-  friends.setCount(fun.friends || 0);
-  idle.climb = fun.climb !== false && (overlay.platform === 'darwin' || !!params.get('windows'));
+  if (fun.color) me.color = fun.color;
 }
-me.size = userSize; // before applyFun: a friend takes ours's size when it appears
+me.size = userSize;
 applyFun({});
 overlay.onSettings?.((s) => applyFun(s));
-// macOS: where the other windows are (front to back), for climbing onto them.
-overlay.onWindows?.((list) => { idle.windows = Array.isArray(list) ? list : []; });
-// 30 fps outside lessons and drags (friends and idle moves look fine; half the CPU).
+// 30 fps outside lessons and drags (idle moves look fine; half the CPU).
 stage.capFps = () => (runner.playing || dragging || press || isFlying() || askUp() ? 0 : 30);
 
-const lessonControls = createLessonControls({ runner, stage, overlay, stop: stopEverything });
+// The lesson controls are the answer card's step bar (lesson-controls.js binds to #chat).
+const lessonControls = createLessonControls({ runner, stage, overlay, stop: stopEverything, notes: runner.notes, onChange: () => chat?.refresh(),
+  quiet: () => !!chat?.statusOnly(), // thinking or a drawing being prepared: the card's status row, no step bar (R-4)
+  wantLevel: () => (runner.notes.lines.length !== 1) }); // no "right level?" under a one-line answer (R-8)
 // "My lessons": watch a past lesson again, free (renderer/lessons.js).
 const boardHandles = createBoardHandles({ stage, runner, overlay }); // move / resize the whiteboard
 const lessonsPanel = createLessons({ overlay, stage, me, isBusy: () => runner.playing || askUp(), play: (text) => { overlay.cancel(); chat.hide(); closeAsk(); activeId = null; runner.nextAnswer = 'auto'; return window.playText(text); } });
@@ -189,7 +160,8 @@ const lessonsPanel = createLessons({ overlay, stage, me, isBusy: () => runner.pl
 // The one chat surface: first ask, mid-lesson questions and follow-ups (renderer/chat.js, D-027).
 // A question is being written (not just a finished answer's bar showing): the stickman stays put.
 function askUp() { return chat.composing(); }
-const chat = createChat({
+let chat = null; // made below; the lesson controls ask it to re-render
+chat = createChat({
   overlay, runner, stage,
   // "guide me…" typed while (or right after) a lesson plays is guidance too, not a detour.
   askDetour: (q, extra = {}) => {
@@ -231,8 +203,10 @@ const chat = createChat({
     }, 380);
   },
   dropCircle: () => { const c = stage.props.get('circ'); if (c && !runner.playing) runner.fadeRemove(c, 250); },
+  dropDrawing: () => runner.dropDrawing(), // the card closed: the finished drawing goes too (R-1)
   openSettings: () => settingsPanel.toggle(), // same as menu → Settings…
   // While guiding, what is typed goes to the guide (answered in context), not to a new lesson.
+  guiding: () => guide?.goal?.() || '',
   intercept: (q) => {
     if (!guide.active()) return false;
     const cmd = guideCommand(q);
@@ -241,8 +215,119 @@ const chat = createChat({
     else guide.tell(q);
     return true;
   },
-  lessonBarShown: () => { const bar = document.getElementById('lesson-controls'); return !!bar && !bar.hidden && !bar.classList.contains('quiet'); },
+  // Show me (the chip after an answer): the same question drawn; the card keeps its answer text.
+  showMe: (q, lines) => {
+    if (runner.playing || chat.preparing() || animating) return;
+    runner.nextKeepNotes = true;
+    console.log(`[showme] ${JSON.stringify(String(q).slice(0, 80))}`);
+    sendExplain({ question: showMeQuestion(q, lines), animate: true, shown: q });
+  },
+  // The learner dragged the card: the stickman runs to its edge (the side with more room) and
+  // stays there. Not during a lesson: it has its own places then.
+  moved: (r) => {
+    if (runner.playing || dragging) return;
+    const right = innerWidth - (r.x + r.w) >= r.x;
+    const x = right ? r.x + r.w + GAP + 30 : r.x - GAP - 30, y = Math.min(innerHeight - 16, r.y + r.h);
+    const to = stage.toStage(Math.max(30, Math.min(innerWidth - 30, x)), y);
+    stage.restSpot = to;
+    runner.walkTo(me, to, { run: true }).then(() => { me.face(stage.toStage(r.x + r.w / 2, 0)[0]); me.setPose('stand'); });
+  },
+  picture: {
+    active: () => picCard.open,
+    rect: () => picCard.rect(),
+    thumb: () => picCard.info?.url || '',
+    name: () => picCard.name,
+    shown: () => picCard.shown,
+    toggle: () => { picCard.toggle(); picFrame(); },
+    drop: () => dropPicture(),
+    fromData: async (url) => showPicture(await overlay.pictureFromData?.(url)),
+    fromFile: async (p) => showPicture(await overlay.pictureFromFile?.(p)),
+  },
 });
+
+chat.setControls(lessonControls);
+chat.attachNotes(runner.notes);
+
+// ---- "Show me" on one note (owner 2026-12-10, was "Animate this") ---------------------------------
+// A note line's button asks for a short whiteboard lesson about just that idea. Only its words go
+// (with its heading and column names): never the screenshot, which stays on this computer. The
+// notes and the picture stay as they are; the lesson leaves its answer lines out (screen.js
+// animOnly); at the end, on Stop, or on a failure the keyboard goes back to that line's button.
+// The buttons show only when no lesson plays (np-playing hides them), so nothing is interrupted.
+let animating = null; // { row, t0 }
+function animateNote(idea, row) {
+  if (animating || runner.playing || chat.preparing()) return; // one at a time
+  animating = { row, t0: Date.now() };
+  runner.notes.setAnimating(row);
+  runner.nextKeepNotes = true;
+  const q = animateQuestion(idea);
+  console.log(`[animate] ${JSON.stringify(idea).slice(0, 160)}`);
+  sendExplain({ question: q, animate: true, shown: `Show me: “${idea.text.slice(0, 60)}${idea.text.length > 60 ? '…' : ''}”` });
+}
+runner.notes.onAnimate = (idea, row) => animateNote(idea, row);
+// Test hook: SHOT_ANIM_CLICK="2@40000,2@41000" focuses the 3rd Animate button at 40 s and presses
+// it (the second press checks that repeated clicks start one request). Logs [animate].
+if (SHOT_MODE && params.get('animclick')) {
+  for (const part of params.get('animclick').split(',')) {
+    const [n, at] = part.split('@').map(Number);
+    setTimeout(() => {
+      const b = document.querySelectorAll('#chat .np-anim')[n];
+      console.log(`[animate] press ${n}: ${b ? JSON.stringify(b.closest('tr,p')?.textContent.slice(0, 70)) : 'no button'} playing=${runner.playing} busy=${!!animating}`);
+      b?.focus();
+      b?.click();
+    }, at);
+  }
+}
+setInterval(() => { if (SHOT_MODE && params.get('animclick')) { const f = document.activeElement; if (f?.classList?.contains('np-anim') && f.dataset.logged !== '1') { f.dataset.logged = '1'; console.log(`[animate] focus on ${JSON.stringify(f.closest('tr,p')?.textContent.slice(0, 50))}, scrollTop=${runner.notes.body?.scrollTop}`); } } }, 500);
+setInterval(() => {
+  if (!animating || Date.now() - animating.t0 < 800) return;
+  if (runner.playing || chat.preparing()) return;
+  runner.nextKeepNotes = false; // a request that failed before its lesson started
+  runner.notes.setAnimating(null);
+  animating = null;
+}, 300);
+
+// ---- The user's screenshot (picture-card.js, main.js setPicture) -------------------------------
+// Held as a thumbnail in the answer card; the full view opens beside the card when it is clicked
+// or when the answer marks it. While it is shown, an invisible 'circ' mark ('glide' style is never
+// drawn) sits at its place, so bubbles and the board keep off it as off a circled part.
+const picCard = new PictureCard({ onHide: () => { if (stage.props.get('circ')?.pic) stage.props.delete('circ'); }, cardRect: () => chat.rect() });
+setInterval(() => {
+  picCard.setAway(stage.backdrop.alpha > 0.05);
+  // The answer draws a mark on the screenshot: the full view opens (and stays until its ×).
+  if (picCard.open && !picCard.shown && runner.playing && runner.screenMap && [...stage.props.values()].some((p) => p.kind === 'screenmark' && p.id !== 'circ' && !p.hidden && p.alpha > 0.05)) { picCard.reveal(); picFrame(); }
+}, 200);
+function picFrame() {
+  const r = picCard.visibleRect();
+  const c = stage.props.get('circ');
+  if (!r) { if (c?.pic) stage.props.delete('circ'); return; }
+  if (c?.pic && c.rect.x === r.x && c.rect.y === r.y && c.rect.w === r.w) return;
+  stage.props.delete('circ');
+  stage.addProp(new ScreenMark({ id: 'circ', stage, rect: r, style: 'glide' })).pic = true;
+}
+function showPicture(info) {
+  if (!info) { runner.remark("I couldn't open that picture."); return; }
+  picCard.show(info);
+  picFrame();
+}
+function dropPicture() {
+  picCard.hide();
+  overlay.dropPicture?.();
+  if (stage.props.get('circ')?.pic) stage.props.delete('circ');
+}
+// A new screenshot in the Screenshots folder: hold it in the card and open the card to ask about it.
+overlay.onPicture?.(async (info) => {
+  if (glide.busy() || circling) return;
+  if (runner.playing) await stopEverything(); // a new screenshot means a new question
+  showPicture(info); // before opening: the card then reads no selected text, the picture is the source
+  await openAsk({ picture: true });
+});
+// Drawing on demand (answer-card.md): a kit lesson's patch beside the card, the board beside it.
+runner.patchHost = ({ big = false, avoid = [] } = {}) => patchLayout({ W: innerWidth, H: innerHeight, card: chat.rect(), big, avoid: [...avoid, picCard.visibleRect()].filter(Boolean) });
+// ⤢ Bigger is offered only when it grows the patch by 20 % or more (R-9).
+runner.patchGrows = () => patchGain({ W: innerWidth, H: innerHeight, card: chat.rect(), avoid: [picCard.visibleRect()].filter(Boolean) }) >= 1.2;
+// The board keeps off the card's whole column: the card grows upward as the answer comes in.
+runner.avoidRect = () => { const r = chat.rect(); return { x: r.x - 8, y: 0, w: r.w + 16, h: innerHeight }; };
 // Eyes follow the mouse anywhere on screen (the main process sends the cursor).
 // Not while dragging (it's hanging from the cursor) or mid-lesson thinking.
 function lookAtScreen(x, y) {
@@ -272,13 +357,14 @@ let activeId = null;
 // Kit lessons (D-032 step 3): a broken one (ScreenRunner.breakKit) or one with no kit steps at
 // all is played again by the engine: main.js drops it from the cache and asks the same question
 // with noKit. Once per lesson.
-let lessonKit = false, kitLines = 0, fellBackFor = null, replacedByFallback = false;
+let lessonKit = false, lessonQuick = false, kitLines = 0, fellBackFor = null, replacedByFallback = false;
 function kitFallback(why) {
-  if (!lessonKit || fellBackFor === activeId) return;
+  if (!lessonKit || fellBackFor === activeId) return false; // nothing to fall back to: the runner gives the drawing up (N-1)
   fellBackFor = activeId;
   replacedByFallback = runner.playing; // its end must not mark the engine's lesson as stopped
   console.warn('[kit] fallback to the engine:', why);
   overlay.kitFailed?.({ id: activeId, why: String(why).slice(0, 80) });
+  return true;
 }
 runner.onKitBroken = (why) => kitFallback(why);
 if (SHOT_MODE && params.get('kitbreak')) runner.shotKitBreak = params.get('kitbreak'); // SHOT_KIT_BREAK=stuck|error
@@ -296,14 +382,17 @@ overlay.onBrain((ev) => {
   if (ev.type === 'start') {
     activeId = ev.id;
     lessonKit = !!ev.kit;
+    lessonQuick = ev.answer === 'quick';
     kitLines = 0;
+    runner.kitSkipped = 0;
     runner.kitLesson = lessonKit;
     runner.kitPhotos = new Map(); // here, not at the lesson's start: a cached lesson's pictures come at once
+    runner.kitSvgAll = []; // the illustrator's parts, kept for Back's rebuild (I-168)
     runner.kitPhotosEnded = false;
     runner.kitSvgQueue = [];
     runner.kitModels = new Map();
     runner.kitMaking = new Map();
-    chat.started();
+    chat.started({ kit: lessonKit, qtype: ev.qtype });
     queue?.end();
     queue = new StepQueue();
     runner.nextLive = true; // picture parts may stream in for this lesson
@@ -313,16 +402,17 @@ overlay.onBrain((ev) => {
     return;
   }
   // Dev (SHOT_PICS): pre-made picture events for the canned lesson about to play.
-  if (ev.type === 'pic' && SHOT_MODE && ev.shot) { if (runner.kitLesson && !ev.m3d) { runner.kitPicture(ev); return; } runner.nextLive = true; runner.onPicture(ev); return; }
-  if (ev.type === 'pic') { if (ev.id === activeId) { if (lessonKit && !ev.m3d) runner.kitPicture(ev); else runner.onPicture(ev); } return; }
+  if (ev.type === 'pic' && SHOT_MODE && ev.shot) { if (runner.kitLesson && !ev.m3d) { runner.kitPicture(ev); return; } if (params.get('answer') === 'quick' && !ev.m3d) { if (ev.photo) chat.photo({ src: ev.photo, credit: ev.credit }); return; } runner.nextLive = true; runner.onPicture(ev); return; }
+  // A written answer's real photo (brain/photo.js) goes in the answer card, above the answer.
+  if (ev.type === 'pic') { if (ev.id === activeId) { if (lessonKit && !ev.m3d) runner.kitPicture(ev); else if (lessonQuick) { if (ev.photo) chat.photo({ src: ev.photo, credit: ev.credit }); } else runner.onPicture(ev); } return; }
   if (ev.id !== activeId || !queue) return;
-  if (ev.type === 'recipes') { runner.addRecipes(ev.text); return; } // learned / just-defined moves
+  if (ev.type === 'recipes') { runner.addRecipes(ev.text); return; } // a move Claude defined in this lesson
   if (ev.type === 'kithead') { if (lessonKit) runner.kitHead(ev); return; } // open the kit card early
   if (ev.type === 'kitslow') { if (lessonKit && !kitLines) kitFallback('slow start'); return; } // Low kit lesson still silent (I-159)
   if (ev.type === 'line') {
     const item = parseLine(ev.line);
-    if (item) { chat.line(); queue.push(item); if (item.step?.do === 'kit') kitLines++; }
-    else console.warn('skipped line:', ev.line);
+    if (item) { chat.line(); queue.push(item); if (item.step?.do === 'kit') kitLines++; runner.flushNotes?.(); }
+    else { console.warn('skipped line:', ev.line); if (lessonKit) runner.kitSkipped = (runner.kitSkipped || 0) + 1; } // a kit lesson that lost lines is not kept (R-3)
   } else if (ev.type === 'end') {
     if (lessonKit && !kitLines) kitFallback('no kit steps'); // Claude wrote none it could use
     if (lessonKit) runner.kitPhotosDone();
@@ -330,7 +420,7 @@ overlay.onBrain((ev) => {
     chat.ended();
     queue.end();
   } else if (ev.type === 'error') {
-    chat.failed();
+    chat.failed(ev.message);
     syncEsc();
     queue.end(ev.message || 'Something went wrong.');
   } else if (ev.type === 'empty') {
@@ -390,9 +480,20 @@ function askDetour(question, extra = {}) {
   const next = q.next.bind(q);
   q.next = () => { chat.detourStarted(); return next().then((item) => { if (!item) chat.detourEnded(); return item; }); };
   partQueue = q;
-  overlay.explainAsk?.({ question, answer: runner.onScreen ? 'quick' : 'board', ...extra });
+  // Owner, 2026-12-09: a small question gets a short written answer (a sticky note, from Haiku);
+  // one that asks to be shown ("show me how", "how does", "draw") gets a short lesson on the board.
+  // Either way the lesson goes on from where it was.
+  const answer = runner.onScreen ? 'quick' : extra.answer || (SHOW_WORDS.test(String(question || '')) ? 'board' : 'quick');
+  overlay.explainAsk?.({ question, ...extra, answer });
   runner.requestPart('explain', 'ask', q);
 }
+const SHOW_WORDS = /\b(show( me)?|draw|sketch|visuali[sz]e|diagram|picture|animate|demonstrate|walk me through|step[- ]by[- ]step|how (does|do|is|are|would|can|could)|explain (it|this|that) again|don'?t (get|understand)|not clear)\b/i;
+// "Didn't get it" on the lesson controls: the step on screen again, simpler, as a short detour.
+window.addEventListener('sticky:didnt-get-it', () => {
+  const st = runner.kitSteps?.[runner.kitAt];
+  if (!runner.playing || !st) return;
+  askDetour(`I did not understand this step of the lesson: "${st.caption}". Explain just that step again, more simply, with one small concrete example, then lead back to the lesson.`, { answer: 'board' });
+});
 // Every new question goes through here, so the chat bar knows what it is answering.
 // The last thing asked, so a bare "guide me" after it guides toward it.
 let lastAsked = '';
@@ -518,23 +619,10 @@ function askAside(text) {
   return true;
 }
 
-// Test hook (SHOT_TALK="question@ms", with SHOT_VOICE=1): at that time the question is spoken by
-// the Kokoro voice and fed in as if recorded while the key was held (no microphone).
-if (SHOT_MODE && params.get('talktest')) {
-  const m = params.get('talktest').match(/^(.+)@(\d+)$/);
-  if (m) setTimeout(async () => {
-    const a = await overlay.voiceSay(m[1], 'am_michael', 1);
-    if (!a?.pcm?.length) { console.log('[talk] test: no audio (is SHOT_VOICE=1 set?)'); return; }
-    const r = a.sr / 16000, out = new Float32Array(Math.floor(a.pcm.length / r));
-    for (let i = 0; i < out.length; i++) out[i] = a.pcm[Math.floor(i * r)];
-    console.log(`[talk] test: feeding ${(out.length / 16000).toFixed(1)} s, lesson ${runner.playing ? 'playing' : 'not playing'}`);
-    talk.feed(out);
-  }, Number(m[2]));
-}
-
 // Esc stops the lesson (main.js holds Esc as a global key only while one plays).
-// Growth (brain/growth.js): tell the main process how each Claude lesson ended (watched to
-// the end, or stopped and how far), so it can learn from it. Demos are not reported.
+// Tell the main process how each Claude lesson ended (watched to the end, or stopped and how
+// far): a kit lesson watched to the end joins the kit library, and a lesson stopped early does
+// not count as understood for memory. Demos are not reported.
 let playingLesson = null; // { id, ended } of the Claude lesson on stage
 runner.onPlaying = (on) => {
   // The broken kit lesson's end (D-032 step 3) comes after the engine's lesson has started
@@ -543,8 +631,6 @@ runner.onPlaying = (on) => {
   else chat.playing(on);
   syncEsc();
   resize(on ? 1 : userSize); // lessons: normal size on the board (its layout is made for it)
-  if (on) lastUser = performance.now();
-  if (on) friends.hide(); else setTimeout(() => { if (!runner.playing) friends.show(); }, 1500);
   if (on) { idle.interrupt(); playingLesson = activeId != null ? { id: activeId, ended: false } : null; }
   if (!on && SHOT_MODE) console.log(`[lesson-end] ${JSON.stringify(runner.lastOutcome || {})}`);
   else if (on && SHOT_MODE) console.log('[lesson-start] {}');
@@ -596,8 +682,6 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 canvas.addEventListener('pointerdown', (e) => {
   if (e.button !== 0 || isFlying()) return;
-  const pal = friends.list().find((a) => stage.hitActor(a, e.clientX, e.clientY));
-  if (pal && !stage.hitActor(me, e.clientX, e.clientY)) { friends.tap(pal); return; }
   // Circle it: the screen is dimmed. On macOS/Windows a click on the dimmed screen lifts the dim
   // and the lesson goes on (owner, 2026-12-01: it used to stop the lesson); after that, clicks
   // reach the apps underneath. On Linux clicks off Sticky's things go straight through, dim or
@@ -630,7 +714,6 @@ canvas.addEventListener('pointerdown', (e) => {
   if (stage.dim > 0.005 && runner.playing && !stage.hitActor(me, e.clientX, e.clientY)) { runner.liftDim(); return; }
   if (!stage.hitActor(me, e.clientX, e.clientY)) return;
   press = { x: e.clientX, y: e.clientY };
-  userBack();
   idle.interrupt();
   idle.poke();
   try { canvas.setPointerCapture(e.pointerId); } catch {} // synthetic test events have no real pointer
@@ -660,6 +743,7 @@ canvas.addEventListener('pointermove', (e) => {
       lastWave = performance.now();
       me.setPose('wave');
       setTimeout(() => { if (me.pose === 'wave') me.setPose('stand'); }, 1100);
+      askHint('hover');
     }
     return;
   }
@@ -696,8 +780,10 @@ function endPress() {
       throwMe({ stage, me, vx, vy }).then(() => { stage.restSpot = [me.x, me.y]; idle.poke(); });
       return wasDrag;
     }
-    // A slow drop: it stands where it was let go, and that's its spot from now on.
+    // A slow drop: it stands where it was let go, and that's its spot from now on; the card
+    // goes back beside it.
     stage.restSpot = [me.x, me.y];
+    chat.unpin();
     me.setPose('crouch');
     setTimeout(() => { if (me.pose === 'crouch') me.setPose('stand'); }, 180);
   }
@@ -809,15 +895,32 @@ canvas.addEventListener('pointerup', async () => {
 // --- Opening and closing the chat (the old ask box was removed in phase 2, D-027) -----
 // openAsk / closeAsk route to the one chat surface (renderer/chat.js).
 async function openAsk(opts = {}) {
-  userBack();
   // The composer starts something new. During a lesson a tap goes to chat.askDuringLesson() instead.
   if (runner.playing) await stopEverything();
-  lessonControls.hide();
   if (settingsPanel.isOpen()) settingsPanel.close();
   // Start Claude now: its ~1 s start-up overlaps the typing (costs nothing if unused).
-  if (!SHOT_MODE || params.get('ask')) overlay.prewarm?.(opts.area ? 'screen' : '');
+  if (!SHOT_MODE || params.get('ask')) overlay.prewarm?.(opts.area || opts.picture || picCard.open ? 'screen' : '');
   // (Test mode never attaches the real selection, except SHOT_ASK=__open__ which only opens it.)
-  return chat.open({ area: opts.area || null, question: opts.question || '', read: !(SHOT_MODE && params.get('ask') !== '__open__') && !opts.area });
+  const opened = chat.open({ area: opts.area || null, question: opts.question || '', read: !(SHOT_MODE && params.get('ask') !== '__open__') && !opts.area });
+  return opened;
+}
+// The card stands beside the stickman's resting spot (card-layout.js cardSpot), so he goes back
+// to that spot whenever the card opens, and again when a lesson ends with the card open (he walks
+// about the screen to point at things during it). Owner 2026-12-11: "the chat window should stay
+// beside Sticky".
+let cardWasOpen = false, wasPlaying = false;
+setInterval(() => {
+  const open = !!chat.isOpen(), playing = !!runner.playing;
+  if (open && (!cardWasOpen || (wasPlaying && !playing))) setTimeout(stepToCard, 250);
+  cardWasOpen = open; wasPlaying = playing;
+}, 200);
+function stepToCard() {
+  if (runner.playing || dragging || me.moving || !chat.isOpen()) return;
+  const r = chat.rect?.();
+  if (!r || !r.w) return;
+  const to = stage.restPoint();
+  if (Math.hypot((me.x - to[0]) * stage.s, (me.y - to[1]) * stage.s) < 40) return;
+  runner.walkTo(me, to).then(() => { if (!runner.playing) { me.face(stage.toStage(r.x + r.w / 2, 0)[0]); me.setPose('stand'); } });
 }
 function closeAsk({ keepFocus = false } = {}) { chat.hide(keepFocus); }
 
@@ -826,7 +929,7 @@ let circling = null;    // drawing the loop right now
 // The chat, menus and panels are HTML on top of the canvas, so they are part of the click region too.
 stage.extraScreenRects = () => {
   if (circling || glide.busy()) return [{ x: 0, y: 0, width: innerWidth, height: innerHeight }];
-  return [...chat.rects(), ...partMenu.rects(), ...lessonControls.rects(), ...settingsPanel.rects(), ...lessonsPanel.rects(), ...memChipRects(), ...runner.pinnedRects(), ...boardHandles.rects(), ...talk.rects(), ...guide.rects()]; // settings panel + memory chips are clickable too
+  return [...chat.rects(), ...picCard.rects(), ...partMenu.rects(), ...settingsPanel.rects(), ...lessonsPanel.rects(), ...memChipRects(), ...runner.pinnedRects(), ...boardHandles.rects(), ...talk.rects(), ...guide.rects()]; // settings panel + memory chips are clickable too
 };
 
 // --- Circle it: circle a part of the screen and ask about it ----------------------------
@@ -932,12 +1035,13 @@ function memChipRects() {
   return rects;
 }
 
-// The stack sits left of the stickman's body (the ask box is above its head), bottom-aligned.
+// The stack sits above the stickman's head, right-aligned with it (the answer card is beside it).
 function placeMem() {
-  const [hx] = me.headPoint();
-  const sx = hx * stage.s + stage.ox, feetY = me.y * stage.s + stage.oy;
-  memEl.style.right = `${Math.max(12, window.innerWidth - sx + 44)}px`;
-  memEl.style.bottom = `${Math.max(12, window.innerHeight - feetY + 14)}px`;
+  // Above its head: the answer card stands beside it now.
+  const [hx, hy] = me.headPoint();
+  const sx = hx * stage.s + stage.ox, sy = hy * stage.s + stage.oy;
+  memEl.style.right = `${Math.max(12, window.innerWidth - sx - 40)}px`;
+  memEl.style.bottom = `${Math.max(12, window.innerHeight - sy + 36)}px`;
 }
 function followMem() {
   cancelAnimationFrame(memFollow);
@@ -1040,7 +1144,8 @@ function isInteractive(x, y) {
   if (press) return true; // mid-press/drag: keep getting mouse events, or the release is lost
   if (moving3d || turning || runner.card3dAt(x, y) || runner.card3dGripAt(x, y)) return true; // 3D cards can be dragged round, lesson or not
   if (chat.contains(x, y)) return true;
-  if (lessonControls.contains(x, y)) return true;
+  const pb = document.getElementById('patch-bigger'); // ⤢ in the drawing patch's corner (V-1)
+  if (pb && !pb.hidden) { const r = pb.getBoundingClientRect(); if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return true; }
   if (partMenu.contains(x, y)) return true;
   if (runner.playing && !runner.inPart && runner.thingAt(x, y)) return true; // board things can be tapped (I-74)
   if (boardHandles.contains(x, y)) return true;
@@ -1061,7 +1166,6 @@ overlay.onCommand(async (cmd) => {
   else if (cmd === 'replay') lessonControls.replay();
   else if (cmd === 'lessons') lessonsPanel.toggle();
   else if (cmd === 'circle') startCircle();
-  else if (cmd.startsWith('game:')) { if (!runner.playing) { closeAsk(); idle.interrupt(); friends.play(cmd.slice(5)); } }
   else if (cmd === 'stop') { if (!chat.escape()) stopEverything(); } // global Esc: close the chat's own layer first
   else if (cmd === 'wave') { // say hello (the About me window opened); never over a lesson
     if (runner.playing || dragging || askUp()) return;
@@ -1069,15 +1173,20 @@ overlay.onCommand(async (cmd) => {
     me.setMood('happy', 1.5);
     hop();
     setTimeout(() => { if (me.pose === 'wave') me.setPose('stand'); }, 1500);
-  } else if (cmd === 'aha') { // a good moment: face lights up (mood only while a lesson plays)
+  } else if (cmd === 'welcome') welcome(); // onboarding is done: say once how to ask (R-13)
+  else if (cmd === 'aha') { // a good moment: face lights up (mood only while a lesson plays)
     me.setMood('aha', 1.8);
     hop();
   } else if (cmd.startsWith('speed:')) stage.clock.speed = Number(cmd.slice(6)) || 1;
   else if (cmd === 'settings') { chat.hide(); closeAsk({ keepFocus: true }); settingsPanel.toggle(); }
   else if (cmd.startsWith('pictures:')) setPictures(cmd === 'pictures:on');
-  else if (cmd.startsWith('voice:')) voice.setOn(cmd === 'voice:on');
-  else if (cmd.startsWith('voicename:')) voice.setMe(cmd.slice(10));
   else if (cmd.startsWith('talk:')) talk.setOn(cmd === 'talk:on');
+  else if (SHOT_MODE && cmd.startsWith('talkpcm:')) { // test runs (SHOT_TALK, main.js): a recording fed in as if heard
+    const bytes = Uint8Array.from(atob(cmd.slice(8)), (c) => c.charCodeAt(0));
+    const pcm = new Float32Array(bytes.buffer, 0, bytes.length >> 2);
+    console.log(`[talk] test: feeding ${(pcm.length / 16000).toFixed(1)} s, lesson ${runner.playing ? 'playing' : 'not playing'}`);
+    talk.feed(pcm);
+  }
   else if (cmd.startsWith('idle:')) idle.setMode(cmd.slice(5));
   else if (cmd.startsWith('size:')) setSize(Number(cmd.slice(5)));
 });
@@ -1162,7 +1271,7 @@ if (SHOT_MODE && params.get('seq')) setTimeout(() => {
 
 // Dev: SHOT_SETTINGS=1 npm run shot → opens the settings panel (for frame captures).
 if (SHOT_MODE && params.get('settings') === 'gear') setTimeout(async () => { await openAsk(); setTimeout(() => document.querySelector('#chat [data-act="settings"]').click(), 900); }, 700); // SHOT_SETTINGS=gear: the real gear click from the chat
-else if (SHOT_MODE && params.get('settings')) setTimeout(async () => { await settingsPanel.open(); if (params.get('settings') === 'fun') document.querySelector('#settings details.fun')?.setAttribute('open', ''); if (params.get('settings').startsWith('tab:')) document.querySelector(`#settings [data-tab="${params.get('settings').slice(4)}"]`)?.click(); if (params.get('settings') === 'voice') setTimeout(() => document.querySelector('#settings [data-val="am_puck"]')?.click(), 2500); }, 700); // SHOT_SETTINGS=1|fun|voice (voice: clicks Puck, hear the sample)
+else if (SHOT_MODE && params.get('settings')) setTimeout(async () => { await settingsPanel.open(); if (params.get('settings') === 'fun') document.querySelector('#settings details.fun')?.setAttribute('open', ''); if (params.get('settings').startsWith('tab:')) settingsPanel.showTab(params.get('settings').slice(4)); }, 700); // SHOT_SETTINGS=1|fun|tab:<name>
 // SHOT_CONTROL="pause@9000,pause@15000,stop@22000": click the lesson bar's real buttons at those
 // times (ms after start; Pause toggles Pause/Resume). Logs [control] with the step playing.
 if (SHOT_MODE && params.get('control')) {
@@ -1208,7 +1317,7 @@ if (SHOT_MODE && params.get('lessons')) setTimeout(async () => {
 // Dev: `npm run shot` plays both demos automatically while frames are captured
 // (unless SHOT_EXPLAIN is set, in which case the main process starts an explanation).
 // Dev: SHOT_ASK="question" npm run shot → opens the box, types the question, submits.
-if (SHOT_MODE && params.get('ask')) {
+if (SHOT_MODE && params.get('ask') && params.get('ask') !== '__welcome__') {
   setTimeout(async () => {
     await openAsk();
     if (params.get('ask') === '__open__') return; // just show the box
@@ -1221,6 +1330,38 @@ if (SHOT_MODE && params.get('ask')) {
     chat.submit();
   }, 700);
 }
+
+// First launch, after onboarding (R-13): the empty card opens once with a line on how to ask, and
+// the stickman points at it. Never over a lesson or a question being written. SHOT_ASK=__welcome__
+// shows it in a capture.
+function welcome() {
+  if (runner.playing || chat.isOpen() || dragging) return;
+  if (!chat.welcome()) return;
+  const r = chat.rect();
+  const at = stage.toStage(r.x + (r.x > me.x * stage.s + stage.ox ? 0 : r.w), r.y + 40);
+  me.face(at[0]);
+  runner.do_pose({ who: 'me', pose: 'point', at, ms: 1 }).catch(() => {});
+  setTimeout(() => { if (me.pose === 'point' && !runner.playing) { runner.clearReach?.(me); me.setPose('stand'); } }, 3000);
+}
+if (SHOT_MODE && params.get('ask') === '__welcome__') setTimeout(welcome, 900);
+
+// "Tap me to ask": a small bubble that says he can be tapped (UI review R-13: the idle stickman
+// gave no cue). Only on the first launches: once a few seconds after start, and when the cursor
+// comes over him (with his wave), at most HINT_MAX times in all. Never during a lesson, with the
+// card open or while he acts on his own; written only (no voice, D-035).
+const HINT_KEY = 'sticky.askHints', LAUNCH_KEY = 'sticky.launches', HINT_MAX = 6, HINT_LAUNCHES = 3;
+let launches = 0;
+try { launches = Number(localStorage.getItem(LAUNCH_KEY) || 0) + 1; localStorage.setItem(LAUNCH_KEY, String(launches)); } catch { /* private storage off */ }
+function askHint(why) {
+  let n = 0;
+  try { n = Number(localStorage.getItem(HINT_KEY) || 0); } catch { /* */ }
+  if (n >= HINT_MAX || launches > HINT_LAUNCHES || runner.playing || chat.isOpen() || settingsPanel.isOpen() || dragging || me.bubble || isFlying()) return;
+  try { localStorage.setItem(HINT_KEY, String(n + 1)); } catch { /* */ }
+  if (idle.acting) idle.interrupt(); // a stretch or a look around gives way to the hint
+  if (SHOT_MODE) console.log(`[ask-hint] ${why}`);
+  runner.remark('Tap me to ask!', 'wave').catch(() => {});
+}
+setTimeout(() => askHint('start'), SHOT_MODE ? 2500 : 6000);
 
 // Dev: SHOT_EYES=1 npm run shot → moves a fake cursor in a circle around the stickman.
 if (SHOT_MODE && params.get('eyes')) {
@@ -1238,38 +1379,6 @@ if (SHOT_MODE && params.get('eyes')) {
 
 // Dev: SHOT_IDLE=1 npm run shot → plays every idle act, falls asleep, a fake cursor wakes it.
 if (SHOT_MODE && params.get('idleshow')) setTimeout(() => idle.showcase(), 800);
-// SHOT_WINDOWS='[{"id":1,"x":300,"y":420,"w":620,"h":380}]': pretend windows (drawn as outlines);
-// it climbs one; 6 s later that window moves right, at 12 s it closes (it falls off).
-if (SHOT_MODE && params.get('windows')) {
-  let wins = JSON.parse(params.get('windows'));
-  const outline = { done: false, update() {}, draw(ctx) {
-    const d = window.devicePixelRatio || 1;
-    ctx.save(); ctx.setTransform(d, 0, 0, d, 0, 0); ctx.strokeStyle = '#8250df'; ctx.lineWidth = 2; ctx.setLineDash([6, 4]);
-    for (const w of wins) ctx.strokeRect(w.x, w.y, w.w, w.h);
-    ctx.restore(); },
-    bounds() { // in stage units, so Linux draws them (it clips drawing to the click region)
-      const xs = wins.flatMap((w) => [w.x, w.x + w.w]), ys = wins.flatMap((w) => [w.y, w.y + w.h]);
-      if (!xs.length) return { x: 0, y: 0, w: 0, h: 0 };
-      const [x0, y0] = stage.toStage(Math.min(...xs) - 4, Math.min(...ys) - 4), [x1, y1] = stage.toStage(Math.max(...xs) + 4, Math.max(...ys) + 4);
-      return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
-    } };
-  stage.effects.push(outline);
-  const send = () => { idle.windows = wins.map((w) => ({ ...w })); };
-  send();
-  setTimeout(() => idle.showcase(['climb']), 800);
-  setTimeout(() => { wins = wins.map((w, i) => (i === 0 ? { ...w, x: w.x + 160 } : w)); send(); }, 7000);
-  setTimeout(() => { wins = wins.slice(1); send(); }, 12000);
-}
-// SHOT_GAMES="football;badminton;swords;energy;boxing;catch": games with the friend, in turn
-// (pair with SHOT_FUN='{"friends":1}').
-if (SHOT_MODE && params.get('games')) setTimeout(async () => {
-  console.log('[game] friend at start-up:', friends.list().length ? 'YES (wrong)' : 'none');
-  for (const g of params.get('games').split(';')) {
-    await sleep(2500);
-    console.log('[game]', g, await friends.play(g.trim()) ? 'played' : 'NOT played');
-    await sleep(1500);
-  }
-}, 1500);
 // SHOT_MOVES="backflip;wave;happy dance": play ready-made moves by name (renderer/engine/moves.js).
 if (SHOT_MODE && params.get('moves')) setTimeout(async () => {
   await loadMoves();
@@ -1282,7 +1391,7 @@ if (SHOT_MODE && params.get('moves')) setTimeout(async () => {
 }, 800);
 // Test runs: SHOT_GUIDE=<file of reply lines> (main.js fakeGuide) with SHOT_SCREENSHOT: a guide
 // asked 1.5 s in; the lines play as steps over the whole screen (no window sharing, no AI call).
-if (SHOT_MODE && params.get('guide')) setTimeout(() => startGuide('how do I find the server part?', 'en'), 1500);
+if (SHOT_MODE && params.get('guide')) setTimeout(() => startGuide('how do I find the server part?'), 1500);
 // Test runs: a glide over r (overlay px) without a key or a mouse. The points stay PAD (48) inside
 // r, so the padded box glide.js returns is r itself. → the area, or null.
 async function fakeGlide(r) {
@@ -1304,7 +1413,14 @@ if (SHOT_MODE && params.get('script')) setTimeout(async () => {
   // key were held), then the lesson plays on the glided part (renderer/glide.js, no outline).
   const c = params.get('circle')?.split(',').map(Number);
   const gl = params.get('glide')?.split(',').map(Number);
-  if (gl?.length === 4 && gl.every(Number.isFinite)) {
+  // SHOT_PICTURE=<fixture>: the script plays on that picture, shown as a just-taken screenshot
+  // (its px are in the size the AI would get, info.sent).
+  if (params.get('picture')) {
+    while (!picCard.open) await sleep(100);
+    await sleep(1500); // the card is seen open first
+    const s = picCard.info.sent;
+    runner.nextScreenMap = { ...picCard.rect(), sentW: s.w, sentH: s.h };
+  } else if (gl?.length === 4 && gl.every(Number.isFinite)) {
     const area = await fakeGlide({ x: gl[0], y: gl[1], w: gl[2], h: gl[3] });
     console.log(`[glide] test area ${JSON.stringify(area)}`);
     if (area) {
@@ -1421,8 +1537,8 @@ if (SHOT_MODE && params.get('drag') && !['turn3d', 'zoom3d', 'spin3d', 'move3d']
   const withAsk = params.get('drag') === 'ask';
   // SHOT_DRAG=throw: two throws (up-left, then hard to the right into the wall).
   // SHOT_DRAG=place: drag it slowly along the floor to the left (SHOT_DRAG=high: up and to the
-  // left, high up the screen), drop it, leave the cursor resting on it (no mouse fight), then the
-  // friend comes over (jumping up to it) for a sword fight; ours must stay there.
+  // left, high up the screen), drop it, leave the cursor resting on it (no mouse fight); ours
+  // must stay where it was dropped.
   if (params.get('drag') === 'place' || params.get('drag') === 'high') setTimeout(async () => {
     const dy = params.get('drag') === 'high' ? -9 : 0;
     const [hx, hy] = me.headPoint();
@@ -1432,12 +1548,9 @@ if (SHOT_MODE && params.get('drag') && !['turn3d', 'zoom3d', 'spin3d', 'move3d']
     for (let i = 0; i < 50; i++) { x -= 10; y += dy; ev('pointermove'); await sleep(40); }
     ev('pointerup');
     for (let i = 0; i < 20; i++) { window.lookAtScreen(x + Math.sin(i) * 3, y + 30); await sleep(100); } // cursor rests on it
-    console.log('[place] dropped at', Math.round(me.x), Math.round(me.y), '- busy with:', idle.acting || 'nothing'); // 'friend' = a game with the friend
-    await sleep(1500);
-    idle.interrupt();
-    console.log('[place] game:', await friends.play('swords') ? 'played' : 'NOT played');
+    console.log('[place] dropped at', Math.round(me.x), Math.round(me.y), '- busy with:', idle.acting || 'nothing');
     await sleep(2500);
-    console.log('[place] after the game ours is at', Math.round(me.x), Math.round(me.y), 'rest spot', stage.restPoint().map(Math.round).join(','));
+    console.log('[place] later ours is at', Math.round(me.x), Math.round(me.y), 'rest spot', stage.restPoint().map(Math.round).join(','));
   }, 800);
   else if (params.get('drag') === 'throw') setTimeout(async () => {
     const fling = async (dx, dy) => {
@@ -1469,7 +1582,7 @@ if (SHOT_MODE && params.get('drag') && !['turn3d', 'zoom3d', 'spin3d', 'move3d']
   }, 800);
 }
 
-if (SHOT_MODE && !params.has('explain') && !params.has('ask') && !params.has('seq') && !params.has('screenask') && !params.has('script') && !params.has('drag') && !params.has('eyes') && !params.has('settings') && !params.has('lessons') && !params.has('idleshow') && !params.has('moves') && !params.has('games') && !params.has('windows') && !params.has('guide')) {
+if (SHOT_MODE && !params.has('explain') && !params.has('ask') && !params.has('seq') && !params.has('screenask') && !params.has('script') && !params.has('drag') && !params.has('eyes') && !params.has('settings') && !params.has('lessons') && !params.has('idleshow') && !params.has('moves') && !params.has('guide')) {
   setTimeout(async () => {
     if (runner.playing) return;
     if (params.get('demo')) return playDemo(params.get('demo'));

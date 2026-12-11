@@ -42,7 +42,7 @@ question + scope -> find passages, turns, profile -> build request within budget
   -> cache or Claude/Codex CLI -> append answer and status to that turn
 ```
 
-- **Store:** `<userData>/history/history.sqlite` through `node:sqlite` (M1 uses it directly in the main process; a worker only if M2 shows delay); folder 0700, files 0600. `memory.json` stays the learner profile and `growth.json` stays pace, depth and recipes.
+- **Store:** `<userData>/history/history.sqlite` through `node:sqlite` (M1 uses it directly in the main process; a worker only if M2 shows delay); folder 0700, files 0600. `memory.json` stays the learner profile.
 - **Records:** thread; turn (saved at Ask, with status, full script, shown text); source (once per thread, by content hash, with coverage) and passages (about 120 to 220 tokens, page or heading); checkpoint (older-turn facts with evidence ids); preference (value, origin, evidence, what it replaced). Screenshots are never stored.
 - **Retrieval:** current thread first. Whole source if it fits, else FTS5 `bm25` ranking with tokenizer `unicode61 categories 'L* N* Co M*'` and number variants (`3,200`, `3200`, `३२००`). Other threads only when the user asks about history. No hit: say the saved excerpts do not show it.
 - **Starting budget (tokens, estimates):** profile 100, past episodes 200, older thread facts 350, recent turns 900, source passages 1,100, question and controls 250. Unused space is pooled.
@@ -129,7 +129,7 @@ Known limit: a stopped turn keeps the lines written by then, which may be more t
 | Save source text on disk | Yes, with visible delete from M2 |
 | 30-thread silent eviction | Replace with a visible storage limit |
 | Search other conversations | Only when the user asks |
-| PDF reader chat | Keep separate for now |
+| PDF reader chat | Removed with the reader window ([D-035](../../history.md#d-035--remove-the-friend-climbing-spoken-voice-pdf-reader-window-and-growth)) |
 | Local embedding model | Later, behind the gate |
 
 ## Tests

@@ -396,9 +396,10 @@ class Threads {
 }
 
 // What an answer said, for its turn: the says, the note/code cards and the memo line, from the
-// script lines Claude wrote (raw lines; JSON code steps included).
+// script lines Claude wrote (raw lines; JSON code steps included). When the answer has answer
+// lines (the notes panel, D-034), those are what it said: the says only repeat them shorter.
 function summarizeScript(lines) {
-  const said = [], cards = [];
+  const said = [], cards = [], answers = [];
   let memo = '', board = false;
   const q = (line, key) => { const m = line.match(new RegExp(`\\b${key}=("([^"]*)"|(\\S+))`)); return m ? (m[2] ?? m[3]) : ''; };
   for (const raw of lines || []) {
@@ -408,13 +409,14 @@ function summarizeScript(lines) {
       try { const s = JSON.parse(line); if (s.do === 'kit') { board = true; if (s.caption) said.push(String(s.caption)); continue; } if (s.do === 'code') { const all = String(s.code || '').split('\n'); cards.push(`code ${s.title || s.lang || ''}${all.length > 8 ? ' (first 8 lines only)' : ''}: ${all.slice(0, 8).join(' ⏎ ')}`); } } catch { /* not a JSON line: nothing to summarise */ }
       continue;
     }
+    if (act === 'answer') { const t = q(line, 'text'), k = q(line, 'kind'); if (t) answers.push(k === 'head' ? `${t}:` : k === 'alt' ? `(other meaning) ${t}` : t); continue; }
     if (act === 'say' || act === 'think') said.push(q(line, 'text'));
     else if (act === 'memo') memo = q(line, 'text') || line.replace(/^memo\s*/i, '');
     else if (act === 'note' && /items=/.test(line)) cards.push(`${q(line, 'title') ? `${q(line, 'title')}: ` : ''}${q(line, 'items')}`);
     else if (act === 'board' || act === 'title') board = true;
     else if ((act === 'table' || act === 'row' || act === 'bars') && cards.length < 6) cards.push(`${act}: ${q(line, 'rows') || q(line, 'items')}`);
   }
-  return { said: said.filter(Boolean).join(' / '), cards: cards.join(' | '), memo, board };
+  return { said: (answers.length ? answers : said).filter(Boolean).join(' / '), cards: cards.join(' | '), memo, board };
 }
 
 module.exports = { Threads, summarizeScript, asksHistory, LIMITS };

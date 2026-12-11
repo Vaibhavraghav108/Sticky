@@ -1,7 +1,7 @@
-// The one worker thread that holds both speech models (brain/speech-worker.mjs): Kokoro for the
-// voice (brain/voice.js) and Whisper for hearing (brain/hear.js). Two workers each loading
-// onnxruntime-node crash the process, so both share this one. It starts when the first model is
-// turned on and ends when the last is turned off.
+// The one worker thread that holds the local speech model (brain/speech-worker.mjs): Whisper for
+// hearing (brain/hear.js). Two workers each loading onnxruntime-node crash the process, so any
+// later local model must share this one. It starts when the first model is turned on and ends
+// when the last is turned off.
 const path = require('path');
 const { Worker } = require('worker_threads');
 
@@ -9,7 +9,7 @@ class SpeechHost {
   constructor(dataDir) {
     this.dataDir = dataDir;
     this.worker = null;
-    this.users = new Map(); // 'voice' | 'hear' -> { onStatus }
+    this.users = new Map(); // 'hear' -> { onStatus }
     this.pending = new Map(); // id -> resolve
     this.nextId = 1;
   }
@@ -45,11 +45,9 @@ class SpeechHost {
     });
   }
 
-  post(msg) { this.worker?.postMessage(msg); }
-
   spawn() {
     const w = this.worker = new Worker(path.join(__dirname, 'speech-worker.mjs'), {
-      workerData: { voiceDir: path.join(this.dataDir, 'voice'), hearDir: path.join(this.dataDir, 'hear') },
+      workerData: { hearDir: path.join(this.dataDir, 'hear') },
     });
     w.on('message', (m) => {
       if (m.type === 'status') { this.users.get(m.what)?.onStatus(m); return; }

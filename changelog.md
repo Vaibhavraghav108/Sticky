@@ -2,6 +2,194 @@
 
 Every task producing a lasting result belongs here: code, docs, or useful investigation findings. Skip routine Q&A/status checks. Major decisions get a summary here and full reasoning in [history.md](history.md). New entries use timestamps with timezone; historical imports retain only known dates.
 
+## 2026-12-12T00:30:00+05:30 — UI review 3 fixes (V-1 to V-4) — awaiting owner verification
+
+Result:
+- The step bar fits one row at 1280x800 and 1920x1080, playing and paused: ⤢ is now in the drawing patch's corner, "Paused ·" was dropped, and Slower replaces I don't get it while paused (I-231).
+- After a screenshot answer, an empty Enter no longer explains the same picture again (I-226).
+- Slower reads "Slower ✓" when on (I-227).
+- A drawing that gives up says so in the card, offers no Show me, and ends as a written answer (I-228).
+- Open: V-5 and V-6 (I-230, I-229).
+
+Verification: 2026-12-11, Linux, private Xvfb, canned scripts, no AI calls. `npm test` 235 passed; `tools/test-desktop-design.js` PASS; shots `shots/ui-review/runs/r3-*`. The owner has not checked any of it. Not committed.
+
+## 2026-12-11T20:25:00+05:30 — Written first; drawings only when asked (D-039) — awaiting owner verification
+
+- Settings → Answers default renamed **Draw when I ask**: how/why questions and comparisons are written answers with a yellow **Show me** chip; only Show me or draw words ("draw it", "show me", "with a diagram") start a drawing ([index.js](brain/index.js) `answerMode`, [settings.js](renderer/settings.js)). Decision [D-039](history.md#d-039--written-first-drawings-only-when-asked).
+- Verification, 2026-12-11 on Linux: `npm test` passes (answer-mode tests updated).
+
+## 2026-12-11T20:10:00+05:30 — Small talk no longer draws a lesson — awaiting owner verification
+
+- "How are you", "hey bro", "what are you doing" and similar are now small talk (question type `other`), so they get a written reply instead of a drawn lesson (I-232, [qtype.js](brain/qtype.js)). Real how/why and comparison questions still draw by default.
+- Verification, 2026-12-11 on Linux: `npm test` 236/236; the owner's own recent questions checked with `answerMode`: the three greetings now answer in writing, "how a shadow works" still draws.
+
+## 2026-12-11T23:30:00+05:30 — UI review 2 fixes (I-215 to I-223) — awaiting owner verification
+
+Result: fixes for the tester's second review (`shots/ui-review/review-2.md`, N-1 to N-9).
+- Lessons saved in the old broken kit shape draw again; a drawing that fails with no fallback closes its patch with "I couldn't draw this one." and no Replay drawing (I-215).
+- Replay drawing after Stop (I-216).
+- Screenshot and Circle answers are written answers unless they mark the page; the button says Ask while an answer plays (I-217).
+- Placeholder, step count, "■ Stop", a Slower toggle while paused, narrow-box labels under the box, Settings font and swatch ring (I-218 to I-223).
+- A "Tap me to ask!" bubble on the first launches (I-208).
+
+N-10 and N-11 are not done (I-224, I-225). No prompt contract changed.
+
+Verification: 2026-12-11, Linux, private Xvfb, canned scripts, no AI calls.
+- `npm test`: 235 passed.
+- `tools/test-desktop-design.js`: PASS.
+- Shots: `shots/ui-review/runs/r2-*`.
+
+The owner has not checked any of it. Not committed.
+
+## 2026-12-11T21:30:00+05:30 — UI review 1 fixes: fewer controls, written answers at once, drawings that stay (I-196 to I-214) — awaiting owner verification
+
+Result: fixes for the tester's review (`shots/ui-review/review-1.md`, R-1 to R-19), decided in [D-038](history.md#d-038--ui-review-1-fewer-controls-unpaced-written-answers-drawings-that-stay).
+- A finished drawing stays in its patch with a "Replay drawing" chip (I-196).
+- No bubble repeats a highlighted card line; kit bubbles are at least 14 px; words wrap whole (I-197, partly).
+- A stray `title=` line no longer cuts a kit block; lessons with missing objects or skipped lines are never kept in the kit library (I-198).
+- One status row and one Stop while thinking, with "Drawing it… (about 15 s)" (I-199).
+- Written answers appear as they arrive, with no step bar or "Show the whole answer now" (I-200); far-off bubbles are left out (I-201).
+- Fewer controls: the speed menu, A−/A+, the model choice, Full chat panel and Continue are gone from the card; Circle is always beside File (I-202, I-205).
+- Chips fit the answer (I-203); the patch fills up to 900 px and ⤢ shows only when it helps (I-204).
+- Settings has four tabs (AI and cost, Answers, Stickman, Memory and history), with a truthful cost note, one scrollbar and margins (I-206, I-207).
+- A welcome line on the empty card after onboarding (I-208, partly).
+- Small fixes: a one-line header, numbered lines, code spans, the paused step label, the focus ring and a shorter right-click menu (I-209 to I-214).
+
+No prompt contract changed.
+
+Verification: 2026-12-11, Linux, private Xvfb, temporary config, canned scripts, no AI calls.
+- `npm test`: 234 passed.
+- `tools/test-desktop-design.js`: PASS.
+- Shot runs as listed in [the tracker](docs/working/answer-card.md#tests-run).
+
+Not checked: the real onboarding hand-over, the right-click menu, live AI. The owner has not checked any of it. Not committed.
+
+## 2026-12-11T17:52:00+05:30 — 20-question audience test, fixes for I-190 to I-195 — awaiting owner verification
+
+Status: implemented on branch `answer-card`; awaiting owner verification; not committed.
+
+- Fixes: "text only" and exact-format questions stay written answers, and exact ones get a one-line answer (I-190, I-195; quick prompt `v50`, Circle `s3`); no redirects are followed for pictures (I-191); Openverse is waited for when the other libraries found nothing usable (I-192); NASA third-party pictures are skipped (I-193); the answer-card picture sits on white and scrolls when enlarged (I-194).
+- 20 live questions (children 6 to 10, lawyers and law students, coders, engineers) on the Fast setting, Linux, 2026-12-11: 19 of 20 answers judged 8 or more out of 10 for understandability; scripts in `shots/audience-20b/`. Total cost $0.106. The lawyer's ambiguity question was weak on Fast in 4 of 4 runs and right on Medium in 2 of 2 runs ($0.009 instead of $0.0005 an answer).
+- Rendered in the app without AI calls (4 answers): no overlaps; the speech bubble beside a kit lesson's card renders about 8 px tall on a 1280x800 display.
+- Checks: `npm test` 229/229; Electron desktop design suite passed (attachments, settings, pause/resume, replay, stop).
+
+## 2026-12-11T17:22:57+05:30 — Linux user test and picture review
+
+Status: tested on an isolated Linux Electron display. Findings recorded for owner review.
+
+- Three live Claude questions exercised an initial answer, a real picture with vision checking and credit, a follow-up, and recall of the first question. Sticky recalled DNS across launches. Text-only routing, dark-theme diagram readability and exact answer format need work. See the [answer-card test record](docs/working/answer-card.md#tests-run) and [open issues I-190 through I-195](issues.md#open).
+- Picture review found redirect validation after contact, a blanket NASA rights label, and a fallback that can discard the only usable Openverse image. The fallback was reproduced with mocked search timings. Live honey bee and Saturn searches each downloaded a valid Commons image.
+- Linux checks passed: all 228 Node tests, all 10 Python tests, both offline memory scripts and the Electron desktop design suite with simulated input. The three live questions and picture check together logged about $0.0164. macOS, Windows, real input and desktop capture permissions were outside this run.
+
+## 2026-12-11T17:18:14+05:30 — Real pictures from more free libraries — awaiting owner verification
+
+Status: implemented on branch `answer-card`; awaiting owner verification; not committed.
+
+- Real pictures now search Wikimedia Commons, Wikipedia's lead pictures, Openverse and, for space topics, NASA, all free with no key; each picture keeps its author, licence and source ([photo.js](brain/photo.js) `searchAll`). Up to three pictures are checked (was two). Downloads only from those libraries' image servers. Decision [D-037](history.md#d-037--real-pictures-from-several-free-libraries-not-only-commons); issue I-189.
+- Settings → Real pictures and the privacy rule in [AGENTS.md](AGENTS.md) now name the libraries.
+- Verification, 2026-12-11 on Linux: `node --test brain/photo.test.mjs` passes 12/12 (3 new: source order and de-duplication, NASA for space and a failing source skipped, Openverse credit). Live searches without AI calls for five topics returned Commons, Wikipedia, NASA and Openverse hits in 0.6 to 2.5 s; Openverse and NASA pictures downloaded through the allowlist. Not yet tried in a real lesson with the vision check.
+
+## 2026-12-11T17:06:08+05:30 — Answer card follow-ups: cropped screenshot, marker highlight, card beside Sticky, photos in written answers — awaiting owner verification
+
+Status: implemented on branch `answer-card`; awaiting owner verification; not committed.
+
+- **Screenshot border cut**: the plain viewer border (such as a PDF viewer's grey round the page) is cropped before the picture is shown or sent, so the AI's marks are made on the same cropped picture ([brain/trim.js](brain/trim.js), `setPicture` in [main.js](main.js)).
+- **Marker highlight**: `style=highlight` is now a crisp, flat fluorescent-yellow band (`#ffee00`) with no glow or under-stroke ([screen.js](renderer/screen.js) `drawHighlight`). The Circle and kit-screen prompts ask for highlights on words, headings and lines of text, and box or circle only for parts of a picture. `PROMPT_VERSION` v48 → v49.
+- **Card beside Sticky**: the card sits directly beside the stickman's resting spot, without the 300 px lane at the screen's edge ([card-layout.js](renderer/card-layout.js)). He walks back to it when the card opens and when a lesson ends ([app.js](renderer/app.js) `stepToCard`).
+- **Bubble behind the card (I-188)**: speech bubbles never avoided the answer card, because its size was read as `w/h` from a `width/height` rect (NaN). Fixed in [screen.js](renderer/screen.js) `notesWindow`. Bubbles also get higher spots and stay on screen ([layout.js](renderer/engine/layout.js) `bubbleOffset`), and a far bubble's tail reaches its speaker ([props.js](renderer/engine/props.js)).
+- **Real photos in written answers**: with Settings → Real pictures on, a quick answer may start with one `photo` line, shown in the answer card above the answer with its credit; click it to enlarge ([prompt.js](brain/prompt.js) `QUICK_PHOTO_RULES`, [index.js](brain/index.js), [chat.js](renderer/chat.js) `photo()`). Not used for screenshot questions. Only search words go to Wikimedia Commons, as before.
+- Verification, 2026-12-11 on Linux X11 (test mode, canned scripts, no AI calls): `npm test` passed 225/225 (new [trim.test.mjs](brain/trim.test.mjs) and a prompt test); `tools/test-desktop-design.js` passed. Shot runs checked frame by frame: a grey-bordered screenshot cropped to the page with marks lined up, the marker highlight, the bubble above the card with its tail reaching Sticky, and a canned photo in a written answer. Not yet checked: live AI photo choices and the real Wikimedia fetch for a quick answer.
+
+## 2026-12-11T16:43:11+05:30 — One answer card; drawings only when they help (D-036) — awaiting owner verification
+
+Status: implemented on branch `answer-card`; awaiting owner verification; not committed. Incomplete until the owner checks it.
+
+- Changed, at the owner's request (a "what is a turtle?" screenshot: notes, ask box and stickman not tied together; a board only when something needs drawing) ([D-036](history.md#d-036--one-answer-card-drawings-only-when-they-help-decided-from-the-questions-words), tracker [answer-card.md](docs/working/answer-card.md)):
+  - **Answer card** beside the stickman replaces the notes panel, the ask box and the floating lesson bar ([chat.js](renderer/chat.js), [chat.css](renderer/chat.css), [index.html](renderer/index.html), [notes.js](renderer/notes.js) `AnswerNotes`, [lesson-controls.js](renderer/lesson-controls.js), new [card-layout.js](renderer/card-layout.js)). Header: the question, A−/A+, History, ⚙, ×; drag to move (kept in `localStorage` `sticky.answerCard`). "Did you mean" chips from `answer kind=alt`. Source strip (screenshot thumbnail, selection, file). Answer lines, with the current kit step's numbered line highlighted (I-171). Step bar while a drawing plays: dots, "Step x of n", speed, ⤢ Bigger, ◀, ❚❚/▶, ▶▶, Didn't get it, ■ Stop. Chips after an answer: Show me (draws it), Simpler and Example (written follow-ups), Copy, ↻. During guidance the title is the goal and the button "Tell Sticky". The stickman steps to the card's edge when it opens (`stepToCard`, [app.js](renderer/app.js)). Go deeper left the UI.
+  - **Drawing patch**: kit lessons draw in a frameless 16:9 patch (about 560 px) beside the card, with no whiteboard, dim or handles; ⤢/⤡ toggles the old board size ([screen.js](renderer/screen.js), [kitcard.js](renderer/engine/kitcard.js)). Kit captions use a bubble sized to the patch. Engine lessons keep the whiteboard, placed beside the card.
+  - **Screenshot**: a thumbnail in the card; the full picture opens beside it when the answer marks it or the thumbnail is clicked ([picture-card.js](renderer/picture-card.js)).
+  - **Settings → Lessons → Answers**: "Draw when it helps" (`quick`, default) / "Always draw" (`board`).
+  - **Brain**: local question type ([qtype.js](brain/qtype.js): define, how, compare, page, solve, other). With "Draw when it helps", `answerMode` ([index.js](brain/index.js)) draws for Show me, a how or compare question, or explicit draw words; written otherwise (a screenshot, selection or file too, unless how or draw words). Words only; Claude never picks. Every drawing is a kit lesson; one asked on Low runs on Medium (`kitTier`, logged as `tier` with `chosenTier`); `STICKY_KIT_LOW=1` keeps Haiku for trials (I-159). Prompt: a `QUESTION TYPE:` line in every user message, one answer shape per type, `kind=alt`, kit how = one step per numbered line; `PROMPT_VERSION` v47 → v48 (kit and Circle hashes change too). The `start` event carries `qtype`; threads mark alt lines "(other meaning)".
+- Fixed (owner report, Linux desktop): the screenshot picture was invisible, only the marks on it showed, because the overlay draws only inside its X11 shape and the picture card reported only its bar. `PictureCard.rects()` now includes the picture, and [stage.js](renderer/engine/stage.js) `reportHitRects` includes the kit card, which had the same problem in the patch (I-180). New test hook `SHOT_SHAPE=1` logs the drawing region.
+- Docs: tracker, D-036 (with notes on D-034, D-032, D-016, D-015), product design, architecture, scripts, settings and data, testing, README. Issues: I-159, I-167, I-168, I-171, I-175 updated; new I-180 to I-187.
+- Verification (2026-12-11, Linux, agent only, test mode with canned lessons, no AI calls): `npm test` 220 passed, 0 failed. `tools/test-desktop-design.js` PASS (it failed before on "history reachable without a current conversation"). `brain/threads.test.mjs`, `brain/history-wiring.test.mjs`, `tools/test-memory-prompt.js`, `tools/test-memory-wiring.js` OK. With `SHOT_SHAPE=1` the drawing region held the picture rect `[16,456,1104,696]` and the patch rect. Not checked: dragging the card, Retry, 3D in the patch, live AI answers with v48, dark theme, macOS and Windows (I-186); README screenshots not refreshed (I-187).
+- Reference: pending (not committed).
+
+## 2026-12-11T15:21:04+05:30 — Remove the friend, climbing, spoken voice, PDF reader window and growth (D-035) — awaiting owner verification
+
+Status: implemented on branch `remove-extras`; awaiting owner verification; not committed. Incomplete until the owner checks it.
+
+- Removed, at the owner's request ("remove whatever you think is useless, keep guidance and 3D"; "keep the throwing and bouncing"), to focus on ask / screenshot → notes → animate on request, plus guidance and 3D ([D-035](history.md#d-035--remove-the-friend-climbing-spoken-voice-pdf-reader-window-and-growth)):
+  - The visiting friend and its two-player games (`renderer/friends.js`, `games.js`, setting `friends`), macOS window climbing (setting `climb`, the JXA window watcher, the `windows` IPC, the `perch` pose) and the tray demos "Bird hunter" and "Witness positions". Throwing and bouncing stay (I-22 stays open).
+  - The stickman's spoken voice (Kokoro): `brain/voice.js`, `renderer/voice.js`, settings `voice` and `voiceName`, the prompt's voice rules and `speak=` (old lessons' `speak=` is parsed and ignored). Settings → Voice is now **Talk** (only "Talk to me", hold-to-talk with local Whisper). `kokoro-js` removed; `@huggingface/transformers` 3.8.1 is now a direct, exact dependency; the GPL `phonemizer` (espeak-ng) is gone from package-lock.json (I-43). `tools/capture-heart-video.js` records silently and `encode-heart-video.sh` makes no audio track.
+  - The PDF reader window ("Read a PDF together…", `reader/`, ReaderRunner, the reader prompt r5 and chat prompt c6, `reader:*` IPC, `tools/make-sample-pdf.js`). PDFs still open through Open a file, drop or attach ([context.js](brain/context.js), pdfjs-dist).
+  - Growth (`brain/growth.js`: the lesson journal, moves learned from watched lessons, pace, "YOUR RECIPES", the HISTORY WITH THIS USER prompt block, `growth.json`, Settings → Memory "Lesson habits"). Built-in recipes ([recipes.txt](data/recipes.txt)) and a lesson's own `recipe … end` block stay; `parseBlock` moved to [recipeblock.js](brain/recipeblock.js) with [recipeblock.test.mjs](brain/recipeblock.test.mjs).
+  - Old settings keys `friends`, `climb`, `voice`, `voiceName` are deleted when settings load.
+- Prompt: desktop `PROMPT_VERSION` v45 → v47 (v46 voice removed, v47 growth and reader removed); per-form, Circle (`s2-`) and kit hashes change on their own, so older cached lessons no longer match.
+- Test hooks: removed `SHOT_WINDOWS`, `SHOT_GAMES`, `SHOT_VOICE`, `SHOT_VOICE_NAME`, `SHOT_MUTE`, `SHOT_GROWTH`, `SHOT_READER*`, `SHOT_SETTINGS=voice`. `SHOT_TALK` now takes a recording: `SHOT_TALK=/abs/file.wav@ms`. The Stickman tab opens with `SHOT_SETTINGS=tab:look`, Talk with `tab:talk`. `SHOT_DRAG=place` now logs the drop position.
+- Fixed: the `SHOT_GUIDE` test hook passed `'en'` as the glide argument to `startGuide` ([app.js](renderer/app.js)) and failed with "couldn't see your screen".
+- Docs: README, architecture, product design, settings and data, scripts, testing and the working trackers no longer describe the removed features; D-035 added to history, with notes on D-005, D-006, D-007, D-010 and D-028. Issues: I-2–I-6, I-16, I-23, I-25, I-43, I-45, I-51, I-53, I-70, I-114 marked removed with their feature (awaiting owner verification); I-44, I-56, I-73, I-110, I-122, I-124 updated; new I-176 (missing `blog-1` fixture), I-177 (`memory.signal('doubt')` has no caller), I-178 (stale "Just for fun" Settings code), I-179 (the landing page in `site/` still shows the voice and the PDF reader; not changed).
+- Verification (2026-12-11, Linux, agent only, no AI calls): `npm test` 197 passed, 0 failed. Test-mode replays (`npm run shot` with canned scripts) of the removed and kept paths; guidance replay works with `SHOT_SCREENSHOT=forex-page` (the documented `blog-1` fixture is missing, I-176); a scratch 2-page PDF opened as a file. Not checked: the owner's use of the app, live AI answers with the new prompt, macOS and Windows.
+- Reference: pending (not committed).
+
+## 2026-12-10T00:30:00+05:30 — Ask about your own screenshot: it shows in Sticky by itself — awaiting owner check
+
+- A screenshot you take (a new image in Pictures/Screenshots, or a "Screenshot…" file in Pictures or on the Desktop) now pops up in Sticky: shown on the left of the screen with a small "Your screenshot ×" bar, and the ask box opens with it attached ("Ask about your screenshot, or just press Enter"). Pasting a picture (Ctrl+V) or dropping one into the box, or picking one with File, does the same. Owner: "can't paste it; when I take the ss it should directly show in my app".
+- It works like Circle on that picture: the picture goes to the AI only when you ask, and the stickman's boxes, highlights and arrows are drawn on the shown picture (its place on the overlay is the screen map). It stays up for more questions until × ([picture-card.js](renderer/picture-card.js), [main.js](main.js) `setPicture`, `explainPicture`, `startScreenshotWatch`; [screenshot.js](brain/screenshot.js) `preparePicture`; [chat.js](renderer/chat.js) paste and drop). Settings → Look → Show my new screenshots (`watchShots`, on by default) turns the folder watch off.
+- Verification (2026-12-09, Linux, no AI calls): `npm test` 198 passed. Real renderer with a test fixture as the new screenshot (`SHOT_PICTURE=forex-page` / `photosynthesis-page`): the picture shows on the left and the box opens with "Your screenshot"; a canned forex answer replayed on it put the section box and row highlights on the right rows of the picture, notes on the right. Not yet tried: real paste, drag-drop, a real screenshot file, a live answer (I-175).
+
+## 2026-12-09T23:30:00+05:30 — The simple ask box is back; the full chat panel is a setting — awaiting owner check
+
+- Tapping the stickman opens the first ask box's look again: a paper speech bubble above his head with a tail, a handwritten "How can I help?", ⚙ and ×, one field, File, the Whiteboard switch, Ask, and "Enter to ask · Esc to close". History, Circle, Previous circle, Temporary chat and the model choice are hidden. Owner's request: "the first one was right, or make the panel a setting". Settings → Look → Full chat panel (`fullChat`, default off) brings back the full panel. Same element and logic ([chat.js](renderer/chat.js) `simple`, `placeBubble`; [chat.css](renderer/chat.css); [index.html](renderer/index.html)); with a whiteboard up the box returns to its old place beside the board.
+- The Whiteboard switch left the box too (owner: "remove whiteboard thing if you think it should not be there"). The board stays: an explicit ask in the question brings it ("draw it", "animate how…", "on the whiteboard", "visualise this", "with an animation", "act it out"), shown as a hint in the box; Settings → Answers → Whiteboard still makes every answer a board. Ordinary words such as "explain this diagram" or "what is CSS animation" stay quick answers ([index.js](brain/index.js) `ASK_BOARD`, `answerMode`; test [answermode.test.mjs](brain/answermode.test.mjs)). This loosens the 2026-12-02 rule "the board comes only when the user turns it on": the question's words now count as turning it on; Claude still never picks.
+- Verification (2026-12-09, Linux, no AI calls): `npm test` 198 passed. Opened in the real renderer (`SHOT_ASK=__open__`, temporary config): the bubble sits above the stickman with its tail on him; with `fullChat: true` the full panel shows as before. Not yet tried: asking from the bubble, a lesson starting from it, the stickman walking while it is open, dark theme.
+
+## 2026-12-09T20:37:00+05:30 — The answer text first: a notes panel, and the user's prompt decides (D-034) — awaiting owner check
+
+- Every desktop and Circle answer (quick, whiteboard, kit; not the PDF reader) now writes the plain answer a chatbot would give, as `answer text="..." [kind=head|item|row|tip]` lines, shown in a new notes panel beside the stickman ([notes.js](renderer/notes.js); headings, "Term: meaning" in bold, tables, a "Remember" tip; Copy, fold and ×; it stays after the answer until the next one). Speech bubbles stay short. See [D-034](history.md#d-034--the-answer-text-first-a-notes-panel-and-the-prompt-decides).
+- Whiteboard off: no animation; in Circle the stickman marks and points at each part of the page while its notes appear; for an own question it points at each line. Whiteboard on: all answer lines first, then the kit steps (or the engine board on Low) animate that text, in one call.
+- The prompt decides: the fixed caps (1 to 3 bubbles, note cards of 2 to 6 short items, at most 5 marks) are removed from the quick and Circle prompts; the learner's wishes now reach quick answers and Circle too, with "like a kid" and "the whole page" added ([prompt.js](brain/prompt.js) `ANSWER_TEXT`, `wishesLine`). The conversation history keeps the answer lines as what was said ([threads.js](brain/threads.js)).
+- Verification (2026-12-09, Linux, no AI calls): `npm test` 193 passed (new tests for the answer rule in every form, the wishes in quick and Circle messages, and answer lines in the history). Replayed in the real renderer with hand-written scripts (`--no-sandbox`, temporary config): a quick backprop answer (the panel fills above the stickman, bubbles stay free; a first try put bubbles under the panel, fixed), a kit heart lesson with answer lines first (panel top left, board bottom right, no overlap), and a Circle on a forex textbook page fixture (marks on each table row, panel on the right off the page). Not done: live AI answers (does Claude follow the new form, time to first step, cost) and a bench comparison (I-170).
+- Owner's first live try (2026-12-09, a forex textbook page, Circle, Whiteboard off, Claude and Codex): notes too vague (Codex put four terms in one line, no examples), highlighting weak (one big box per section), too slow (voice on: 20-30 spoken words per line, and each note line waited up to 1.6 s), and the panel could not be moved or resized. Changed: the prompt now asks for good notes (one term per line with an everyday meaning and a real example, tables with an example column for 3 or more terms, a numbered heading per section, nothing skipped, a worked example for a hard idea, a "Quick revision" table at the end); on the page, a box round each section and a tight highlight round each row as its note appears, earlier row highlights fade; one say per section and spoken lines of at most 15 words; note lines wait 350 ms (table rows 150 ms). The panel moves by its header, resizes from its corner, has A−/A+ text size, and remembers all three (`localStorage`). Replayed the forex page again (same fixture, no AI calls): row highlights on the exact rows, the whole script in about half the time. Moving and resizing by hand not yet tried. `npm test` 193 passed.
+- Tester round (2026-12-09T22:10+05:30, Linux): a tester agent ran 8 live Sonnet lessons (Circle on a forex page and a photosynthesis page, own backprop questions; Whiteboard on and off; about $0.29) and found row highlights that did not match the note shown, tables run together, a panel that jumped across the screen and hid under the chat, a board that waited ~60 s and covered the asked-about diagram, and notes that copied the page. Fixed, awaiting owner check:
+  - Row highlights ride on the answer line: `answer kind=row box="x0,y0,x1,y1" text=...` (Circle) lights that page row as the note appears and fades the earlier ones; snapped like marks ([screen.js](renderer/screen.js) `do_answer`, [snap.js](brain/snap.js)); the Circle and kit Circle prompts ask for it instead of separate highlight marks, with a short table example ([prompt.js](brain/prompt.js) `screenRules`, `KIT_SCREEN_RULES`). Standalone `mark` stays for section boxes and parts of pictures; old scripts play as before.
+  - Notes panel ([notes.js](renderer/notes.js)): a row with another number of cells starts a new table; a numbered section box's label becomes the heading when the next line is not one (`sectionHead`); the side and column are chosen once per answer, then it only moves up or down and gets shorter to keep off the board, kit card, chat and circle (`freeRuns`), folding when there is no room; **Show all** puts every line written so far in at once (`showAllNotes`).
+  - Page marks: underlines are thin and right under the words; a box mostly outside the circled image is not drawn (warning, kept as an anchor); a new numbered/labelled section box fades the earlier section boxes and row highlights. The board stays beside the circle down to 55% of its size (was 70%) instead of covering the page. Answer lines get no 350 ms step gap ([runner.js](renderer/engine/runner.js)).
+  - Prompt: Example cells must be concrete (numbers or a named situation), a page list of 3+ items is a table, "the whole page" includes sub-headings, "for my exam" adds a "Likely exam questions" heading, Quick revision header "Term | Remember it as", a say never repeats a line or heading, "board rows and tables" (not answer rows) are what the quick form skips, a kit Circle's PART 1 has at most 3 says, a diagram question is answered on the diagram, and a worked example's numbers follow the network drawn.
+  - Kit: a photo that will not come (failed, or `ready()` gave up) draws nothing, not its frame and title behind the fallback drawing ([kit.js](renderer/kit/kit.js) `K.photo`).
+  - Verified: `npm test` 195 passed, 0 failed (new [notes.test.mjs](renderer/notes.test.mjs), answer-box snapping in [snap.test.mjs](brain/snap.test.mjs), contract checks in [prompt.test.mjs](brain/prompt.test.mjs)). Canned replays of the tester's own scripts over the fixtures (frames looked at): run 1 (tables split, headings "1."-"3.", earlier boxes faded, panel kept right; Show all via `SHOT_CONTROL=notes-all@15000`), run 7 (thin underlines; the off-crop box skipped with a warning), run 8 rewritten with `box=` rows (each row lit with its note), run 2 (panel stays right and shrinks above the board), run 4 (board beside the circle, not over Figure 6.1; failed photo leaves no frame), run 5 (panel stays above the stickman to the end). Live re-runs, Sonnet, Linux: run 1 first line 1.9 s, $0.056, every section with a heading and `box=` rows, examples with numbers, panel stayed right; run 2 first line 1.6 s, kit head 12.3 s, $0.077, 2 says in the page part, board at about 42 s (was about 64 s; a replay of the same script after the step-gap fix: about 28 s), panel above the board; run 4 first line 2.5 s, $0.034 + $0.033 picture, board at about 24 s (was about 60 s) beside the circle; run 8 first line 1.7 s, $0.026, rows lit with their notes, "Likely exam questions" added.
+  - Not verified: the chat-avoid rule with a real chat open beside the panel (unit test only; the replays have no chat and the live chat sat under the circle), dragging or resizing the panel by hand, Show all during a live stream, backprop kit numbers (finding 10; prompt line only), the auto-fold. Still open: [I-171 to I-174](issues.md).
+- Branch `text-first-answers`. Not committed.
+
+## 2026-12-09T17:00:41+05:30 — Kit lessons: the learner's wishes, formulas back, a network that shows numbers, Back / Next / Didn't get it, kit-aware questions mid-lesson — awaiting owner check
+
+- Wishes (owner: "dont let claude decide"): the learner's own words about how to be taught ("with ease", "with pictures", "a real photo", "in 3D", "with an example", "an analogy", "the formulas", "step by step", "quickly") become a `WISHES` line in the kit message that the prompt puts before its own rules; "step by step" makes the lesson deep, "quickly" short. A photo wish with photos off in Settings is dropped. `wishesFor` in [prompt.js](brain/prompt.js), new test in [prompt.test.mjs](brain/prompt.test.mjs).
+- Formulas: `K.math` is back in [kit-spec.md](renderer/kit/kit-spec.md) (it was out since the I-166 revert, so formulas showed as plain text).
+- Kit: `K.layers` (the network) can show numbers on nodes (`value`) and on links (`weight`: thickness and colour follow the value, and setting it again animates learning), run the error backward in red (`back`), and give points for arrows (`at`, `linkAt`); small networks get bigger nodes ([kit.js](renderer/kit/kit.js)).
+- Kit layout (I-169): the drawing zooms to fill the card (auto-fit, up to 1.4x; a little out, down to 0.82x, when it runs off the card; off with a 3D model), small text is drawn 1.35x (was 1.25x), grey text is darker, a moving packet keeps its words on its pill and fades in and out at its ends so it does not sit on the parts it joins. Judged on 10 saved lessons of different kinds (animal cell, compound interest, earthquakes, fractions, French Revolution, microwave, Mona Lisa, recursion, seasons, who/whom; Sonnet, 2026-12-08 scripts, replayed, no lesson calls): overall 6.2 → 6.3 with the packet and size changes (understand 7.0 → 7.1); animal cell 8, fractions and compound interest 7. Two earlier runs were spoiled by the board being resized while they played.
+- Tried, not kept: Sonnet at effort medium instead of low (`STICKY_EFFORT`, a test switch in [claude.js](brain/claude.js)). Same 5 questions (earthquakes, French Revolution, microwave, seasons, who/whom), judged in the same session: low 5.0 overall, medium 4.4; output 9,026 vs 8,048 tokens for the 5 lessons; median first line 2.9 vs 3.9 s (one 11.2 s). Lessons stay at low.
+- Fixed: `K.math` showed raw TeX when Claude doubled the backslashes once too often (`\\text{...}`); it now repairs a doubled backslash before a letter.
+- Kit lessons (2026-12-09, afternoon; awaiting the owner's check): the stickman says each step in his own speech bubble, placed in the card's bottom strip (the caption bar is off), and turns and points his arm at what each step makes, pulses, glows or rings (I-167; a dashed line from his hand was tried and dropped: the judge read it as a stray arrow). Speech bubbles stay on screen under the auto-fit zoom; the zoom also shrinks a drawing that runs into the bubble strip (lowest zoom 0.72). Drawn pictures get a 7% / 5% margin round their frame (labels at the edge were cut), are at least 600 x 390, and the illustrator is told to keep labels inside x 20 to 780 (compact picture prompt v2).
+- Tried, not kept: one example lesson (fractions) in the kit prompt. Same 5 questions, judged in the same session (Linux, 2026-12-09): with the example 4.4 overall, without 4.8; output 7,726 vs 9,026 tokens. Then the 5 old-prompt lessons replayed on the fixed kit: 5.0 (understand 6.2).
+- Lesson controls (I-168): **◀ Back**, **Next ▶**, **Didn't get it** in kit lessons ([lesson-controls.js](renderer/lesson-controls.js), [screen.js](renderer/screen.js) `playKit`, `kitNext`, `kitBack`, `kitNav`; the kit's clock rate `K._rate`, `op: 'rate'`).
+- Questions mid-lesson: a small one gets a written note from Haiku; one that asks to be shown ("show me how", "how does", "draw") gets a 2-3 step lesson on the board ([app.js](renderer/app.js) `askDetour`, [main.js](main.js) `explain-ask`). In a kit lesson the card is set aside during the detour and comes back where it was (`KitCard.setAway`); a broken answer does not redo the lesson. "Didn't get it" asks for the step on screen again, simpler, the same way.
+- Tried and removed: a rule asking every lesson to be easy with one worked example. Owner's 10 AI and OS questions, Sonnet, judged in the same session: committed prompt 4.9 overall (understand 5.8), with the rule 4.6 (5.6). Both share the same top complaints, tiny text and overlaps (I-169).
+- Verification (2026-12-09, Linux): `npm test` 191 passed, 0 failed. Replays with no AI call: a demo of the new network moves; Back and Next on a 7-step lesson (`SHOT_CONTROL`), 0 failures. Not checked live: Didn't get it, and questions mid-lesson in a kit lesson (both make AI calls). Docs: [product design](docs/explanation/product-design.md), [architecture](docs/explanation/architecture.md).
+- Commit: not committed yet.
+
+## 2026-12-09T16:07:17+05:30 — Cleanup: unused files removed — awaiting owner check
+
+- Removed from Git (owner asked, 2026-12-09; all still in Git history): `work/sticky-reader-concept.html`, `work/visual-polish.patch` and `work/visual-test-report.md` (an old mock-up, patch and report), and `tools/spike-codeanim/` (the finished code-animation spike, D-032; older entries below still link to it).
+- Deleted locally (not in Git): `shots/` except 4 bench runs (`shots/bench/2026-12-08T20-58-43-claude-smart`, `2026-12-09T07-02-33`, `2026-12-09T07-17-17` and `2026-12-09T10-24-45`, the I-164 and I-166 evidence), the `tools/kit-demos/render-*` replay folders and `tools/__pycache__/`. `shots/` went from 738 MB to 141 MB. Older evidence paths under `shots/` in this changelog and in issues.md no longer exist locally.
+- Commit: not committed yet.
+
+## 2026-12-09T16:05:59+05:30 — Kit lessons back on the 2026-12-08 prompt (I-166) — awaiting owner check
+
+- Finding: concrete picture-and-words rules in the kit prompt scored worse, not better: judge mean 4.4 against 6.2 for the 2026-12-08 lessons on the same 5 questions, judged in the same session (one lesson broke). Every round written with the 2026-12-09 prompt has scored lower than the 2026-12-08 lessons. The rules were removed (never committed).
+- Changed (owner: "use the old prompt only then"): [kit-spec.md](renderer/kit/kit-spec.md), the bulk of the kit prompt, is back to its 2026-12-08 text. The `K.math`, `ring` and text-size docs moved to [kit-explainers.md](renderer/kit/kit-explainers.md), which is not in the prompt. The kit code is unchanged, so `K.math`, part-shaped rings and bigger small text still work. The prompt version changes, so saved kit lessons are written fresh.
+- Verification (2026-12-09, Linux): `npm test` 190 passed, 0 failed (one earlier run had 1 failure that did not repeat). Not re-tested live with the old prompt and today's kit code.
+- Commit: not committed yet.
+
 ## 2026-12-09T15:41:36+05:30 — Later first line in kit lessons is the API's wait (I-164)
 
 - Finding: the later first line on 2026-12-09 (median 2.3 s → 3.0-4.8 s) is time before Claude writes anything, on the API side. Writing speed, the first step's length and hidden output were unchanged; a run with the older, shorter prompt was already slow; Claude Code 2.1.339 and 2.1.340 make the same single request, and a one-word Sonnet reply waited 0.9-4.9 s for its first event on both. Details in [issues.md](issues.md) (I-164).

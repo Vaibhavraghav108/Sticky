@@ -150,6 +150,11 @@ ok(new Threads(path.join(dir, 'broken.sqlite'), { now: () => 7 }).list().length 
 const s = summarizeScript(['meta domain=tech', 'memo text="CodeDojo 27: Number to Roman"', 'say who=me text="Biggest value first."', '+note id=n1 title="Steps" items="List: pairs; Loop: subtract"', '{"do":"code","id":"c1","lang":"python","title":"Solution","code":"class Solution:\\n    pass"}', 'board']);
 ok(s.memo === 'CodeDojo 27: Number to Roman', 'memo read');
 ok(/Biggest value first/.test(s.said) && /Steps: List/.test(s.cards) && /class Solution/.test(s.cards) && s.board, 'said, cards, code, board');
+// The answer text (D-034): its lines are what the turn said; the says only repeat them shorter.
+const ans = summarizeScript(['meta domain=finance', 'answer kind=head text="Currency changes"', 'answer text="Appreciation: the currency gets stronger."', 'say who=me text="Stronger rupee!"']);
+ok(ans.said === 'Currency changes: / Appreciation: the currency gets stronger.', 'answer lines are the said text');
+// Other meanings (kind=alt, 2026-12-11) are kept, marked as such.
+ok(summarizeScript(['answer text="Java: a coding language."', 'answer kind=alt text="Java island: in Indonesia."']).said === 'Java: a coding language. / (other meaning) Java island: in Indonesia.', 'alt lines marked');
 
 // M4: a visible limit, search, rename, a temporary store and "what did we study" recall.
 {

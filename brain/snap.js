@@ -236,11 +236,12 @@ function slide(p, dense, R) {
 // A script line → the same line with its box or points snapped (other lines unchanged).
 function snapLine(line, p) {
   if (!p || typeof line !== 'string') return line;
-  const m = line.match(/^\+?\s*(mark|flow|draw)\b/i);
+  // An answer line's box= is the page row its note is about (D-034): snapped like a mark's.
+  const m = line.match(/^\+?\s*(mark|flow|draw|answer)\b/i);
   if (!m) return line;
   const verb = m[1].toLowerCase();
   try {
-    if (verb === 'mark') {
+    if (verb === 'mark' || verb === 'answer') {
       return line.replace(/\bbox\s*=\s*"([^"]*)"/i, (all, v) => {
         const b = v.split(/[\s,]+/).filter(Boolean).map(Number);
         if (b.length < 4 || !b.slice(0, 4).every(Number.isFinite)) return all;

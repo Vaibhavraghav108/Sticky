@@ -1,8 +1,8 @@
 # Sticky — Stickman Tutor
 
-A desktop companion that acts out explanations. Ask about text, a PDF, code, a web page, or a circled part of your screen. Sticky gives short answers beside the character or opens a whiteboard with animated objects and helpers.
+A desktop companion that acts out explanations. Ask about text, a PDF, code, a web page, or a circled part of your screen. Sticky writes the answer in a card beside the character and, when it helps (a how or why question, a comparison, or when you ask), draws it in an animation beside the card.
 
-Built with Electron and a live canvas engine. AI requests use your installed Claude Code or Codex CLI (choose in Settings → AI, which can also install them); optional speech runs locally with Kokoro.
+Built with Electron and a live canvas engine. AI requests use your installed Claude Code or Codex CLI (choose in Settings → AI, which can also install them); optional hold-to-talk turns speech into text locally with Whisper.
 
 ## Run locally
 
@@ -19,13 +19,13 @@ This is a development app, not a packaged release. Linux launch uses XWayland. m
 
 ![Sticky ask box with a sample DNS question and selected text](docs/images/ask.png)
 
-Type a question, attach a file, or use selected/copied text. The chat sits at the bottom of the screen (beside the whiteboard when there is room). Threads retain concise context for follow-up questions.
+Type a question, attach a file, or use selected/copied text. One answer card beside the stickman holds the question, the answer, the lesson controls and any screenshot or selection; drag its header to move it. Threads retain concise context for follow-up questions.
 
 ## Watch an explanation
 
 ![A whiteboard scene showing a browser asking DNS for a website address](docs/images/whiteboard.png)
 
-Turn the Whiteboard on or off and pick a model (Low/Medium/High) in the chat; the whiteboard can be moved and resized. Lessons offer pause, speed, stop, replay, and feedback. Brief/Detailed controls depth; the learning profile separately tracks knowledge by field.
+Settings → Answers → Answers chooses **Draw when I ask** (default) or **Always draw**; **Show me** in the card draws any answer. A drawing plays in a small patch beside the card (⤢ makes it bigger). The card's step bar has previous and next step, pause, speed, Didn't get it and stop; replay and feedback come after. Brief/Detailed controls depth; the learning profile separately tracks knowledge by field.
 
 ## Circle part of the screen
 
@@ -33,24 +33,23 @@ Turn the Whiteboard on or off and pick a model (Low/Medium/High) in the chat; th
 
 Choose Circle and draw around what needs explaining. Only that region is sent to Claude. Clicking the dimmed background lifts the dim without stopping the explanation.
 
-Screenshots show the real renderer with canned lessons and sample content, captured on macOS. They illustrate UI, not guaranteed AI output. The ask-box capture reflects the working-tree UI on the capture date; see [image provenance](docs/images/README.md).
+Screenshots show the real renderer with canned lessons and sample content, captured on macOS. They illustrate UI, not guaranteed AI output. They predate the answer card and show the old ask box and whiteboard (I-187); see [image provenance](docs/images/README.md).
 
 ## Common actions
 
 | Action | Result |
 | --- | --- |
-| Tap the stickman | Open the chat; during a lesson, pause for a follow-up |
+| Tap the stickman | Open the answer card; during a lesson, pause for a follow-up |
 | Close the follow-up box | Resume the paused lesson |
-| Esc outside the chat | Stop the lesson; global-key behavior has a Wayland limitation |
+| Esc outside the card | Stop the lesson; global-key behavior has a Wayland limitation |
 | Drag / release quickly | Place / throw the stickman |
 | Drop text, a URL, or a file | Explain the supplied content |
-| Right-click → Read a PDF together | Open the app's PDF reader and chat |
 | Right-click → My lessons | Replay saved desktop lessons without a new generation call |
-| Right-click → Settings | Quality, depth, speed, appearance, optional voice, and companion settings |
+| Right-click → Settings | Quality, depth, speed, appearance, memory, and hold-to-talk |
 
-Shortcuts use Ctrl+Alt on Linux/Windows and Cmd+Option on macOS: Space asks, E explains selected/copied text, C starts Circle, Q quits. With Settings → Voice → Talk to me on, hold V (Ctrl+Alt+V) to ask out loud; the speech is turned into text on this computer.
+Shortcuts use Ctrl+Alt on Linux/Windows and Cmd+Option on macOS: Space asks, E explains selected/copied text, C starts Circle, Q quits. With Settings → Talk → Talk to me on, hold V (Ctrl+Alt+V) to ask out loud; the speech is turned into text on this computer.
 
-Voice is off by default and downloads a model of about 326 MB when enabled. English voices have previews in Settings. Sticky answers in English only. Voice distribution/licensing work remains open before a commercial release. The optional friend and colour pictures are also off by default.
+Talk to me is off by default and downloads a speech-recognition model of about 490 MB when enabled. Sticky answers in English only. Colour pictures are also off by default.
 
 The browser extension has been removed; desktop Circle replaces it. General control of other apps is a planned future capability.
 

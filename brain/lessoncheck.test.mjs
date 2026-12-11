@@ -43,21 +43,16 @@ test('moods and me taking part are counted (not scored)', () => {
   assert.equal(c.meActs, 2);
 });
 
-test('spoken lines (voice on) are counted as a share of me\'s says', () => {
-  const c = checkLesson(['title text="1"', 'say who=me text="A" speak="Look here... a thing."', '+walk who=me to=1,1', 'say who=me text="B"', 'say who=dns text="C" speak="Mine"']);
-  assert.equal(c.spoken, 0.5);
-});
-
-test('measured, not scored: long bubbles by level, remade and unused things, echoed speech', () => {
+test('measured, not scored: long bubbles by level, remade and unused things', () => {
   const lines = [
     'title text="1. Ask"',
     'icon id=pc kind=laptop at=200,300 label="your laptop"',
     'icon id=lamp kind=lamp at=800,300 label="just there"',
-    'say who=me text="Your laptop asks the resolver for the address of the site you typed today" speak="Your laptop asks the resolver for the address of the site you typed today."',
+    'say who=me text="Your laptop asks the resolver for the address of the site you typed today"',
     '+send from=pc to=800,300 label=question',
     'title text="2. Recap"',
     'icon id=pc kind=laptop at=200,300 label="your laptop"',
-    'say who=me text="It asks, then it gets the answer." speak="So, first it asks... and then, finally, the answer comes back to it."',
+    'say who=me text="It asks, then it gets the answer."',
     '+move id=pc to=300,300',
   ];
   const check = (l, o) => checkLesson(l, o);
@@ -66,7 +61,6 @@ test('measured, not scored: long bubbles by level, remade and unused things, ech
   assert.equal(check(lines, { level: 'expert' }).longSays, 0); // expert allows 16
   assert.equal(c.remade, 1); // pc written out again in scene 2
   assert.equal(c.unused, 1); // lamp is never named again
-  assert.equal(c.echoes, 1); // the first spoken line only repeats its bubble
   const plain = check(lines.filter((l) => !/lamp/.test(l)));
   assert.equal(plain.score, check(lines).score, 'not scored');
 });

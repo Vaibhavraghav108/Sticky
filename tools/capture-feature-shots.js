@@ -17,14 +17,14 @@ app.whenReady().then(async () => {
     fs.mkdirSync(out, { recursive: true });
     ipcMain.handle('peek-selection', () => ({ text: selection, source: 'selected' }));
     ipcMain.handle('attach-file', () => ({ path: '/tmp/Q3-board-report.pdf', name: 'Q3-board-report.pdf' }));
-    ipcMain.handle('get-settings', () => ({ settings: { tier: 'fast', depth: 'simple', speed: 1, answer: 'board', voice: false, idle: 'still', size: 1 }, mod: 'mac', usage: { today: { lessons: 0, cost: 0 }, total: { lessons: 0, cost: 0 }, perLesson: {} } }));
+    ipcMain.handle('get-settings', () => ({ settings: { tier: 'fast', depth: 'simple', speed: 1, answer: 'board', idle: 'still', size: 1 }, mod: 'mac', usage: { today: { lessons: 0, cost: 0 }, total: { lessons: 0, cost: 0 }, perLesson: {} } }));
     ipcMain.handle('threads:info', () => null);
     ipcMain.handle('threads:list', () => []);
     const open = async () => {
       win?.destroy();
       win = new BrowserWindow({ width: 1200, height: 800, useContentSize: true, show: true, backgroundColor: '#eef0ec', webPreferences: { preload: path.join(root, 'preload.js'), contextIsolation: true, sandbox: true, backgroundThrottling: false } });
       win.webContents.on('console-message', event => { if (event.level === 'error') console.error(event.message); });
-      await win.loadFile(path.join(root, 'renderer/index.html'), { query: { debug: '1', idle: 'still', voice: '0' } });
+      await win.loadFile(path.join(root, 'renderer/index.html'), { query: { debug: '1', idle: 'still' } });
       await wait(500);
     };
     const js = code => win.webContents.executeJavaScript(code);

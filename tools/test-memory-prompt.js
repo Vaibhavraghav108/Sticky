@@ -8,7 +8,7 @@ const root = path.join(__dirname, '..');
 
 // 1) Prompts: assembled user messages and sizes.
 const P = require(path.join(root, 'brain/prompt.js'));
-const sizes = [['overlay', P.SYSTEM_PROMPT], ['reader', P.READER_PROMPT], ['chat', P.CHAT_PROMPT]];
+const sizes = [['overlay', P.SYSTEM_PROMPT]];
 for (const [n, p] of sizes) console.log(`system ${n}: ${p.length} chars ~${Math.round(p.length / 4)} tokens`);
 for (const [n, p] of sizes) {
   assert(!/10-year-old|a child knows|simple words/.test(p), `${n}: child-only wording left`);
@@ -16,8 +16,6 @@ for (const [n, p] of sizes) {
 }
 const aud = ['AUDIENCE: domain=law level=learning focus="contract law" about="2nd-year law student"', 'TOPICS: consideration=comfortable', 'KNOWS: offer | STRUGGLED: estoppel', 'NOTES: likes real case examples'];
 console.log('\n--- overlay ---\n' + P.buildUserMessage({ kind: 'text', title: 'T', question: 'why?', depth: 'simple', text: 'body', audience: aud }));
-console.log('\n--- reader (no audience: default) ---\n' + P.buildReaderUserMessage({ page: 2, text: 'page text', depth: 'deep' }));
-console.log('\n--- chat ---\n' + P.buildChatUserMessage({ page: 2, text: 'page text', question: 'what is X?', depth: 'simple', topic: null, history: [{ role: 'user', text: 'hi' }], audience: aud }));
 assert(P.buildUserMessage({ kind: 'text', depth: 'simple', text: 'b' }).split('\n')[1] === 'AUDIENCE: level=learning');
 
 // 2) Brain interception with a fake runClaude and fake memory.
@@ -75,12 +73,6 @@ const memory = {
   memory.select = () => ({ domain: 'general', topics: [], lines: ['AUDIENCE: level=expert'] });
   await brain.explain({ text: 'The contract needs consideration. '.repeat(5), kind: 'text' });
   assert(events.some((e) => e.type === 'end' && e.cached === false), 'audience change must miss cache');
-
-  // Chat: docKey from input.chat.docKey; userAsked true.
-  calls.length = 0; events.length = 0; script = ['chat text="a"', 'back text="b"'];
-  memory.select = (a) => { calls.push(['select', a]); return { domain: 'general', topics: [], lines: aud }; };
-  await brain.explain({ chat: { page: 1, pageText: 'x'.repeat(50), question: 'why?', docKey: 'abc123' } });
-  assert.strictEqual(calls.find((c) => c[0] === 'select')[1].docKey, 'abc123');
 
   // No memory: still works, meta line is dropped.
   const b2 = new Brain(fs.mkdtempSync(path.join(os.tmpdir(), 'brain-test-')), (e) => events.push(e));

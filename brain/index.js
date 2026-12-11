@@ -10,7 +10,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { buildContext, approxTokens, trimToBudget } = require('./context');
+const { buildContext, approxTokens } = require('./context');
 const { makeCodeCollector } = require('./codeblock');
 const { summarizeScript } = require('./threads');
 const { recallBlock, wantsShorter } = require('./retrieval');
@@ -18,7 +18,7 @@ const { checkSummary } = require('./lessoncheck');
 // `memo text="…"`: what the content showed, for the thread (brain/threads.js); never drawn.
 const isMemo = (line) => /^\+?\s*memo\b/i.test(String(line).trim());
 const { runModel, startModel, getProvider } = require('./ai');
-const { parseBlock } = require('./growth');
+const { parseBlock } = require('./recipeblock');
 const { drawPicture, parsePictureLine, COMPACT_PICTURE_VERSION } = require('./picture');
 const { findPhoto, parsePhotoLine, photoFits } = require('./photo');
 const { buildModel, repairPart, parseModelLine, modelTier, MODEL3D_VERSION } = require('./model3d');
@@ -26,8 +26,9 @@ const { ModelLibrary, replayModel } = require('./modellib');
 let parseMemoryLine;
 try { ({ parseMemoryLine } = require('./memory')); } catch { parseMemoryLine = (raw) => (/^\+?\s*(meta|learn)\b/.test(raw) ? { do: 'ignored' } : null); }
 const { snapLine, validPixels } = require('./snap');
-const { KitLibrary } = require('./kitlib');
-const { KIT_PROMPT, KIT_PROMPT_VERSION, KIT_SCREEN_PROMPT, KIT_SCREEN_PROMPT_VERSION, KIT_CODE_VERSION, buildKitMessage, BOARD_WORDS, QUICK_WORDS, DRAW_WORDS, systemFor, buildScreenMessage, MOVE_PROMPT, buildMoveMessage, buildUserMessage, READER_PROMPT, READER_PROMPT_VERSION, buildReaderUserMessage, CHAT_PROMPT, CHAT_PROMPT_VERSION, buildChatUserMessage } = require('./prompt');
+const { KitLibrary, kitKeepable } = require('./kitlib');
+const { questionType, wantsWritten, EXACT_REPLY } = require('./qtype');
+const { EXACT_SYSTEM, KIT_PROMPT, KIT_PROMPT_VERSION, KIT_SCREEN_PROMPT, KIT_SCREEN_PROMPT_VERSION, KIT_CODE_VERSION, buildKitMessage, BOARD_WORDS, QUICK_WORDS, DRAW_WORDS, systemFor, buildScreenMessage, buildUserMessage } = require('./prompt');
 
 const CACHE_MAX_FILES = 400;
 // A pre-started Claude process waits at most this long for a question, then it is
@@ -37,9 +38,7 @@ const WARM_MAX_MS = 60000;
 const sha = (s, n = 16) => crypto.createHash('sha256').update(s).digest('hex').slice(0, n);
 
 // Key for "which document is this" so memory can remember its domain. null = unknown.
-function docKeyFor(ctx, input) {
-  if (ctx.chat) return input?.chat?.docKey ? String(input.chat.docKey) : null;
-  if (ctx.reader) return ctx.file ? sha(ctx.file) : null;
+function docKeyFor(ctx) {
   const t = String(ctx.text || '').slice(0, 200);
   return t ? sha(`${ctx.title || ''}${t}`) : null;
 }
@@ -50,14 +49,13 @@ class Brain {
    * @param {(event: object) => void} emit  sends events to the overlay
    * @param {{ memory?: object }} [opts]  memory: brain/memory.js Memory instance (optional)
    */
-  constructor(dataDir, emit, { memory, growth, threads } = {}) {
+  constructor(dataDir, emit, { memory, threads } = {}) {
     this.dataDir = dataDir;
     this.emit = emit;
     this.memory = memory || null;
     this.threads = threads || null; // brain/threads.js: this conversation so far (overlay only)
     this.lastCircle = null;         // the last circled image, for "Previous circle" (memory only)
-    this.growth = growth || null; // brain/growth.js: journal, learned recipes, pace (overlay lessons)
-    this.lessonId = null;         // growth id of the lesson playing now (finished by main.js)
+    this.lessonReq = null;        // request id of the lesson playing now (main.js 'lesson-outcome')
     this.lastAudience = null; // { domain, topics, docKey } of the last request, for Too simple/hard
 
     this.cacheDir = path.join(dataDir, 'cache');
@@ -78,11 +76,15 @@ class Brain {
 
   // Start the provider when the ask box opens so CLI startup overlaps typing.
   // Prewarming does not submit a model request.
-  // opts = { answer, photos, voice } from Settings: the same system prompt the question will use.
+  // opts = { answer, photos } from Settings: the same system prompt the question will use.
   prewarm(tier = 'fast', kind = '', opts = {}) {
     // A circle question uses the circle prompt (on the user's model, Haiku too: owner 2026-12-02).
     const answer = ['quick', 'board', 'auto'].includes(opts.answer) ? opts.answer : 'quick';
-    const system = kitLessonFor({ answer, screen: kind === 'screen', tier }) ? (kind === 'screen' ? KIT_SCREEN_PROMPT : KIT_PROMPT) : overlaySystem({ answer, screen: kind === 'screen', tier, photos: opts.photos !== false, voice: !!opts.voice }).text;
+    // "Draw when I ask" decides per question: the written answer's prompt is warmed (a drawn
+    // answer starts its own process). "Always draw" warms the kit prompt on the kit's tier.
+    const kit = kitLessonFor({ answer, screen: kind === 'screen' });
+    if (kit) tier = kitTier(tier);
+    const system = kit ? (kind === 'screen' ? KIT_SCREEN_PROMPT : KIT_PROMPT) : overlaySystem({ answer, screen: kind === 'screen', tier, photos: opts.photos !== false }).text;
     const w = this.warm;
     if (w && w.alive() && w.tier === tier && w.system === system && Date.now() - w.at < WARM_MAX_MS - 10000) return;
     this.dropWarm();
@@ -93,12 +95,12 @@ class Brain {
   }
 
   // How a kit lesson ended on stage (main.js 'lesson-outcome'): watched to the end, all its kit
-  // steps played (at least 3), none failed → it joins the kit library (D-032 step 4).
+  // steps played (at least 3), none failed or warned, no line skipped → it joins the kit library (D-032 step 4, R-3).
   kitOutcome(o) {
     const p = this.kitPending;
     if (!p || !o || Number(o.id) !== p.id) return null;
     this.kitPending = null;
-    const good = !o.stopped && o.ended && (Number(o.kitFails) || 0) === 0 && (Number(o.kitSteps) || 0) >= 3;
+    const good = kitKeepable(o);
     if (!good) return null;
     const l = this.kitLib.add(p);
     if (l) console.log(`[kitlib] kept "${l.q}" (${l.words})`);
@@ -147,14 +149,14 @@ class Brain {
     }
   }
 
-  // Temporary conversation: a memory-only thread store, no profile, no lesson journal, no saved
+  // Temporary conversation: a memory-only thread store, no profile, no saved
   // lessons. Nothing is written anywhere; switching it off (store = null) puts the real ones back.
   setTemporary(store) {
     if (store) {
-      if (!this.temp) this.temp = { threads: this.threads, memory: this.memory, growth: this.growth };
-      this.threads = store; this.memory = null; this.growth = null;
+      if (!this.temp) this.temp = { threads: this.threads, memory: this.memory };
+      this.threads = store; this.memory = null;
     } else if (this.temp) {
-      ({ threads: this.threads, memory: this.memory, growth: this.growth } = this.temp);
+      ({ threads: this.threads, memory: this.memory } = this.temp);
       this.temp = null;
     }
     this.lastAudience = null;
@@ -179,10 +181,6 @@ class Brain {
   }
 
   // depth: 'simple' (short) or 'deep' (every part, inside out).
-  // input.reader = { file, page, pageText, question? } (+ input.depth) is the PDF reader:
-  // the reader window already extracted the page text, so nothing is parsed here.
-  // input.chat = { page, pageText, question, depth, topic, history } is a doubt asked while
-  // reading (reader chat); main.js has already sanitised it.
   async explain(input, { tier = 'fast', depth = 'simple' } = {}) {
     this.cancel();
     const req = { id: ++this.reqId, cancelled: false };
@@ -190,19 +188,24 @@ class Brain {
     const t0 = Date.now();
     // How to answer (desktop only): 'auto' = Claude picks a quick answer next to the stickman or
     // a whiteboard lesson; the renderer starts without the board unless it is 'board'.
-    const answer = input?.reader || input?.chat ? null : answerMode(input);
-    const kitLesson = !input?.chat && !input?.reader && !input?.noKit && kitLessonFor({ answer, screen: !!input?.screenshot, tier });
+    // The question's type (brain/qtype.js, local): the answer's shape, and a drawing or not.
+    const qtype = typeOf(input);
+    const answer = answerMode({ ...input, qtype });
+    const photos = !!input?.photos && !(answer === 'quick' && wantsWritten(input?.question));
+    const kitLesson = !input?.noKit && kitLessonFor({ answer, screen: !!input?.screenshot });
+    // The model tier this request runs on: a kit lesson on at least Medium (kitTier); the user's
+    // tier still decides pictures and 3D models.
+    const runTier = kitLesson ? kitTier(tier) : tier;
     if (kitLesson) this.lastKit = { id: req.id, req, cacheFile: null };
-    this.emit({ type: 'start', id: req.id, ...(answer ? { answer } : {}), ...(kitLesson ? { kit: true } : {}) });
+    this.emit({ type: 'start', id: req.id, qtype, ...(answer ? { answer } : {}), ...(kitLesson ? { kit: true } : {}) });
     // Start the provider now (or take the one started when the ask box opened), so startup
     // overlaps reading the page/PDF. Killed again on a cache hit or an error.
-    // Reader and chat use their own system prompt; a warm process with another prompt is useless.
     // input.screenshot = { data, mediaType, w, h, area } (main.js prepareShot): screen mode.
     const shot = input?.screenshot && typeof input.screenshot.data === 'string' && input.screenshot.data.length < 4_000_000 ? input.screenshot : null;
     // Threads (desktop only): the last circled image of a conversation is held in memory, never on
     // disk, and sent again only when the user switches on "Previous circle" (I-36, D-024).
     // A kit lesson's engine replay (input.fallback, D-032) answers the same turn: not a new one.
-    const useThread = !!this.threads && !input?.reader && !input?.chat && !input?.fallback;
+    const useThread = !!this.threads && !input?.fallback;
     const curThread = useThread ? this.threads.current() : null;
     const held = !shot && curThread && this.hasCrop(curThread.id) ? this.lastCircle : null;
     const ctxImage = input?.usePrevious ? held : null;
@@ -225,15 +228,15 @@ class Brain {
     // Screenshots used to be forced onto Sonnet (Haiku marked little on them, 2026-11-30). Owner,
     // 2026-12-02: the model slider decides for everything, Low = Haiku also for Circle it.
     // Desktop and Circle: one system prompt per answer form and settings (brain/prompt.js systemFor).
-    const overlay = input?.chat || input?.reader ? null : kitLesson ? (shot ? { text: KIT_SCREEN_PROMPT, version: KIT_SCREEN_PROMPT_VERSION } : { text: KIT_PROMPT, version: KIT_PROMPT_VERSION }) : overlaySystem({ answer, screen: !!shot, tier, photos: !!input?.photos, voice: !!input?.voice });
-    const earlySystem = input?.chat ? CHAT_PROMPT : input?.reader ? READER_PROMPT : overlay.text;
-    const taken = this.takeWarm(tier);
+    const overlay = answer === 'quick' && EXACT_REPLY.test(input?.question) ? { text: EXACT_SYSTEM, version: 'exact-v1' } : kitLesson ? (shot ? { text: KIT_SCREEN_PROMPT, version: KIT_SCREEN_PROMPT_VERSION } : { text: KIT_PROMPT, version: KIT_PROMPT_VERSION }) : overlaySystem({ answer, screen: !!shot, tier, photos });
+    const earlySystem = overlay.text;
+    const taken = this.takeWarm(runTier);
     if (taken && taken.system !== earlySystem) taken.kill();
-    req.warm = (taken && taken.system === earlySystem ? taken : null) || startModel({ system: earlySystem, tier, cwd: this.workDir });
+    req.warm = (taken && taken.system === earlySystem ? taken : null) || startModel({ system: earlySystem, tier: runTier, cwd: this.workDir });
     const dropReqWarm = () => { req.warm?.kill(); req.warm = null; };
 
     try {
-      ctx = input?.chat ? chatContext(input.chat) : input?.reader ? readerContext(input.reader) : shot ? screenContext(input, shot) : await buildContext(input);
+      ctx = shot ? screenContext(input, shot) : await buildContext(input);
     } catch (err) {
       dropReqWarm();
       if (req.cancelled) return;
@@ -245,24 +248,21 @@ class Brain {
     }
     if (req.cancelled) return dropReqWarm();
 
-    if ((input?.reader || input?.chat) && input.depth) depth = input.depth;
     ctx.depth = depth === 'deep' ? 'deep' : 'simple';
-    const isReader = !!ctx.reader;
-    const isChat = !!ctx.chat;
     const isScreen = !!ctx.screen;
     // Own pictures by the model slider (owner 2026-12-02): Medium one, High one per scene, Low none.
     // Whiteboard off: never (owner 2026-12-04: "teach on the website itself, not with images").
     if (kitLesson) ctx.kit = true; // a Circle message asks for the kit lesson (buildScreenMessage)
     // Kit lessons: one picture on Medium, up to two on High (K.picture); KIT_PICTURES=0 turns them off.
-    if (!isReader && !isChat) ctx.pictures = answer === 'quick' ? null : kitLesson ? (process.env.KIT_PICTURES === '0' || tier === 'fast' ? null : tier === 'best' ? 'two' : 'one') : tier === 'best' ? 'each' : tier === 'smart' ? 'one' : null;
-    // Real pictures from Wikimedia Commons (brain/photo.js): any model, whiteboard lessons only,
-    // unless Settings → Lessons → Real pictures is off.
-    if (!isReader && !isChat && answer !== 'quick' && input?.photos) ctx.photos = true; // kit lessons show them with K.photo
+    ctx.pictures = answer === 'quick' ? null : kitLesson ? (process.env.KIT_PICTURES === '0' || tier === 'fast' ? null : tier === 'best' ? 'two' : 'one') : tier === 'best' ? 'each' : tier === 'smart' ? 'one' : null;
+    // Real pictures from Wikimedia Commons (brain/photo.js): any model, unless Settings → Lessons →
+    // Real pictures is off. Written answers too (in the answer card), but not about a screenshot:
+    // that is the picture.
+    if (photos && (answer !== 'quick' || !isScreen)) ctx.photos = true; // kit lessons show them with K.photo
     const compactPicture = ctx.pictures === 'one' && getProvider() === 'codex';
     ctx.compactPicture = compactPicture;
     if (answer) ctx.answer = answer;
-    // Voice on: Claude also writes the spoken lines (speak=); off, it writes none (no tokens spent).
-    if (!isReader && !isChat && input?.voice) ctx.voice = true;
+    ctx.qtype = qtype; // QUESTION TYPE line (brain/prompt.js)
     if (thread) ctx.thread = thread.lines;
     // Saved source text (M2). A question that brought text keeps a copy of all of it; one that
     // did not gets the parts of the earlier text it needs, chosen here without an AI call.
@@ -282,33 +282,18 @@ class Brain {
     if (thread && curThread?.turns.length && !ctx.text && wantsShorter(ctx.question)) ctx.shorter = true;
     if (shot && thread) this.lastCircle = { data: shot.data, mediaType: shot.mediaType, w: shot.w, h: shot.h, threadId: thread.id };
     const memory = this.memory;
-    const docKey = docKeyFor(ctx, input);
-    const userAsked = isChat || !!ctx.question;
+    const docKey = docKeyFor(ctx);
+    const userAsked = !!ctx.question;
     if (memory) {
       const sel = memory.select({ text: ctx.text, question: ctx.question, docKey });
       ctx.audience = sel.lines;
       this.lastAudience = { domain: sel.domain, topics: sel.topics, docKey };
       memory.beginReply();
     }
-    // Growth (overlay lessons only): history lines for the message, learned recipes to offer.
-    const growth = !isReader && !isChat ? this.growth : null;
-    let lessonId = null;
-    if (growth) {
-      if (this.lessonId) growth.abandon(this.lessonId);
-      try {
-        const g = growth.prepare({ question: ctx.question || ctx.title || '', text: ctx.text, domain: this.lastAudience?.domain || 'general', deeper: !!input?.deeper });
-        lessonId = g.id;
-        ctx.growth = g.lines;
-        if (g.pace) ctx.pace = g.pace;
-        if (g.recipesText) this.emit({ type: 'recipes', id: req.id, text: g.recipesText });
-        for (const change of g.changes) this.emit({ type: 'memory', id: req.id, change });
-      } catch (e) { console.log('[brain] growth.prepare failed', e.message); }
-      this.lessonId = lessonId;
-      this.lessonReq = req.id; // the overlay reports the outcome by request id
-      this.lessonLines = null; // the script, for learnMove() once it has been watched
-    }
-    // `recipe NAME …` … `end`: a new move Claude defines. Collected, sent to the renderer as a
-    // whole (it must know the recipe before the line that uses it), never drawn as lines.
+    this.lessonReq = req.id; // the overlay reports how the lesson ended by request id
+    // `recipe NAME …` … `end`: a new move Claude defines for this lesson. Collected, sent to the
+    // renderer as a whole (it must know the recipe before the line that uses it), never drawn as
+    // lines, never kept for later lessons.
     let block = null;
     const takeRecipeLine = (line) => {
       if (block === null) {
@@ -321,7 +306,7 @@ class Brain {
       if (!done) return true;
       const text = block.join('\n');
       block = null;
-      const r = growth ? growth.define(lessonId, text) : parseBlock(text); // reader/chat: play it, don't keep it
+      const r = parseBlock(text);
       if (r && !req.cancelled) this.emit({ type: 'recipes', id: req.id, text: r.text });
       return true;
     };
@@ -331,7 +316,6 @@ class Brain {
       if (!step) return false;
       if (step.do === 'meta' && step.domain) req.domain = step.domain; // photoFits
       if (step.do === 'meta' && step.domain && this.lastAudience && step.domain !== this.lastAudience.domain) this.lastAudience.domain = step.domain;
-      if (step.do === 'meta' && step.domain && lessonId) growth?.setDomain(lessonId, step.domain);
       if (memory && step.do !== 'ignored') {
         let changes = [];
         try { changes = memory.applyLine(step, { docKey, userAsked, cached }) || []; } catch (e) { console.log('[brain] memory.applyLine failed', e.message); }
@@ -339,26 +323,21 @@ class Brain {
       }
       return true;
     };
-    const system = isChat ? CHAT_PROMPT : isReader ? READER_PROMPT : overlay.text;
-    const promptVersion = isChat ? CHAT_PROMPT_VERSION : isReader ? READER_PROMPT_VERSION : overlay.version;
+    const system = overlay.text;
     // The 3D modeller's prompt is part of a lesson's cache key: a cached lesson replays its model.
-    const baseVersion = isReader || isChat ? promptVersion : `${promptVersion}-${MODEL3D_VERSION}`;
+    const baseVersion = `${overlay.version}-${MODEL3D_VERSION}`;
     const version = compactPicture ? `${baseVersion}-${COMPACT_PICTURE_VERSION}` : baseVersion;
-    const user = isChat ? buildChatUserMessage(ctx) : isReader ? buildReaderUserMessage(ctx) : isScreen ? buildScreenMessage(ctx) : kitLesson ? buildKitMessage(ctx) : buildUserMessage(ctx);
-    // Reader: version, file, page, question, depth and tier are all in the key (the user
-    // message repeats most of them, along with the page text). Chat: the user message already
-    // holds topic, history, question, page text and depth, so the key is version + tier + message.
+    const user = isScreen ? buildScreenMessage(ctx) : kitLesson ? buildKitMessage(ctx) : buildUserMessage(ctx);
     // A tier means different models per provider, so other providers get their own cache entries (Claude keys are unchanged).
-    const ktier = getProvider() === 'claude' ? tier : `${getProvider()}:${tier}`;
-    const keyParts = isChat ? [version, ktier, 'chat', user] : isReader ? [version, ktier, 'reader', ctx.file, ctx.page, ctx.question, ctx.depth, user] : [version, ktier, user];
-    const key = crypto.createHash('sha256').update(isReader || isChat ? keyParts.join('\n') : `${version}\n${ktier}\n${user}${shot ? `\n${sha(shot.data)}` : ''}${ctxImage ? `\nctx:${sha(ctxImage.data)}` : ''}`).digest('hex').slice(0, 32);
+    const ktier = getProvider() === 'claude' ? runTier : `${getProvider()}:${runTier}`;
+    const key = crypto.createHash('sha256').update(`${version}\n${ktier}\n${user}${shot ? `\n${sha(shot.data)}` : ''}${ctxImage ? `\nctx:${sha(ctxImage.data)}` : ''}`).digest('hex').slice(0, 32);
     const cacheFile = path.join(this.cacheDir, `${key}.json`);
     if (kitLesson && this.lastKit?.id === req.id) this.lastKit.cacheFile = cacheFile;
     // The kit library (brain/kitlib.js) serves plain questions only: no selected text or file,
     // not a follow-up in a conversation, no saved earlier text. Same depth and audience level.
     const kitLevel = (String((Array.isArray(ctx.audience) && ctx.audience[0]) || '').match(/level=([\w-]+)/) || [])[1] || 'learning';
     const kitLibOk = kitLesson && !isScreen && !ctx.text && !ctx.focus && !ctx.recall && !ctx.episodes && !(Array.isArray(ctx.thread) && ctx.thread.length) && !!String(ctx.question || '').trim();
-    const log = { at: new Date().toISOString(), kind: ctx.kind, ...(kitLesson ? { kit: true } : {}), ...(shot ? { screenshot: `${shot.w}x${shot.h}${shot.area ? ' circled' : ''}` } : {}), ...(isReader ? { file: ctx.file, page: ctx.page } : isChat ? { page: ctx.page } : {}), tier, depth: ctx.depth, contentTokensApprox: approxTokens(ctx.text), ...(req.recall ? { recall: req.recall } : {}) };
+    const log = { at: new Date().toISOString(), kind: ctx.kind, ...(kitLesson ? { kit: true } : {}), ...(shot ? { screenshot: `${shot.w}x${shot.h}${shot.area ? ' circled' : ''}` } : {}), tier: runTier, ...(runTier !== tier ? { chosenTier: tier } : {}), qtype, depth: ctx.depth, contentTokensApprox: approxTokens(ctx.text), ...(req.recall ? { recall: req.recall } : {}) };
 
     // 0) The kit library: a well-played kit lesson about the same thing, worded differently.
     const libHit = kitLibOk && !(!this.temp && fs.existsSync(cacheFile)) ? this.kitLib.find({ question: ctx.question, depth: ctx.depth, level: kitLevel }) : null;
@@ -389,7 +368,6 @@ class Brain {
         const code = makeCodeCollector();
         for (const line of [...lines.flatMap((l) => code.push(l)), ...code.finish()]) {
           if (takeRecipeLine(line) || takeMemoryLine(line, true) || isMemo(line)) continue;
-          if (lessonId) growth.noteLine(lessonId, line);
           this.emit({ type: 'line', id: req.id, line });
         }
         // Pictures Claude drew for this lesson come back from the cache too (free).
@@ -403,7 +381,6 @@ class Brain {
         this.emit({ type: 'end', id: req.id, cached: true });
         script = lines;
         req.settle?.('answered');
-        if (lessonId) this.lessonLines = { lines, cached: true };
         dropReqWarm();
         this.logUsage({ ...log, cached: true, ms: Date.now() - t0 });
         this.current = null;
@@ -433,7 +410,6 @@ class Brain {
       return r;
     };
     const startPicture = (line) => {
-      if (isReader || isChat) return false;
       const spec = parsePictureLine(line);
       const max = ctx.pictures === 'each' ? 4 : ctx.pictures === 'two' ? 2 : ctx.pictures === 'one' ? 1 : 0;
       if (!spec || req.pics.filter((p) => p.kind === 'picture').length >= max || req.pics.some((p) => p.spec.id === spec.id)) return false;
@@ -449,12 +425,12 @@ class Brain {
     // A `photo` line looks for a real picture at once (2 a lesson at most). None found: the
     // illustrator draws it instead if this model draws pictures, else the card goes away.
     const startPhoto = (line) => {
-      if (isReader || isChat || !ctx.photos) return false;
+      if (!ctx.photos) return false;
       const spec = parsePhotoLine(line);
       if (!spec || req.pics.filter((p) => p.kind === 'photo').length >= 2 || req.pics.some((p) => p.spec.id === spec.id)) return false;
       // Not with a 3D model of the lesson (I-93), and only of what the lesson is about (I-86).
       if (req.pics.some((p) => p.kind === 'model3d')) { console.log('[brain] photo skipped: the lesson has a 3D model', spec.id); return false; }
-      const said = lines.map((l) => (/^\+?\s*(title|say|think|icon|label|write|text|memo|kit)\b/.test(l) ? l : '')).join(' ');
+      const said = lines.map((l) => (/^\+?\s*(title|say|think|icon|label|write|text|memo|kit|answer)\b/.test(l) ? l : '')).join(' ');
       const fit = photoFits(spec, { domain: req.domain, context: `${ctx.question || ''} ${ctx.title || ''} ${String(ctx.text || '').slice(0, 4000)} ${said}` });
       if (!fit.ok) { console.log('[brain] photo skipped:', fit.why); return false; }
       const emit = (ev) => this.emit({ ...ev, id: req.id });
@@ -480,7 +456,6 @@ class Brain {
     // A `model3d … make="…"` line starts the modeller at once (brain/model3d.js, D-019), in
     // parallel with the rest of the script: 2 models a lesson at most.
     const startModel3d = (line) => {
-      if (isReader || isChat) return false;
       const spec = parseModelLine(line);
       if (!spec) return true; // a kit or option line (cut=on, layout=axis): not built by the AI
       if (req.pics.filter((p) => p.kind === 'model3d').length >= 2 || req.pics.some((p) => p.spec.id === spec.id)) return false;
@@ -527,7 +502,6 @@ class Brain {
       if (/^\+?\s*(picture|illustration)\b/i.test(line) && !startPicture(line)) return;
       if (/^\+?\s*photo\b/i.test(line) && !startPhoto(line)) return;
       if (/^\+?\s*model3d\b/i.test(line) && !startModel3d(line)) return;
-      if (lessonId) growth.noteLine(lessonId, line);
       scriptLines++;
       if (firstLineMs === null) firstLineMs = Date.now() - t0;
       if (!req.cancelled) this.emit({ type: 'line', id: req.id, line });
@@ -537,17 +511,18 @@ class Brain {
     req.run = runModel({
       system,
       user,
-      tier,
+      tier: runTier,
       cwd: this.workDir,
       warm: req.warm,
       images: shot || ctxImage ? [{ mediaType: (shot || ctxImage).mediaType === 'image/png' ? 'image/png' : 'image/jpeg', data: (shot || ctxImage).data }] : undefined,
       onText: (t) => { textChars += t.length; pending += t; flush(false); },
     });
     req.warm = null;
-    // Low kit lessons (STICKY_KIT_LOW, I-159): Haiku sometimes thinks for 7-32 s before its first
-    // kit step and no setting stops it. No text after KIT_LOW_WAIT_MS (it writes at ~1.3 s when it
-    // does not think): the overlay drops the kit lesson and the engine answers (kit:failed path).
-    const slowTimer = kitLesson && tier === 'fast'
+    // Haiku kit lessons (only with STICKY_KIT_LOW=1, I-159): Haiku sometimes thinks for 7-32 s
+    // before its first kit step and no setting stops it. No text after KIT_LOW_WAIT_MS (it writes at
+    // ~1.3 s when it does not think): the overlay drops the kit lesson and the engine answers
+    // (kit:failed path). Kit lessons on Medium and High (kitTier) never take this path.
+    const slowTimer = kitLesson && runTier === 'fast'
       ? setTimeout(() => {
         if (textChars || req.cancelled) return;
         console.log(`[brain] Low kit lesson silent after ${KIT_LOW_WAIT_MS} ms: the engine's lesson instead`);
@@ -572,14 +547,13 @@ class Brain {
     } else {
       this.emit({ type: 'end', id: req.id, cached: false });
       // Desktop lessons keep what was asked, for "My lessons" (listLessons): local only.
-      const meta = isReader || isChat || isScreen ? {} : { ...(thread ? { threads: [thread.id] } : {}), q: String(ctx.question || ctx.title || ctx.text || '').replace(/\s+/g, ' ').trim().slice(0, 90), kind: ctx.kind, depth: ctx.depth, tier, at: Date.now() };
+      const meta = isScreen ? {} : { ...(thread ? { threads: [thread.id] } : {}), q: String(ctx.question || ctx.title || ctx.text || '').replace(/\s+/g, ' ').trim().slice(0, 90), kind: ctx.kind, depth: ctx.depth, tier: runTier, at: Date.now() };
       // A picture or photo that never came is left out of the replay (its card would wait empty).
       const gotPic = (l) => { const s = parsePhotoLine(l) || parsePictureLine(l) || parseModelLine(l); return !s || pics.some((p) => p.pic === s.id); };
       // A kit lesson for the library, kept once the overlay reports it watched to the end (kitOutcome).
       // Not with pictures or photos: the library keeps script lines only, and they would wait for nothing.
       if (kitLibOk && !req.pics.length && !this.temp && !req.noCache) this.kitPending = { id: req.id, question: ctx.question, depth: ctx.depth, level: kitLevel, lines: lines.slice() };
       if (scriptLines >= 3 && !this.temp && !req.noCache) this.saveCache(cacheFile, lines.filter(gotPic), version, { ...meta, ...(pics.length ? { pics } : {}) });
-      if (lessonId) this.lessonLines = { lines, cached: false };
     }
     this.logUsage({
       ...log,
@@ -650,25 +624,6 @@ class Brain {
     return true;
   }
 
-  // Learn one reusable move from a batch of watched lessons (brain/growth.js queueForMove):
-  // one small Haiku call for 3 lessons instead of one per lesson. Returns the reply text
-  // (`from N` + the recipe block) or null.
-  async learnMove(batch = [], taken = []) {
-    if (!batch.length) return null;
-    const t0 = Date.now();
-    let text = '';
-    const run = runModel({ system: MOVE_PROMPT, user: buildMoveMessage({ scripts: batch.map((b) => b.lines), taken }), tier: 'fast', cwd: this.workDir, onText: (t) => { text += t; } });
-    const res = await run.done;
-    this.logUsage({ at: new Date().toISOString(), kind: 'move', tier: 'fast', cached: false, ok: res.ok, model: res.model, ms: Date.now() - t0, lessons: batch.length,
-      usage: res.usage && { input: res.usage.input_tokens, cacheRead: res.usage.cache_read_input_tokens, output: res.usage.output_tokens }, costUsd: res.costUsd });
-    if (!res.ok) return null;
-    // The last `recipe … end` block in the reply (Haiku sometimes thinks out loud first),
-    // with the `from N` line just before it if there is one.
-    const clean = text.replace(/```\w*/g, '');
-    const blocks = clean.match(/^(?:from\s+\d+\s*\n)?recipe\s+[a-z_]+[^\n]*\n[\s\S]*?^end\s*$/gim) || [];
-    return blocks.length ? blocks[blocks.length - 1].trim() : null;
-  }
-
   saveCache(file, lines, version, meta = {}) {
     try {
       fs.writeFileSync(file, JSON.stringify({ v: version, lines, ...meta }));
@@ -684,7 +639,7 @@ class Brain {
   }
 
   // "My lessons": the saved desktop lessons, newest watched first. Replaying one is free (no
-  // Claude call). Reader, chat and page-mode lessons are left out: they need their page.
+  // Claude call). Page-mode (Circle) lessons are left out: they need their page.
   listLessons(limit = 40) {
     let files = [];
     try { files = fs.readdirSync(this.cacheDir).filter((f) => /^[0-9a-f]{32}\.json$/.test(f)); } catch { return []; }
@@ -771,46 +726,58 @@ class Brain {
   }
 }
 
-// Kit lessons (D-032): a desktop whiteboard lesson on Medium or High is drawn by Claude with the
-// animation kit (Haiku with the kit judged 3.4, below the engine: Low keeps the engine). Circle
-// keeps the engine for now (it marks the real page first). STICKY_KIT=0 turns them off (tests).
-// How long a Low kit lesson may stay silent before the engine answers instead (I-159).
+// Kit lessons (D-032): every drawn answer (desktop and Circle) is drawn by Claude with the
+// animation kit. STICKY_KIT=0 turns them off (tests); STICKY_KIT_CIRCLE=0 keeps Circle on the engine (I-156).
+function kitLessonFor({ answer, screen }) {
+  return answer === 'board' && (!screen || process.env.STICKY_KIT_CIRCLE !== '0') && process.env.STICKY_KIT !== '0';
+}
+
+// The tier a kit lesson runs on: at least Medium (Sonnet). Haiku with the kit judged 3.4/10
+// (D-032) and sometimes thought for 7-32 s before its first step (I-159), so a drawing on Low runs
+// on Medium (owner 2026-12-11, docs/working/answer-card.md); written answers keep the chosen tier.
+// STICKY_KIT_LOW=1 keeps Low kit lessons on Haiku (trials only), with the I-159 wait below.
+function kitTier(tier) {
+  return tier === 'fast' && process.env.STICKY_KIT_LOW !== '1' ? 'smart' : tier;
+}
+// How long a Haiku kit lesson (STICKY_KIT_LOW=1) may stay silent before the engine answers instead (I-159).
 const KIT_LOW_WAIT_MS = Number(process.env.STICKY_KIT_LOW_WAIT_MS) || 4000;
 
-function kitLessonFor({ answer, screen, tier }) {
-  // Circle too (I-156) when the Whiteboard is on; STICKY_KIT_CIRCLE=0 keeps Circle on the engine.
-  // Low (Haiku) only with STICKY_KIT_LOW=1 while it is being tried (2026-12-09).
-  return answer === 'board' && (!screen || process.env.STICKY_KIT_CIRCLE !== '0') && (tier !== 'fast' || process.env.STICKY_KIT_LOW === '1') && process.env.STICKY_KIT !== '0';
-}
-
 // The overlay's system prompt for this answer form and settings: own pictures come with Medium
-// and High (not for quick answers), real photos with whiteboard lessons when Settings allow them.
-function overlaySystem({ answer, screen, tier, photos, voice }) {
+// and High (not for quick answers), real photos when Settings allow them (not in a quick answer
+// about a screenshot).
+function overlaySystem({ answer, screen, tier, photos }) {
   const board = answer !== 'quick';
-  return systemFor({ answer, screen, pictures: board && (tier === 'smart' || tier === 'best'), photos: board && !!photos, voice });
+  return systemFor({ answer, screen, pictures: board && (tier === 'smart' || tier === 'best'), photos: !!photos && (board || !screen) });
 }
 
-// The reader sends { file, page, pageText, question? }; trim the page like any other content.
-function readerContext(r) {
-  const question = String(r.question || '').trim().slice(0, 500);
-  const raw = String(r.pageText || '').replace(/[ \t]+/g, ' ').trim();
-  if (raw.length < 20 && !question) throw new Error("I can't find any text on this page (is it a scan?)");
-  return {
-    reader: true, kind: 'pdf page', file: String(r.file || ''), page: Number(r.page) || 1, question,
-    text: raw ? trimToBudget(raw, question, 1100) : '(no text on this page)',
-  };
+// When an answer is drawn (settings.answer, Settings → Answers):
+//   'board' = "Always draw": every answer is a drawing.
+//   'quick' = "Draw when I ask" (default): a written answer; a drawing for Show me, for explicit words ("draw it", "show me", "animate", "on the
+//             whiteboard"…) or "Animate this" (input.animate); a written answer otherwise.
+//   'auto'  = Claude picks (test runs only: SHOT_ANSWER=auto).
+// Words only, never Claude guessing: that was rejected on 2026-12-02 (owner). The question's own
+// words bring the board since 2026-12-09; its type too since 2026-12-11 (docs/working/answer-card.md).
+// input.written = a written answer whatever the words (asides and detours mid-lesson, main.js).
+// Plain mentions stay written: "explain this diagram", "what is a drawing account", "what is CSS animation".
+const ASK_BOARD = /\b((?:on|use|using) (?:the |a )?white\s?board|on (the|a) board|animate (it|this|that|how)|as an animation|with (an )?animation|visuali[sz]e (it|this|that|how)|draw (it|this|that|me|how)|sketch (it|this|that)|act (it |this )?out|full lesson|teach me with (a )?(board|animation|drawings?))\b/i;
+// More explicit asks to draw: "draw a cell", "with a diagram", "show me" (not "show me how/where":
+// guidance's words, renderer/guide.js), "make a diagram".
+const ASK_DRAW = /\b(draw|sketch|illustrate|animate|diagram|visuali[sz]e)\s+(it|this|that|me|how|why|what|the|a|an)\b|\b(with|as|in|using) (a |an )?(diagrams?|drawings?|animation|sketch|pictures?)\b|\bshow me\b(?!\s+(how|where)\b)|\bmake (a |an )?(diagram|drawing|animation)\b/i;
+function typeOf(input) {
+  if (input?.qtype) return input.qtype;
+  return questionType({ question: input?.question, hasScreen: !!input?.screenshot, hasSelection: !!String(input?.text || '').trim(), hasFile: !!(input?.file || input?.url) });
 }
-
-// The ask box's Whiteboard banner (settings.answer): 'board' = a whiteboard lesson, anything else
-// = on the screen only (owner 2026-12-02: the board comes only when the user turns it on, also for
-// Go deeper). 'auto' (Claude picks) is left only for test runs (SHOT_ANSWER=auto).
 function answerMode(input) {
-  if (input?.answer === 'board') return 'board';
-  if (input?.answer !== 'auto') return 'quick';
+  if (input?.written) return 'quick';
+  if (input?.animate) return 'board'; // The user clicked Show me on a previous written answer.
   const q = String(input?.question || '');
+  if (wantsWritten(q)) return 'quick';
+  if (input?.answer === 'board') return 'board';
+  // The question's type no longer draws by itself (owner 2026-12-11, D-039): a how or compare
+  // answer is written, with a yellow Show me chip (renderer/chat.js) to draw it.
+  if (input?.answer !== 'auto') return ASK_BOARD.test(q) || ASK_DRAW.test(q) ? 'board' : 'quick';
   if (input?.deeper || BOARD_WORDS.test(q) || DRAW_WORDS.test(q)) return 'board';
-  const set = ['auto', 'quick', 'board'].includes(input?.answer) ? input.answer : 'auto';
-  return set === 'auto' && QUICK_WORDS.test(q) ? 'quick' : set;
+  return QUICK_WORDS.test(q) ? 'quick' : 'auto';
 }
 
 // Screen mode: the screenshot is the content; selected text (if any) goes along.
@@ -818,19 +785,6 @@ function screenContext(input, shot) {
   const question = String(input.question || '').trim().slice(0, 500);
   const selection = String(input.text || '').replace(/\s+/g, ' ').trim().slice(0, 600);
   return { screen: true, kind: 'screen', question, selection, text: selection, screenshot: { w: shot.w, h: shot.h, area: !!shot.area } };
-}
-
-// A doubt asked in the reader: trim the page around the question (smaller budget than a
-// full explain, the answer should be short).
-function chatContext(c) {
-  const question = String(c.question || '').trim().slice(0, 500);
-  if (!question) throw new Error('nothing to explain');
-  const raw = String(c.pageText || '').replace(/[ \t]+/g, ' ').trim();
-  return {
-    chat: true, kind: 'chat', page: Number(c.page) || 1, question, depth: c.depth,
-    topic: c.topic || null, history: c.history || [],
-    text: raw ? trimToBudget(raw, question, 900) : '(no text on this page)',
-  };
 }
 
 function friendlyError(err = '') {
@@ -843,4 +797,4 @@ function friendlyError(err = '') {
   return err.length < 140 ? err : 'Something went wrong while thinking.';
 }
 
-module.exports = { Brain };
+module.exports = { Brain, answerMode, kitTier, kitLessonFor };

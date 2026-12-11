@@ -21,15 +21,14 @@ const POSITIONAL = {
   table: ['id', 'rows'], lookup: ['who', 'in', 'key'], closeup: ['target'], mood: ['who', 'mood'],
   row: ['id', 'items'], links: ['from', 'to'], bars: ['id', 'items'], grid: ['id', 'values'], vector: ['id', 'values'], scan: ['id', 'grid', 'with'], reduce: ['id', 'grid'], swap: ['a', 'b'], compare: ['a', 'b'],
   group: ['id', 'n'], molecule: ['id'], model3d: ['id'], show: ['id', 'part'], part3d: ['in', 'name'], glow: ['target'], angle: ['id'], cut: ['id'], explode: ['id'], spin: ['id'], view: ['id', 'view'], attack: ['who', 'at'], act: ['who', 'how', 'on'],
-  // reader verbs (reader/readerrunner.js)
-  page: ['n'], scroll: ['quote'], underline: ['quote'], note: ['quote', 'text'], pluck: ['quote', 'id'],
 };
 const SAYS = new Set(['say', 'think']);
 const TAKES_MS = new Set(['fly', 'move', 'wait', 'shake', 'pose', 'say', 'think']);
 // Values that are words, not ids or points. Models sometimes forget the quotes
 // (`pick=Left ventricle`): the bare words that follow belong to the value, instead of
-// filling a positional slot (`note` maps bare words to the reader's quote=) or being lost.
+// filling a positional slot or being lost.
 const WORDS_KEYS = new Set(['text', 'label', 'title', 'pick', 'of', 'make', 'about', 'name', 'speak', 'caption', 'kind']);
+// speak: the spoken line of the removed voice; old saved lessons still carry it (ignored).
 
 const PAIR = /([A-Za-z_]\w*)=("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\S+)|(\S+)/g;
 const POINT = /^\s*\[?\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\]?\s*$/;
@@ -99,7 +98,7 @@ export class StepQueue {
     this.waiters = [];
     this.closed = false;
     this.error = null;
-    this.total = 0; // lines received (growth: how much of the lesson was played)
+    this.total = 0; // lines received (lesson outcome: how much of the lesson was played)
   }
   push(item) {
     if (this.closed) return;

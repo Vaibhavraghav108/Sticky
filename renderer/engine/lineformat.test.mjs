@@ -21,7 +21,7 @@ test('bare words fill the action\'s positional slots', () => {
 });
 
 // I-90: `pick=Left ventricle` (quotes forgotten) gave pick="Left", and "ventricle" went to the
-// reader's quote= slot, so the note ticked "Left atrium".
+// PDF reader's quote= slot (that reader is gone), so the note ticked "Left atrium".
 test('an unquoted words value keeps the bare words after it', () => {
   const s = step('note id=parts title="What each part does" items="Left atrium: in; Left ventricle: out" pick=Left ventricle');
   assert.equal(s.pick, 'Left ventricle');

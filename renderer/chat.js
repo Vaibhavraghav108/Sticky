@@ -1,24 +1,44 @@
-// One chat surface (D-027). A single composer at the bottom of the desktop: the first question,
-// the question asked halfway through a lesson, and the follow-up after it all use the same
-// textarea, which never changes. This module owns it: selection chip, File, Circle, Previous
-// circle, Temporary chat, Whiteboard and Model, History and All chats. app.js only routes
-// events in and out (see createChat's parameters).
+// The answer card (docs/working/answer-card.md; was the one chat surface, D-027). One card beside
+// the stickman holds asking, the answer, the lesson controls and the sources: the question in the
+// header, the screenshot / selected text / file in the source strip, the answer text (notes.js
+// AnswerNotes writes it into .ac-body), the step bar while an answer plays (lesson-controls.js
+// binds its buttons), the chips after an answer, and the composer. The first question, the one
+// asked halfway through a lesson and the follow-up all use the same text field.
 //
-// The markup is static (index.html, #chat); this file binds to it. Look: chat.css, Astryx tokens.
+// The markup is static (index.html, #chat); this file binds to it. Look: chat.css. Places:
+// card-layout.js. app.js only routes events in and out (see createChat's parameters).
 
 import { icon } from './chat-icons.js';
+import { cardSpot, cardWidth, cardMaxH } from './card-layout.js';
 
 const FIRST_MS = 30000; // an untouched, empty first prompt goes away after this
-const FOLD_MS = 60000;  // a finished, untouched composer goes away after this
 const ASK_WAIT_MS = 900; // wait this long for the selected text so the chip appears complete
 const LABELS = { preparing: 'Thinking…', playing: 'Explaining', paused: 'Paused', answering: 'Answering your question', done: 'Done', stopped: 'Stopped', error: 'Couldn’t answer' };
-const MODEL_STOPS = [{ tier: 'fast', level: 'Low', name: 'Haiku', effort: 'Low effort' }, { tier: 'smart', level: 'Medium', name: 'Sonnet', effort: 'Medium effort' }, { tier: 'best', level: 'High', name: 'Opus', effort: 'High effort' }];
+// A drawing takes longer before its first step (13 s live on Sonnet against 2.4 s for a written
+// answer, UI review 2026-12-11): the status says what is happening (R-4).
+const DRAWING = 'Drawing it… (about 15 s)';
+const WRITING = 'Writing the answer…';
 const ENDED = { asked: 'Being answered…', stopped: 'Stopped', failed: 'Couldn’t answer' };
+// Text size: Settings → Answers → Text size (setting `cardFont`; was A−/A+ in the header, R-7).
+const FONTS = [13, 15, 17, 19];
+// A one-line answer ("6", "HyperText Transfer Protocol"): Simpler, Example and Show me make no
+// sense for it, so it gets Copy and Explain only (R-8).
+const isOneLine = (lines) => lines.length === 1 && lines[0].kind !== 'row' && String(lines[0].text || '').length < 160;
+const NUMBERED = /^\s*(step\s*)?\d+\s*[.):]/i;
+// Where the learner dragged the card: kept for the next answers and the next start. Per-viewer
+// convenience only, so a blocked localStorage just means the default place.
+const KEY = 'sticky.answerCard';
+const loadPrefs = () => { try { return JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch { return {}; } };
+const savePrefs = (p) => { try { localStorage.setItem(KEY, JSON.stringify(p)); } catch { /* not kept: fine */ } };
+// The follow-ups the chips ask, in the current conversation.
+const FOLLOW = { simpler: 'Say that more simply', example: 'Give me one concrete example', more: 'Explain that answer a little more, in a few sentences' };
+// The first time the card opens after onboarding it says how to ask (R-13); kept per viewer.
+const WELCOME_KEY = 'sticky.welcomed';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const clip = (s, n) => { const t = String(s || '').replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
 const h = (tag, cls, text) => { const el = document.createElement(tag); if (cls) el.className = cls; if (text != null) el.textContent = text; return el; };
-const setText = (el, v) => { if (el.textContent !== v) el.textContent = v; };
+const setText = (el, v) => { if (el && el.textContent !== v) el.textContent = v; };
 const ago = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'now' : m < 60 ? `${m} min` : m < 1440 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} d`; };
 
 // One turn as a flat row: the question and one line of the answer; a click shows the rest.
@@ -62,16 +82,21 @@ export async function fillHistory(el, overlay, extra = null) {
 // Parameters (all from app.js, which owns the stage and the lesson):
 //   askNew(data)        send a new question (drops a waiting detour first)
 //   askDetour(q, extra) a question asked halfway through a lesson: answered, then the lesson goes on
-//   circle(q)           start "Circle it" (app.js hides the composer through suspend/resume)
+//   circle(q)           start "Circle it" (app.js hides the card through suspend/resume)
 //   newThread()         settle the lesson, then start a new conversation
 //   stop()              stop the lesson
-//   acknowledge()/settle()  the stickman's small nod when the composer opens / goes away
+//   acknowledge()/settle()  the stickman's small nod when the card opens / goes away
 //   dropCircle()        remove the glowing circle mark of an unsent circle
 //   openSettings()      hand over to the Settings panel
-export function createChat({ overlay, runner, stage, askDetour, askNew, stop, circle, newThread, lessonBarShown, acknowledge = () => {}, settle = () => {}, dropCircle = () => {}, openSettings = () => {}, intercept = () => false }) {
+//   showMe(q, lines)    draw the answer (the Show me chip)
+//   moved(rect)         the learner dragged the card: the stickman runs to its edge
+//   picture             the user's screenshot (app.js, picture-card.js)
+//   dropDrawing()       the finished drawing kept in its patch goes (the card closed, R-1)
+export function createChat({ overlay, runner, stage, askDetour, askNew, stop, circle, newThread, acknowledge = () => {}, settle = () => {}, dropCircle = () => {}, openSettings = () => {}, intercept = () => false, picture = null, guiding = () => '', showMe = () => {}, moved = () => {}, dropDrawing = () => {} }) {
   const el = document.getElementById('chat');
   const $ = (s) => el.querySelector(s);
   const input = $('#chat-input'), log = $('.ch-log'), all = $('.ch-all'), rows = $('.ch-rows'), find = $('.ch-find'), drawer = $('.ch-drawer');
+  const answer = $('.ac-answer'), body = $('.ac-body'), head = $('.ac-head'), alts = $('.ac-alts');
   const btn = (a) => $(`[data-act="${a}"]`);
   for (const b of el.querySelectorAll('[data-icon]')) b.prepend(icon(b.dataset.icon));
   const sendLabel = $('.ch-send-label');
@@ -79,12 +104,14 @@ export function createChat({ overlay, runner, stage, askDetour, askNew, stop, ci
 
   let phase = 'idle';       // idle | preparing | live | done | stopped | error
   let question = '';        // the one being answered
+  let shownQ = '';          // the question in the header (stays with its answer)
+  let errorText = '';
   let lastInput = null;     // what was sent, for Retry
   let recorded = true;      // the brain saved this turn in the thread
   let fresh = false;        // sent() came just before this 'start' (menu actions skip it)
   let holding = false;      // we paused the lesson (typing, or a tap on the stickman)
   let detour = null;        // { question } while a mid-lesson question is out
-  let wanted = false;       // the composer is up
+  let wanted = false;       // the card is up
   let suspended = false;    // hidden for a moment (Circle), draft kept
   let idleSince = 0, hovered = false, timer = 0;
   let thread = null;        // the conversation the next question joins: { id, title, n, crop, temp }
@@ -99,11 +126,23 @@ export function createChat({ overlay, runner, stage, askDetour, askNew, stop, ci
   let file = null;          // attached to the next question: { name, path }
   let usePrev = false;      // send the earlier circle with the next question (I-36)
   let attaching = false;
-  let pending = false;      // tapped: reading the selection before the composer appears
-  let openToken = 0;        // guards async reads against a closed or reopened composer
+  let pending = false;      // tapped: reading the selection before the card appears
+  let openToken = 0;        // guards async reads against a closed or reopened card
   let epoch = 0;            // bumps when the conversation changes: late results are dropped
   let drawerMode = null;    // null | 'this' | 'all'
-  let answerMode = 'quick', tierNow = 'fast', provider = 'claude';
+  let drawingNext = false;  // the answer being prepared is a drawing (brain 'start' kit: true)
+  let qtype = '';           // the question's type (brain/qtype.js), for the chips after the answer
+  let streamDone = false;   // the brain's 'end' came for this answer
+  let welcome = '';         // the one-time "how to ask" line (R-13)
+  let mod = 'Ctrl+Alt';
+  let notes = null;         // AnswerNotes (runner.notes), written into .ac-body
+  let controls = null;      // the lesson controls (lesson-controls.js), bound to the step bar
+  let anchor = null;        // { x, bottom }: kept while a lesson plays (the stickman moves about)
+  let dragging = false;
+  let kitTitle = '';        // the drawing's title: the header's words when no question was typed
+  const prefs = loadPrefs(); // { fx, fb }
+  const setFont = (f) => el.style.setProperty('--np-font', `${FONTS.includes(f) ? f : 15}px`);
+  setFont(15);
 
   const state = () => {
     if (runner.inPart || detour) return stage.clock.paused ? 'paused' : 'answering';
@@ -115,7 +154,11 @@ export function createChat({ overlay, runner, stage, askDetour, askNew, stop, ci
   // A question can only detour round a lesson that is already on stage.
   const canDetour = () => runner.playing && phase !== 'preparing';
   const prevOn = () => usePrev && !!thread?.crop && !area;
-  const hasSource = () => !!(selection || file || area);
+  // The user's screenshot (app.js, picture-card.js): it goes with every question while it is
+  // held, so they can ask about it again; × on its chip drops it.
+  const picOn = () => !!picture?.active() && !area && !file;
+  const hasSource = () => !!(selection || file || area || picOn());
+  const hasAnswer = () => !!notes?.open;
 
   async function refreshThread() {
     const mine = epoch;
@@ -149,95 +192,221 @@ export function createChat({ overlay, runner, stage, askDetour, askNew, stop, ci
     overlay.dropScreen?.();
   }
 
-  // Bottom middle; with a whiteboard up, beside it when there is room, so it hides no drawing.
-  // (A crowded desktop may be overlapped: the owner accepted that for now.)
+  // ---- where the card is ------------------------------------------------------------------------
+  // Beside the stickman's resting spot (not its live place: in a lesson it runs about and points),
+  // bottom-aligned above the bottom gap, on the side with more room (card-layout.js). Where the
+  // learner dragged it wins. While a lesson plays the place is kept.
+  function spot() {
+    const W = innerWidth, H = innerHeight, w = cardWidth(W);
+    if (anchor && (runner.playing || dragging)) return { ...anchor, w };
+    const me = runner.main;
+    let meX = W - 70;
+    if (me) { const p = stage.restPoint(); meX = p[0] * stage.s + stage.ox; }
+    anchor = { ...cardSpot({ W, H, meX, meW: 60, w, saved: prefs.fx != null ? prefs : null }), w };
+    return anchor;
+  }
   function place() {
-    let left = '', width = '';
-    if (stage.backdrop.alpha > 0.05 || stage.bare) {
-      const free = [{ x: 0, w: stage.bx }, { x: stage.bx + 1000 * stage.bs, w: innerWidth - stage.bx - 1000 * stage.bs }];
-      const side = free.sort((a, b) => b.w - a.w)[0];
-      if (side.w >= 344) {
-        const w = Math.min(520, side.w - 24);
-        width = `${w}px`;
-        left = `${side.x + side.w / 2}px`;
-      }
+    if (dragging) return;
+    const p = spot();
+    const L = `${p.x}px`, B = `${p.bottom}px`, Wd = `${p.w}px`, M = `${cardMaxH(innerHeight, p.bottom)}px`;
+    if (el.style.left !== L) el.style.left = L;
+    if (el.style.bottom !== B) el.style.bottom = B;
+    if (el.style.width !== Wd) el.style.width = Wd;
+    if (el.style.getPropertyValue('--ac-max') !== M) el.style.setProperty('--ac-max', M);
+  }
+  // Drag by the header: the card moves; let go, the stickman runs to its edge (app.js moved).
+  head.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || e.target.closest('button')) return;
+    e.preventDefault();
+    try { head.setPointerCapture(e.pointerId); } catch { /* synthetic events */ }
+    const r = el.getBoundingClientRect();
+    const start = { x: e.clientX, y: e.clientY, left: r.left, bottom: innerHeight - r.bottom };
+    dragging = true;
+    el.classList.add('dragging');
+    const move = (ev) => {
+      const x = Math.max(4, Math.min(innerWidth - r.width - 4, start.left + ev.clientX - start.x));
+      const b = Math.max(4, Math.min(innerHeight - 80, start.bottom - (ev.clientY - start.y)));
+      el.style.left = `${x}px`;
+      el.style.bottom = `${b}px`;
+      anchor = { x, bottom: b };
+    };
+    const up = () => {
+      head.removeEventListener('pointermove', move);
+      head.removeEventListener('pointerup', up);
+      head.removeEventListener('pointercancel', up);
+      dragging = false;
+      el.classList.remove('dragging');
+      if (!anchor) return;
+      prefs.fx = anchor.x / innerWidth;
+      prefs.fb = anchor.bottom / innerHeight;
+      savePrefs(prefs);
+      el.style.setProperty('--ac-max', `${cardMaxH(innerHeight, anchor.bottom)}px`);
+      moved(rect());
+    };
+    head.addEventListener('pointermove', move);
+    head.addEventListener('pointerup', up);
+    head.addEventListener('pointercancel', up);
+  });
+  // The answer's real photo: { src, credit } or null. The credit line is the file's licence and author.
+  function setPhoto(p) {
+    const f = $('.ac-photo');
+    f.hidden = !p?.src;
+    f.classList.remove('big');
+    const img = f.querySelector('img');
+    if (!p?.src) { img.removeAttribute('src'); f.querySelector('figcaption').textContent = ''; return; }
+    img.src = p.src;
+    f.querySelector('figcaption').textContent = String(p.credit || '').slice(0, 160);
+  }
+  function rect() {
+    if (el.hidden) {
+      // Not shown: where it would be, as a composer (the drawing patch still keeps off it).
+      const p = spot();
+      return { x: p.x, y: innerHeight - p.bottom - 150, w: p.w, h: 150 };
     }
-    if (el.style.left !== left) el.style.left = left;
-    if (el.style.width !== width) el.style.width = width;
+    const r = el.getBoundingClientRect();
+    return { x: r.left, y: r.top, w: r.width, h: r.height };
   }
 
   function sourceText() {
     if (slowRead) return 'Reading the text you selected…';
     if (area) return 'The part you circled';
     if (file) return file.name;
+    if (picOn()) return picture.name?.() || 'Your screenshot';
     if (selection) return `With ${selSource} text: “${clip(selection, 60)}”`;
     return '';
   }
 
+  // The header's question: the one being answered (or the detour's), else the answer's heading.
+  function title(s) {
+    const goal = guiding(); // a guide in progress: its goal, not a lesson's title
+    if (goal) return goal;
+    if (detour) return detour.question;
+    if (s === 'idle' && !hasAnswer()) return 'How can I help?';
+    if (runner.kitCard?.title) kitTitle = runner.kitCard.title; // kept while a detour sets the drawing aside
+    return shownQ || notes?.lines.find((l) => l.kind === 'head')?.text || kitTitle || 'Here’s how it works';
+  }
+
+  function renderAlts() {
+    const list = notes?.alts || [];
+    alts.hidden = !list.length;
+    for (const b of alts.querySelectorAll('.ac-alt')) b.remove();
+    for (const a of list) {
+      const b = h('button', 'ac-alt', a.label);
+      b.type = 'button';
+      b.title = a.question;
+      b.addEventListener('click', () => ask(a.question));
+      alts.append(b);
+    }
+  }
+
+  // The screenshot in the source strip was already explained (its answer is in the card): an
+  // empty Enter must not explain it again (V-2).
+  let answeredPic = null;
+  function reExplain() { return !!picOn() && !!answeredPic && picture?.thumb?.() === answeredPic && hasAnswer(); }
+  // The status row's words while something is on its way (R-4), or '' (the step bar or nothing).
+  function status(s) {
+    if (s === 'preparing') return drawingNext ? DRAWING : LABELS.preparing;
+    if (!runner.playing || detour || runner.inPart) return '';
+    if (controls?.written?.() && !streamDone) return WRITING;
+    // A drawing whose answer text came first: its first step is still being drawn.
+    if (runner.kitLesson && !runner.kitCard && !runner.kitFailed && phase === 'live') return DRAWING;
+    return '';
+  }
   function render() {
     const show = wanted && !suspended;
     el.hidden = !show;
     if (!show) return;
-    place();
-    const s = state(), busy = runner.playing || s === 'preparing', bar = lessonBarShown();
+    const s = state(), busy = runner.playing || s === 'preparing';
     el.dataset.state = s;
     el.classList.toggle('temp', tempOn);
-    // Header: the conversation.
-    const resume = !thread && !startedNew ? lastThread : null;
+    el.classList.toggle('has-answer', hasAnswer());
+    // Header: the question on one line (the whole of it on hover, R-14).
+    const t = title(s);
+    setText($('.ac-q'), t);
+    if ($('.ac-q').title !== t) $('.ac-q').title = t;
+    // The conversation's name shows only for a temporary chat (nothing is saved: worth seeing).
     setText($('.ch-title'), thread ? thread.title : tempOn ? 'Temporary chat' : 'New conversation');
-    setText($('.ch-count'), thread ? `${thread.n} ${thread.n === 1 ? 'question' : 'questions'}` : '');
-    btn('continue').hidden = !resume;
-    if (resume) setText(btn('continue').querySelector('.ch-lbl'), `Continue “${clip(resume.title, 28)}”`);
-    // Status line: one polite region, only once something is happening or has happened.
-    const showState = s !== 'idle';
+    setText($('.ch-count'), tempOn ? '· nothing is saved' : thread ? `· ${thread.n} ${thread.n === 1 ? 'question' : 'questions'}` : '');
+    const w = $('.ac-welcome');
+    w.hidden = !(welcome && s === 'idle' && !hasAnswer());
+    setText(w, welcome);
+    // Status: one row while something is on its way, with its one Stop (R-4): thinking, a drawing
+    // being prepared, a written answer being written; then stopped or couldn't answer.
+    const wait = status(s);
+    const showState = !!wait || ((s === 'stopped' || s === 'error') && !runner.playing);
     $('.ch-state-row').hidden = !showState;
-    setText($('.ch-state'), showState ? LABELS[s] || '' : '');
-    setText($('.ch-q'), showState ? detour?.question || question : '');
-    btn('pause').hidden = !runner.playing || bar; // the lesson bar already has Pause and Stop
-    setText(btn('pause').querySelector('.ch-lbl'), stage.clock.paused ? 'Resume' : 'Pause');
-    btn('stop').hidden = !busy || (bar && runner.playing);
+    el.classList.toggle('waiting', !!wait);
+    setText($('.ch-state'), wait || (s === 'error' && errorText ? `${LABELS.error}: ${clip(errorText, 90)}` : LABELS[s] || ''));
+    btn('cancel').hidden = !wait;
     btn('retry').hidden = busy || !['stopped', 'error'].includes(s) || !lastInput;
-    // Source chip.
+    // Source strip.
     const src = slowRead || hasSource();
     $('.ch-source').hidden = !src;
     $('.ch-source').classList.toggle('reading', slowRead);
     setText($('.ch-source-text'), sourceText());
+    const thumb = btn('picture'), url = picOn() ? picture.thumb?.() : '';
+    thumb.hidden = !url;
+    if (url && thumb.firstChild.getAttribute('src') !== url) thumb.firstChild.setAttribute('src', url);
+    thumb.setAttribute('aria-pressed', String(!!url && !!picture.shown?.()));
     const canPreview = !!selection && !file && !area;
-    $('.ch-source-text').disabled = !canPreview;
+    $('.ch-source-text').disabled = !canPreview && !url;
     if (!canPreview && !$('.ch-preview').hidden) $('.ch-preview').hidden = true;
     $('.ch-source-text').setAttribute('aria-expanded', String(!$('.ch-preview').hidden));
-    btn('unsource').setAttribute('aria-label', file ? 'Remove attached file' : area ? 'Don’t use the circled part' : `Don’t use the ${selSource} text`);
+    btn('unsource').setAttribute('aria-label', file ? 'Remove attached file' : area ? 'Don’t use the circled part' : picOn() ? 'Put the screenshot away' : `Don’t use the ${selSource} text`);
     btn('unsource').hidden = slowRead;
     btn('allow').hidden = !needsAccess;
-    // The one text field and its one primary button.
+    // The answer, the step bar (lesson-controls.js) and the chips after it.
+    answer.hidden = !hasAnswer();
+    controls?.render();
+    // The chips fit the answer (R-8): a one-line answer gets Copy and Explain; Show me is the
+    // yellow one only for a how or compare question or an answer in steps; Replay drawing only
+    // after a drawing (lesson-controls.js).
+    const after = hasAnswer() && !busy && drawerMode == null;
+    const lines = notes?.lines || [];
+    const oneLine = isOneLine(lines);
+    $('.ac-actions').hidden = !(after || (!busy && controls?.replayable() && controls?.drawn()));
+    for (const a of ['simpler', 'example']) btn(a).hidden = !after || oneLine;
+    btn('more').hidden = !after || !oneLine;
+    btn('copy').hidden = !after;
+    btn('showme').hidden = !after || oneLine || !!controls?.drawn() || !!controls?.drawFailed?.() || !!notes?.busy;
+    $('.ac-note').hidden = !(hasAnswer() && controls?.drawFailed?.());
+    btn('showme').classList.toggle('ac-yellow', ['how', 'compare'].includes(qtype) || lines.some((l) => NUMBERED.test(l.text || '')));
+    // The one text field and its one primary button. While a lesson plays the question is a detour:
+    // the button still says Ask, the field says the lesson pauses (R-7).
     const q = input.value.trim();
     const mid = canDetour() && !file && !area, one = !file && !area && (!!detour || runner.inPart);
     btn('replace').hidden = !mid || !q;
-    const label = mid ? 'Ask, then resume' : !q && hasSource() ? 'Explain' : canDetour() ? 'New answer' : 'Ask';
+    const guide = !!guiding();
+    // While an answer plays the button is Ask (a question about it); Explain (the attached picture or
+    // text, again) only when nothing plays (N-3: a yellow "Explain" mid-answer restarted it).
+    // The screenshot already answered (V-2): the default is a follow-up, not the same picture
+    // explained again (another paid call); a typed question about it still goes.
+    const reAsk = !q && reExplain();
+    const label = guide ? 'Tell Sticky' : !q && hasSource() && !runner.playing && !reAsk ? 'Explain' : 'Ask';
     setText(sendLabel, label);
-    btn('send').disabled = (!q && !hasSource()) || one;
-    const ph = file ? 'Ask about this file, or just press Enter' : area ? 'Ask about the circled part, or just press Enter' : one ? 'One question at a time…' : mid ? 'Ask about this. The lesson waits.' : thread ? 'Ask a follow-up, or something new…' : 'Ask anything, or paste a link…';
+    btn('send').disabled = (!q && !hasSource()) || one || reAsk;
+    // During a lesson the empty field needs no button: Ask appears as you type (fewer controls).
+    btn('send').hidden = runner.playing && !q && !guide;
+    // "The lesson pauses" only while a drawing or lesson plays; a written answer has nothing to pause (N-4).
+    const ph = guide ? 'Answer Sticky, or type stop' : one ? 'One question at a time…' : mid && !controls?.written?.() ? 'Ask a question (the lesson pauses)' : mid ? 'Ask a follow-up…' : file ? 'Ask about the file, or press Enter' : picOn() && reAsk ? 'Ask a follow-up about the picture…' : picOn() ? 'Ask about the picture, or press Enter' : area ? 'Ask about the circled part, or press Enter' : hasAnswer() || thread ? 'Ask a follow-up, or something new…' : 'Ask anything, or paste a link…';
     if (input.placeholder !== ph) input.placeholder = ph;
-    // Tools.
-    btn('circle').title = busy ? 'Circle part of the screen (stops this lesson)' : 'Circle part of the screen to ask about it';
-    setText(btn('circle').querySelector('.ch-lbl'), busy ? 'Circle (stops lesson)' : 'Circle');
+    // Tools: File and Circle (always in the card, R-10), hidden while a lesson plays (both would
+    // start a new answer; Stop first). Previous circle when the conversation holds one.
+    btn('file').hidden = btn('circle').hidden = runner.playing || s === 'preparing';
     btn('prev').hidden = !thread?.crop || !!area;
     btn('prev').setAttribute('aria-pressed', String(prevOn()));
     btn('temp').setAttribute('aria-pressed', String(tempOn));
-    // Answer options, always visible (owner decision, design B).
-    const sw = btn('board');
-    sw.setAttribute('aria-checked', String(answerMode === 'board'));
-    const i = Math.max(0, MODEL_STOPS.findIndex((m) => m.tier === tierNow));
-    for (const b of el.querySelectorAll('[data-tier]')) {
-      b.setAttribute('aria-checked', String(b.dataset.tier === tierNow));
-      b.tabIndex = b.dataset.tier === tierNow ? 0 : -1;
-    }
-    setText($('.ch-model-name'), provider === 'codex' ? MODEL_STOPS[i].effort : MODEL_STOPS[i].name);
+    // The hint only on the empty first card (R-7).
+    $('.ch-hint').hidden = !(s === 'idle' && !hasAnswer());
+    $('.ch-tools').hidden = btn('file').hidden && btn('prev').hidden && $('.ch-hint').hidden;
     btn('history').setAttribute('aria-expanded', String(drawerMode != null));
     drawer.hidden = drawerMode == null;
-    const quiet = !busy && !q && !hasSource() && !attaching && !pending && !hovered && drawerMode == null && document.activeElement !== input;
+    place();
+    // An untouched, empty first prompt goes away after a while; a card with an answer stays
+    // until × (it is there to be read).
+    const quiet = !busy && phase === 'idle' && !hasAnswer() && !q && !hasSource() && !attaching && !pending && !hovered && drawerMode == null && document.activeElement !== input;
     if (!quiet) idleSince = performance.now();
-    else if (performance.now() - idleSince > (phase === 'idle' ? FIRST_MS : FOLD_MS)) hide();
+    else if (performance.now() - idleSince > FIRST_MS) hide();
   }
 
   function show() {
@@ -249,7 +418,8 @@ export function createChat({ overlay, runner, stage, askDetour, askNew, stop, ci
     refreshThread();
   }
   // keepFocus: handing over to another panel (Settings) that needs the window focused.
-  function hide(keepFocus = false) {
+  // clear: × or Esc (done with this answer): its text goes too.
+  function hide(keepFocus = false, { clear = false } = {}) {
     const was = wanted && !suspended;
     wanted = false;
     suspended = false;
@@ -265,7 +435,9 @@ export function createChat({ overlay, runner, stage, askDetour, askNew, stop, ci
     clearInterval(timer);
     timer = 0;
     $('.ch-preview').hidden = true;
-    if (document.activeElement === input) { input.blur(); if (!keepFocus) overlay.blurWindow?.(); }
+    if (clear && !runner.playing) { notes?.clear(); shownQ = ''; if (phase !== 'preparing') phase = 'idle'; dropDrawing(); }
+    if (welcome) { welcome = ''; try { localStorage.setItem(WELCOME_KEY, '1'); } catch { /* shown again: fine */ } }
+    if (document.activeElement === input || el.contains(document.activeElement)) { document.activeElement.blur(); if (!keepFocus) overlay.blurWindow?.(); }
     el.hidden = true;
     if (was) settle();
   }
@@ -285,7 +457,7 @@ export function createChat({ overlay, runner, stage, askDetour, askNew, stop, ci
   }
 
   // ---- opening: the explicit summon (tap, menu, shortcut, circle return) ---------------------
-  // Reads the selected or copied text first, so the composer appears complete, then takes the keys.
+  // Reads the selected or copied text first, so the card appears complete, then takes the keys.
   async function open({ area: circled = null, question: typed = '', read = true } = {}) {
     if (pending) return;
     const token = ++openToken;
@@ -297,6 +469,7 @@ export function createChat({ overlay, runner, stage, askDetour, askNew, stop, ci
     slowRead = false;
     file = null;
     area = circled;
+    if (picOn()) read = false; // the screenshot is what this question is about
     if (typed) { input.value = typed; grow(); }
     $('.ch-preview').hidden = true;
     acknowledge(); // the stickman's nod: it heard the tap while the text is read
@@ -325,7 +498,7 @@ export function createChat({ overlay, runner, stage, askDetour, askNew, stop, ci
     focusInput();
   }
 
-  // ---- history and all chats ------------------------------------------------------------------
+  // ---- history and all chats (a header button in both looks) ----------------------------------
   const inFlight = () => (recorded || !question ? null : { q: question, note: LABELS[state()] });
   function closeDrawer() { drawerMode = null; render(); }
   async function showDrawer(mode) {
@@ -390,8 +563,8 @@ export function createChat({ overlay, runner, stage, askDetour, askNew, stop, ci
       const done = async (save) => {
         if (finished) return;
         finished = true;
-        const title = field.value.trim();
-        if (save && title && title !== name.textContent) { const r = await overlay.threadRename?.(edit.dataset.rename, title); if (r) await refreshThread(); }
+        const t = field.value.trim();
+        if (save && t && t !== name.textContent) { const r = await overlay.threadRename?.(edit.dataset.rename, t); if (r) await refreshThread(); }
         await fillList();
       };
       field.addEventListener('keydown', (k) => { if (k.key === 'Enter') { k.preventDefault(); done(true); } else if (k.key === 'Escape') { k.preventDefault(); k.stopPropagation(); done(false); } });
@@ -433,6 +606,8 @@ export function createChat({ overlay, runner, stage, askDetour, askNew, stop, ci
     thread = null;
     startedNew = true;
     drawerMode = null;
+    notes?.clear();
+    shownQ = '';
     render();
     refreshThread();
     focusInput(0);
@@ -442,6 +617,7 @@ export function createChat({ overlay, runner, stage, askDetour, askNew, stop, ci
   function grow() {
     input.style.height = 'auto';
     input.style.height = `${Math.min(120, input.scrollHeight)}px`;
+    input.style.overflowY = input.scrollHeight > 120 ? 'auto' : 'hidden';
   }
   function submit({ replace = false } = {}) {
     const q = input.value.trim();
@@ -454,12 +630,14 @@ export function createChat({ overlay, runner, stage, askDetour, askNew, stop, ci
       render();
       return;
     }
-    const fresh2 = replace || !!file || !!area || !canDetour();
+    const fresh2 = replace || !!file || !!area || picOn() || !canDetour();
     if ((!q && !hasSrc) || (!fresh2 && (detour || runner.inPart))) return;
+    if (!q && reExplain()) return; // Enter on an empty field does not re-explain the same screenshot (V-2)
     const extra = prevOn() ? { usePrevious: true } : {};
     let data;
     if (area) data = { question: q, screen: { area }, ...extra };
     else if (file) data = { question: q, file: file.path, ...extra };
+    else if (picOn()) { answeredPic = picture.thumb?.() || null; data = { question: q || 'Explain this screenshot', picture: { rect: picture.rect() } }; }
     else data = { question: q, ...(selection ? { text: selection } : {}), ...extra };
     if (hasSrc) overlay.selectionUsed?.();
     input.value = '';
@@ -485,6 +663,14 @@ export function createChat({ overlay, runner, stage, askDetour, askNew, stop, ci
     overlay.blurWindow?.();
     render();
   }
+  // A chip's question (Simpler, Example, another meaning): asked like a typed one, in this
+  // conversation; written: true keeps Simpler and Example a written answer (the brain draws none).
+  function ask(q, extra = {}) {
+    if (runner.playing || phase === 'preparing') return;
+    detour = null;
+    askNew({ question: q, ...extra });
+    render();
+  }
 
   async function attach() {
     if (attaching) return;
@@ -493,7 +679,9 @@ export function createChat({ overlay, runner, stage, askDetour, askNew, stop, ci
     hold();
     try {
       const chosen = await overlay.attachFile?.();
-      if (chosen && wanted && mine === epoch) { file = chosen; selection = ''; discardArea(); }
+      // A picture goes to the screenshot strip (shown, and read as a picture), not in as a document.
+      if (chosen && wanted && mine === epoch && /\.(png|jpe?g|webp|bmp)$/i.test(chosen.path) && picture) { selection = ''; discardArea(); await picture.fromFile(chosen.path); }
+      else if (chosen && wanted && mine === epoch) { file = chosen; selection = ''; discardArea(); }
     } finally {
       attaching = false;
       if (!file && !input.value.trim()) release();
@@ -512,35 +700,47 @@ export function createChat({ overlay, runner, stage, askDetour, askNew, stop, ci
       input.blur();
       release();
       overlay.blurWindow?.();
-      if (phase === 'idle' && !runner.playing) hide();
+      if (phase === 'idle' && !runner.playing && !hasAnswer()) hide();
       return true;
     }
-    if (!runner.playing && phase !== 'preparing') { hide(); return true; }
+    if (!runner.playing && phase !== 'preparing') { hide(false, { clear: true }); return true; }
     return false;
   }
 
-  // ---- answer options (the Whiteboard switch and Model, always visible) ---------------------------
+  // ---- settings (text size) -----------------------------------------------------------------------
+  // The model choice is in Settings only now (R-10); the card reads its text size.
   function takeSettings(s) {
     if (!s) return;
-    if (s.answer) answerMode = s.answer === 'board' ? 'board' : 'quick';
-    if (s.tier) tierNow = s.tier;
-    if (s.provider) provider = s.provider;
+    if (s.cardFont) setFont(Number(s.cardFont));
     if (wanted) render();
   }
-  overlay.getSettings?.().then((st) => takeSettings(st?.settings)).catch(() => {});
+  overlay.getSettings?.().then((st) => { takeSettings(st?.settings); if (st?.mod === 'mac') mod = '⌘⌥'; }).catch(() => {});
   overlay.onSettings?.((s) => takeSettings(s));
-  const pickTier = (tier) => { tierNow = tier; overlay.setSetting?.('tier', tier); render(); };
-  $('.ch-model').addEventListener('keydown', (e) => {
-    if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return;
-    e.preventDefault();
-    const i = MODEL_STOPS.findIndex((m) => m.tier === tierNow);
-    const next = MODEL_STOPS[Math.max(0, Math.min(2, i + (e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 1)))];
-    pickTier(next.tier);
-    $(`[data-tier="${next.tier}"]`).focus();
-  });
 
   // ---- events ---------------------------------------------------------------------------------
-  input.addEventListener('input', () => { grow(); if (input.value.trim() || file) hold(); else release(); render(); });
+  // Paste or drop a picture (a screenshot) into the card: it goes in the source strip and is asked
+  // about (owner 2026-12-09: "can't paste it"). A file copied in a file manager comes as a path.
+  async function takePicture(files) {
+    const f = [...(files || [])].find((x) => /^image\//.test(x.type));
+    if (!f || !picture) return false;
+    selection = '';
+    file = null;
+    discardArea();
+    const p = overlay.pathForFile?.(f);
+    if (p) await picture.fromFile(p);
+    else await picture.fromData(await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(f); }));
+    hold();
+    render();
+    input.focus();
+    return true;
+  }
+  input.addEventListener('paste', (e) => {
+    const files = e.clipboardData?.files;
+    if (files?.length && [...files].some((x) => /^image\//.test(x.type))) { e.preventDefault(); takePicture(files); }
+  });
+  el.addEventListener('dragover', (e) => { if (e.dataTransfer?.types?.includes('Files')) e.preventDefault(); });
+  el.addEventListener('drop', (e) => { if (e.dataTransfer?.files?.length) { e.preventDefault(); takePicture(e.dataTransfer.files); } });
+  input.addEventListener('input', () => { grow(); if (input.value.trim() || file || picOn()) hold(); else release(); render(); });
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(); }
     else if (e.key === 'Escape') { e.preventDefault(); if (escape()) e.stopPropagation(); } // false: the window's handler stops the lesson
@@ -550,7 +750,7 @@ export function createChat({ overlay, runner, stage, askDetour, askNew, stop, ci
     // A click in the text field focuses it in the page, but not the window: when another app has
     // the keyboard (after a glide, I-142) the typing went there. So it asks for the window too.
     if (e.target === input && !document.hasFocus()) { overlay.focusWindow?.(); return; }
-    if (e.target.closest('button, a, input, .ch-log')) return;
+    if (e.target.closest('button, a, input, select, .ch-log, .ac-answer, .ac-head')) { if (!document.hasFocus()) overlay.focusWindow?.(); return; }
     if (!document.hasFocus() || document.activeElement !== input) {
       overlay.focusWindow?.();
       setTimeout(() => input.focus(), 30);
@@ -561,13 +761,15 @@ export function createChat({ overlay, runner, stage, askDetour, askNew, stop, ci
   el.addEventListener('click', async (e) => {
     const tab = e.target.closest('button[data-tab]')?.dataset.tab;
     if (tab) { await showDrawer(tab); return; }
-    const act = e.target.closest('button[data-act]')?.dataset.act;
+    const b = e.target.closest('button[data-act]');
+    const act = b?.dataset.act;
     if (!act) return;
     if (act === 'send') submit();
     else if (act === 'replace') submit({ replace: true });
     else if (act === 'history') await toggleHistory();
     else if (act === 'file') await attach();
     else if (act === 'unsource') {
+      if (picOn()) picture.drop();
       discardArea();
       selection = '';
       file = null;
@@ -575,17 +777,15 @@ export function createChat({ overlay, runner, stage, askDetour, askNew, stop, ci
       overlay.selectionUsed?.(); // don't offer this one again
       if (!input.value.trim()) release();
       input.focus();
-    } else if (act === 'prev') { usePrev = !usePrev; input.focus(); }
+    } else if (act === 'picture') picture?.toggle?.();
+    else if (act === 'prev') { usePrev = !usePrev; input.focus(); }
     else if (act === 'circle') { const q = input.value.trim(); release(); suspended = true; el.hidden = true; circle(q); }
     else if (act === 'new') await startNew();
-    else if (act === 'continue' && lastThread) await switchTo(lastThread.id);
-    else if (act === 'pause') { holding = false; stage.clock.paused = !stage.clock.paused; }
-    else if (act === 'stop') { stop(); }
+    else if (act === 'cancel') stop();
     else if (act === 'retry' && lastInput) askNew(lastInput);
     else if (act === 'settings') { hide(true); openSettings(); return; }
-    else if (act === 'close') hide();
+    else if (act === 'close') { if (runner.playing || phase === 'preparing') await stop(); hide(false, { clear: true }); return; }
     else if (act === 'allow') { overlay.requestAccessibility?.(); setText(btn('allow').querySelector('.ch-lbl'), 'Switch it on in System Settings, then restart me'); }
-    else if (act === 'board') { answerMode = answerMode === 'board' ? 'quick' : 'board'; overlay.setSetting?.('answer', answerMode); }
     else if (act === 'temp') {
       if (runner.playing || phase === 'preparing') await stop();
       tempOn = !!(await overlay.setTemporary?.(!tempOn));
@@ -593,48 +793,82 @@ export function createChat({ overlay, runner, stage, askDetour, askNew, stop, ci
       thread = null;
       await refreshThread();
       input.focus();
-    }
-    if (act === 'close' || act === 'settings') return;
+    } else if (act === 'showme') showMe(shownQ || question, notes?.lines || []);
+    else if (act === 'simpler' || act === 'example' || act === 'more') ask(FOLLOW[act], { written: true });
+    else if (act === 'photo') $('.ac-photo').classList.toggle('big');
+    else if (act === 'copy') { notes?.copy(); b.textContent = 'Copied ✓'; setTimeout(() => { b.textContent = 'Copy'; }, 1400); }
     render();
   });
-  for (const b of el.querySelectorAll('[data-tier]')) b.addEventListener('click', () => { pickTier(b.dataset.tier); input.focus(); });
   $('.ch-source-text').addEventListener('click', () => {
+    if (picOn() && !selection) { picture.toggle?.(); render(); return; }
     if (!selection || file || area) return;
     $('.ch-preview').hidden = !$('.ch-preview').hidden;
     setText($('.ch-preview'), selection);
     render();
   });
+  addEventListener('resize', () => { anchor = null; if (wanted) render(); });
 
   return {
     open,
-    // What was just sent (for the status line and Retry).
+    // The answer text (runner.notes) is written into the card.
+    attachNotes(n) {
+      notes = n;
+      n.attach(body);
+      n.onChange = () => { if (n.open && !wanted && runner.playing) show(); else if (wanted) render(); };
+      n.onAlt = () => renderAlts();
+      n.cardRect = () => (el.hidden ? null : (() => { const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, width: r.width, height: r.height }; })());
+    },
+    setControls(c) { controls = c; },
+    refresh() { if (wanted && !suspended) render(); },
+    // What was just sent (for the header and Retry).
     sent(data) {
-      question = data.question || (data.screen ? 'Explain the circled part' : data.file ? 'Explain the file' : 'Explain this');
+      question = data.shown || data.question || (data.screen ? 'Explain the circled part' : data.file ? 'Explain the file' : data.picture ? 'Explain this screenshot' : 'Explain this');
+      if (!data.animate) shownQ = question; // "Show me" keeps its answer's question in the header
+      errorText = '';
       // Retry cannot take the screenshot again: it sends the kept crop instead.
       lastInput = data.screen ? { question, usePrevious: true } : data;
       recorded = false;
       fresh = true;
       phase = 'preparing';
     },
-    started() {
+    // kit: this answer is a drawing (the status says "Drawing it…"); qtype: brain/qtype.js.
+    started({ kit = false, qtype: type = '' } = {}) {
+      setPhoto(null);
       if (!fresh) { question = ''; lastInput = null; recorded = true; }
       fresh = false;
+      drawingNext = !!kit;
+      qtype = String(type || '');
+      streamDone = false;
       phase = 'preparing'; detour = null; holding = false; drawerMode = null; show();
     },
     // The brain keeps a circled picture only once its answer is under way: look again.
     line() { if (phase === 'preparing') { phase = 'live'; refreshThread(); } },
-    ended() { if (phase === 'preparing') phase = 'live'; },
-    failed() { phase = 'error'; show(); },
+    ended() { streamDone = true; if (phase === 'preparing') phase = 'live'; },
+    // After onboarding (R-13): the card opens once, empty, with a line on how to ask.
+    welcome() {
+      try { if (localStorage.getItem(WELCOME_KEY)) return false; } catch { /* no storage: show it */ }
+      welcome = `Type a question, or press ${mod === '⌘⌥' ? '⌘ ⌥ C' : 'Ctrl+Alt+C'} to circle something on your screen.`;
+      show();
+      return true;
+    },
+    // The status row has the card (thinking, a drawing being prepared): no step bar (R-4).
+    statusOnly: () => wanted && !suspended && !!status(state()),
+    // A real photo for a written answer (Wikimedia Commons, brain/photo.js): shown above the answer.
+    photo(p) { setPhoto(p); },
+    failed(message = '') { phase = 'error'; errorText = String(message || ''); show(); },
     recorded() { recorded = true; refreshThread(); if (drawerMode === 'this') fillHistory(log, overlay); },
     stopped() { detour = null; holding = false; if (phase === 'preparing' || phase === 'live') phase = 'stopped'; },
+    // A lesson started or ended (lesson-controls.js): the card shows while one plays.
     playing(on) {
-      if (on) return;
+      if (on && picOn()) answeredPic = picture.thumb?.() || null; // this answer is about the screenshot (V-2)
+      if (on) { if (!runner.nextKeepNotes && !runner.animOnly) kitTitle = ''; if (!wanted) { if (phase === 'idle' && !fresh) shownQ = ''; show(); } return; }
       if (phase === 'live') phase = runner.lastOutcome?.stopped ? 'stopped' : 'done';
       holding = false;
       // The lesson ended before the detour got a turn: ask it as a normal follow-up instead.
       if (detour && !detour.ran && !runner.lastOutcome?.stopped) { const d = detour; detour = null; askNew({ question: d.question, ...d.extra }); }
       detour = null;
       idleSince = performance.now();
+      if (wanted) render();
     },
     detourStarted() { if (detour) detour.ran = true; },
     detourEnded() { detour = null; recorded = true; },
@@ -655,16 +889,21 @@ export function createChat({ overlay, runner, stage, askDetour, askNew, stop, ci
     isPending: () => pending,
     // Cancel a tap that is still reading the selection.
     cancelOpen() { if (pending) { pending = false; slowRead = false; openToken++; } },
-    // The user is writing a question (as opposed to a finished answer's bar being visible).
-    composing: () => pending || (wanted && !suspended && (phase === 'idle' || !!input.value.trim() || hasSource() || drawerMode != null || document.activeElement === input)),
+    // The user is writing a question (as opposed to an answer being read).
+    composing: () => pending || (wanted && !suspended && ((phase === 'idle' && !hasAnswer()) || !!input.value.trim() || hasSource() || drawerMode != null || document.activeElement === input)),
     draft: () => input.value.trim(),
-    debug: () => ({ wanted, suspended, phase, pending, drawerMode, source: sourceText(), selection, file: file?.name || '', area: !!area, tempOn, thread: thread?.title || '' }),
+    debug: () => ({ wanted, suspended, phase, pending, drawerMode, source: sourceText(), selection, file: file?.name || '', area: !!area, picture: picOn(), tempOn, thread: thread?.title || '' }),
     type(q) { if (!wanted || suspended) show(); input.value = q; input.dispatchEvent(new Event('input')); },
     submit,
     release,
     escape,
     hide,
+    rect,
+    // The learner dropped the stickman somewhere else: the card goes back beside it.
+    unpin() { delete prefs.fx; delete prefs.fb; savePrefs(prefs); anchor = null; if (wanted) render(); },
+    dragging: () => dragging,
     rects() {
+      if (dragging) return [{ x: 0, y: 0, width: innerWidth, height: innerHeight }]; // keep the mouse while dragging (Linux)
       if (el.hidden) return [];
       const r = el.getBoundingClientRect();
       return [{ x: r.left - 4, y: r.top - 4, width: r.width + 8, height: r.height + 8 }];

@@ -39,11 +39,13 @@ app.whenReady().then(async () => {
     win.webContents.on('console-message', (event) => { if (event.level === 'error') errors.push(event.message); });
     const js = async (code) => { try { return await win.webContents.executeJavaScript(code); } catch (e) { console.error('Failed script:', code); throw e; } };
     const check = async (code, message) => assert.ok(await js(code), message);
+    // A check that may need a moment (an async render, the stickman walking back after Stop).
+    const until = async (code, message, ms = 10000) => { const t0 = Date.now(); while (!(await js(code)) && Date.now() - t0 < ms) await wait(150); await check(code, message); };
     const command = async (cmd) => { win.webContents.send('command', cmd); await wait(400); };
     const shot = async (name) => { fs.mkdirSync(path.join(root, 'shots'), { recursive: true }); fs.writeFileSync(path.join(root, 'shots', name + '.png'), (await win.webContents.capturePage()).toPNG()); };
     await win.loadFile(path.join(root, 'renderer/index.html'), { query: { debug: '1' } });
     await wait(300);
-    // The one chat (renderer/chat.js): every control is under #chat, one text field #chat-input.
+    // The answer card (renderer/chat.js): every control is under #chat, one text field #chat-input.
     const C = (sel) => `document.querySelector('#chat ${sel}')`;
     const chatShown = () => js(`!document.querySelector('#chat').hidden`);
     const openChat = async () => { if (!(await chatShown())) { await command('ask'); await wait(900); } };
@@ -97,42 +99,41 @@ app.whenReady().then(async () => {
     current = null;
     inputs.length = 1; // later steps count from the first request
     await command('settings');
-    await check(`document.querySelector('#settings').textContent.includes('Brief') && !document.querySelector('#settings').textContent.includes('10-year-old')`, 'depth labels');
-    await check(`document.querySelectorAll('#settings .tabs [data-tab]').length >= 5`, 'settings tabs');
+    await until(`document.querySelector('#settings').textContent.includes('Brief') && !document.querySelector('#settings').textContent.includes('10-year-old')`, 'depth labels');
+    await check(`document.querySelectorAll('#settings .tabs [data-tab]').length === 4`, 'settings: four tabs (UI review R-11)');
     await js(`document.querySelector('#settings [data-tab="memory"]').click()`);
-    await check(`!!document.querySelector('#settings [data-act="clear"]') && !!document.querySelector('#settings [data-act="profile"]') && document.querySelector('#settings').textContent.includes('Lesson habits')`, 'memory section');
+    await check(`!!document.querySelector('#settings [data-act="clear"]') && !!document.querySelector('#settings [data-act="profile"]') && document.querySelector('#settings').textContent.includes('Saved explanations')`, 'memory section');
     await js(`document.querySelector('#settings [data-tab="ai"]').click()`);
     await shot('design-settings');
     await command('settings');
     await js(`window.lessonTest = window.playText(${JSON.stringify('title text="A small example"\nicon id=book kind=book label="A useful idea" at=450,300\nwait ms=2000')}); true`);
     await wait(1500);
-    await js(`document.querySelector('#lesson-controls [data-act=pause]').click(); window.testX = __sticky.me.x; window.testTweens = [...__sticky.stage.clock.tweens].map(t=>t.t);`);
+    await js(`document.querySelector('#chat [data-act=pause]').click(); window.testX = __sticky.me.x; window.testTweens = [...__sticky.stage.clock.tweens].map(t=>t.t);`);
     await wait(200);
     await check(`__sticky.stage.clock.paused && __sticky.me.x === testX && JSON.stringify(testTweens) === JSON.stringify([...__sticky.stage.clock.tweens].map(t=>t.t))`, 'pause freezes clock and motion');
     await shot('design-paused');
-    await js(`document.querySelector('#lesson-controls [data-act=pause]').click(); __sticky.stage.clock.speed=1.3; true`);
+    await js(`document.querySelector('#chat [data-act=pause]').click(); __sticky.stage.clock.speed=1.3; true`);
     await js(`window.lessonTest.then(()=>true)`);
-    await check(`!document.querySelector('#lesson-controls [data-act=replay]').hidden`, 'completed lesson can replay');
-    await js(`document.querySelector('#lesson-controls [data-act=replay]').click()`);
+    await check(`!document.querySelector('#chat [data-act=replay]').hidden`, 'completed lesson can replay');
+    await js(`document.querySelector('#chat [data-act=replay]').click()`);
     await wait(100);
-    await check(`!document.querySelector('#lesson-controls [data-act=pause]').hidden`, 'replay starts');
+    await check(`!document.querySelector('#chat [data-act=pause]').hidden`, 'replay starts');
     assert.equal(inputs.length, 1, 'replay sends no request');
-    await js(`document.querySelector('#lesson-controls [data-act=pause]').click(); document.querySelector('#lesson-controls [data-act=stop]').click()`);
-    await wait(3000);
-    await check(`!__sticky.stage.clock.paused && document.querySelector('#lesson-controls').hidden`, 'stop unblocks a paused lesson');
+    await js(`document.querySelector('#chat [data-act=pause]').click(); document.querySelector('#chat [data-act=stop]').click()`);
+    await until(`!__sticky.stage.clock.paused && document.querySelector('#chat .ac-steps').hidden`, 'stop unblocks a paused lesson');
     win.webContents.send('brain', { type: 'start', id: 'test' });
     win.webContents.send('brain', { type: 'line', id: 'test', line: 'say who=me text="Hello"' });
     win.webContents.send('brain', { type: 'end', id: 'test' });
     await wait(10000);
-    await check(`!document.querySelector('#lesson-controls [data-act=tooHard]').hidden`, 'completed AI lesson exposes feedback');
-    await js(`document.querySelector('#lesson-controls [data-act=tooHard]').click()`);
+    await check(`!document.querySelector('#chat [data-act=tooHard]').hidden`, 'completed AI lesson exposes feedback');
+    await js(`document.querySelector('#chat [data-act=tooHard]').click()`);
     await wait(50);
     assert.deepEqual(feedback, ['tooHard']);
     await shot('design-finished');
     // A late parallel line must wait for Resume, even if it needs no tween.
     win.webContents.send('brain', { type: 'start', id: 'late' });
     await wait(60);
-    await js(`document.querySelector('#lesson-controls [data-act=pause]').click()`);
+    await js(`document.querySelector('#chat [data-act=pause]').click()`);
     win.webContents.send('brain', { type: 'line', id: 'late', line: '+ text id=late text="Wait for me" at=450,300' });
     await wait(100);
     await check(`!__sticky.stage.props.has('late')`, 'late streaming line waits while paused');
@@ -149,7 +150,7 @@ app.whenReady().then(async () => {
     await lesson('bar1');
     await command('ask'); // a tap during a lesson opens the chat for a question
     await wait(600);
-    await check(`!${bar('prev')}.hidden && ${bar('prev')}.getAttribute('aria-pressed') === 'false' && ${C('.ch-title')}.textContent.includes('DNS')`, 'chat names the conversation and offers the previous circle');
+    await check(`!${bar('prev')}.hidden && ${bar('prev')}.getAttribute('aria-pressed') === 'false' && ${C('.ch-title')}.textContent.includes('DNS')`, 'card names the conversation and offers the previous circle');
     await js(`${bar('prev')}.click()`);
     await type('what is on line two?');
     await shot('design-chat-bar');
@@ -171,8 +172,7 @@ app.whenReady().then(async () => {
     await wait(400);
     await type('keep these words');
     await js(`${bar('circle')}.click()`);
-    await wait(2500);
-    await check(`!!document.querySelector('#circle-layer')`, 'circle from the chat');
+    await until(`!!document.querySelector('#circle-layer')`, 'circle from the card');
     await js(`window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}))`);
     await wait(400);
     await check(`!document.querySelector('#circle-layer') && document.querySelector('#chat-input').value === 'keep these words'`, 'cancelled circle keeps the typed words');

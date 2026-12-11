@@ -46,3 +46,21 @@ shows the idea well; otherwise build with the general parts.
   `{ date, label, sub, icon, color }` (at most 8). The line shows first; `await t.next()` reveals the
   next event and rings it; `t.light(i)`, `t.showAll()`, `t.itemAt(i)`. For: history, a life, the
   steps of a discovery.
+
+
+# Left out of the prompt on 2026-12-09 (I-166)
+
+Kit lessons written with these in `kit-spec.md` scored lower than the 2026-12-08 lessons in every
+round judged side by side, so the owner chose the 2026-12-08 prompt (I-166). The code stays in
+`kit.js`: `K.math` works when written by hand, `ring` still lights a part in its own shape (I-158),
+and small text is still drawn 1.25x bigger. Add one back at a time and test.
+
+(`K.math` went back into `kit-spec.md` on 2026-12-09.)
+
+Ring wording (I-158): `await node.ring('a', 'Label', { color })` lights that part up in its own
+shape (the other parts fade back; one part at a time) with the label beside the picture, unless the
+drawn part already shows its name (`{ label: true }` forces it); `node.unring(part?)`.
+
+Text size (Rules for the kit): text under 24 px is drawn 1.35x bigger than its size (the card is
+shown at about 0.7 of the canvas): a `K.text` of size 20 takes about 27 px. Leave room for it; text
+still wraps or shrinks inside widths and boxes.

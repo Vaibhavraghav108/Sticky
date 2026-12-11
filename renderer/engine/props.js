@@ -883,19 +883,21 @@ export class Bubble {
     this.alpha = 1;
     this.lines = null;
     this.offset = [0, 0]; // chosen by auto-layout so the bubble doesn't cover props
+    this.wrapW = 250;
+    this.at = null; // a fixed top-left (stage units) instead of above the head: a kit lesson's strip
   }
   layout(wrapFn) {
-    this.lines = wrapFn(this.text, this.size, 250);
+    this.lines = wrapFn(this.text, this.size, this.wrapW);
     this.bw = Math.max(...this.lines.map((l) => measure(l, this.size))) + 26;
     this.bh = this.lines.length * this.size * 1.2 + 18;
   }
   rect() {
     const [hx, hy] = this.actor.headPoint();
+    if (this.at) return { x: this.at[0], y: this.at[1], w: this.bw, h: this.bh, tail: [hx + 4, hy - 13] };
     // Keep the bubble on the stage; the tail still points at the head.
     const [ox, oy] = this.offset;
-    // Per-bubble limits (the reader: a bubble may sit over the PDF pane), else page mode's
-    // class-wide limits (the visible part of the page), else the board.
-    const L = this.limits || Bubble.limits || BOARD_LIMITS;
+    // Page mode's class-wide limits (the visible part of the page), else the board.
+    const L = Bubble.limits || BOARD_LIMITS;
     const x = Math.max(L.x0, Math.min(L.x1 - this.bw, hx - this.bw / 2 + 30 + ox));
     const y = Math.max(L.y0, hy - this.bh - 34 + oy);
     return { x, y, w: this.bw, h: this.bh, tail: [hx + 4, hy - 13] };
@@ -915,7 +917,9 @@ export class Bubble {
     const [hx, hy] = r.tail;
     const side = hy > r.y + r.h - 4 ? 'bottom' : hx < r.x ? 'left' : hx > r.x + r.w ? 'right' : 'bottom';
     const tip = (bx, by) => {
-      const dx = hx - bx, dy = hy - by, k = Math.min(1, 70 / (Math.hypot(dx, dy) || 1));
+      // Short near the head; a bubble pushed far up (over a tall answer card) gets a long, thin
+      // tail that still reaches its speaker, so it is clear who is talking.
+      const d = Math.hypot(hx - bx, hy - by) || 1, dx = hx - bx, dy = hy - by, k = d > 110 ? Math.min(1, (d - 22) / d) : Math.min(1, 70 / d);
       return [bx + dx * k, by + dy * k];
     };
     const ty = Math.min(Math.max(hy, r.y + 14), r.y + r.h - 14);

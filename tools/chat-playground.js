@@ -100,7 +100,7 @@ ipcMain.on('copy-text', (_e, text) => clipboard.writeText(String(text)));
 const PAGE = `(() => { const a = document.createElement('article'); a.style.cssText = 'position:fixed;left:60px;top:50px;width:430px;padding:24px 28px;background:#fff;border-radius:12px;color:#243047;font:16px/1.6 system-ui;z-index:-1'; a.innerHTML = '<small>CHAT PLAYGROUND: canned answers, no AI</small><h2>Finding a website</h2><p>DNS translates a domain name into an IP address.</p><ol><li>Tap the stickman, ask anything.</li><li>While it talks, type in the bar at the bottom.</li><li>Open History.</li><li>Try the Playground menu for errors, a 31 minute break, and Circle.</li></ol>'; document.body.prepend(a); })()`;
 
 async function load() {
-  await win.loadFile(path.join(root, 'renderer/index.html'), { query: { debug: '1', idle: 'still', voice: '0', answer: settings.answer } });
+  await win.loadFile(path.join(root, 'renderer/index.html'), { query: { debug: '1', idle: 'still', answer: settings.answer } });
   await win.webContents.executeJavaScript(PAGE);
 }
 const command = (cmd) => () => send('command', cmd);

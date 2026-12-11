@@ -12,7 +12,7 @@ const SERVER_ARGS = [
 ];
 
 // One server handles one lesson request. We can initialize it before the user types,
-// and closing it cancels that request without affecting a reader or picture request.
+// and closing it cancels that request without affecting a picture or 3D model request.
 function startServer(bin, cwd) {
   const child = spawn(bin, SERVER_ARGS, { cwd, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
   const replies = new Map();

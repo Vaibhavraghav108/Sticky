@@ -1,7 +1,7 @@
 /* Settings panel, styled with Astryx design tokens (astryx-tokens.css): clean surfaces, 1px borders,
    system font, accent for selection, light/dark follows the system. Class names are used by settings.js. */
 #settings {
-  position: absolute; display: none; width: min(760px, calc(100vw - 24px)); box-sizing: border-box;
+  position: absolute; display: none; width: min(760px, calc(100vw - 32px)); box-sizing: border-box;
   padding: var(--spacing-4) var(--spacing-5) var(--spacing-3);
   background: var(--color-background-popover); color: var(--color-text-primary);
   border: var(--border-width) solid var(--color-border-emphasized); border-radius: var(--radius-container);
@@ -52,16 +52,7 @@
 /* Speed: three small cards in one row. */
 #settings .opts.small .opt { text-align: center; padding: var(--spacing-1) var(--spacing-1-5); }
 #settings .opts.small .opt b { font-size: var(--font-size-base); }
-/* Voices: pills. */
-#settings .opts.wrap { flex-wrap: wrap; margin-top: var(--spacing-2); }
-#settings .opts.wrap .opt { flex: 1 0 22%; }
-#settings .opts.wrap .opt small { font-size: var(--font-size-xs); }
-#settings .opts.wrap.voices { margin-top: var(--spacing-1); gap: var(--spacing-1); }
-#settings .opts.wrap.voices .opt { flex: 0 0 auto; display: inline-flex; align-items: baseline; gap: var(--spacing-1); padding: var(--spacing-0-5) var(--spacing-2); border-radius: var(--radius-full); }
-#settings .opts.wrap.voices .opt b { display: inline; font-size: var(--font-size-sm); font-weight: var(--font-weight-medium); }
-#settings .opts.wrap.voices .opt small { display: inline; color: var(--color-text-warning); letter-spacing: 0; font-size: var(--font-size-xs); }
-#settings .opts.wrap.voices .opt.on b::after { content: ''; }
-/* Voice downloads: which files are on this computer, a bar while the model downloads. */
+/* Downloads (Talk tab) and provider rows: which files are on this computer, a bar while the model downloads. */
 #settings .vfiles { margin-top: var(--spacing-3); }
 #settings .vfiles .name { font-size: var(--font-size-sm); font-weight: var(--font-weight-medium); color: var(--color-text-secondary); }
 #settings .vf { display: flex; gap: var(--spacing-2); align-items: baseline; font-size: var(--font-size-base); margin-top: var(--spacing-0-5); }
@@ -115,21 +106,8 @@
 #settings .swatches { display: flex; gap: var(--spacing-2); flex-wrap: wrap; }
 #settings .sw { width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--color-background-card); background: var(--c); cursor: pointer; box-shadow: 0 0 0 1px var(--color-border-control); padding: 0; }
 #settings .sw.on { box-shadow: 0 0 0 2px var(--color-accent); }
-#settings.tall { max-height: calc(100vh - 40px); overflow-y: auto; }
+#settings.tall { max-height: calc(100vh - 32px); overflow: hidden; }
 #settings.tall::after { display: none; }
-
-/* Voice picker: one line, expandable. */
-#settings .vpick { margin-top: var(--spacing-1-5); }
-#settings .vpick summary { cursor: pointer; display: flex; align-items: baseline; gap: var(--spacing-2); font-size: var(--font-size-base); color: var(--color-text-secondary); list-style: none; padding: var(--spacing-1) 0; }
-#settings .vpick summary::-webkit-details-marker { display: none; }
-#settings .vpick summary::after { content: '▾ change'; margin-left: auto; font-size: var(--font-size-sm); color: var(--color-text-secondary); }
-#settings .vpick[open] summary::after { content: '▴'; }
-#settings .vpick summary b { font-weight: var(--font-weight-semibold); color: var(--color-text-primary); }
-#settings .vpick summary small { color: var(--color-text-warning); font-size: var(--font-size-xs); }
-#settings .vtabs { display: flex; gap: var(--spacing-1); margin: var(--spacing-1) 0; }
-#settings .vtabs button { flex: 1; font: inherit; font-size: var(--font-size-sm); padding: var(--spacing-0-5) var(--spacing-1); border: none; border-radius: var(--radius-full); background: transparent; color: var(--color-text-secondary); cursor: pointer; }
-#settings .vtabs button:hover { background: var(--color-overlay-hover); }
-#settings .vtabs button.on { background: var(--color-background-card); color: var(--color-text-primary); box-shadow: var(--shadow-low); }
 
 /* Wide layout: tabs on the left, cards in columns on the right. */
 #settings .shell { display: flex; gap: var(--spacing-4); align-items: flex-start; margin-top: var(--spacing-2); }
@@ -141,7 +119,7 @@
 #settings .tabs button.on i { color: var(--color-text-accent); }
 #settings .pane {
   flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: var(--spacing-3); align-content: start;
-  height: min(560px, calc(100vh - 170px)); overflow-y: auto; padding: var(--spacing-0-5) var(--spacing-1) var(--spacing-1) var(--spacing-0-5);
+  height: min(520px, calc(100vh - 210px)); overflow-y: auto; /* the one scrollbar (R-11) */ padding: var(--spacing-0-5) var(--spacing-1) var(--spacing-1) var(--spacing-0-5);
 }
 #settings .card { border: var(--border-width) solid var(--color-border); border-radius: var(--radius-container); padding: var(--spacing-3); background: var(--color-background-card); min-width: 0; }
 #settings .card.wide { grid-column: 1 / -1; }
@@ -152,21 +130,10 @@
 #settings .card .opt b, #settings .card .opt small { overflow-wrap: anywhere; }
 #settings .card .opts.small .opt { flex: 1 1 60px; }
 #settings .opts.small .opt.on b::after { content: ''; }
-#settings .card .opts.voices .opt { flex: 0 0 auto; }
-#settings .card .vpick { margin-top: 0; }
 #settings .card .keys { grid-template-columns: auto 1fr; margin-top: 0; }
 #settings .card .keys > span:nth-child(odd) { white-space: nowrap; }
 #settings .card .foot { margin-top: 0; }
 #settings .row .txt { min-width: 0; overflow-wrap: anywhere; }
-
-/* Voice picker is always open on the wide Voice tab: clear bands (current voice · group tabs · voices · hint). */
-#settings .vsum { display: flex; align-items: baseline; gap: var(--spacing-2); font-size: var(--font-size-base); color: var(--color-text-secondary); }
-#settings .vsum b { font-weight: var(--font-weight-semibold); font-size: var(--font-size-lg); color: var(--color-text-primary); }
-#settings .vsum small { color: var(--color-text-warning); font-size: var(--font-size-xs); }
-#settings .vpick .vsum { padding-bottom: var(--spacing-2); margin-bottom: var(--spacing-2); border-bottom: var(--border-width) solid var(--color-border); }
-#settings .vpick .vtabs { margin: 0 0 var(--spacing-2); padding: var(--spacing-0-5); background: var(--color-background-muted); border-radius: var(--radius-full); }
-#settings .vpick .opts.voices { padding: var(--spacing-2); background: var(--color-background-muted); border-radius: var(--radius-element); }
-#settings .vpick .note { margin-top: var(--spacing-2); padding-top: var(--spacing-1-5); border-top: var(--border-width) solid var(--color-border); }
 
 /* AI tab: provider rows (reuse the Downloads rows' look) */
 #settings .vf .what { flex: 1; display: flex; flex-direction: column; gap: var(--spacing-0-5); }
@@ -175,3 +142,17 @@
 #settings .vf .what button.link { align-self: flex-start; }
 #settings .vf .what button[disabled] { opacity: .55; cursor: default; }
 #settings .vf > .opt { flex: none; padding: var(--spacing-1) var(--spacing-3); }
+
+/* The answer card's marker yellow for what is chosen, as in the card (UI review R-11: a bright
+   blue selection made Settings look like another app). */
+#settings { --st-on: light-dark(#fff3bf, #3a3524); --st-on-line: #e0b400; }
+#settings .opt.on { background: var(--st-on); border-color: var(--st-on-line); box-shadow: none; }
+#settings .opt.on b::after { color: light-dark(#8a6d00, #ffe66d); }
+#settings .tabs button.on { background: var(--st-on); color: var(--color-text-primary); }
+#settings .tabs button.on i { color: light-dark(#8a6d00, #ffe66d); }
+#settings .row.on .switch { background: var(--st-on-line); }
+/* The card's face and its yellow, not the design kit's blue (UI review N-9). */
+#settings { font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; }
+#settings .sw.on { box-shadow: 0 0 0 2px var(--color-background-popover), 0 0 0 4px var(--st-on-line); }
+#settings .usage b { background: var(--st-on); }
+#settings .vbar i { background: var(--st-on-line); }

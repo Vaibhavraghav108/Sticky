@@ -59,6 +59,9 @@ test('a flow beside a vessel slides into its middle, along a curve', () => {
 test('snapLine rewrites only mark boxes and flow/draw points', () => {
   const p = image(300, 200, (g) => { word(g); g.rect(40, 0, 52, 199, RED); });
   assert.match(snapLine('mark id=w box="96,47,140,67" style=underline label="x"', p), /box="99,49,158,66"/);
+  // An answer line's box= (the page row its note is about) snaps the same; its text stays.
+  assert.equal(snapLine('answer kind=row box="96,47,140,67" text="Spot | Swap now | Pay a bill today"', p), 'answer kind=row box="99,49,158,66" text="Spot | Swap now | Pay a bill today"');
+  assert.equal(snapLine('answer text="no box here"', p), 'answer text="no box here"');
   const f = snapLine('+flow id=f points="px:58,20 px:58,180" color=red', p);
   assert.match(f, /^\+flow id=f points="px:46,20 /);
   assert.match(f, /px:46,180" color=red$/);

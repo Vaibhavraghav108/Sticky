@@ -111,6 +111,16 @@ function prepareShot(shot, area = null, { displays = null, maxSide = 1280 } = {}
     img = img.crop({ x, y, width: w, height: h });
     map = { x: x / k - offX, y: y / k - offY, w: w / k, h: h / k };
   }
+  return encodeShot(img, map, !!area, maxSide);
+}
+
+// A picture the user gave us (their own screenshot), shown on the overlay at `rect`: all of it
+// goes, and the AI's px:x,y map onto where it is shown.
+function preparePicture(img, rect, { maxSide = 1280 } = {}) {
+  return encodeShot(img, { x: rect.x, y: rect.y, w: rect.w, h: rect.h }, true, maxSide);
+}
+
+function encodeShot(img, map, area, maxSide) {
   const s = img.getSize();
   if (Math.max(s.width, s.height) > maxSide) img = img.resize(s.width >= s.height ? { width: maxSide, quality: 'good' } : { height: maxSide, quality: 'good' });
   const out = img.getSize();
@@ -119,7 +129,7 @@ function prepareShot(shot, area = null, { displays = null, maxSide = 1280 } = {}
   // They stay on this computer: only `data` (the JPEG) goes to the model.
   let pixels = null;
   try { const bmp = img.toBitmap(); if (bmp.length === out.width * out.height * 4) pixels = { data: bmp, w: out.width, h: out.height }; } catch { /* no raw pixels: Circle snapping is skipped for this image */ }
-  return { data, mediaType: 'image/jpeg', w: out.width, h: out.height, area: !!area, pixels, map: { ...map, sentW: out.width, sentH: out.height } };
+  return { data, mediaType: 'image/jpeg', w: out.width, h: out.height, area, pixels, map: { ...map, sentW: out.width, sentH: out.height } };
 }
 
-module.exports = { captureScreen, prepareShot };
+module.exports = { captureScreen, prepareShot, preparePicture };

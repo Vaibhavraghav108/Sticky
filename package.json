@@ -8,7 +8,7 @@
     "start": "ELECTRON_OZONE_PLATFORM_HINT=x11 electron . --ozone-platform=x11",
     "shot": "ELECTRON_OZONE_PLATFORM_HINT=x11 electron . --ozone-platform=x11 --shot",
     "mac": "bash tools/mac.sh",
-    "test": "node --test \"brain/*.test.mjs\" \"reader/*.test.mjs\" \"renderer/*.test.mjs\" \"renderer/engine/*.test.mjs\" \"tools/*.test.mjs\"",
+    "test": "node --test \"brain/*.test.mjs\" \"renderer/*.test.mjs\" \"renderer/engine/*.test.mjs\" \"tools/*.test.mjs\"",
     "test:py": "/usr/bin/python3 -I brain/changegrid_test.py"
   },
   "devDependencies": {
@@ -19,8 +19,8 @@
     "emojilib": "^4.0.3"
   },
   "dependencies": {
+    "@huggingface/transformers": "3.8.1",
     "@mozilla/readability": "^0.6.0",
-    "kokoro-js": "^1.2.1",
     "linkedom": "^0.18.15",
     "mathjax-full": "^3.2.1",
     "pdfjs-dist": "^6.5.438",

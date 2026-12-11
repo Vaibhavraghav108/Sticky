@@ -2,7 +2,7 @@
 // 'down' / 'up', brain/talkkey.js) the microphone records; on release the question is turned
 // into text on this computer (brain/hear.js, Whisper) and handed to onHeard(text, language) ('en' or 'hi'). A lesson that
 // is playing pauses while the learner speaks and while the words are worked out, so the stickman
-// never talks over them (its voice pauses with the lesson clock, renderer/voice.js).
+// never talks over them.
 // The microphone is open only while the key is held: nothing is heard otherwise.
 const SR = 16000;
 const TAIL_MS = 200;        // keep recording a moment after the key is let go: the last word
@@ -71,7 +71,7 @@ export function createTalk({ overlay, stage, me, onHeard, onMiss = () => false, 
   }
 
   function notReady() {
-    if (!on) return 'Talking is off: turn it on in Settings → Voice.';
+    if (!on) return 'Talking is off: turn it on in Settings → Talk.';
     const h = status.hear || {};
     if (h.state === 'loading') return `My ears are still downloading${h.progress ? ` (${h.progress}%)` : ''}…`;
     if (h.state === 'error') return "My ears didn't load: turn Talk off and on in Settings.";

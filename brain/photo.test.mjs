@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import zlib from 'node:zlib';
-const { parsePhotoLine, photoFits, rankCandidates, parseVision, partSvg, imageSize, findPhoto } = createRequire(import.meta.url)('./photo.js');
+const { parsePhotoLine, photoFits, rankCandidates, parseVision, partSvg, imageSize, findPhoto, searchAll } = createRequire(import.meta.url)('./photo.js');
 
 // A real (tiny) PNG of w x h, so imageSize reads a true header.
 function png(w, h) {
@@ -105,11 +105,11 @@ test('findPhoto: nothing fitting means no events and a reason', async () => {
   assert.equal(evs.length, 0);
 });
 
-test('only Wikimedia image hosts are downloaded', async () => {
+test('only known image servers are downloaded', async () => {
   const fetchImpl = fakeFetch([{ title: 'File:A.png', url: 'https://evil.example/a.png' }]);
   const r = await findPhoto(parsePhotoLine('photo id=p of="anything here ww"'), { emit() {}, fetchImpl, modelImpl: fakeModel(['YES']) }).done;
   assert.equal(r.ok, false);
-  assert.match(r.why, /not a Commons image/);
+  assert.match(r.why, /not a known image server/);
   assert.equal(fetchImpl.calls.filter((u) => u.includes('evil')).length, 0);
 });
 
@@ -122,4 +122,49 @@ test('a photo must be about the lesson: shared words, and never for ideas-only f
   assert.equal(photoFits(parsePhotoLine('photo id=ph1 of="plant cell diagram"'), { domain: 'science', context: 'how do cells divide?' }).ok, true);
   // Only generic words: nothing to judge by, so it is allowed.
   assert.equal(photoFits(parsePhotoLine('photo id=ph1 of="labelled diagram"'), { domain: 'science', context: 'volcanoes' }).ok, true);
+});
+
+// Owner 2026-12-11: free pictures from more of the web. Each source is a stand-in here.
+function multiFetch({ commons = [], wikiImage = null, openverse = [], nasa = [], fail = [] } = {}) {
+  const calls = [];
+  const json = (d) => ({ ok: true, json: async () => d });
+  const fn = async (url) => {
+    calls.push(url);
+    if (fail.some((f) => url.includes(f))) return { ok: false, status: 503 };
+    if (url.startsWith('https://en.wikipedia.org/')) return json({ query: { pages: wikiImage ? { 1: { index: 1, title: 'Heart', pageimage: wikiImage } } : {} } });
+    if (url.startsWith('https://commons.wikimedia.org/')) {
+      const titles = new URL(url).searchParams.get('titles');
+      const list = titles ? titles.split('|').map((t) => ({ title: t, url: `https://upload.wikimedia.org/${t}` })) : commons;
+      return json({ query: { pages: Object.fromEntries(list.map((f, i) => [i, { index: i + 1, title: f.title, imageinfo: [{ mime: 'image/png', thumburl: f.url, thumbwidth: 900, thumbheight: 600, extmetadata: {} }] }])) } });
+    }
+    if (url.startsWith('https://api.openverse.org/v1/images/?')) return json({ results: openverse.map((o) => ({ title: o, thumbnail: `https://api.openverse.org/v1/images/${o}/thumb/`, width: 1000, height: 700, license: 'by', license_version: '2.0', creator: 'Flickr Person', source: 'flickr' })) });
+    if (url.startsWith('https://images-api.nasa.gov/')) return json({ collection: { items: nasa.map((n) => ({ data: [{ title: n, nasa_id: n, description: n.includes('third-party') ? 'Copyright by photographer' : 'This image is in the public domain.' }], links: [{ href: `https://images-assets.nasa.gov/image/${n}/${n}~small.jpg`, render: 'image', rel: 'alternate', width: 640, height: 480 }] })) } });
+    const b = png(960, 640);
+    return { ok: true, url, headers: { get: () => 'image/png' }, arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.length) };
+  };
+  fn.calls = calls;
+  return fn;
+}
+
+test('searchAll: Commons, Wikipedia, Openverse, then second hits; the same Commons file only once', async () => {
+  const fetchImpl = multiFetch({ commons: [{ title: 'File:Heart a.png', url: 'https://upload.wikimedia.org/a.png' }, { title: 'File:Heart b.png', url: 'https://upload.wikimedia.org/b.png' }], wikiImage: 'Heart_a.png', openverse: ['ov1', 'ov2'] });
+  const { cands } = await searchAll('human heart', { fetchImpl });
+  assert.deepEqual(cands.map((c) => c.from), ['Wikimedia Commons', 'Openverse (flickr)', 'Wikimedia Commons', 'Openverse (flickr)'], 'the Wikipedia lead picture was Commons\' first hit');
+  assert.equal(fetchImpl.calls.filter((u) => u.includes('nasa')).length, 0, 'NASA only for space topics');
+});
+
+test('searchAll: NASA comes second for space; a failing source is skipped', async () => {
+  const fetchImpl = multiFetch({ commons: [{ title: 'File:Saturn.png', url: 'https://upload.wikimedia.org/s.png' }], nasa: ['third-party', 'PIA1'], fail: ['openverse'] });
+  const { cands } = await searchAll('saturn rings', { fetchImpl });
+  assert.deepEqual(cands.map((c) => c.from), ['Wikimedia Commons', 'NASA']);
+  const none = await searchAll('zz qq', { fetchImpl: multiFetch({ fail: ['wikimedia', 'wikipedia', 'openverse'] }) });
+  assert.match(none.why, /search: Commons 503/);
+});
+
+test('findPhoto: an Openverse picture is credited to its author, licence and source', async () => {
+  const fetchImpl = multiFetch({ openverse: ['ov1'] });
+  const evs = [];
+  const r = await findPhoto(parsePhotoLine('photo id=ph2 of="volcano cross section xx" parts="crater"'), { emit: (e) => evs.push(e), fetchImpl, modelImpl: fakeModel(['YES\ncrater 100,100,300,300']) }).done;
+  assert.ok(r.ok, r.why);
+  assert.equal(evs.find((e) => e.photo).credit, 'Flickr Person · CC BY 2.0 · Openverse (flickr)');
 });

@@ -7,15 +7,13 @@ const { execFile } = require('child_process');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
-const crypto = require('crypto');
 const { Brain } = require('./brain');
 const { Memory } = require('./brain/memory');
-const { Growth } = require('./brain/growth');
 const { Threads } = require('./brain/threads');
-const { captureScreen, prepareShot } = require('./brain/screenshot');
+const { captureScreen, prepareShot, preparePicture } = require('./brain/screenshot');
+const { trimBox } = require('./brain/trim');
 const { Guidance } = require('./brain/guidance');
 const { startEscKey } = require('./brain/esckey');
-const { Voice, voiceFiles } = require('./brain/voice');
 const { Hear, hearFiles, cleanHeard } = require('./brain/hear');
 const { startTalkKey } = require('./brain/talkkey');
 const { splitHitRects, shouldIgnore } = require('./brain/pass-through');
@@ -34,12 +32,10 @@ const IS_MAC = process.platform === 'darwin';
 
 let win;
 let brain;
-let voice = null; // brain/voice.js: Kokoro text-to-speech on this computer (setting `voice`)
 let hear = null; // brain/hear.js: Whisper speech-to-text on this computer (setting `talk`)
 let stopTalkKey = null; // brain/talkkey.js: the hold-to-talk key, while `talk` is on
 let talkKey = { state: 'off' }; // the key's status for Settings: { state, how, key } | { state:'error', message }
 let memory = null; // brain/memory.js: what the user knows, per domain (see AGENTS.md 3.8r)
-let growth = null; // brain/growth.js: lesson journal, learned moves, pace (grows with the user)
 let threads = null; // brain/threads.js: this conversation so far (follow-ups know what "this" is)
 let tempThreads = null; // the same in memory only, while a temporary conversation is on
 const store = () => tempThreads || threads;
@@ -48,78 +44,18 @@ let lastShot = null; // screen mode: the last screenshot (full resolution, kept 
 // --- Settings (stored in the per-user app data folder) ------------------------
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
 // pictures: colour cartoon pictures (beta, off by default: the owner preferred line icons).
-// Fun extras (session 10, all local, 0 tokens; renderer/friends.js, games.js):
-// color = ours, friends 0 or 1 (a friend who visits and plays games with ours), climb = climbs windows (macOS only). Sounds, dancing to music, scenery and tricks were
-// removed at the owner's request, and the mouse fight (`mouse`) too (old keys are dropped).
+// Fun extras (session 10, all local, 0 tokens): color = the stickman's colour. Sounds, dancing
+// to music, scenery, tricks, the mouse fight (`mouse`), the visiting friend with its games
+// (`friends`) and macOS window climbing (`climb`) were removed at the owner's request (old keys are dropped).
 // size: the stickman's size (Settings → Size), outside lessons (lessons use the normal size).
-// answer: the ask box's Whiteboard banner: 'quick' = off, the stickman explains on the screen only;
-// 'board' = a whiteboard lesson. Owner 2026-12-02: the board comes only when it is on ('auto',
-// where Claude picked, is gone; an old saved 'auto' becomes 'quick'). Tests may still use SHOT_ANSWER=auto.
+// answer (Settings → Answers): 'quick' = "Draw when I ask" (written; a drawing for Show me or draw words,
+// comparisons and explicit asks, decided from the words: brain/index.js answerMode), 'board' =
+// "Always draw". Claude never picks ('auto' is gone; an old saved 'auto' becomes 'quick'). Tests
+// may still use SHOT_ANSWER=auto.
 let settings = { tier: 'fast', depth: 'simple', speed: 1, pictures: false, photos: true, idle: 'lively', size: 1,
-  color: '#1f2328', friends: 0, climb: true, answer: 'quick', voice: false, voiceName: 'af_heart', board: null, historyLimit: 30, theme: 'auto', talk: false };
-// voice: the stickman speaks its bubbles (Kokoro, local, 0 tokens; AGENTS.md §3.8ad).
+  color: '#1f2328', answer: 'quick', board: null, historyLimit: 30, theme: 'auto', talk: false, watchShots: true, cardFont: 15 };
 // talk: hold Ctrl+Alt+V and ask out loud (Whisper, local; brain/hear.js, brain/talkkey.js). Off by default.
-// macOS window climbing (setting `climb`): where the other apps' windows are, so the stickman
-// can sit on top of one and ride along. A small JXA loop reads the window list (positions only:
-// no titles, no Screen Recording permission) every 0.4 s and prints it when it changes. It is
-// restarted every 5 minutes (CGWindowListCopyWindowInfo results are not freed from JXA).
-// NOT TESTED ON A MAC YET (written on Linux, tested there with pretend windows: SHOT_WINDOWS).
-const WIN_JXA = `
-ObjC.import('CoreGraphics');
-ObjC.import('Foundation');
-function run(argv) {
-  const self = Number(argv[0]);
-  const out = $.NSFileHandle.fileHandleWithStandardOutput;
-  let last = '';
-  for (;;) {
-    const list = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(1 | 16, 0))) || [];
-    const wins = [];
-    for (const w of list) {
-      const b = w.kCGWindowBounds;
-      if (w.kCGWindowLayer !== 0 || w.kCGWindowOwnerPID === self || (w.kCGWindowAlpha === undefined ? 1 : w.kCGWindowAlpha) < 0.1) continue;
-      if (!b || b.Width < 160 || b.Height < 80) continue;
-      wins.push([w.kCGWindowNumber, Math.round(b.X), Math.round(b.Y), Math.round(b.Width), Math.round(b.Height)]);
-      if (wins.length >= 24) break;
-    }
-    const s = JSON.stringify(wins);
-    if (s !== last) { last = s; out.writeData($(s + '\\n').dataUsingEncoding($.NSUTF8StringEncoding)); }
-    delay(0.4);
-  }
-}`;
-let windowProc = null, windowTimer = null;
-function startWindowWatch() {
-  if (windowProc) return;
-  const { spawn } = require('child_process');
-  const p = spawn('osascript', ['-l', 'JavaScript', '-e', WIN_JXA, String(process.pid)], { stdio: ['ignore', 'pipe', 'ignore'] });
-  windowProc = p;
-  let buf = '';
-  p.stdout.on('data', (d) => {
-    buf += d;
-    let i;
-    while ((i = buf.indexOf('\n')) >= 0) {
-      const line = buf.slice(0, i); buf = buf.slice(i + 1);
-      try {
-        const wa = win?.getBounds();
-        // Front to back, in the overlay window's own coordinates.
-        const list = JSON.parse(line).map(([id, x, y, w, h]) => ({ id, x: x - (wa?.x || 0), y: y - (wa?.y || 0), w, h }));
-        win?.webContents.send('windows', list);
-      } catch { /* a partial or malformed line from the window watcher: skip it */ }
-    }
-  });
-  p.on('exit', () => { if (windowProc === p) { windowProc = null; if (windowTimer) setTimeout(() => updateWindowWatch(), 3000); } });
-  clearInterval(windowTimer);
-  windowTimer = setInterval(() => { try { windowProc?.kill(); } catch { /* the watcher already exited */ } }, 5 * 60 * 1000); // restarts (see above)
-}
-function updateWindowWatch() {
-  const want = IS_MAC && settings.climb && !SHOT_MODE;
-  if (want) startWindowWatch();
-  else if (windowProc || windowTimer) { // was watching: stop, and the stickman forgets the windows
-    clearInterval(windowTimer); windowTimer = null;
-    if (windowProc) { try { windowProc.kill(); } catch { /* the watcher already exited */ } windowProc = null; }
-    win?.webContents.send('windows', []);
-  }
-}
-const FUN_KEYS = ['color', 'friends', 'climb'];
+const FUN_KEYS = ['color'];
 const SPEEDS = [0.6, 1, 1.3];
 const SIZES = [0.7, 1, 1.35, 1.7];
 // Allowed values for each setting (the settings panel sends key + value).
@@ -134,28 +70,17 @@ const SETTING_OK = {
   theme: (v) => ['auto', 'light', 'dark'].includes(v), // Settings look (renderer/astryx-tokens.css)
   size: (v) => SIZES.includes(v),
   pictures: (v) => typeof v === 'boolean',
-  photos: (v) => typeof v === 'boolean', // real pictures from Wikimedia Commons in whiteboard lessons
+  photos: (v) => typeof v === 'boolean', // real pictures from free libraries (brain/photo.js) in lessons and answers
   idle: (v) => ['lively', 'calm', 'still'].includes(v), // idle life (renderer/idle.js)
   color: (v) => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v),
-  friends: (v) => v === 0 || v === 1,
-  climb: (v) => typeof v === 'boolean',
-  voice: (v) => typeof v === 'boolean',
   historyLimit: (v) => [30, 100, 300].includes(v), // how many conversations are kept (brain/threads.js LIMITS)
-  voiceName: (v) => typeof v === 'string' && /^[ab][fm]_[a-z]+$/.test(v), // a Kokoro voice (renderer/voice.js VOICES)
   talk: (v) => typeof v === 'boolean',
+  // The answer card's text size (Settings → Answers → Text size; was A−/A+ in the card's header,
+  // UI review R-7, 2026-12-11).
+  cardFont: (v) => [13, 15, 17, 19].includes(v),
+  // A new screenshot in the Screenshots folder shows in Sticky by itself (owner, 2026-12-09).
+  watchShots: (v) => typeof v === 'boolean',
 };
-// Voice on: start the worker (loads the model; downloads it the first time). Off: stop it.
-function updateVoice() {
-  const on = settings.voice || (SHOT_MODE && process.env.SHOT_VOICE);
-  if (on) {
-    voice ||= new Voice(app.getPath('userData'), (st) => {
-      if (st.state !== 'loading' || st.progress % 10 === 0) console.log('[voice]', JSON.stringify(st));
-      if (win && !win.isDestroyed()) win.webContents.send('voice-status', st);
-    });
-    voice.start();
-  } else voice?.stop();
-  win?.webContents.send('command', `voice:${on ? 'on' : 'off'}`);
-}
 // Talk on: load the hearing model (downloads it the first time) and listen for the hold key.
 // Off: stop both. The microphone itself is opened by the overlay only while the key is held.
 function sendTalkStatus() {
@@ -186,6 +111,28 @@ function updateTalk() {
   win?.webContents.send('command', `talk:${on ? 'on' : 'off'}`);
   sendTalkStatus();
 }
+// SHOT_TALK: a WAV file (PCM 16-bit or float 32-bit, any rate and channels) as 16 kHz mono
+// float32, the format hold-to-talk records (renderer/talk.js).
+function wavTo16k(buf) {
+  if (buf.toString('ascii', 0, 4) !== 'RIFF' || buf.toString('ascii', 8, 12) !== 'WAVE') throw new Error('not a WAV file');
+  let fmt = null, data = null;
+  for (let o = 12; o + 8 <= buf.length;) {
+    const id = buf.toString('ascii', o, o + 4), size = buf.readUInt32LE(o + 4);
+    if (id === 'fmt ') fmt = { format: buf.readUInt16LE(o + 8), channels: buf.readUInt16LE(o + 10), rate: buf.readUInt32LE(o + 12), bits: buf.readUInt16LE(o + 22) };
+    else if (id === 'data') data = buf.subarray(o + 8, Math.min(buf.length, o + 8 + size));
+    o += 8 + size + (size & 1);
+  }
+  if (!fmt || !data) throw new Error('WAV without fmt or data');
+  const float = fmt.format === 3 && fmt.bits === 32;
+  if (!float && fmt.bits !== 16) throw new Error(`unsupported WAV: format ${fmt.format}, ${fmt.bits} bits`);
+  const step = fmt.bits / 8, frames = Math.floor(data.length / (step * fmt.channels));
+  const r = fmt.rate / 16000, out = new Float32Array(Math.floor(frames / r));
+  for (let i = 0; i < out.length; i++) {
+    const at = Math.floor(i * r) * step * fmt.channels;
+    out[i] = float ? data.readFloatLE(at) : data.readInt16LE(at) / 32768; // first channel
+  }
+  return out;
+}
 function setSetting(key, value) {
   if (!SETTING_OK[key]?.(value)) return false;
   settings[key] = value;
@@ -195,10 +142,7 @@ function setSetting(key, value) {
   if (key === 'pictures') win?.webContents.send('command', `pictures:${value ? 'on' : 'off'}`);
   if (key === 'idle') win?.webContents.send('command', `idle:${value}`);
   if (key === 'size') win?.webContents.send('command', `size:${value}`);
-  if (key === 'climb') updateWindowWatch();
-  if (key === 'voice') updateVoice();
   if (key === 'talk') updateTalk();
-  if (key === 'voiceName') win?.webContents.send('command', `voicename:${value}`);
   if (key === 'historyLimit') threads?.setLimit(value);
   if (key === 'tier') brain?.dropWarm(); // a pre-started process is for one model
   if (key === 'provider') { setProvider(value); brain?.dropWarm(); }
@@ -227,8 +171,7 @@ function loadSettings() {
   if (SHOT_MODE && ['fast', 'smart', 'best'].includes(process.env.SHOT_TIER)) settings.tier = process.env.SHOT_TIER; // tests: the model slider
   if (!SETTING_OK.provider(settings.provider)) settings.provider = 'claude';
   setProvider(settings.provider);
-  if (!SETTING_OK.friends(settings.friends)) settings.friends = Number(settings.friends) > 0 ? 1 : 0; // was 0-2
-  for (const k of ['duos', 'tricks', 'scenery', 'sounds', 'music', 'mouse']) delete settings[k]; // removed features
+  for (const k of ['duos', 'tricks', 'scenery', 'sounds', 'music', 'mouse', 'friends', 'climb', 'voice', 'voiceName', 'fullChat']) delete settings[k]; // removed features (fullChat: UI review R-10, Circle is always in the card)
 }
 function saveSettings() {
   // Test runs (npm run shot) never change the user's saved settings: a capture's lesson bar
@@ -261,7 +204,7 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       backgroundThrottling: false,
-      autoplayPolicy: 'no-user-gesture-required', // the voice may speak before any click in this window
+      autoplayPolicy: 'no-user-gesture-required', // hold-to-talk's AudioContext (renderer/talk.js) must run before any click in this window
     },
   });
   // Stay visible over full-screen apps too (macOS puts each full-screen app in
@@ -276,10 +219,9 @@ function createWindow() {
   setHitRects([]);
   if (!IS_LINUX) win.setIgnoreMouseEvents(true, { forward: true });
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'), {
-    query: { shot: SHOT_MODE ? '1' : '0', theme: settings.theme || 'auto', ...(process.env.STICKY_DEBUG ? { debug: '1' } : {}), speed: String(settings.speed), answer: settings.answer, voice: settings.voice || process.env.SHOT_VOICE ? '1' : '0', voicename: process.env.SHOT_VOICE_NAME || settings.voiceName || 'af_heart', talk: settings.talk && !SHOT_MODE ? '1' : '0', ...(process.env.SHOT_TALK ? { talktest: process.env.SHOT_TALK } : {}), size: String(process.env.SHOT_SIZE || settings.size || 1), pictures: settings.pictures || process.env.SHOT_PICTURES ? '1' : '0', idle: SHOT_MODE ? (process.env.SHOT_IDLE_MODE || 'still') : (settings.idle || 'lively'), ...(process.env.SHOT_IDLE ? { idleshow: '1' } : {}), fun: JSON.stringify(Object.fromEntries(FUN_KEYS.map((k) => [k, process.env.SHOT_FUN && k in JSON.parse(process.env.SHOT_FUN) ? JSON.parse(process.env.SHOT_FUN)[k] : settings[k]]))), ...(process.env.SHOT_MOVES ? { moves: process.env.SHOT_MOVES } : {}), ...(process.env.SHOT_WINDOWS ? { windows: process.env.SHOT_WINDOWS } : {}), ...(process.env.SHOT_GAMES ? { games: process.env.SHOT_GAMES } : {}), ...(process.env.SHOT_HOUR ? { hour: process.env.SHOT_HOUR } : {}), ...(process.env.SHOT_SETTINGS ? { settings: process.env.SHOT_SETTINGS } : {}), ...(process.env.SHOT_LESSONS ? { lessons: process.env.SHOT_LESSONS } : {}), ...(process.env.SHOT_BOARD_MOVE ? { boardmove: '1' } : {}), ...(process.env.SHOT_CONTROL ? { control: process.env.SHOT_CONTROL } : {}), ...(process.env.SHOT_KIT_BREAK ? { kitbreak: process.env.SHOT_KIT_BREAK } : {}), recipes: readRecipes(), ...(process.env.SHOT_EXPLAIN ? { explain: '1' } : {}), ...(process.env.SHOT_DEMO ? { demo: process.env.SHOT_DEMO } : {}), ...(process.env.SHOT_DRAG ? { drag: process.env.SHOT_DRAG } : {}), ...(process.env.SHOT_EYES ? { eyes: '1' } : {}), ...(process.env.SHOT_ASK ? { ask: process.env.SHOT_ASK } : {}), ...(process.env.SHOT_SCREEN != null ? { screenask: process.env.SHOT_SCREEN } : {}), ...(process.env.SHOT_CIRCLE ? { circle: process.env.SHOT_CIRCLE } : {}), ...(process.env.SHOT_GLIDE ? { glide: process.env.SHOT_GLIDE } : {}), ...(process.env.SHOT_GUIDE ? { guide: '1' } : {}), guidesupport: require('./brain/windowcast').WindowCast.supported() ? '1' : '0', ...(process.env.SHOT_SEQ ? { seq: process.env.SHOT_SEQ } : {}), ...(process.env.SHOT_SCRIPT ? { script: fs.readFileSync(process.env.SHOT_SCRIPT, 'utf8') } : {}), ...(process.env.SHOT_PART ? { part: process.env.SHOT_PART } : {}) },
+    query: { shot: SHOT_MODE ? '1' : '0', theme: settings.theme || 'auto', ...(process.env.STICKY_DEBUG ? { debug: '1' } : {}), speed: String(settings.speed), answer: settings.answer, talk: settings.talk && !SHOT_MODE ? '1' : '0', size: String(process.env.SHOT_SIZE || settings.size || 1), pictures: settings.pictures || process.env.SHOT_PICTURES ? '1' : '0', idle: SHOT_MODE ? (process.env.SHOT_IDLE_MODE || 'still') : (settings.idle || 'lively'), ...(process.env.SHOT_IDLE ? { idleshow: '1' } : {}), fun: JSON.stringify(Object.fromEntries(FUN_KEYS.map((k) => [k, process.env.SHOT_FUN && k in JSON.parse(process.env.SHOT_FUN) ? JSON.parse(process.env.SHOT_FUN)[k] : settings[k]]))), ...(process.env.SHOT_MOVES ? { moves: process.env.SHOT_MOVES } : {}), ...(process.env.SHOT_HOUR ? { hour: process.env.SHOT_HOUR } : {}), ...(process.env.SHOT_SETTINGS ? { settings: process.env.SHOT_SETTINGS } : {}), ...(process.env.SHOT_LESSONS ? { lessons: process.env.SHOT_LESSONS } : {}), ...(process.env.SHOT_BOARD_MOVE ? { boardmove: '1' } : {}), ...(process.env.SHOT_CONTROL ? { control: process.env.SHOT_CONTROL } : {}), ...(process.env.SHOT_KIT_BREAK ? { kitbreak: process.env.SHOT_KIT_BREAK } : {}), recipes: readRecipes(), ...(process.env.SHOT_EXPLAIN ? { explain: '1' } : {}), ...(process.env.SHOT_DEMO ? { demo: process.env.SHOT_DEMO } : {}), ...(process.env.SHOT_DRAG ? { drag: process.env.SHOT_DRAG } : {}), ...(process.env.SHOT_EYES ? { eyes: '1' } : {}), ...(process.env.SHOT_ASK ? { ask: process.env.SHOT_ASK } : {}), ...(process.env.SHOT_SCREEN != null ? { screenask: process.env.SHOT_SCREEN } : {}), ...(process.env.SHOT_CIRCLE ? { circle: process.env.SHOT_CIRCLE } : {}), ...(process.env.SHOT_GLIDE ? { glide: process.env.SHOT_GLIDE } : {}), ...(process.env.SHOT_GUIDE ? { guide: '1' } : {}), guidesupport: require('./brain/windowcast').WindowCast.supported() ? '1' : '0', ...(process.env.SHOT_SEQ ? { seq: process.env.SHOT_SEQ } : {}), ...(process.env.SHOT_SCRIPT ? { script: fs.readFileSync(process.env.SHOT_SCRIPT, 'utf8') } : {}), ...(process.env.SHOT_PART ? { part: process.env.SHOT_PART } : {}), ...(process.env.SHOT_PICTURE ? { picture: '1' } : {}), ...(process.env.SHOT_ANIM_CLICK ? { animclick: process.env.SHOT_ANIM_CLICK } : {}) },
   });
   win.once('ready-to-show', () => win.showInactive());
-  if (SHOT_MODE && process.env.SHOT_MUTE) win.webContents.setAudioMuted(true); // test runs with the voice on, unheard
   startCursorWatch();
 
   // Forward renderer console output to the terminal (handy while developing).
@@ -293,10 +235,9 @@ function createWindow() {
     if (ev.type === 'memory') pushProfile();
     // A finished lesson counts as understood, but only once the next one starts: a "too simple /
     // too hard" correction in between cancels it (pendingDone, below).
-    if (ev.type === 'start') commitLessonDone('overlay');
-    if (ev.type === 'end' && !ev.cached && brain?.lastAudience) pendingDone.overlay = { ...brain.lastAudience };
-  }, { memory, growth, threads });
-  updateVoice();
+    if (ev.type === 'start') commitLessonDone();
+    if (ev.type === 'end' && !ev.cached && brain?.lastAudience) pendingDone = { ...brain.lastAudience };
+  }, { memory, threads });
   updateTalk();
 
   // First launch: wave, then ask who the user is (never in frame captures unless SHOT_ONBOARD=1).
@@ -307,6 +248,19 @@ function createWindow() {
       if (win && !win.isDestroyed()) win.webContents.send('command', 'wave');
       openProfile('onboarding');
     }, 1200);
+  });
+
+  // Dev: SHOT_TALK=<a .wav recording>@<ms>: at that time the recording is fed to hold-to-talk as
+  // if it had been said while the key was held (no microphone). It goes over the 'command'
+  // channel as base64 16 kHz mono float32 (renderer/app.js talkpcm:).
+  if (SHOT_MODE && process.env.SHOT_TALK) win.webContents.once('did-finish-load', () => {
+    const m = String(process.env.SHOT_TALK).match(/^(.+)@(\d+)$/);
+    if (!m) { console.warn('[talk] test: SHOT_TALK must be <file.wav>@<ms>'); return; }
+    setTimeout(() => {
+      let pcm;
+      try { pcm = wavTo16k(fs.readFileSync(m[1])); } catch (e) { console.warn('[talk] test:', e.message); return; }
+      if (win && !win.isDestroyed()) win.webContents.send('command', `talkpcm:${Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength).toString('base64')}`);
+    }, Number(m[2]));
   });
 
   // Dev: SHOT_PICS=<json file of 'pic' events> (saved from brain/photo.js or picture.js) with
@@ -412,6 +366,9 @@ function setHitRects(msg) {
       height: Math.max(1, Math.round(r.height)),
     }))
     .slice(0, 160);
+  // Test runs: SHOT_SHAPE=1 logs the drawing region, since shot captures ignore it (a picture or a
+  // drawing patch left out of it is invisible on the Linux desktop but fine in the shot frames).
+  if (SHOT_MODE && process.env.SHOT_SHAPE) console.log(`[shape] ${JSON.stringify(clean.map((r) => [r.x, r.y, r.width, r.height]))}`);
   if (IS_LINUX) {
     passHit = hit ? hit.slice(0, 160) : null;
     if (passHit && !passTimer) passTimer = setInterval(passTick, 40);
@@ -698,13 +655,28 @@ function markUsed() {
 let lastInput = null;
 function explain(input, { depth, deeper = false } = {}) {
   showStickman(); // never spend tokens on a lesson nobody can see
+  // Test runs: SHOT_ANIMATE=<file> answers an "Animate this" with that canned lesson (no AI call);
+  // SHOT_ANIMATE=error fails it, as a provider error would.
+  if (SHOT_MODE && input?.animate && process.env.SHOT_ANIMATE) {
+    const id = `anim-${Date.now()}`, send = (ev) => win?.webContents.send('brain', ev);
+    if (process.env.SHOT_ANIMATE === 'error') { setTimeout(() => send({ type: 'start', id, answer: 'board' }), 400); setTimeout(() => send({ type: 'error', id, message: 'The AI could not answer (test).' }), 1500); return; }
+    const text = fs.readFileSync(process.env.SHOT_ANIMATE, 'utf8');
+    console.log(`[animate] canned answer for: ${String(input.question).split('\n')[1] || ''}`);
+    setTimeout(() => send({ type: 'start', id, answer: 'board', ...(/^kit\b/m.test(text) ? { kit: true } : {}) }), 600);
+    const collect = require('./brain/codeblock').makeCodeCollector(); // kit blocks → one step each, as the brain sends them
+    const lines = text.split('\n').filter((l) => l.trim()).flatMap((l) => collect.push(l)).concat(collect.finish());
+    // SHOT_ANIMATE_WAIT=<ms>: the first line comes that late, like a live drawing's wait (R-4 check).
+    const first = 900 + (Number(process.env.SHOT_ANIMATE_WAIT) || 0);
+    lines.forEach((line, i) => setTimeout(() => send({ type: 'line', id, line }), first + i * 40));
+    setTimeout(() => send({ type: 'end', id, cached: false }), first + 100 + lines.length * 40);
+    return;
+  }
   lastInput = input;
   // Circle it (also Go deeper on it): where the image Claude sees sits on the overlay, so its
   // px:x,y can be drawn back on the real screen. Sent just before the brain's 'start'.
   if (input?.screenMap) win?.webContents.send('brain', { type: 'screenmap', map: input.screenMap });
-  // voice: Claude also writes what the stickman SAYS aloud (speak=), only when it will be heard.
-  // photos: real pictures from Wikimedia Commons may be fetched (brain/photo.js; on unless turned off).
-  brain.explain({ ...input, answer: settings.answer, voice: !!settings.voice, photos: settings.photos !== false, ...(deeper ? { deeper: true } : {}) }, { tier: settings.tier, depth: depth || settings.depth });
+  // photos: real pictures from free libraries may be fetched (brain/photo.js; on unless turned off).
+  brain.explain({ ...input, answer: input?.animate ? 'board' : settings.answer, photos: settings.photos !== false, ...(deeper ? { deeper: true } : {}) }, { tier: settings.tier, depth: depth || settings.depth });
 }
 
 async function explainPicked() {
@@ -748,6 +720,89 @@ ipcMain.handle('screen:capture', async (e, fixture) => {
 });
 
 ipcMain.on('screen:drop', (e) => { if (fromOverlay(e)) lastShot = null; });
+
+// ---- A screenshot the user took (owner 2026-12-09: "when I take the ss it should show in the
+// app directly"; Circle is hidden for now). The user's own picture, not our capture: a new file in
+// their Screenshots folder, or one pasted or dropped into the ask box. It is shown beside the
+// stickman (renderer/picture-card.js) and goes to the AI only when they ask about it, exactly as
+// the circled part did: the same screenshot path, with the shown picture as the "page".
+let picture = null; // { img, at, name }: kept here only
+function setPicture(img, name) {
+  if (!img || img.isEmpty()) return null;
+  let s = img.getSize();
+  if (s.width < 16 || s.height < 16) return null;
+  // The viewer's plain grey round a page is cut off (brain/trim.js): only the page is shown, and the
+  // AI gets the same cropped picture, so its marks land where it sees them.
+  try { const box = trimBox(img.toBitmap(), s.width, s.height); if (box) { img = img.crop(box); s = img.getSize(); } } catch (err) { console.log('[picture] trim', err.message); }
+  picture = { img, at: Date.now(), name: String(name || 'screenshot').slice(0, 120) };
+  // What the overlay shows: at most 1800 px a side, JPEG, so the data URL stays small.
+  const show = Math.max(s.width, s.height) > 1800 ? img.resize(s.width >= s.height ? { width: 1800, quality: 'good' } : { height: 1800, quality: 'good' }) : img;
+  const d = show.getSize();
+  const ks = Math.min(1, 1280 / Math.max(s.width, s.height)); // the size the AI gets (preparePicture)
+  return { sent: { w: Math.round(s.width * ks), h: Math.round(s.height * ks) }, url: `data:image/jpeg;base64,${show.toJPEG(88).toString('base64')}`, w: d.width, h: d.height, name: picture.name };
+}
+ipcMain.handle('pic:data', (e, dataUrl) => {
+  if (!fromOverlay(e) || typeof dataUrl !== 'string' || !/^data:image\/(png|jpe?g|webp|gif|bmp);base64,/i.test(dataUrl) || dataUrl.length > 40e6) return null;
+  return setPicture(nativeImage.createFromDataURL(dataUrl), 'pasted picture');
+});
+ipcMain.handle('pic:file', (e, file) => {
+  if (!fromOverlay(e) || typeof file !== 'string' || !/\.(png|jpe?g|webp|bmp)$/i.test(file)) return null;
+  try { if (fs.statSync(file).size > 40e6) return null; } catch { return null; }
+  return setPicture(nativeImage.createFromPath(file), path.basename(file));
+});
+ipcMain.on('pic:drop', (e) => { if (fromOverlay(e)) picture = null; });
+function explainPicture(input) {
+  const fail = (message) => win?.webContents.send('brain', { type: 'screen-error', message });
+  const r = input.picture?.rect;
+  const rect = r && [r.x, r.y, r.w, r.h].every(Number.isFinite) && r.w > 8 && r.h > 8 ? { x: r.x, y: r.y, w: r.w, h: r.h } : null;
+  if (!picture || !rect) return fail('Take the screenshot again, please: I lost it.');
+  let shot;
+  try { shot = preparePicture(picture.img, rect); } catch (err) { console.log('[picture]', err.message); return fail(`I couldn't read that picture (${err.message}).`); }
+  const question = String(input.question || '').slice(0, 500);
+  explain({ question, screenMap: shot.map, screenshot: { data: shot.data, mediaType: shot.mediaType, w: shot.w, h: shot.h, area: true, pixels: shot.pixels } });
+}
+
+// The Screenshots folders: GNOME and Windows (Win+PrtSc) use Pictures/Screenshots; KDE Spectacle
+// and macOS (Desktop) name the file "Screenshot…". Only new files appearing while Sticky runs.
+const SHOT_FILE = /\.(png|jpe?g)$/i, SHOT_NAME = /screen ?shot|bildschirmfoto|capture d|captura|スクリーンショット/i;
+const shotWatchers = [];
+function startScreenshotWatch() {
+  // Test runs: SHOT_PICTURE=<fixture> arrives as if just taken (shots/fixtures/<name>.png).
+  if (SHOT_MODE && process.env.SHOT_PICTURE) setTimeout(() => { const f = fixtureShot(process.env.SHOT_PICTURE); const info = setPicture(nativeImage.createFromPath(path.join(__dirname, 'shots', 'fixtures', `${process.env.SHOT_PICTURE.replace(/\.png$/i, '')}.png`)), 'Screenshot'); if (f && info) win?.webContents.send('picture', info); }, 2000);
+  if (SHOT_MODE || shotWatchers.length) return;
+  const seenFiles = new Set();
+  const dirs = [];
+  try { dirs.push([path.join(app.getPath('pictures'), 'Screenshots'), true], [app.getPath('pictures'), false]); } catch { /* no Pictures folder */ }
+  try { dirs.push([app.getPath('desktop'), false]); } catch { /* no Desktop folder */ }
+  for (const [dir, any] of dirs) {
+    if (!fs.existsSync(dir)) continue;
+    try {
+      shotWatchers.push(fs.watch(dir, (_ev, f) => {
+        if (!f || !SHOT_FILE.test(f) || (!any && !SHOT_NAME.test(f)) || f.startsWith('.')) return;
+        const file = path.join(dir, f);
+        if (seenFiles.has(file)) return;
+        // Wait for the screenshot tool to finish writing (size steady), then show it once.
+        let last = -1, tries = 0;
+        const check = () => {
+          let st;
+          try { st = fs.statSync(file); } catch { return; } // a temp file that went away
+          if (Date.now() - st.mtimeMs > 20000) return; // an old file renamed or touched: not new
+          if (st.size > 0 && st.size === last) {
+            seenFiles.add(file);
+            if (settings.watchShots === false || st.size > 40e6) return;
+            const info = setPicture(nativeImage.createFromPath(file), f);
+            if (!info) return;
+            console.log(`[picture] new screenshot ${f} ${info.w}x${info.h}`);
+            showStickman();
+            win?.webContents.send('picture', info);
+          } else if (++tries < 12) { last = st.size; setTimeout(check, 250); }
+        };
+        setTimeout(check, 250);
+      }));
+    } catch (err) { console.log(`[picture] cannot watch ${dir}: ${err.message}`); }
+  }
+}
+app.on('will-quit', () => { for (const w of shotWatchers.splice(0)) try { w.close(); } catch { /* closed */ } });
 
 // Guidance (D-030, brain/guidance.js): "how do I…" one step at a time. The overlay takes a
 // screenshot first (grabScreen, overlay hidden) so the shared window can be found on it; that
@@ -810,6 +865,7 @@ function explainScreen(input) {
 
 ipcMain.on('explain', async (e, input) => {
   if (input?.screen && fromOverlay(e)) explainScreen(input);
+  else if (input?.picture && fromOverlay(e)) explainPicture(input);
   else if (input?.source === 'selection') explainPicked();
   else if (input?.source === 'clipboard') explain({ text: await readClip(false) });
   else explain(input || {});
@@ -862,7 +918,10 @@ ipcMain.on('explain-ask', (e, req) => {
   }, { memory, threads });
   if (tempThreads) askBrain.setTemporary(tempThreads);
   askBrain.shareCrop(brain);
-  askBrain.explain({ question, answer: req.answer === 'board' ? 'board' : 'quick', usePrevious: req.usePrevious === true }, { tier: settings.tier, depth: 'simple' });
+  // A quick written answer mid-lesson comes from Haiku (fast, cheap: owner 2026-12-09); a shown one
+  // uses the lesson's own tier.
+  const board = req.answer === 'board';
+  askBrain.explain({ question: board ? `${question}\n(Asked in the middle of a lesson: answer in 2 or 3 short kit steps; the lesson goes on after.)` : question, answer: board ? 'board' : 'quick', written: !board, usePrevious: req.usePrevious === true }, { tier: board ? settings.tier : 'fast', depth: 'simple' });
 });
 ipcMain.on('cancel-part', () => { partBrain?.cancel(); askBrain?.cancel(); });
 app.on('will-quit', () => { partBrain?.dispose(); askBrain?.dispose(); escPortalStop?.(); });
@@ -891,37 +950,20 @@ ipcMain.on('ask-aside', (e, req) => {
     lines.length ? `What the lesson was just showing:\n${lines.join('\n')}` : '',
     `Answer ONLY that question, in English, briefly: 2 to 5 short lines (say, and a note if it helps). The lesson goes on right after, so end with one short say that leads back to it (for example "Okay, back to where we were."). Write no title, meta, learn, memo, board or picture lines.`,
   ].filter(Boolean).join('\n\n');
-  partBrain.explain({ question, answer: 'quick', voice: !!settings.voice }, { tier: settings.tier, depth: 'simple' });
+  // written: the aside's own words ("how…") must not turn it into a drawing (brain/index.js answerMode).
+  partBrain.explain({ question, answer: 'quick', written: true }, { tier: settings.tier, depth: 'simple' });
 });
-// How a Claude lesson ended on stage (renderer: runner.lastOutcome). Growth learns from it:
-// watched to the end → the moves Claude made in it are kept; stopped early → noted (and the
-// lesson doesn't count as "understood" for memory).
+// How a Claude lesson ended on stage (renderer: runner.lastOutcome): a kit lesson watched to the
+// end joins the kit library, and a lesson stopped early doesn't count as "understood" for memory.
 ipcMain.on('lesson-outcome', (e, o) => {
   if (!win || win.isDestroyed() || e.sender !== win.webContents || !o || typeof o !== 'object') return;
   brain?.kitOutcome(o); // a kit lesson watched to the end joins the kit library (D-032)
-  if (!growth || !brain?.lessonId || o.id !== brain.lessonReq) return;
+  if (!brain || o.id !== brain.lessonReq) return;
+  brain.lessonReq = null;
   const steps = Math.max(0, Number(o.steps) || 0), got = Math.max(0, Number(o.got) || 0);
   // Stopped while Claude was still writing: the full length isn't known, assume a usual lesson.
   const played = !o.stopped ? 1 : steps / Math.max(1, o.ended ? got : Math.max(got, 30));
-  const changes = growth.finish(brain.lessonId, { stopped: !!o.stopped, played });
-  brain.lessonId = null;
-  if (o.stopped && played < 0.6) pendingDone.overlay = null;
-  console.log('[growth]', JSON.stringify({ stopped: !!o.stopped, played: Math.round(played * 100) / 100, changes: changes.map((c) => c.text) }));
-  pushMemoryChanges(changes, 'overlay');
-  // Watched to the end: its script waits in a batch; every 3 watched lessons, ONE small Haiku
-  // call learns one reusable move from them (was one call per lesson: about doubled the cost).
-  const lesson = growth.lastFinished;
-  const script = brain.lessonLines;
-  brain.lessonLines = null;
-  if (lesson?.watched && script && !script.cached) growth.queueForMove({ lines: script.lines, q: lesson.q, domain: lesson.domain });
-  if (growth.batchReady() && !brain.current) {
-    const batch = growth.takeBatch();
-    brain.learnMove(batch, growth.takenNames()).then((reply) => {
-      const learned = growth.learnFromBatch(reply, batch);
-      console.log('[growth] move from', batch.length, 'lessons:', reply ? reply.split('\n').find((l) => /^recipe/.test(l)) : 'none', learned.length ? '(kept)' : '');
-      pushMemoryChanges(learned, 'overlay');
-    }).catch((err) => console.warn('[growth] learnMove failed:', err?.message || err));
-  }
+  if (o.stopped && played < 0.6) pendingDone = null;
 });
 // Esc stops a lesson (owner: "there is no stop button while it explains"). The overlay is
 // click-through and rarely has keyboard focus, so Esc is a global shortcut, but ONLY while a
@@ -949,7 +991,7 @@ ipcMain.on('lesson-playing', (_e, on) => {
 });
 // The ask box opened: start Claude now so its ~1 s start-up overlaps the typing.
 // kind 'screen': a circle question (Sonnet + the circle prompt) is coming.
-ipcMain.on('prewarm', (_e, kind) => { if (!SHOT_MODE || process.env.SHOT_ASK) brain?.prewarm(settings.tier, kind === 'screen' ? 'screen' : '', { answer: settings.answer, photos: settings.photos !== false, voice: !!settings.voice }); });
+ipcMain.on('prewarm', (_e, kind) => { if (!SHOT_MODE || process.env.SHOT_ASK) brain?.prewarm(settings.tier, kind === 'screen' ? 'screen' : '', { answer: settings.answer, photos: settings.photos !== false }); });
 // Settings panel.
 ipcMain.handle('get-settings', async () => ({
   providers: await Promise.all(providers.ids().map((id) => providers.status(id).then((st) => ({ ...st, install: providers.describeInstall(id) })))),
@@ -959,14 +1001,9 @@ ipcMain.handle('get-settings', async () => ({
   canClearCache: true,
   profileEnabled: memory ? memory.enabled : null,
   historyStored: threads ? threads.stored() : null,
-  voiceStatus: voice?.status || { state: 'off' },
-  voiceFiles: voiceFiles(app.getPath('userData')),
   talkStatus: { hear: hear?.status || { state: 'off' }, key: talkKey },
   hearFiles: hearFiles(app.getPath('userData')),
 }));
-// The stickman's voice: the overlay asks for each sentence's audio as soon as the line arrives.
-ipcMain.handle('voice:say', (e, text, who, speed) => (fromOverlay(e) && voice ? voice.say(String(text || ''), String(who || ''), Number(speed) || 1) : null));
-ipcMain.on('voice:cancel', (e) => { if (fromOverlay(e)) voice?.cancel(); });
 // Hold-to-talk: the overlay recorded a question while the key was held (16 kHz mono, at most
 // 31 s); { text }, with text '' for silence, noise or a failure. The audio is not kept.
 ipcMain.handle('hear:text', async (e, pcm) => {
@@ -1006,14 +1043,14 @@ ipcMain.handle('threads:remove', (e, id) => {
   // What the conversation left in other places goes too (I-110). Memory topics are not linked to one.
   const left = store()?.footprint(String(id));
   const ok = !!store()?.remove(String(id));
-  if (ok && left && !tempThreads) { try { brain?.purgeThread(left); growth?.forgetQuestions(left.keys); } catch (err) { console.warn('[threads] could not purge a deleted conversation:', err?.message || err); } }
+  if (ok && left && !tempThreads) { try { brain?.purgeThread(left); } catch (err) { console.warn('[threads] could not purge a deleted conversation:', err?.message || err); } }
   return ok;
 });
 ipcMain.handle('threads:select', (e, id) => (fromOverlay(e) && /^[0-9a-f]{12}$/.test(String(id)) ? store()?.select(String(id)) || null : null));
 ipcMain.handle('threads:find', (e, q) => (fromOverlay(e) ? store()?.find(String(q || '').slice(0, 100)) || [] : []));
 ipcMain.handle('threads:rename', (e, id, title) => (fromOverlay(e) && /^[0-9a-f]{12}$/.test(String(id)) ? store()?.rename(String(id), String(title || '')) || null : null));
 // Temporary conversation (Ask box → "Don't save"): a thread store in memory only, no profile, no
-// lesson journal, no saved lessons. Off again, or quitting, forgets it.
+// saved lessons. Off again, or quitting, forgets it.
 ipcMain.handle('threads:temporary', (e, on) => {
   if (!fromOverlay(e) || typeof on !== 'boolean') return !!tempThreads;
   if (on === !!tempThreads) return !!tempThreads;
@@ -1042,6 +1079,8 @@ ipcMain.handle('sandbox-sources', (e) => {
       three: fs.readFileSync(path.join(__dirname, 'node_modules', 'three', 'build', 'three.core.js'), 'utf8'),
       builder: fs.readFileSync(path.join(__dirname, 'renderer', 'engine', 'model3d-build.js'), 'utf8'),
       kit: fs.readFileSync(path.join(__dirname, 'renderer', 'kit', 'kit.js'), 'utf8'),
+      // The handwriting face (the stickman's bubbles), as bytes: the kit card may load no files.
+      hand: (() => { try { return fs.readFileSync(path.join(__dirname, 'node_modules', '@fontsource', 'patrick-hand', 'files', 'patrick-hand-latin-400-normal.woff2')); } catch { return null; } })(),
     };
   } catch (err) { console.log('[sandbox] sources unreadable', err.message); return null; }
   return sandboxSources;
@@ -1083,7 +1122,7 @@ async function chooseFile() {
   const r = await dialog.showOpenDialog(win, {
     title: 'Pick something to explain',
     properties: ['openFile'],
-    filters: [{ name: 'Documents & code', extensions: ['pdf', 'txt', 'md', 'html', 'htm', 'py', 'js', 'ts', 'java', 'c', 'cpp', 'go', 'rs', 'rb', 'cs', 'kt', 'swift', 'json'] }, { name: 'All files', extensions: ['*'] }],
+    filters: [{ name: 'Documents, code & pictures', extensions: ['png', 'jpg', 'jpeg', 'webp', 'pdf', 'txt', 'md', 'html', 'htm', 'py', 'js', 'ts', 'java', 'c', 'cpp', 'go', 'rs', 'rb', 'cs', 'kt', 'swift', 'json'] }, { name: 'All files', extensions: ['*'] }],
   });
   return r.canceled ? null : r.filePaths[0] || null;
 }
@@ -1104,7 +1143,7 @@ ipcMain.on('lesson-state', (e, state) => {
 });
 ipcMain.on('lesson-deeper', (e) => { if (fromOverlay(e) && lastInput) explain(lastInput, { depth: 'deep', deeper: true }); });
 ipcMain.on('lesson-feedback', (e, kind) => {
-  if (fromOverlay(e) && ['tooSimple', 'tooHard'].includes(kind)) lessonFeedback(kind, brain?.lastAudience, 'overlay');
+  if (fromOverlay(e) && ['tooSimple', 'tooHard'].includes(kind)) lessonFeedback(kind, brain?.lastAudience);
 });
 ipcMain.on('learning-profile', (e) => { if (fromOverlay(e)) openProfile('panel'); });
 
@@ -1121,28 +1160,19 @@ function explainLabel() {
 function buildMenuTemplate() {
   const send = (cmd) => () => { if (cmd !== 'stop') showStickman(); win.webContents.send('command', cmd); };
   return [
+    // Trimmed in the UI review (R-19, 2026-12-11): Replay is the card's "Replay drawing" chip, Go
+    // deeper left the UI (I-183) and the learning profile is in Settings → Memory.
     { label: 'Ask a question…', accelerator: 'CommandOrControl+Alt+Space', click: send('ask') },
+    { label: 'Circle part of the screen…', accelerator: 'CommandOrControl+Alt+C', click: send('circle') },
     { label: explainLabel(), click: explainPicked },
     { label: 'Open a file…', click: pickFile },
-    { label: 'Read a PDF together…', click: pickPdfForReader },
-    { label: 'Circle part of the screen…', accelerator: 'CommandOrControl+Alt+C', click: send('circle') },
-    ...(lessonState.playing ? [{ label: 'Stop lesson', click: send('stop') }] :
-      lessonState.replay ? [{ label: 'Replay last lesson', click: send('replay') }] : []),
-    // A quick answer has no lesson bar, so its "Go deeper" (a whiteboard lesson) is here too.
-    ...(!lessonState.playing && lessonState.replay && lastInput ? [{ label: 'Go deeper on the whiteboard', click: () => explain(lastInput, { depth: 'deep', deeper: true }) }] : []),
+    ...(lessonState.playing ? [{ label: 'Stop lesson', click: send('stop') }] : []),
     { label: 'My lessons…', click: send('lessons') },
-    ...(settings.friends ? [{ label: 'Play with my friend', submenu: [
-      ['Football', 'football'], ['Badminton', 'badminton'], ['Sword fight', 'swords'], ['Energy battle', 'energy'],
-      ['Boxing', 'boxing'], ['Archery duel', 'archery'], ['Staff fight', 'staff'], ['Catch', 'catch'], ['Surprise me', 'any'],
-    ].map(([label, k]) => ({ label, enabled: !lessonState.playing, click: send(`game:${k}`) })) }] : []),
     { label: 'Try a demo', submenu: [
       { label: 'How DNS works', click: send('demo:dns') },
       { label: 'Recursion (factorial)', click: send('demo:recursion') },
-      { label: 'Bird hunter (story)', click: send('demo:hunter') },
-      { label: 'Witness positions (legal)', click: send('demo:case') },
     ] },
     { type: 'separator' },
-    { label: 'Learning profile…', click: () => openProfile('panel') },
     { label: 'Settings…', click: send('settings') },
     { type: 'separator' },
     { label: 'Quit Sticky', click: () => app.quit() },
@@ -1215,171 +1245,23 @@ function startShots() {
   }, total);
 }
 
-// --- Reader stage: read a PDF with the stickman in its own window (reader/) ----------
-// A normal focusable window (not the click-through overlay). The reader renders the
-// PDF itself with pdf.js and extracts the page text, so this side only reads the file,
-// relays the brain's script lines and hides the overlay stickman while the reader is up
-// (the overlay is always-on-top and would sit over the PDF).
-// Chat: doubts asked while a lesson plays go through a SECOND Brain (readerChatBrain), so a
-// doubt never cancels the main lesson's stream (Brain.explain cancels only its own request).
-// Dev: SHOT_READER=<pdf> [SHOT_READER_SCRIPT=<lines file> | SHOT_READER_EXPLAIN=1|<question>] npm run shot → opens only the
-// reader, plays the script with no Claude call and saves reader-NNN.png frames.
-// Chat dev hooks (same path): SHOT_READER_CHAT=<lines file> plays a canned detour reply (no Claude call),
-// SHOT_READER_ASK_Q=<label> is the question shown for it, SHOT_READER_ASK=<question> sends a REAL ask.
-let readerWin = null;
-let readerBrain = null;
-let readerChatBrain = null;
-let readerLastRan = 'main'; // which reader brain ran last: 'main' | 'chat' (for the Too simple/hard buttons)
-let readerInit = null; // { name, bytes, shot, script, explain, chatScript, ask, askQuestion } handed to the page by 'reader:init'
-const READER_SHOT = !!process.env.SHOT_READER;
-const READER_MAX_BYTES = 300 * 1024 * 1024;
-
-function readerPdfPath(file) {
-  try {
-    const p = path.resolve(String(file || ''));
-    if (!/\.pdf$/i.test(p)) return null;
-    const st = fs.statSync(p);
-    return st.isFile() && st.size > 0 && st.size <= READER_MAX_BYTES ? p : null;
-  } catch { return null; }
-}
-
-async function pickPdfForReader() {
-  const opts = { title: 'Pick a PDF to read with me', properties: ['openFile'], filters: [{ name: 'PDF', extensions: ['pdf'] }] };
-  const parent = readerWin && !readerWin.isDestroyed() ? readerWin : (win && !win.isDestroyed() && win.isVisible() ? win : null);
-  const r = parent ? await dialog.showOpenDialog(parent, opts) : await dialog.showOpenDialog(opts);
-  if (!r.canceled && r.filePaths[0]) openReader(r.filePaths[0]);
-}
-
-function openReader(file, { script = '', explain = null, chatScript = '', ask = null, askQuestion = '' } = {}) {
-  const p = readerPdfPath(file);
-  if (!p) { console.warn('[reader] not a readable .pdf:', file); return false; }
-  readerInit = { name: path.basename(p), bytes: fs.readFileSync(p), shot: READER_SHOT, script, explain, chatScript, ask, askQuestion };
-  if (readerWin && !readerWin.isDestroyed()) { // already open: just swap the document
-    readerBrain?.cancel();
-    readerChatBrain?.cancel();
-    readerWin.webContents.reload();
-    readerWin.focus();
-    return true;
-  }
-  if (win && !win.isDestroyed() && win.isVisible()) toggleStickman(); // stops any lesson, hides the overlay
-  const { workArea } = screen.getPrimaryDisplay();
-  readerWin = new BrowserWindow({
-    x: workArea.x, y: workArea.y, width: workArea.width, height: workArea.height,
-    title: 'Stickman reader', backgroundColor: '#e9e4d8', show: false,
-    webPreferences: { preload: path.join(__dirname, 'reader', 'preload.js'), contextIsolation: true, nodeIntegration: false, backgroundThrottling: false },
-  });
-  readerWin.webContents.on('console-message', (e) => console.log(`[reader:${e.level}] ${e.message} (${path.basename(e.sourceId || '')}:${e.lineNumber})`));
-  readerWin.once('ready-to-show', () => {
-    readerWin.show();
-    if (IS_MAC) app.focus({ steal: true });
-    readerWin.focus();
-    if (wantOnboarding()) openProfile('onboarding'); // first launch: ask who the user is, on top of the reader
-  });
-  readerWin.on('closed', () => {
-    commitLessonDone('reader');
-    readerWin = null;
-    readerBrain?.cancel();
-    readerChatBrain?.cancel();
-    if (win && !win.isDestroyed() && !win.isVisible()) { if (IS_MAC) showStickman(); else win.showInactive(); }
-  });
-  readerWin.loadFile(path.join(__dirname, 'reader', 'index.html'));
-  readerBrain ||= new Brain(app.getPath('userData'), (ev) => {
-    if (readerWin && !readerWin.isDestroyed()) readerWin.webContents.send('reader:brain', ev);
-    if (ev.type === 'start') { commitLessonDone('reader'); readerLastRan = 'main'; }
-    if (ev.type === 'memory') pushProfile();
-    // The stream ends long before the stickman finishes playing it, so a doubt can still come
-    // after 'end'. The lesson counts as understood only when the next one starts or the reader
-    // closes with no doubt or correction in between.
-    if (ev.type === 'end' && !ev.cached && readerBrain?.lastAudience) pendingDone.reader = { ...readerBrain.lastAudience };
-  }, { memory });
-  readerChatBrain ||= new Brain(app.getPath('userData'), (ev) => {
-    if (readerWin && !readerWin.isDestroyed()) readerWin.webContents.send('reader:chat', ev);
-    if (ev.type === 'start') readerLastRan = 'chat';
-    if (ev.type === 'memory') pushProfile();
-  }, { memory });
-  return true;
-}
-
-const fromReader = (e) => !!readerWin && !readerWin.isDestroyed() && e.sender === readerWin.webContents;
-ipcMain.handle('reader:init', (e) => (fromReader(e) ? readerInit : null));
-ipcMain.on('reader:explain', (e, req) => {
-  if (!fromReader(e) || !readerBrain || !req) return;
-  const reader = {
-    file: String(req.file || '').slice(0, 200),
-    page: Math.max(1, Number(req.page) || 1),
-    pageText: String(req.pageText || '').slice(0, 60000),
-    question: String(req.question || '').slice(0, 500),
-  };
-  readerBrain.explain({ reader, depth: req.depth === 'deep' ? 'deep' : 'simple' }, { tier: settings.tier });
-});
-// A doubt while reading: sanitise every field (the renderer is not trusted), then answer
-// on the chat brain. Shape: see the reader chat contract in AGENTS.md section 3.8q.
+app.on('will-quit', () => { providers.stopAll(); hear?.stop(); stopTalkKey?.(); }); // stop the AI providers, speech input and the talk key
+// Renderer input is not trusted: every string from a window is clipped.
 const clipStr = (v, n) => String(v ?? '').slice(0, n);
-ipcMain.on('reader:ask', (e, req) => {
-  if (!fromReader(e) || !readerChatBrain || !req) return;
-  const question = clipStr(req.question, 500).trim();
-  if (!question) return;
-  const t = req.topic;
-  const topic = t && typeof t === 'object' ? {
-    page: Math.max(1, Number(t.page) || 1),
-    titles: (Array.isArray(t.titles) ? t.titles : []).slice(-12).map((x) => clipStr(x, 80)),
-    current: clipStr(t.current, 80),
-    said: (Array.isArray(t.said) ? t.said : []).slice(-3).map((x) => clipStr(x, 120)),
-    done: !!t.done,
-  } : null;
-  const history = (Array.isArray(req.history) ? req.history : []).slice(-8)
-    .map((h) => ({ role: h?.role === 'me' ? 'me' : 'user', text: clipStr(h?.text, 300) }))
-    .filter((h) => h.text);
-  // Same key Brain uses for reader lessons (sha256 of the clipped path, 16 hex), so a doc's
-  // domain learned in the lesson is found again for its doubts.
-  const file = clipStr(req.file, 200);
-  const chat = {
-    docKey: file ? crypto.createHash('sha256').update(file).digest('hex').slice(0, 16) : undefined,
-    page: Math.max(1, Number(req.page) || 1),
-    pageText: clipStr(req.pageText, 60000),
-    question,
-    depth: req.depth === 'deep' ? 'deep' : 'simple',
-    topic,
-    history,
-  };
-  // A doubt is a mild "this was hard" signal for the topic being taught.
-  pendingDone.reader = null;
-  readerLastRan = 'chat';
-  const aud = readerBrain?.lastAudience || readerChatBrain.lastAudience;
-  if (memory && aud) pushMemoryChanges(memory.signal('doubt', { domain: aud.domain, topic: aud.topics?.[0] }), 'reader');
-  readerChatBrain.explain({ chat, depth: chat.depth }, { tier: settings.tier });
-});
-// "Too simple" / "Too hard" buttons in the reader: apply to whichever brain taught last.
-ipcMain.on('reader:feedback', (e, kind) => {
-  if (!fromReader(e) || (kind !== 'tooSimple' && kind !== 'tooHard')) return;
-  const aud = (readerLastRan === 'chat' ? readerChatBrain?.lastAudience : readerBrain?.lastAudience) || readerBrain?.lastAudience || readerChatBrain?.lastAudience;
-  lessonFeedback(kind, aud, 'reader');
-});
-ipcMain.on('reader:askCancel', (e) => { if (fromReader(e)) readerChatBrain?.cancel(); });
-ipcMain.on('reader:cancel', (e) => { if (fromReader(e)) readerBrain?.cancel(); });
-ipcMain.on('reader:close', (e) => { if (fromReader(e)) readerWin.close(); });
-app.on('will-quit', () => { providers.stopAll(); voice?.stop(); hear?.stop(); stopTalkKey?.(); readerBrain?.dispose(); readerChatBrain?.dispose(); }); // stop Claude, remove their temp dirs
 
 // --- User memory plumbing (brain/memory.js, AGENTS.md 3.8r) --------------------------------
 // Frame captures never touch the real memory: SHOT_MEMORY=<path> or a fresh temp file.
 function initMemory() {
   let file = path.join(app.getPath('userData'), 'memory.json');
-  if (SHOT_MODE || READER_SHOT) {
+  if (SHOT_MODE) {
     file = process.env.SHOT_MEMORY || path.join(os.tmpdir(), `sticky-shot-memory-${process.pid}.json`);
     if (!process.env.SHOT_MEMORY) { try { fs.rmSync(file, { force: true }); } catch { /* a leftover test file: nothing to clean */ } }
   }
   try { memory = new Memory(file); } catch (err) { console.warn('[memory] disabled:', err?.message || err); memory = null; }
-  // Growth: same rule, captures never touch the real file (SHOT_GROWTH=<path> to keep one).
-  let gfile = path.join(app.getPath('userData'), 'growth.json');
-  if (SHOT_MODE || READER_SHOT) {
-    gfile = process.env.SHOT_GROWTH || path.join(os.tmpdir(), `sticky-shot-growth-${process.pid}.json`);
-    if (!process.env.SHOT_GROWTH) { try { fs.rmSync(gfile, { force: true }); } catch { /* a leftover test file: nothing to clean */ } }
-  }
-  try { growth = new Growth(gfile); growth.tidy(); } catch (err) { console.warn('[growth] disabled:', err?.message || err); growth = null; }
   // Threads: same rule (SHOT_THREADS=<path.sqlite> to keep one across test runs).
   let tfile = path.join(app.getPath('userData'), 'history', 'history.sqlite');
   let legacy = path.join(app.getPath('userData'), 'threads.json'); // earlier versions: imported once
-  if (SHOT_MODE || READER_SHOT) {
+  if (SHOT_MODE) {
     tfile = process.env.SHOT_THREADS || path.join(os.tmpdir(), `sticky-shot-history-${process.pid}.sqlite`);
     legacy = null;
     if (!process.env.SHOT_THREADS) { try { fs.rmSync(tfile, { force: true }); } catch { /* a leftover test file: nothing to clean */ } }
@@ -1388,40 +1270,36 @@ function initMemory() {
 }
 
 // First-launch onboarding: not in frame captures unless SHOT_ONBOARD=1.
-const wantOnboarding = () => !!memory && !memory.onboarded && (!(SHOT_MODE || READER_SHOT) || process.env.SHOT_ONBOARD === '1');
+const wantOnboarding = () => !!memory && !memory.onboarded && (!SHOT_MODE || process.env.SHOT_ONBOARD === '1');
 
-// Memory changes ({id,text,at}) become "Memory updated" chips in the window that caused them.
-function pushMemoryChanges(changes, target) {
-  const w = target === 'reader' ? readerWin : win;
-  const ch = target === 'reader' ? 'reader:chat' : 'brain';
-  if (w && !w.isDestroyed()) for (const change of changes || []) w.webContents.send(ch, { type: 'memory', change });
+// Memory changes ({id,text,at}) become "Memory updated" chips on the overlay.
+function pushMemoryChanges(changes) {
+  if (win && !win.isDestroyed()) for (const change of changes || []) win.webContents.send('brain', { type: 'memory', change });
   pushProfile();
 }
-// lessonDone waiting to be counted, per window ('overlay' | 'reader'); see the brain emit callbacks.
-const pendingDone = { overlay: null, reader: null };
-function commitLessonDone(target) {
-  const aud = pendingDone[target];
-  pendingDone[target] = null;
-  if (memory && aud) pushMemoryChanges(memory.signal('lessonDone', aud), target);
+// The lessonDone waiting to be counted; see the brain emit callback in createWindow.
+let pendingDone = null;
+function commitLessonDone() {
+  const aud = pendingDone;
+  pendingDone = null;
+  if (memory && aud) pushMemoryChanges(memory.signal('lessonDone', aud));
 }
 // Keeps an open profile panel in step with the memory.
 function pushProfile() {
   if (memory && profileWin && !profileWin.isDestroyed()) profileWin.webContents.send('profile:update', memory.snapshot());
 }
 // Too simple / Too hard: the user corrects the level for the last lesson's domain and topic.
-function lessonFeedback(kind, aud, target) {
-  pendingDone[target] = null; // the user's correction replaces the implicit "understood"
+function lessonFeedback(kind, aud) {
+  pendingDone = null; // the user's correction replaces the implicit "understood"
   if (!memory || !aud) return;
-  pushMemoryChanges(memory.signal(kind, { domain: aud.domain, topic: aud.topics?.[0] }), target);
+  pushMemoryChanges(memory.signal(kind, { domain: aud.domain, topic: aud.topics?.[0] }));
 }
 
-// Undo a "Memory updated" chip. Sender is the overlay or the reader; answer on its own channel.
+// Undo a "Memory updated" chip on the overlay.
 ipcMain.on('memory:undo', (e, id) => {
-  const fromOverlay = !!win && !win.isDestroyed() && e.sender === win.webContents;
-  if (!(fromOverlay || fromReader(e)) || typeof id !== 'string' || !id || id.length > 64) return;
-  // g-… = a growth chip (learned move, pace, deeper), else a memory chip.
-  if (id.startsWith('g-') ? !growth?.undo(id) : !memory?.undo(id)) return;
-  (fromOverlay ? win : readerWin).webContents.send(fromOverlay ? 'brain' : 'reader:chat', { type: 'memoryUndone', id });
+  if (!fromOverlay(e) || typeof id !== 'string' || !id || id.length > 64) return;
+  if (!memory?.undo(id)) return;
+  win.webContents.send('brain', { type: 'memoryUndone', id });
   pushProfile();
 });
 
@@ -1437,16 +1315,15 @@ function openProfile(mode) {
     profileWin.show(); profileWin.focus();
     return;
   }
-  const parent = readerWin && !readerWin.isDestroyed() ? readerWin : undefined;
   profileWin = new BrowserWindow({
     width: 520, height: 640, minWidth: 520, minHeight: 640,
     title: 'Learning profile', backgroundColor: '#f6f1e6', show: false,
-    ...(parent ? { parent } : {}),
     webPreferences: { preload: path.join(__dirname, 'profile', 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
   profileWin.once('ready-to-show', () => {
-    // The overlay sits at screen-saver level: without a reader to sit on, join it there so the card is not covered.
-    if (!parent) { profileWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true }); profileWin.setAlwaysOnTop(true, 'screen-saver'); }
+    // The overlay sits at screen-saver level: join it there so the card is not covered.
+    profileWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+    profileWin.setAlwaysOnTop(true, 'screen-saver');
     profileWin.show();
     if (IS_MAC) app.focus({ steal: true });
     profileWin.focus();
@@ -1463,17 +1340,17 @@ ipcMain.handle('profile:onboard', (e, data) => {
   const picks = (Array.isArray(data.picks) ? data.picks : []).slice(0, 20)
     .filter((p) => p && typeof p === 'object')
     .map((p) => ({ domain: clipStr(p.domain, 40), level: clipStr(p.level, 20), focus: clipStr(p.focus, 80) }));
-  const target = readerWin && !readerWin.isDestroyed() ? 'reader' : 'overlay';
   const changes = memory.onboard({ picks, about: clipStr(data.about, 200) });
   setImmediate(closeProfile);
-  pushMemoryChanges(changes, target);
-  if (win && !win.isDestroyed()) win.webContents.send('command', 'aha');
+  pushMemoryChanges(changes);
+  if (win && !win.isDestroyed()) { win.webContents.send('command', 'aha'); setTimeout(() => win?.webContents.send('command', 'welcome'), 900); } // then: how to ask (R-13)
   return { ok: true };
 });
 ipcMain.handle('profile:skip', (e) => {
   if (!fromProfile(e) || !memory) return null;
   memory.skipOnboarding();
   setImmediate(closeProfile);
+  if (win && !win.isDestroyed()) setTimeout(() => win?.webContents.send('command', 'welcome'), 600); // how to ask (R-13)
   return { ok: true };
 });
 ipcMain.handle('profile:edit', (e, op) => {
@@ -1487,17 +1364,6 @@ ipcMain.handle('profile:forget', (e) => {
 });
 ipcMain.on('profile:close', (e) => { if (fromProfile(e)) closeProfile(); });
 
-function startReaderShots() {
-  fs.mkdirSync(SHOT_DIR, { recursive: true });
-  let n = 0;
-  const timer = setInterval(async () => {
-    if (!readerWin || readerWin.isDestroyed()) return;
-    const img = await readerWin.webContents.capturePage();
-    fs.writeFileSync(path.join(SHOT_DIR, `reader-${String(n++).padStart(3, '0')}.png`), img.toPNG());
-  }, Number(process.env.SHOT_EVERY || 1500));
-  setTimeout(() => { clearInterval(timer); app.quit(); }, Number(process.env.SHOT_TOTAL || 30000));
-}
-
 // macOS: an accessory app (no Dock icon) is allowed to show its windows over
 // other apps' full-screen Spaces; a regular app is not.
 if (IS_MAC && app.dock) app.dock.hide();
@@ -1509,8 +1375,7 @@ function readRecipes() {
 
 app.whenReady().then(() => {
   loadSettings();
-  initMemory(); // before any Brain is built (createWindow / openReader)
-  setTimeout(updateWindowWatch, 2500); // climbs windows (macOS), if that setting is on
+  initMemory(); // before any Brain is built (createWindow)
   if (!SHOT_MODE) {
     // Baseline: text already there at start is "old" and is never attached by itself.
     pollOnce(true).then(() => { seen.copied = known.copied.text; seen.selected = known.selected.text; });
@@ -1518,15 +1383,8 @@ app.whenReady().then(() => {
   }
   // Small delay: transparency on Linux sometimes fails if the window is
   // created before the compositor connection is fully set up.
-  if (READER_SHOT) {
-    // Dev only: just the reader (no overlay), see "Reader stage" above.
-    const script = process.env.SHOT_READER_SCRIPT ? fs.readFileSync(process.env.SHOT_READER_SCRIPT, 'utf8') : '';
-    const ex = process.env.SHOT_READER_EXPLAIN; // dev: click "Explain this page" ~1.5 s after open (value = the question unless "1")
-    const chatScript = process.env.SHOT_READER_CHAT ? fs.readFileSync(process.env.SHOT_READER_CHAT, 'utf8') : ''; // dev: canned detour reply
-    const ask = process.env.SHOT_READER_ASK || null; // dev: a REAL chat ask
-    const askQuestion = process.env.SHOT_READER_ASK_Q || ''; // dev: label for the canned chatScript
-    if (openReader(process.env.SHOT_READER, { script, explain: ex ? (ex === '1' ? '' : ex) : null, chatScript, ask, askQuestion })) startReaderShots(); else app.quit();
-  } else setTimeout(createWindow, IS_LINUX ? 300 : 0);
+  setTimeout(createWindow, IS_LINUX ? 300 : 0);
+  startScreenshotWatch();
   if (IS_MAC && !SHOT_MODE) createTray();
   globalShortcut.register('CommandOrControl+Alt+Q', () => app.quit());
   // Explain the current selection without clicking the stickman.
@@ -1537,7 +1395,6 @@ app.whenReady().then(() => {
   globalShortcut.register('CommandOrControl+Alt+C', () => { showStickman(); win?.webContents.send('command', 'circle'); });
 });
 
-app.on('will-quit', () => { clearInterval(windowTimer); windowTimer = null; try { windowProc?.kill(); } catch { /* the watcher already exited */ } });
 app.on('will-quit', () => {
   globalShortcut.unregisterAll();
   brain?.dispose();

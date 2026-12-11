@@ -1,5 +1,5 @@
 # Unit tests on every push and pull request (I-73). No AI calls, no Electron window, no screen:
-# only `npm test` (node --test over brain/, reader/, renderer/ and renderer/engine/).
+# only `npm test` (node --test over brain/, renderer/, renderer/engine/ and tools/).
 # The Python change-grid test needs GStreamer and cairo from the desktop, so it is run by hand
 # (`npm run test:py`), and the rendered checks need a display (docs/how-to/testing.md).
 name: test

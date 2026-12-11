@@ -65,7 +65,7 @@ Built differently: no checkpoint table (derived from saved turns on each questio
 
 ## M4: long-term memory and control (3–5 days) — built 2026-12-06, owner-verified
 
-Built: past chats listed for history questions only; search, rename and delete in the ▾ list; a temporary chat that writes nothing; a visible, chosen history limit; memory off sends no "about me" line (I-109); deleting a conversation also removes its saved lessons and journal entries (I-110, memory entries excepted). Not built: preferences with origin and evidence; undo for a deleted conversation (the two-click delete stays). [D-026](../../history.md#d-026--temporary-chats-a-visible-history-limit-and-history-questions).
+Built: past chats listed for history questions only; search, rename and delete in the ▾ list; a temporary chat that writes nothing; a visible, chosen history limit; memory off sends no "about me" line (I-109); deleting a conversation also removes its saved lessons (I-110, memory entries excepted). Not built: preferences with origin and evidence; undo for a deleted conversation (the two-click delete stays). [D-026](../../history.md#d-026--temporary-chats-a-visible-history-limit-and-history-questions).
 
 | Task |
 |---|
@@ -81,8 +81,8 @@ Done when: another thread's content never appears without being asked for; a del
 
 At least 36 labelled questions in English, Hindi and Hinglish, including paraphrases with no shared words and unanswerable ones. Measure recall in the top 3 passages, exact values, honest "not found", leaks across threads, added time and memory.
 
-Add `multilingual-e5-small` only if it raises cross-language recall by at least 10 points, keeps exact numbers, leaks nothing and adds under 100 ms (95th percentile) on macOS and Linux with voice on.
+Add `multilingual-e5-small` only if it raises cross-language recall by at least 10 points, keeps exact numbers, leaks nothing and adds under 100 ms (95th percentile) on macOS and Linux with hold-to-talk on.
 
 ## Not planned
 
-A vector or graph database, an outside memory framework, CLI session resume, a paid background summariser (unless M3 tests show it is needed). The PDF reader's chat keeps its own history for now.
+A vector or graph database, an outside memory framework, CLI session resume, a paid background summariser (unless M3 tests show it is needed).

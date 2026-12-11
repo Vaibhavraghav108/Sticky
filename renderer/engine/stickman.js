@@ -61,8 +61,6 @@ export const POSES = {
   yawn:    { lean: -0.08, tilt: -0.35, aS: 2.35, aE: 1.75, bS: -0.5, bE: 0.4, aH: 0.06, aK: -0.04, bH: -0.06, bK: -0.04 },
   read:    { lean: 0.06, tilt: 0.42, aS: 0.75, aE: 0.95, bS: 0.55, bE: 1.15, aH: 1.5, aK: -0.12, bH: 1.35, bK: -0.3 },
   sip:     { lean: -0.04, tilt: -0.12, aS: 2.05, aE: 1.75, bS: -0.12, bE: 0.2, aH: 0.06, aK: -0.04, bH: -0.06, bK: -0.04 },
-  // Sitting on an edge (the top of a window, macOS climbing): legs hang down over it.
-  perch:   { lean: 0.02, tilt: 0.06, aS: 0.45, aE: 0.55, bS: 0.3, bE: 0.6, aH: 1.45, aK: -1.45, bH: 1.3, bK: -1.32 },
   juggle:  { lean: 0, tilt: -0.22, aS: 1.0, aE: 0.6, bS: 1.0, bE: 0.6, aH: 0.08, aK: -0.04, bH: -0.08, bK: -0.04 },
 };
 
@@ -149,7 +147,6 @@ export class Stickman {
     this.time = Math.random() * 10;
     this.seed = Math.random() * 100; // its own noise, so two stickmen never move alike
     this.beatT = 0;                   // seconds until the next talking beat may come
-    this.lastLevel = 0;               // voice loudness last frame (beats land on loud onsets)
     // Being alive: face, blinking, glances, squash & stretch.
     this.mood = null;        // set on purpose; null = follow the pose
     this.moodT = 0;          // seconds left for a set mood (Infinity = until changed)
@@ -303,7 +300,7 @@ export class Stickman {
     // Impatient foot tap while waiting for Claude.
     if (this.tapFoot && !this.moving) { const tap = Math.max(0, Math.sin(t * 8)); tgt.aH += 0.22 * tap; tgt.aK -= 0.45 * tap; }
     // Idle life: kicking legs while sitting, juggling hands, dozing off.
-    if (this.kick && (this.pose === 'sit' || this.pose === 'perch')) { tgt.aK += 0.3 * Math.sin(t * 5); tgt.bK += 0.3 * Math.sin(t * 5 + 2.2); }
+    if (this.kick && this.pose === 'sit') { tgt.aK += 0.3 * Math.sin(t * 5); tgt.bK += 0.3 * Math.sin(t * 5 + 2.2); }
     if (this.pose === 'juggle') { tgt.aS += 0.35 * Math.sin(t * 7); tgt.bS -= 0.35 * Math.sin(t * 7); }
     if (this.pose === 'read') tgt.tilt += 0.06 * Math.sin(t * 0.7);
     if (this.doze) { tgt.tilt = 0.75 + Math.sin(t * 1.3) * 0.08; tgt.lean = 0.12 + Math.sin(t * 1.3) * 0.03; }
@@ -616,17 +613,13 @@ export class Stickman {
 
   // Beat gestures while talking (as teachers do on stressed words, BEAT): a quick nod and a flick
   // of the explaining forearm, as a kick to the joint springs so they move and settle naturally.
-  // With the voice on they land where the audio gets loud after a quiet moment (a word
-  // stressed or starting a phrase); with no audio, every 0.5 to 1.2 s while the bubble types.
+  // They come every 0.5 to 1.2 s while the bubble types.
   // Not while walking or playing a move; pointing keeps its arm still and only nods.
   talkBeats(dt) {
     this.beatT -= dt;
-    const lv = this.talking ? this.voiceLevel?.() : null;
-    const onset = lv != null && this.lastLevel < 0.35 && lv >= 0.6;
-    this.lastLevel = lv ?? 0;
     if (!this.talking || this.moving || this.act || this.beatT > 0) return;
-    if (lv != null ? !onset : Math.random() > dt * 2.5) return;
-    this.beatT = lv != null ? 0.35 : 0.5 + Math.random() * 0.7;
+    if (Math.random() > dt * 2.5) return;
+    this.beatT = 0.5 + Math.random() * 0.7;
     this.vel.tilt += 1.1 + Math.random() * 0.5;
     if (this.pose !== 'point' && !(this.held?.kind === 'icon')) this.vel.aE += (Math.random() < 0.5 ? 1 : -1) * (2 + Math.random());
     else if (this.pose === 'point') return;
@@ -706,10 +699,8 @@ export class Stickman {
     } else if (mood === 'sleep') {
       ctx.beginPath(); ctx.ellipse(mx, my + 0.4, 0.9, 1.0 + 0.4 * Math.sin(this.time * 1.3), 0, 0, Math.PI * 2); ctx.stroke(); // tiny snore
     } else if (this.talking && mood !== 'ouch') {
-      // With the voice on, the mouth opens as loud as the audio is (renderer/voice.js level);
-      // otherwise (typing only, or audio not ready) the old flap.
-      const lv = this.voiceLevel?.();
-      const o = lv == null ? 0.35 + 0.65 * Math.abs(Math.sin(this.time * 17)) : lv;
+      // The mouth flaps while the bubble types.
+      const o = 0.35 + 0.65 * Math.abs(Math.sin(this.time * 17));
       ctx.beginPath(); ctx.ellipse(mx, my, 2.1, 1.7 * o + 0.3, 0, 0, Math.PI * 2); ctx.stroke();
     } else if (mood === 'happy' || mood === 'aha') {
       ctx.beginPath(); ctx.arc(mx, my - 1.4, 3.3, Math.PI * 0.12, Math.PI * 0.88); ctx.closePath();

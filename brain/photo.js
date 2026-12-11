@@ -1,8 +1,9 @@
 // Real pictures from Wikimedia Commons (owner 2026-12-05: "can we render images by googling
 // instead of making images by Claude, will it save tokens?"). A lesson asks with
 //   photo id=ph1 of="human heart diagram" parts="right atrium,left ventricle,aorta" [title="..."]
-// This file searches Commons (free, no account; every file has a clear free licence, unlike
-// web image search), downloads a ~900 px copy, and asks the model once, with the image, whether
+// This file searches free picture libraries (no key or account; every file has a clear free
+// licence, unlike web image search): Wikimedia Commons, Wikipedia's lead pictures, Openverse and,
+// for space topics, NASA (searchAll below). It downloads a ~900 px copy, and asks the model once, with the image, whether
 // it really shows the thing and where each part is. Each part becomes a ring and a label drawn
 // over the picture, sent to the page as the same 'pic' events a drawn picture uses
 // (brain/picture.js), so `show`, glow and pointing work unchanged. The image itself travels as
@@ -10,8 +11,8 @@
 // through the SVG sanitizer, which drops <image>).
 //
 // Cost: one small vision call (Low model) instead of a drawing call that writes a whole SVG.
-// Privacy: only the search words (the topic, chosen by the model) go to Wikimedia; nothing from
-// the screen. Settings → Lessons → "Real pictures" turns it off.
+// Privacy: only the search words (the topic, chosen by the model) go to those libraries; nothing
+// from the screen. Settings → Lessons → "Real pictures" turns it off.
 
 const { runModel } = require('./ai');
 const { partName } = require('./picture');
@@ -25,7 +26,7 @@ const THUMB_W = 900;
 // boxes a part's label word too); Medium and High lessons Sonnet (~$0.008, tighter boxes).
 // A drawn picture costs ~$0.03 to $0.07. Measured 2026-12-05 on a heart diagram.
 const visionTier = (lessonTier) => (lessonTier === 'fast' ? 'fast' : 'smart');
-const MAX_TRIES = 2; // vision checks per photo (a wrong first hit gets one more chance)
+const MAX_TRIES = 3; // vision checks per photo (wrong hits get two more chances, often from another source)
 
 // 'photo id=ph1 of="human heart" parts="aorta,left ventricle"' → { id, query, parts, labels, title } or null
 function parsePhotoLine(line) {
@@ -87,20 +88,20 @@ function rankCandidates(list) {
 
 const strip = (html) => String(html || '').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#0?39;/g, "'").replace(/\s+/g, ' ').trim();
 
-async function getJson(url, fetchImpl, ms) {
+async function getJson(url, fetchImpl, ms, what = 'Commons') {
   const ctl = new AbortController();
   const t = setTimeout(() => ctl.abort(), ms);
   try {
-    const r = await fetchImpl(url, { headers: { 'User-Agent': UA, 'Api-User-Agent': UA }, signal: ctl.signal });
-    if (!r.ok) throw new Error(`Commons ${r.status}`);
+    const r = await fetchImpl(url, { redirect: 'error', headers: { 'User-Agent': UA, 'Api-User-Agent': UA }, signal: ctl.signal });
+    if (!r.ok) throw new Error(`${what} ${r.status}`);
     return await r.json();
   } finally { clearTimeout(t); }
 }
 
-async function searchCommons(query, { fetchImpl = fetch, ms = 7000 } = {}) {
+// Commons file pages → candidates (shared by the Commons search and the Wikipedia lead images).
+async function commonsFiles(params, { fetchImpl, ms }) {
   const q = new URLSearchParams({
-    action: 'query', format: 'json', generator: 'search', gsrnamespace: '6', gsrlimit: '10',
-    gsrsearch: `${query} filetype:bitmap|drawing`,
+    action: 'query', format: 'json', ...params,
     prop: 'imageinfo', iiprop: 'url|size|mime|extmetadata', iiurlwidth: String(THUMB_W),
     iiextmetadatafilter: 'LicenseShortName|Artist|AttributionRequired',
   });
@@ -111,18 +112,117 @@ async function searchCommons(query, { fetchImpl = fetch, ms = 7000 } = {}) {
       index: p.index ?? 99, title: String(p.title || ''), mime: String(ii.mime || ''),
       url: ii.thumburl || '', w: ii.thumbwidth || ii.width || 0, h: ii.thumbheight || ii.height || 0,
       page: ii.descriptionurl || '', license: strip(m.LicenseShortName?.value), artist: strip(m.Artist?.value).slice(0, 60),
+      from: 'Wikimedia Commons',
     };
   });
 }
 
+async function searchCommons(query, { fetchImpl = fetch, ms = 7000 } = {}) {
+  return commonsFiles({ generator: 'search', gsrnamespace: '6', gsrlimit: '10', gsrsearch: `${query} filetype:bitmap|drawing` }, { fetchImpl, ms });
+}
+
+// More free sources, no key or account (owner 2026-12-11: "if we can use any images or drawings
+// from the internet that will be great, for free"). Only the search words are sent, as to Commons.
+// Google and Bing image search need a paid key and their results carry no licence, so not here.
+
+// Wikipedia: the lead picture of the articles that match, chosen by Wikipedia's editors as the
+// one that shows the subject best. pilicense=free keeps to free files, which live on Commons, so
+// their author and licence come from Commons like any other Commons file.
+async function searchWikipedia(query, { fetchImpl = fetch, ms = 7000 } = {}) {
+  const q = new URLSearchParams({
+    action: 'query', format: 'json', generator: 'search', gsrsearch: query.replace(/\b(diagram|labell?ed|photo)\b/gi, '').trim() || query,
+    gsrlimit: '3', prop: 'pageimages', piprop: 'name', pilicense: 'free',
+  });
+  const d = await getJson(`https://en.wikipedia.org/w/api.php?${q}`, fetchImpl, ms, 'Wikipedia');
+  const pages = Object.values(d?.query?.pages || {}).filter((p) => p.pageimage).sort((a, b) => (a.index ?? 99) - (b.index ?? 99));
+  if (!pages.length) return [];
+  const order = pages.map((p) => `File:${p.pageimage.replace(/_/g, ' ')}`);
+  const files = await commonsFiles({ titles: order.join('|') }, { fetchImpl, ms });
+  return files.map((f) => ({ ...f, index: order.indexOf(f.title.replace(/_/g, ' ')) + 1 || 99, from: 'Wikipedia' }));
+}
+
+// Openverse (by WordPress, openverse.org): about 800 million free pictures from Flickr, museums
+// and others, every one with a Creative Commons licence or public domain. Anonymous use is
+// allowed. Its own thumbnail server sends the picture, so no other host is ever contacted.
+const ccName = (lic, ver) => (lic === 'cc0' ? 'CC0' : lic === 'pdm' ? 'Public domain' : lic ? `CC ${String(lic).toUpperCase()}${ver ? ` ${ver}` : ''}` : '');
+async function searchOpenverse(query, { fetchImpl = fetch, ms = 7000 } = {}) {
+  const q = new URLSearchParams({ q: query, page_size: '8', mature: 'false' });
+  const d = await getJson(`https://api.openverse.org/v1/images/?${q}`, fetchImpl, ms, 'Openverse');
+  return (d?.results || []).map((r, i) => ({
+    index: i + 1, title: String(r.title || ''), mime: 'image/jpeg', url: String(r.thumbnail || ''),
+    w: r.width || 0, h: r.height || 0, page: r.foreign_landing_url || '',
+    license: ccName(r.license, r.license_version), artist: strip(r.creator).slice(0, 60),
+    from: `Openverse${r.source ? ` (${String(r.source).replace(/_/g, ' ')})` : ''}`,
+  }));
+}
+
+// NASA's image library: public-domain space pictures, asked only for space topics.
+const SPACE = /\b(planets?|mars|jupiter|saturn|venus|mercury|neptune|uranus|pluto|moons?|lunar|sun|solar|stars?|galax(y|ies)|nebula|comets?|asteroids?|rockets?|space|orbit|astronauts?|satellites?|eclipse|black hole|telescope|milky way|iss)\b/i;
+async function searchNasa(query, { fetchImpl = fetch, ms = 7000 } = {}) {
+  if (!SPACE.test(query)) return [];
+  const q = new URLSearchParams({ q: query.replace(/\b(diagram|labell?ed|photo)\b/gi, '').trim() || query, media_type: 'image', page_size: '6' });
+  const d = await getJson(`https://images-api.nasa.gov/search?${q}`, fetchImpl, ms, 'NASA');
+  return (d?.collection?.items || []).flatMap((it, i) => {
+    const data = it.data?.[0] || {};
+    // NASA's own pictures are not copyrighted, but the library also hosts third-party ones
+    // (https://www.nasa.gov/nasa-brand-center/images-and-media/): those say so in their
+    // description or credit, and are skipped. Requiring the words "public domain" instead left
+    // almost nothing (measured 2026-12-11).
+    const rights = `${data.description || ''} ${data.photographer || ''} ${data.secondary_creator || ''}`;
+    if (/copyright|©|all rights reserved|courtesy of|used with permission|getty|reuters|associated press|\bAP photo/i.test(rights)) return [];
+    const imgs = (it.links || []).filter((l) => l.render === 'image' && l.width && l.height);
+    // The picture closest to 900 px wide that is not the (often huge) original.
+    const l = imgs.filter((x) => x.rel !== 'canonical').sort((a, b) => Math.abs(a.width - THUMB_W) - Math.abs(b.width - THUMB_W))[0] || {};
+    return {
+      index: i + 1, title: String(data.title || ''), mime: 'image/jpeg', url: String(l.href || ''), w: l.width || 0, h: l.height || 0,
+      page: data.nasa_id ? `https://images.nasa.gov/details/${data.nasa_id}` : '', license: 'Public domain (NASA)',
+      artist: strip(data.secondary_creator || data.center || 'NASA').slice(0, 60), from: 'NASA',
+    };
+  });
+}
+
+// One file name per picture, so the Wikipedia lead image already found on Commons is tried once.
+const fileKey = (c) => (c.from === 'Wikimedia Commons' || c.from === 'Wikipedia' ? c.title.replace(/^File:/, '').toLowerCase().replace(/_/g, ' ') : c.url);
+
+// All sources at once, then the order the pictures are tried in: Commons first (best for
+// labelled diagrams), then Wikipedia's lead picture, Openverse, NASA for space topics, then the
+// second hit of each. A failed source costs nothing. Openverse's free API can be slow (16 s and a
+// 504 measured 2026-12-11), so once the others have answered it gets `grace` ms (1 s) more, or its own
+// full time only when they found nothing. Returns { cands, why }.
+async function searchAll(query, { fetchImpl = fetch, grace = 1000 } = {}) {
+  const settle = (p) => p.then((hits) => ({ status: 'fulfilled', value: rankCandidates(hits) }), (reason) => ({ status: 'rejected', reason }));
+  const core = Promise.all([searchCommons, searchWikipedia, searchNasa].map((f) => settle(f(query, { fetchImpl }))));
+  const ov = settle(searchOpenverse(query, { fetchImpl, ms: 8000 }));
+  const [commons, wiki, nasa] = await core;
+  const coreFound = [commons, wiki, nasa].some((g) => g.status === 'fulfilled' && g.value.length);
+  const late = { status: 'rejected', reason: new Error('Openverse too slow') };
+  const openverse = coreFound ? await Promise.race([ov, new Promise((r) => setTimeout(() => r(late), grace))]) : await ov;
+  const got = SPACE.test(query) ? [commons, nasa, wiki, openverse] : [commons, wiki, openverse, nasa];
+  const lists = got.map((g) => (g.status === 'fulfilled' ? g.value : []));
+  const cands = [], seen = new Set();
+  for (let round = 0; round < 3; round++) {
+    for (const l of lists) {
+      const c = l[round];
+      if (!c || seen.has(fileKey(c))) continue;
+      seen.add(fileKey(c));
+      cands.push(c);
+    }
+  }
+  const errs = got.filter((g) => g.status === 'rejected').map((g) => g.reason?.message);
+  return { cands, why: cands.length ? null : errs.length ? `search: ${errs.join('; ')}` : 'search: nothing found' };
+}
+
+// Only these image servers are downloaded from: Wikimedia's, Openverse's thumbnail proxy and NASA's.
+const IMAGE_HOSTS = /^https:\/\/((upload|thumb)\.wikimedia\.org\/|api\.openverse\.org\/v1\/images\/[\w-]+\/thumb\/|images-assets\.nasa\.gov\/)/;
+
 async function download(url, { fetchImpl = fetch, ms = 9000, maxBytes = 3e6 } = {}) {
-  // Only Wikimedia's own image server.
-  if (!/^https:\/\/(upload|thumb)\.wikimedia\.org\//.test(url)) throw new Error('not a Commons image');
+  if (!IMAGE_HOSTS.test(url)) throw new Error('not a known image server');
   const ctl = new AbortController();
   const t = setTimeout(() => ctl.abort(), ms);
   try {
-    const r = await fetchImpl(url, { headers: { 'User-Agent': UA }, signal: ctl.signal });
+    const r = await fetchImpl(url, { redirect: 'error', headers: { 'User-Agent': UA }, signal: ctl.signal });
     if (!r.ok) throw new Error(`image ${r.status}`);
+    if (r.url && !IMAGE_HOSTS.test(r.url)) throw new Error('redirected off a known image server');
     const type = String(r.headers.get('content-type') || '').split(';')[0];
     const mediaType = /^image\/(jpeg|png|webp)$/.test(type) ? type : null;
     if (!mediaType) throw new Error(`image type ${type}`);
@@ -250,8 +350,8 @@ function findPhoto(spec, { cwd, emit, isCancelled, fetchImpl = fetch, tier = 'fa
   const done = (async () => {
     let found = memo.get(key);
     if (!found) {
-      let cands = [];
-      try { cands = rankCandidates(await searchCommons(spec.query, { fetchImpl })); } catch (e) { result.why = `search: ${e.message}`; }
+      const { cands, why } = await searchAll(spec.query, { fetchImpl });
+      if (why) result.why = why;
       for (const c of cands.slice(0, MAX_TRIES)) {
         if (dead()) break;
         let img;
@@ -276,7 +376,7 @@ function findPhoto(spec, { cwd, emit, isCancelled, fetchImpl = fetch, tier = 'fa
     const { c, img, boxes } = found;
     const parts = spec.parts.filter((p) => boxes[p]);
     const head = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${img.w} ${img.h}">`;
-    const credit = [c.artist, c.license, 'Wikimedia Commons'].filter(Boolean).join(' · ');
+    const credit = [c.artist, c.license, c.from || 'Wikimedia Commons'].filter(Boolean).join(' · ');
     const pieces = [{ photo: `data:${img.mediaType};base64,${img.data}`, credit }];
     for (const p of parts) pieces.push({ part: p, svg: partSvg(p, spec.labels[p] || p.replace(/_/g, ' '), boxes[p], img.w, img.h) });
     // Part boxes and size in picture px too: a kit lesson's K.photo rings parts on its own canvas.
@@ -290,4 +390,4 @@ function findPhoto(spec, { cwd, emit, isCancelled, fetchImpl = fetch, tier = 'fa
   return { cancel: () => { cancelled = true; run?.cancel(); }, done };
 }
 
-module.exports = { imageSize, parsePhotoLine, photoFits, findPhoto, rankCandidates, parseVision, partSvg };
+module.exports = { searchAll, download, imageSize, parsePhotoLine, photoFits, findPhoto, rankCandidates, parseVision, partSvg };

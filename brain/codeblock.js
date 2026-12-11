@@ -19,6 +19,11 @@ const KIT_LINES = 120, KIT_LINE_CHARS = 2000;
 const GLUED_KIT_HEAD = /^(.*?[;}])\s*(kit\s+caption=".*)$/;
 const BLOCK_HEAD = /^\+?\s*(code|kit)\b/i;
 const isBlockHead = (t) => BLOCK_HEAD.test(t) && !/\b(text|code|line|row)=/.test(t);
+// A stray attribute line inside a kit block, before or between its code lines: the model wrote the
+// head's title on a line of its own (`kit caption="…"` then `title="How a Straw Works"`, live
+// 2026-12-11, UI review R-3). It used to end the block, so every `|` line after it was skipped and
+// the drawing lost its objects. Now it joins the head.
+const ATTR_LINE = /^\s*(caption|title)=("[^"]*"|\S+)(\s+(caption|title)=("[^"]*"|\S+))*\s*$/i;
 
 function kitHead(head) {
   const kv = {};
@@ -26,10 +31,24 @@ function kitHead(head) {
   return kv;
 }
 
+// A kit step saved in the old broken shape (before the R-3 fix, UI review N-1): the brain sent
+// the head as JSON with empty code, then the stray title line and the `| …` lines raw. Such a line
+// opens a block again, so its code lines join it as they would have.
+function emptyKitJson(line) {
+  const t = String(line).trim();
+  if (!/^\+?\{\s*"do"\s*:\s*"kit"/.test(t)) return null;
+  try {
+    const o = JSON.parse(t.replace(/^\+/, ''));
+    return o && o.do === 'kit' && !String(o.code || '').trim() ? o : null;
+  } catch { return null; }
+}
+
 function kitJson(block) {
   const kv = kitHead(block.head);
-  const step = { do: 'kit', caption: String(kv.caption || '').slice(0, 200), code: block.lines.slice(0, KIT_LINES).join('\n') };
-  if (kv.title) step.title = String(kv.title).slice(0, 80);
+  const base = block.json || {};
+  const step = { do: 'kit', caption: String(kv.caption || base.caption || '').slice(0, 200), code: block.lines.slice(0, KIT_LINES).join('\n') };
+  const title = kv.title || base.title;
+  if (title) step.title = String(title).slice(0, 80);
   return `${block.head.startsWith('+') ? '+' : ''}${JSON.stringify(step)}`;
 }
 
@@ -48,6 +67,7 @@ function makeCodeCollector({ onKitHead } = {}) {
   let block = null;
   const push = (line) => {
     if (block) {
+      if (block.kit && ATTR_LINE.test(line)) { block.head += ` ${line.trim()}`; return []; }
       if (/^\s*\|/.test(line)) {
         const text = line.replace(/^\s*\| ?/, '');
         const glued = block.kit && text.match(GLUED_KIT_HEAD);
@@ -65,6 +85,8 @@ function makeCodeCollector({ onKitHead } = {}) {
       if (/^\s*end\s*$/i.test(line)) return out;
       return [...out, ...push(line)];
     }
+    const json = emptyKitJson(line);
+    if (json) { block = { head: `${line.trim().startsWith('+') ? '+' : ''}kit`, lines: [], kit: true, json }; return []; }
     // `code id=c1 line=3` (light up a line) is an ordinary line, not a block.
     if (isBlockHead(line.trim())) {
       block = { head: line.trim(), lines: [], kit: /^\+?\s*kit\b/i.test(line.trim()) };
@@ -80,4 +102,4 @@ function makeCodeCollector({ onKitHead } = {}) {
   return { push, finish };
 }
 
-module.exports = { makeCodeCollector, codeJson };
+module.exports = { makeCodeCollector, codeJson, ATTR_LINE, emptyKitJson };

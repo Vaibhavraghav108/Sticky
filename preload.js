@@ -14,9 +14,14 @@ contextBridge.exposeInMainWorld('overlay', {
   // Screen mode: take a screenshot now (the overlay hides itself first); main keeps it.
   captureScreen: (fixture) => ipcRenderer.invoke('screen:capture', fixture || null), // fixture: test runs only
   dropScreen: () => ipcRenderer.send('screen:drop'),
+  // The user's own screenshot (main.js setPicture): pasted, dropped, or new in their Screenshots folder.
+  pictureFromData: (dataUrl) => ipcRenderer.invoke('pic:data', dataUrl),
+  pictureFromFile: (file) => ipcRenderer.invoke('pic:file', file),
+  dropPicture: () => ipcRenderer.send('pic:drop'),
+  onPicture: (fn) => ipcRenderer.on('picture', (_e, info) => fn(info)),
   // A lesson started/ended: main listens for Esc (anywhere) only while one plays.
   lessonPlaying: (on) => ipcRenderer.send('lesson-playing', !!on),
-  // How a Claude lesson ended (growth: watched to the end, or stopped and how far).
+  // How a Claude lesson ended (watched to the end, or stopped and how far): kit library, memory.
   lessonOutcome: (o) => ipcRenderer.send('lesson-outcome', o),
   onBrain: (fn) => ipcRenderer.on('brain', (_e, ev) => fn(ev)),
   // One part of the board explained again (I-74): its own brain, so the lesson keeps going.
@@ -69,10 +74,6 @@ contextBridge.exposeInMainWorld('overlay', {
   modelReport: (pic, problems) => ipcRenderer.send('model3d:report', { pic: String(pic || '').slice(0, 40), problems: (Array.isArray(problems) ? problems : []).slice(0, 16).map((p) => ({ part: String(p?.part || '').slice(0, 40), why: String(p?.why || '').slice(0, 200) })) }),
   modelPartFailed: (pic, part, error) => ipcRenderer.send('model3d:failed', { pic: String(pic || '').slice(0, 40), part: String(part || '').slice(0, 40), error: String(error || '').slice(0, 200) }),
   copyText: (text) => ipcRenderer.send('copy-text', String(text || '').slice(0, 20000)), // code card Copy
-  // The stickman's voice (Kokoro, local): audio for one sentence → { sr, pcm } or null.
-  voiceSay: (text, voice, speed = 1) => ipcRenderer.invoke('voice:say', String(text || '').slice(0, 400), String(voice || ''), Number(speed) || 1),
-  voiceCancel: () => ipcRenderer.send('voice:cancel'),
-  onVoiceStatus: (fn) => ipcRenderer.on('voice-status', (_e, s) => fn(s)),
   // Hold-to-talk (setting `talk`): the key went 'down' / 'up'; the recorded question → { text } (text '' = nothing heard).
   onTalk: (fn) => ipcRenderer.on('talk', (_e, what) => fn(what === 'down' ? 'down' : 'up')),
   onTalkStatus: (fn) => ipcRenderer.on('talk-status', (_e, s) => fn(s)),
@@ -88,5 +89,4 @@ contextBridge.exposeInMainWorld('overlay', {
   // A question asked out loud during a lesson: a short detour answer arrives through onBrainPart.
   askAside: (req) => ipcRenderer.send('ask-aside', req),
   onSettings: (fn) => ipcRenderer.on('settings-changed', (_e, s) => fn(s)),
-  onWindows: (fn) => ipcRenderer.on('windows', (_e, w) => fn(w)),
 });

@@ -113,4 +113,14 @@ class KitLibrary {
   }
 }
 
-module.exports = { KitLibrary, wordsOf, likeness, covers, ALIKE };
+// Is a kit lesson that played on stage good enough to keep (main.js 'lesson-outcome')? Watched
+// to the end, at least 3 kit steps, and no step that failed, warned about a missing object
+// (`K: tween needs an object and props`) or lost code lines to the parser: a drawing with its cup
+// and straw missing was kept and replayed for reworded questions (UI review R-3, 2026-12-11).
+function kitKeepable(o) {
+  if (!o || o.stopped || !o.ended) return false;
+  if ((Number(o.kitFails) || 0) > 0 || (Number(o.kitWarned) || 0) > 0 || (Number(o.skipped) || 0) > 0) return false;
+  return (Number(o.kitSteps) || 0) >= 3;
+}
+
+module.exports = { KitLibrary, wordsOf, likeness, covers, ALIKE, kitKeepable };

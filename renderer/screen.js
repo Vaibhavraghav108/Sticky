@@ -13,6 +13,7 @@
 // Also here: pictures Claude draws itself (brain/picture.js), as an SVG card on the board.
 
 import { Runner } from './engine/runner.js';
+import { AnswerNotes } from './notes.js';
 import { Arrow, Doodle, Bubble } from './engine/props.js';
 import { setLayoutBounds, obstacles, bubbleOffset, readPlacement, overlapArea } from './engine/layout.js';
 import { sketchPath, drawPaths, drawText, circlePoints, rectPoints, measure, hashSeed, INK } from './engine/sketch.js';
@@ -25,7 +26,7 @@ import { KitCard, kitBroken } from './engine/kitcard.js';
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const MARK_COLOR = '#e8590c';
-const HL_YELLOW = '#ffd43b'; // a highlighter's own yellow (style=highlight without a colour)
+const HL_YELLOW = '#ffee00'; // a highlighter's own fluorescent yellow (style=highlight without a colour)
 const LABEL_PX = 18; // mark label chips, screen px (readable at any board scale)
 const MARK_W = 5.5;  // mark strokes, screen px (thick enough to see on a busy page, owner 2026-12-06)
 const STYLE_WORDS = { highlight: 'highlight', hl: 'highlight', marker: 'highlight', underline: 'underline', line: 'underline', circle: 'circle', ring: 'circle', oval: 'circle', box: 'box', frame: 'box', square: 'box', rect: 'box', loop: 'loop', pulse: 'pulse', beat: 'pulse', beating: 'pulse', throb: 'pulse' };
@@ -186,8 +187,11 @@ export class ScreenMark {
     } else if (this.style === 'circle') {
       paths = [sketchPath(circlePoints(x + w / 2, y + h / 2, w / 2 + 10 * u, h / 2 + 9 * u, 34), this.seed, { wobble: 1.6 })];
     } else if (this.style === 'underline') {
-      paths = [sketchPath([[x, y + h + 2 * u], [x + w, y + h]], this.seed, { wobble: 1.2 })];
-      width = (MARK_W + 1) * u;
+      // Right under the box's own bottom edge (not the padded one) and thin: the thick bar 7 px
+      // lower lay on the next line's words (tester run 7, 2026-12-09).
+      const yb = b.y + b.h + 2 * u;
+      paths = [sketchPath([[b.x - 2 * u, yb + 0.6 * u], [b.x + b.w + 2 * u, yb]], this.seed, { wobble: 0.5 })];
+      width = 3 * u;
     } else if (this.style === 'highlight') {
       this.drawHighlight(ctx, x, y, w, h, u, color);
     } else {
@@ -229,33 +233,24 @@ export class ScreenMark {
     }
     ctx.restore();
   }
-  // A highlighter on any page: a see-through band in the colour (it tints, it never hides the
-  // words), a bright edge round it with a soft glow (seen on white and on a dark IDE), and a
-  // solid marker stroke under the words. The old flat 42 % yellow was pale cream on white pages
-  // and a muddy olive slab on dark ones (visual test, 2026-12-06).
+  // A highlighter pen: a crisp, flat fluorescent band over the words, square-cut like a real
+  // marker stroke, with a thin solid edge so it shows on white and on dark pages alike. No glow,
+  // no blur, no wobbly under-stroke (owner 2026-12-11: "very sharp high marker yellow"; the old
+  // soft glowing band read as fuzzy). The overlay cannot multiply with the page under it, so the
+  // band is see-through enough to keep the words readable.
   drawHighlight(ctx, x, y, w, h, u, color) {
-    const p = this.progress, r = Math.min(10 * u, h / 2);
+    const p = this.progress, r = 2 * u;
     const wp = w * Math.min(1, p / 0.8); // the band sweeps in from the left, like a marker
     if (wp <= 0) return;
     ctx.save();
     ctx.beginPath(); ctx.roundRect(x, y, wp, h, r);
-    // A marker's ink: denser toward the bottom of the line. The overlay cannot multiply with the
-    // page under it, so the band is strong enough to show on white (re-test: 34 % was still
-    // subtle there) while the words stay readable through it on a dark page.
-    const g = ctx.createLinearGradient(0, y, 0, y + h);
-    g.addColorStop(0, rgba(color, 0.36)); g.addColorStop(1, rgba(color, 0.52));
-    ctx.fillStyle = g;
+    ctx.fillStyle = rgba(color, 0.45);
     ctx.fill();
-    ctx.shadowColor = rgba(color, 0.85); ctx.shadowBlur = 10 * u;
-    ctx.lineWidth = 2.6 * u; ctx.strokeStyle = color; ctx.stroke();
-    ctx.shadowColor = 'transparent';
-    // The edge again with a thin dark line outside it: the band's border shows on white too.
-    ctx.beginPath(); ctx.roundRect(x - 1.8 * u, y - 1.8 * u, wp + 3.6 * u, h + 3.6 * u, r + 1.8 * u);
-    ctx.lineWidth = 1 * u; ctx.strokeStyle = 'rgba(10, 12, 16, 0.35)'; ctx.stroke();
+    ctx.lineWidth = 2 * u; ctx.strokeStyle = color; ctx.stroke();
+    // A hairline dark rim outside the edge: the band's border shows on a white page too.
+    ctx.beginPath(); ctx.roundRect(x - 1.5 * u, y - 1.5 * u, wp + 3 * u, h + 3 * u, r + 1.5 * u);
+    ctx.lineWidth = 1 * u; ctx.strokeStyle = 'rgba(10, 12, 16, 0.4)'; ctx.stroke();
     ctx.restore();
-    // A solid marker stroke under the words, in the colour only (no light rule over the text).
-    const line = [sketchPath([[x + 2 * u, y + h + 1.5 * u], [x + w - 2 * u, y + h + 0.5 * u]], this.seed, { wobble: 0.8 })];
-    drawPaths(ctx, line, Math.max(0, (p - 0.3) / 0.7), { color, width: 4 * u, halo: false });
   }
   // The dashed ring of a spotlight round the mark (turns slowly while me points at it).
   drawRing(ctx, x, y, w, h, u, color, now) {
@@ -672,6 +667,25 @@ export const CODE_CSS = `
 `;
 // "code …" + "| line" + … + "end": one step with the lines joined (renderer replays; the brain
 // does the same for live lessons in brain/index.js).
+// Kit warnings that mean a step drew less than it should (R-3): a missing object, a failed line.
+const KIT_PROBLEM = /needs |step skipped|^error:|is not defined|is not a function|cannot read|undefined/i;
+// A step that works on the screenshot itself (a mark, a point or arrow at px:, a lit answer line)
+// or draws: a Circle answer with one is paced (ScreenRunner.flushNotes, N-3).
+function pageStep(st) {
+  const d = String(st?.do || '').toLowerCase();
+  if (!d) return false;
+  if (d === 'mark' || d === 'flow' || d === 'kit' || d === 'board') return true;
+  if (d === 'answer') return st.box != null || st.rect != null;
+  return ['point', 'arrow', 'draw', 'highlight'].includes(d) && /px:/i.test(JSON.stringify(st));
+}
+function emptyKitJson(line) {
+  const t = String(line).trim();
+  if (!/^\+?\{\s*"do"\s*:\s*"kit"/.test(t)) return null;
+  try {
+    const o = JSON.parse(t.replace(/^\+/, ''));
+    return o && o.do === 'kit' && !String(o.code || '').trim() ? o : null;
+  } catch { return null; }
+}
 export function mergeCodeBlocks(lines) {
   const out = [];
   let block = null;
@@ -681,7 +695,9 @@ export function mergeCodeBlocks(lines) {
     const m = block.head.replace(/^\+?\s*(code|kit)\s*/i, '');
     const kv = {};
     m.replace(/(\w+)=("([^"]*)"|(\S+))/g, (_, k, __, q, b) => { kv[k] = q ?? b; return ''; });
-    const step = kit ? { do: 'kit', caption: kv.caption || '', code: block.lines.join('\n'), ...(kv.title ? { title: kv.title } : {}) }
+    const base = block.json || {}; // an old empty JSON kit step (N-1, as brain/codeblock.js emptyKitJson)
+    const title = kv.title || base.title;
+    const step = kit ? { do: 'kit', caption: kv.caption || base.caption || '', code: block.lines.join('\n'), ...(title ? { title } : {}) }
       : { do: 'code', id: kv.id || 'code1', lang: kv.lang || '', title: kv.title || '', code: block.lines.join('\n') };
     out.push(`${block.head.startsWith('+') ? '+' : ''}${JSON.stringify(step)}`);
     block = null;
@@ -689,11 +705,15 @@ export function mergeCodeBlocks(lines) {
   for (const raw of lines) {
     const line = String(raw);
     if (block) {
+      // A stray `title="…"` line inside a kit block joins its head (brain/codeblock.js ATTR_LINE, R-3).
+      if (/^\+?\s*kit\b/i.test(block.head) && /^\s*(caption|title)=("[^"]*"|\S+)(\s+(caption|title)=("[^"]*"|\S+))*\s*$/i.test(line)) { block.head += ` ${line.trim()}`; continue; }
       if (/^\s*\|/.test(line)) { block.lines.push(line.replace(/^\s*\| ?/, '')); continue; }
       const end = /^\s*end\s*$/i.test(line);
       flush();
       if (end) continue;
     }
+    const json = emptyKitJson(line);
+    if (json) { block = { head: `${line.trim().startsWith('+') ? '+' : ''}kit`, lines: [], json }; continue; }
     if (/^\+?\s*(code|kit)\b/i.test(line.trim()) && !/\b(text|code|line)=/.test(line)) { block = { head: line.trim(), lines: [] }; continue; }
     out.push(line);
   }
@@ -1153,14 +1173,20 @@ export const PICTURE_CSS = `
 // Quick answers (owner, 2026-12-01): every question now starts like that, circled or not
 // (unless the ask box switch says Whiteboard). "Which TTS can I use?" gets a few bubbles and a
 // note card next to the stickman, where it stands; a whiteboard lesson starts with `board`.
-const OFF_BOARD_OK = new Set(['mark', 'point', 'say', 'think', 'pose', 'mood', 'wait', 'face', 'highlight', 'underline', 'circle', 'board', 'clear', 'remove', 'walk', 'run', 'nod', 'shrug', 'cheer', 'anim', 'dance', 'celebrate', 'jump', 'shock', 'meta', 'learn', 'note', 'code',
+const OFF_BOARD_OK = new Set(['answer', 'mark', 'point', 'say', 'think', 'pose', 'mood', 'wait', 'face', 'highlight', 'underline', 'circle', 'board', 'clear', 'remove', 'walk', 'run', 'nod', 'shrug', 'cheer', 'anim', 'dance', 'celebrate', 'jump', 'shock', 'meta', 'learn', 'note', 'code',
   // A picture is a card beside the stickman on the page, not a reason to open a board (I-76).
   'picture', 'photo', 'show', 'reveal', 'flow',
   // So is a 3D card (D-019): "I saw a jet on a web page, show me it in 3D and inside".
   'model3d', 'part3d', 'molecule', 'glow', 'cut', 'explode', 'spin', 'view', 'angle']);
 const BOARD_LIMITS = { x0: 12, y0: 66, x1: 988, y1: 588 };
+// What a kit lesson may still play in the drawing patch besides what works off the board.
+const PATCH_OK = new Set(['kit', 'model3d', 'part3d', 'photo', 'picture', 'title']);
+// Show all (notes panel): answer lines already in the panel, and section marks whose heading is
+// already there. Symbols: a step's structuredClone (the lesson bar's record, for Replay) drops
+// them, so a replay writes its notes again.
+const SHOWN = Symbol('shown'), HEAD_DONE = Symbol('headDone');
 // kit: the kit card draws over the board while the stickman is still running to it (D-032).
-const WHILE_RUNNING = new Set(['board', 'title', 'say', 'think', 'mood', 'meta', 'learn', 'memo', 'picture', 'photo', 'wait', 'kit']);
+const WHILE_RUNNING = new Set(['board', 'title', 'say', 'think', 'mood', 'meta', 'learn', 'memo', 'answer', 'picture', 'photo', 'wait', 'kit']);
 export class ScreenRunner extends Runner {
   constructor(stage, { picLayer, picUnder } = {}) {
     super(stage);
@@ -1182,6 +1208,20 @@ export class ScreenRunner extends Runner {
     this.made3d = new Map();        // 3D models the AI is building for this lesson (D-019), by id
     this.skipped3d = new Set();     // made models a replay can't build: their lines are skipped
     this.kitCard = null;            // the lesson's kit card (D-032), made by its first kit step
+    // The answer text (D-034): `answer` lines go into the answer card (chat.js hosts them).
+    this.notes = new AnswerNotes({ onCopy: (t) => this.onCopy?.(t) });
+    this.notes.onShowAll = () => this.showAllNotes();
+    // Speech bubbles keep off the card (layout.js obstacles; it reads width/height, a DOMRect's names).
+    // The answer card (chat.js gives width/height): its size was read as w/h and came out NaN, so
+    // speech bubbles never kept off the card (owner 2026-12-11: "Sticky speaking behind the chat window").
+    stage.notesWindow = () => { const r = this.notes.rect(); return r && { x: r.x, y: r.y, width: r.width ?? r.w, height: r.height ?? r.h }; };
+    // Drawing on demand (docs/working/answer-card.md): a kit lesson draws in a patch beside the
+    // answer card, with no whiteboard. patchHost({ big }) (app.js) → { rect, spot, side } in
+    // screen px; patch is this lesson's, kitBig is ⤢ Bigger. Engine lessons keep their board.
+    this.patchMode = true;
+    this.patchHost = null;
+    this.patch = null;
+    this.kitBig = false;
     const f = stage.onFrame;
     let lastFrame = performance.now();
     stage.onFrame = () => {
@@ -1224,6 +1264,15 @@ export class ScreenRunner extends Runner {
       this.curStepText = [step.do, step.id ?? step.who ?? step.item ?? step.target ?? '', typeof step.text === 'string' ? `"${step.text.slice(0, 40)}"` : ''].filter(Boolean).join(' ');
       for (const k of ['at', 'to', 'from', 'target', 'near', 'right', 'left', 'above', 'below']) {
         if (this.parsePx(step[k])) step[k] = this.anchorFor(step[k]) || undefined;
+      }
+      const d = String(step.do || '').toLowerCase();
+      // A kit step with no board up: the drawing patch opens (it needs no whiteboard, so the
+      // Answers setting "Draw when I ask" does not skip it).
+      if (d === 'kit' && this.kitLesson && this.patchMode && this.onScreen && this.patchHost) return this.openPatch().then(() => super.exec(step));
+      // In the patch there is no board: its title goes to the kit card, other board things are skipped.
+      if (this.patch && !this.inPart) {
+        if (d === 'title') { this.patchTitle = String(step.text || ''); return Promise.resolve(); }
+        if (!this.offBoardOk(step) && !PATCH_OK.has(d)) { console.warn('drawing patch: skipped', step.do); return Promise.resolve(); }
       }
       if (this.onScreen && !this.offBoardOk(step)) {
         // Whiteboard OFF (owner 2026-12-04, supersedes 2026-12-02's bare drawing area): nothing
@@ -1275,13 +1324,13 @@ export class ScreenRunner extends Runner {
     return [x, y + 0 * k];
   }
   // `board`: the whiteboard comes in (on the side away from the circle) and the stickman runs to it.
-  async do_board() { return this.openBoard(); }
+  async do_board() { return this.kitLesson && this.patchMode && this.patchHost ? this.openPatch() : this.openBoard(); } // a kit lesson draws in a patch
   // A kit step (D-032): the AI's animation code for one step plays in the sandboxed kit card that
   // lies over the board (renderer/engine/kitcard.js); this waits until that step's animation is
   // over. A step that fails or never ends is logged and the lesson goes on (forgiving scripts).
   // The caption shows in the kit's own caption bar, in the band the kit keeps free (a speech bubble
-  // covered the drawing: live check 2026-12-09); the stickman speaks it when the voice is on, and
-  // explains with his hands meanwhile. The next step waits for the animation and the voice.
+  // covered the drawing: live check 2026-12-09); the stickman explains with his hands meanwhile.
+  // The next step waits for the animation and the words.
   // In a kit lesson a `photo` line only asks for a picture (the brain searches); it arrives as
   // pic events (app.js → kitPicture) and the kit's K.photo shows it in the card.
   kitPicture(ev) {
@@ -1290,6 +1339,7 @@ export class ScreenRunner extends Runner {
     // An SVG picture (the illustrator's, ev.svgPic): its events go to the card in order, as they
     // come; those before the card exists wait in a queue.
     if (ev.svgPic) {
+      (this.kitSvgAll ||= []).push(ev); // Back rebuilds the card and sends them again (I-168)
       if (this.kitCard) this.kitCard.picture(id, ev);
       else (this.kitSvgQueue ||= []).push(ev);
       return;
@@ -1376,13 +1426,19 @@ export class ScreenRunner extends Runner {
     return true;
   }
   openKitCard(title) {
-    this.kitCard = new KitCard({ stage: this.stage, layer: this.picUnder, title, onHost: (req) => this.kitHost(req) });
+    // captions: false: he says each step in his own speech bubble (owner, 2026-12-09), placed in the
+    // card's bottom strip (layout.js obstacles keep it off the drawing), not in a caption bar.
+    // A warning about a missing object or a broken line ("K: tween needs an object and props",
+    // "step skipped: …") marks this step as bad: the lesson is not kept for reuse (R-3).
+    const onWarn = (t) => { console.warn('[kit]', t); if (KIT_PROBLEM.test(t) && this.kitAt != null) (this.kitBad ||= new Set()).add(this.kitAt); };
+    this.kitCard = new KitCard({ stage: this.stage, layer: this.picUnder, title, captions: false, onWarn, onHost: (req) => this.kitHost(req), onFocus: (x, y) => this.kitFocus(x, y), place: this.patch ? () => this.patch?.rect : null });
     for (const [id, p] of this.kitPhotos || []) if (p.settled && !p.sent) { p.sent = true; this.kitCard.photo(id, p); }
     for (const ev of (this.kitSvgQueue || []).splice(0)) this.kitCard.picture(String(ev.pic), ev);
     if (this.kitPhotosEnded) this.kitCard.photosDone();
     // Still running to the board: the caption bar waits until he is there (he covered it).
     const run = this.boardRun, card = this.kitCard;
     if (run) { card.holdCaption(true); run.then(() => card.holdCaption(false), () => card.holdCaption(false)); }
+    this.onKitChange?.(); // the lesson controls show Back and Next
   }
   // The brain's 'kithead': the first kit step's caption line came, its code is still being
   // written (0.9-1.3 s on Sonnet, 2026-12-09). The card opens now with the lesson's title, so the
@@ -1397,11 +1453,12 @@ export class ScreenRunner extends Runner {
     this.kitRuns = (this.kitRuns || 0) + 1;
     if (!this.kitCard) {
       const titles = (this.played || []).filter((s) => s?.do === 'title' && s.text);
-      this.openKitCard(step.title || titles[titles.length - 1]?.text || '');
+      this.openKitCard(step.title || titles[titles.length - 1]?.text || this.patchTitle || '');
     }
     const caption = String(step.caption || '').trim();
-    const [r] = await Promise.all([this.kitCard.step(caption, step.code), this.speakCaption(caption)]);
-    if (r.ok) { this.kitOk = (this.kitOk || 0) + 1; this.kitFailsInRow = 0; return; }
+    (this.kitSteps ||= []).push({ caption, code: String(step.code || '') });
+    const r = await this.playKit(this.kitSteps.length - 1);
+    if (r.ok) { this.kitOk = (this.kitOk || 0) + 1; this.kitFailsInRow = 0; await this.kitNav(); return; }
     console.warn('kit step failed:', r.error);
     this.kitFails = (this.kitFails || 0) + 1;
     if (this.stopRequested) return;
@@ -1409,32 +1466,213 @@ export class ScreenRunner extends Runner {
     const why = kitBroken({ card: !!r.card, ok: this.kitOk || 0, failsInRow: this.kitFailsInRow });
     if (why) this.breakKit(why);
   }
+  // One kit step: the card plays its code while he says its caption. Next (kitNext) cuts both short.
+  async playKit(i) {
+    const st = this.kitSteps[i];
+    this.kitAt = i;
+    this.onKitChange?.();
+    const skipped = new Promise((resolve) => { this.kitSkipNow = resolve; });
+    const [r] = await Promise.all([this.kitCard.step(st.caption, st.code), Promise.race([this.speakCaption(st.caption), skipped])]);
+    this.kitSkipNow = null;
+    this.kitCard?.setRate(1);
+    return r;
+  }
+  // Back and Next on the lesson controls (I-168). Next: the step playing now finishes at once
+  // (its animations fast-forward, the speech stops) and the lesson goes on. Back: the same, then
+  // the card is rebuilt up to the step before (earlier steps run fast and silent) and the lesson
+  // plays again from there. Steps not written yet cannot be skipped to.
+  kitCanNav() { return !!this.kitCard && this.kitAt != null && !this.kitFailed && !this.inPart && !this.stopRequested; }
+  kitNext() {
+    if (!this.kitCanNav()) return false;
+    this.stage.clock.paused = false;
+    this.kitCard.setRate(80);
+    this.dropBubble();
+    this.kitSkipNow?.();
+    return true;
+  }
+  kitBack() {
+    if (!this.kitCanNav()) return false;
+    this.kitBackTo = Math.max(0, this.kitAt - 1);
+    return this.kitNext();
+  }
+  async kitNav() {
+    while (this.kitBackTo != null && !this.stopRequested && this.kitCard && !this.kitFailed) {
+      const to = this.kitBackTo;
+      this.kitBackTo = null;
+      const title = this.kitCard.title || '';
+      this.kitCard.remove();
+      for (const p of (this.kitPhotos || new Map()).values()) p.sent = false;
+      this.kitSvgQueue = (this.kitSvgAll || []).slice();
+      this.openKitCard(title);
+      const card = this.kitCard;
+      card.setRate(400);
+      card.holdCaption(true);
+      for (let i = 0; i < to && !this.stopRequested; i++) await card.step(this.kitSteps[i].caption, this.kitSteps[i].code);
+      card.setRate(1);
+      card.holdCaption(false);
+      for (let i = to; i < this.kitSteps.length && !this.stopRequested; i++) {
+        await this.playKit(i);
+        if (this.kitBackTo != null) break;
+      }
+    }
+  }
   // The kit lesson is broken: no more kit steps; app.js asks for the engine's lesson instead.
   breakKit(why) {
     if (this.kitFailed) return;
     this.kitFailed = why;
     console.warn('kit lesson broken:', why);
-    this.onKitBroken?.(why);
+    if (this.inPart) return; // a detour's answer broke: the lesson itself is fine (no engine redo)
+    // A live lesson is asked again for the engine's version (app.js kitFallback). A replay or a
+    // saved lesson has nothing to fall back to: the empty patch goes and he says so, instead of a
+    // blank drawing area for the whole lesson and "Replay drawing" after it (UI review N-1).
+    if (!this.onKitBroken?.(why)) this.giveUpDrawing();
   }
+  giveUpDrawing() {
+    this.drawingFailed = true;
+    // The rest is a written answer (V-4): its lines all in the card, his says left out, a quick end.
+    this.writtenAnswer = true;
+    this.showAllNotes();
+    const c = this.kitCard;
+    this.kitCard = null;
+    this.kitSteps = []; this.kitAt = null; this.kitBackTo = null;
+    this.patch = null;
+    this.kitBig = false;
+    this.dropBubble();
+    this.onKitChange?.();
+    if (c) this.clock.tween(250, (k) => { c.fade = 1 - k; c.sync(); }).then(() => c.remove(), () => c.remove());
+    const a = this.main;
+    if (a && !this.stopRequested) {
+      const text = "I couldn't draw this one.";
+      const b = new Bubble(a, text);
+      b.shown = text.length;
+      this.showBubble(a, b);
+    }
+  }
+  // A kit step's words: he says them in his speech bubble, long
+  // enough to read. The step's drawing plays at the same time.
   async speakCaption(text) {
     const a = this.main;
     if (!a || !text) return;
     await this.boardRun; // still running to the board: he starts explaining once there
     if (this.stopRequested) return;
+    // The bubble stays up until the next step's words replace it (the step's drawing may take
+    // longer than reading them); the words type in quickly.
+    this.dropBubble();
+    // The step's line is highlighted in the answer card: that line already says it, so no bubble
+    // repeating it word for word (UI review R-2); the step keeps its reading time.
+    const inCard = !this.inPart && this.notes.lines.some((l) => l.el?.classList?.contains('np-current'));
+    const b = inCard ? null : new Bubble(a, text);
+    if (b) this.showBubble(a, b);
+    const len = String(text).length;
     if (a.pose === 'stand' && !a.held) a.setPose('explain');
-    const spoken = this.voice?.on ? this.voice.speak(text, a.id, null) : null;
-    const sp = spoken && await spoken;
-    if (sp) {
-      a.talking = true;
-      a.voiceLevel = () => this.voice.level(); // the mouth follows the audio
-      await sp.end;
-      a.talking = false;
-      a.voiceLevel = null;
-    } else await this.clock.wait(1800);
+    a.talking = true;
+    await this.clock.tween(len * 12, (k) => { if (b) b.shown = k * len; }, ease.linear);
+    await this.clock.wait(800 + len * 40);
+    a.talking = false;
     if (a.pose === 'explain') a.setPose('stand');
+  }
+  // In a kit lesson his bubble sits in the card's bottom strip (kept free of drawing), to the right
+  // of him, bigger than a board bubble: it carries the step's words, as the caption bar did.
+  showBubble(a, b) {
+    const card = this.kitCard;
+    if (!card || !this.playing || a !== this.main || this.inPart || !this.stage.s) return this.placeBubble(a, b);
+    const r = card.rect(), st = this.stage;
+    // At least 14 px on the screen (R-2: 21 stage units made ~8 px letters at 1280x800).
+    const minSize = 14 / st.s;
+    const x = (r.x - st.ox) / st.s, y = (r.y - st.oy) / st.s, w = r.w / st.s, h = r.h / st.s;
+    // Sized to the card: in the small drawing patch a full-size bubble was taller than the free
+    // strip and covered the drawing (tester, 2026-12-11).
+    b.size = Math.max(minSize, 15, Math.min(21, 21 * r.h / 600));
+    b.wrapW = Math.min(620, Math.max(240, w - 40));
+    b.layout(this.stage.wrap);
+    const strip = h * 92 / 720;
+    const left = Math.min(x + w - b.bw - 10, Math.max(x + 14, a.headPoint()[0] + 36));
+    const top = Math.min(y + h - b.bh - 6, y + h - strip / 2 - b.bh / 2);
+    b.at = [left, top];
+    b.placedAt = [a.x, a.y];
+    a.bubble = b;
+    st.bubbles.add(b);
+  }
+  // Beside the answer card (no board, no drawing, not a Circle) the only free spot for a bubble can
+  // be far above his head, on a 300-400 px tail (UI review R-6). The card already holds the words,
+  // so such a bubble is left out; a near one (a short tail) stays.
+  placeBubble(a, b) {
+    super.showBubble(a, b);
+    const st = this.stage;
+    const desk = !this.kitCard && !this.screenMap && !(st.backdrop.alpha > 0.5) && !st.bare;
+    // On a screenshot he may point at the page, so a bubble there may sit higher, but not on a long
+    // tail far from him (N-3: ~280 px up at the screen's top right).
+    const far = desk ? 60 : this.screenMap && !this.kitCard ? 140 : Infinity;
+    if (this.playing && a === this.main && st.s && -(b.offset?.[1] || 0) * st.s > far) {
+      st.bubbles.delete(b);
+      if (a.bubble === b) a.bubble = null;
+    }
+  }
+  // A written answer (R-5): once its lines are in the card, his says would only repeat them, one
+  // by one, for half a minute: they are left out. One before the first line (an opener) still plays.
+  async do_say(step = {}) {
+    if (this.writtenAnswer && !this.kitCard && !this.patch && !this.inPart && !(this.stage.backdrop.alpha > 0.5) && this.notes.lines.length && (!step.who || step.who === 'me') && step.text !== this.queue?.error) return;
+    return super.do_say(step);
+  }
+  // How long the finished lesson stays before it ends: a written answer has nothing to look at but
+  // the card, so its chips come at once.
+  endHold() { return this.writtenAnswer && !this.kitCard && !this.patch ? 150 : 2200; }
+  // A written answer's new lines go into the card the moment they arrive (app.js, after each line).
+  // He points at the newest line as a small flourish (no waiting: the text is not paced).
+  flushNotes() {
+    // A screenshot answer that marks the page, draws or opens the board: paced from here (N-3).
+    if (this.screenAnswer && this.writtenAnswer && this.playing && (this.kitCard || this.stage.backdrop.alpha > 0.5
+      || [this.heldItem, ...(this.queue?.items || [])].some((it) => pageStep(it?.step)))) {
+      this.writtenAnswer = false;
+      this.notesAll = false;
+      this.onPaced?.();
+      return;
+    }
+    if (!this.playing || !this.notesAll || !this.writtenAnswer || this.inPart) return;
+    const n = this.notes.lines.length;
+    this.showAllNotes();
+    const me = this.main, st = this.stage, row = this.notes.lines.at(-1)?.el;
+    if (this.notes.lines.length === n || !me || me.moving || me.held || !row) return;
+    const p = this.notes.pointAt(row, me.x * st.s + st.ox);
+    if (p) { const at = st.toStage(...p); me.face(at[0]); super.do_pose({ who: 'me', pose: 'point', at, ms: 1 }).catch(() => {}); }
+  }
+  onHeld() { this.flushNotes(); }
+  // The card says where the step's change is (kit canvas px): he turns and points at it (the
+  // teacher shows, not only talks).
+  async kitFocus(kx, ky) {
+    const a = this.main, card = this.kitCard;
+    if (!a || !card || this.stopRequested || this.inPart || a.moving || a.held || this.kitPointing) return;
+    this.kitPointing = true;
+    try {
+      const at = card.kitToStage(kx, ky);
+      await this.do_pose({ who: a.id, pose: 'point', at, ms: 1 });
+      // Only the arm points: a dashed line from his hand read as a stray arrow (judge, 2026-12-09).
+      await this.clock.wait(1300);
+      if (a.pose === 'point' && !this.stopRequested) { this.clearReach(a); a.setPose(a.talking ? 'explain' : 'stand'); }
+    } finally {
+      this.kitPointing = false;
+    }
+  }
+  // The kept drawing (R-1) goes: the card was closed, or a new answer starts (beginLesson).
+  async dropDrawing() {
+    if (this.playing || !this.keptDrawing) return;
+    this.keptDrawing = false;
+    const c = this.kitCard;
+    if (c) await this.clock.tween(250, (k) => { c.fade = 1 - k; c.sync(); });
+    if (this.playing || this.kitCard !== c) return; // a new lesson took over meanwhile
+    this.closeKit();
+    this.patch = null;
+    this.kitBig = false;
+  }
+  dropBubble() {
+    const a = this.main;
+    if (a?.bubble) { this.stage.bubbles.delete(a.bubble); a.bubble = null; }
   }
   closeKit() {
     this.kitOk = 0; this.kitFails = 0; this.kitFailsInRow = 0; this.kitRuns = 0; this.kitFailed = null;
+    this.kitSteps = []; this.kitAt = null; this.kitBackTo = null; this.kitBad = new Set();
+    if (this.kitCard) this.dropBubble();
+    this.onKitChange?.();
     if (!this.kitCard) return;
     this.kitCard.remove();
     this.kitCard = null;
@@ -1448,12 +1686,12 @@ export class ScreenRunner extends Runner {
     this.boardOpening = (async () => {
       const st = this.stage;
       const c = st.props.get('circ');
+      const card = this.avoidRect?.();
       if (c?.rect) this.placeBoardBeside(c.rect);
+      else if (card && !st.userBoard) this.placeBoardBeside(card);
       this.onScreen = false;
       Bubble.limits = null;
       setLayoutBounds(BOARD_LIMITS);
-      if (!c?.rect) st.barSpot = null; // quick start: the lesson bar goes back above the board
-      st.barMoved?.();
       // A note card from the quick start would sit on the board: it goes.
       for (const p of [...st.props.values()]) if (p.kind === 'note' && p.free) this.fadeRemove(p, 250);
       for (const b of st.bubbles) b.alpha = 0;
@@ -1491,7 +1729,9 @@ export class ScreenRunner extends Runner {
       const sc = Math.min(base, r.w / BW, r.h / BH);
       if (!best || sc > best.s) best = { s: sc, x: r.x + (r.w - BW * sc) / 2 + 30 * sc, y: r.y + r.h - BH * sc + 30 * sc };
     }
-    if (best && best.s >= 0.7 * base) { st.setBoardPlace(best); return; }
+    // Beside the circle down to 55% of its size (was 70%): a smaller board beats one over the very
+    // diagram the learner asked about (tester run 4, 2026-12-09: Figure 6.1 under the board).
+    if (best && best.s >= 0.55 * base) { st.setBoardPlace(best); return; }
     // Too big a circle: cover it, on the side that hides the least of it.
     if (c.x + c.w / 2 > st.W / 2) st.setBoardLeft(true);
     st.boardOpaque = true;
@@ -1506,7 +1746,14 @@ export class ScreenRunner extends Runner {
   // ---- lesson
   async beginLesson() {
     this.dimLifted = false;
-    this.stage.barAvoid = null; // set again below for a Circle lesson
+    // "Animate this" (app.js animateNote): the notes stay, scrolled where they were; the lesson
+    // only acts the line out, so any answer lines it writes are left out (do_answer).
+    this.animOnly = !!this.nextKeepNotes;
+    this.nextKeepNotes = false;
+    if (!this.animOnly) this.notes.clear(); // the last answer's notes go when a new answer starts
+    this.pendingHead = null;
+    this.notesAll = false;
+    this.heldItem = null;
     for (const c of this.codeCards) c.remove();
     this.codeCards.clear();
     this.pinned = [];
@@ -1525,6 +1772,14 @@ export class ScreenRunner extends Runner {
     this.picsLive = !!this.nextLive;
     this.nextLive = false;
     this.boardOpening = null;
+    this.patch = null;
+    this.patchOpening = null;
+    this.patchTitle = '';
+    this.kitBig = false;
+    this.keptDrawing = false;
+    this.drawingFailed = false;
+    this.writtenAnswer = false;
+    this.screenAnswer = false;
     this.closeKit();
     for (const p of this.pictures.values()) p.remove();
     this.pictures.clear();
@@ -1542,25 +1797,92 @@ export class ScreenRunner extends Runner {
       const sb = this.screenBounds(10);
       Bubble.limits = { x0: sb.x0, x1: sb.x1, y0: sb.y0 };
       setLayoutBounds({ x0: sb.x0, y0: sb.y0, x1: sb.x1, y1: sb.y1 });
-      // The Pause/Stop bar goes under the circle (or above it), not on it.
-      const cr = circ.rect;
-      st.barSpot = (w, h) => (this.screenMap ? { x: cr.x, y: cr.y + cr.h + 14 + h <= st.H - 8 ? cr.y + cr.h + 14 : Math.max(8, cr.y - h - 14) } : null);
-      st.barAvoid = () => (this.screenMap ? [cr] : []); // and never on the circled part (lesson-controls.js)
       await Promise.all([
         this.clock.tween(400, (k) => { if (!this.dimLifted) st.dim = Math.max(st.dim || 0, k); }),
         this.walkTo(me, this.standBeside(circ.rect), { run: true }),
       ]);
       me.face(st.toStage(circ.rect.x + circ.rect.w / 2, 0)[0]);
       me.setPose('stand');
+      // A Circle or screenshot answer is written like any other (UI review N-3): its lines go into
+      // the card at once, with no step bar and no bubbles repeating them. If it marks the page
+      // (a box, a point, an arrow on the screenshot) it turns into a paced lesson from there:
+      // pointing at the page one part at a time is what makes Circle useful (flushNotes).
+      if (!this.kitLesson) { this.writtenAnswer = true; this.notesAll = true; this.screenAnswer = true; }
       return;
     }
     if (mode !== 'board') return this.beginQuick();
+    // A kit lesson draws in a patch beside the answer card, no whiteboard (answer-card.md).
+    if (this.kitLesson && this.patchMode && this.patchHost) return this.beginPatch();
+    // An engine lesson on the board: beside the answer card when there is room (as beside a circle).
+    const card = this.avoidRect?.();
+    if (card && !this.stage.userBoard) this.placeBoardBeside(card);
     // A board lesson: the same run as openBoard, not awaited (Runner.beginLesson awaits it, and
     // the title only typed once the stickman had crossed the screen, I-99). Only the backdrop fade
     // is waited for, so the first steps draw on a visible board.
     this.sceneNo = 0; this.joyScene = null;
     this.runToBoard();
     await this.clock.tween(350, (t) => { this.stage.backdrop.alpha = t; });
+  }
+  // ---- the drawing patch (answer-card.md): a kit lesson with no whiteboard
+  layoutPatch() {
+    const circ = this.stage.props.get('circ');
+    this.patch = this.patchHost?.({ big: this.kitBig, avoid: circ?.rect && !circ.pic ? [circ.rect] : [] }) || null;
+    return this.patch;
+  }
+  // Start of a kit lesson: the patch beside the card, the stickman runs between them.
+  async beginPatch() {
+    this.onScreen = false;
+    this.patchTitle = '';
+    const sb = this.screenBounds(10);
+    Bubble.limits = { x0: sb.x0, x1: sb.x1, y0: sb.y0 };
+    setLayoutBounds({ x0: sb.x0, y0: sb.y0, x1: sb.x1, y1: sb.y1 });
+    if (!this.layoutPatch()) return;
+    this.sceneNo = 0; this.joyScene = null;
+    this.runToPatch();
+  }
+  // A kit step during an answer that started without drawing (or a Circle answer): the patch opens.
+  openPatch() {
+    if (this.patch) return Promise.resolve();
+    if (this.patchOpening) return this.patchOpening;
+    this.patchOpening = (async () => {
+      this.onScreen = false;
+      this.patchTitle ||= '';
+      if (!this.layoutPatch()) return;
+      for (const b of this.stage.bubbles) b.alpha = 0;
+      this.stage.bubbles.clear();
+      if (this.main) this.main.bubble = null;
+      this.runToPatch();
+    })();
+    return this.patchOpening;
+  }
+  // The stickman runs to his place between the card and the patch, facing the drawing.
+  runToPatch() {
+    const me = this.main, p = this.patch;
+    if (!me || !p) return null;
+    const st = this.stage;
+    const [x, y] = st.toStage(p.spot[0], p.spot[1]);
+    const run = this.walkTo(me, [x, y], { run: true }).then(() => {
+      if (this.boardRun === run) this.boardRun = null;
+      me.face(st.toStage(p.rect.x + p.rect.w / 2, 0)[0]);
+      if (!me.bubble) me.setPose('stand');
+    });
+    this.boardRun = run;
+    return run;
+  }
+  // ⤢ Bigger / ⤡ smaller: the patch grows to the most the side allows, or back. The kit redraws
+  // at the new size by itself (its canvas scales); its 3D models are moved to the same kit place.
+  setKitBig(on) {
+    if (!this.patch || !this.kitCard) return;
+    const card = this.kitCard, old = card.rect();
+    const kitPlaces = [...this.made3d.values()].filter((c) => this.stage.props.get(c.id) === c).map((c) => [c, card.stageToKit(c.x, c.y)]);
+    this.kitBig = !!on;
+    this.layoutPatch();
+    const now = card.rect();
+    for (const [c, k] of kitPlaces) { [c.x, c.y] = card.kitToStage(k.x, k.y); c.scale = (c.scale || 1) * now.w / old.w; }
+    card.sync();
+    this.dropBubble();
+    const me = this.main;
+    if (me && !this.stopRequested) this.runToPatch();
   }
   // The stickman runs to the board's corner while the lesson goes on. exec() waits for the run
   // only before steps outside WHILE_RUNNING (ones that move or pose the stickman).
@@ -1582,15 +1904,15 @@ export class ScreenRunner extends Runner {
     const sb = this.screenBounds(10);
     Bubble.limits = { x0: sb.x0, x1: sb.x1, y0: sb.y0 };
     setLayoutBounds({ x0: sb.x0, y0: sb.y0, x1: sb.x1, y1: sb.y1 });
+    // A written answer (not a Circle, no drawing): its lines go into the card as fast as they come,
+    // with no paced reveal and no lesson controls (UI review R-5, 2026-12-11: 11 lines that had
+    // already arrived took 25 s). app.js flushes each new line (flushNotes).
+    // A screenshot answer too (N-3); one that marks the page turns paced (flushNotes).
+    this.writtenAnswer = !this.kitLesson || !this.screenMap;
+    this.screenAnswer = !!this.screenMap && this.writtenAnswer;
+    if (this.writtenAnswer) this.notesAll = true;
     const b = me.bounds();
     this.quickSide = (b.x - sb.x0) * st.s >= 360 || b.x - sb.x0 >= sb.x1 - (b.x + b.w) ? -1 : 1;
-    // The Pause/Stop bar sits beside its feet (the note card goes above it).
-    st.barSpot = (w, h) => {
-      if (!this.onScreen || this.screenMap) return null;
-      const mb = st.toScreenRect(me.bounds(), 0), feet = me.y * st.s + st.oy;
-      return { x: this.quickSide < 0 ? mb.x - 24 - w : mb.x + mb.width + 24, y: feet - h };
-    };
-    st.barMoved?.();
     me.face(me.x + this.quickSide * 10);
     me.setPose('stand');
   }
@@ -1625,7 +1947,6 @@ export class ScreenRunner extends Runner {
   //   'explain' → a short explanation of just that part streams in (`queue`, from app.js).
   // Either plays as a detour at the next step boundary: the board is put aside, the detour
   // plays on a clean board, then the board comes back exactly as it was and the lesson goes on.
-  // (The PDF reader has its own detour for chat doubts: reader/readerrunner.js.)
   requestPart(kind, id, queue = null) {
     if (!this.playing) return false;
     this.pendingPart = { kind, id, queue };
@@ -1720,6 +2041,10 @@ export class ScreenRunner extends Runner {
       cam: { ...stage.cam }, spot: [me.x, me.y], facing: me.facing,
     };
     await this.wideShot();
+    // A kit lesson's card is set aside too, with its steps (I-155): a kit answer to the question
+    // gets a card of its own, and Back and Next stay with the lesson.
+    const kit = this.kitCard ? { card: this.kitCard, steps: this.kitSteps, at: this.kitAt, ok: this.kitOk, fails: this.kitFails, inRow: this.kitFailsInRow, runs: this.kitRuns, failed: this.kitFailed, bad: this.kitBad } : null;
+    if (kit) { kit.card.setAway(true); this.kitCard = null; this.kitSteps = []; this.kitAt = null; this.kitOk = 0; this.kitFails = 0; this.kitFailsInRow = 0; this.kitRuns = 0; this.kitBad = new Set(); this.onKitChange?.(); }
     stage.bubbles.clear();
     me.bubble = null;
     for (const [a] of snap.held) a.held = null;
@@ -1739,6 +2064,12 @@ export class ScreenRunner extends Runner {
       console.warn('part detour failed:', err?.message || err);
     }
     this.played = snap.played;
+    if (kit) {
+      this.kitCard?.remove(); // the detour's own card
+      Object.assign(this, { kitFailed: kit.failed, kitCard: kit.card, kitSteps: kit.steps, kitAt: kit.at, kitOk: kit.ok, kitFails: kit.fails, kitFailsInRow: kit.inRow, kitRuns: kit.runs, kitBad: kit.bad });
+      if (!this.stopRequested) kit.card.setAway(false);
+      this.onKitChange?.();
+    }
     if (this.stopRequested) return; // the lesson is ending: endLesson clears the stage
     // Clear the detour's things, then put the board back.
     stage.bubbles.clear();
@@ -1776,21 +2107,34 @@ export class ScreenRunner extends Runner {
       .map((c) => { st.props.delete(c.id); c.revealAll(); return { c, at: [c.x * st.s + st.ox, c.y * st.s + st.oy], k: c.scale * st.s }; });
     const d0 = st.dim || 0;
     this.onScreen = false;
+    this.notes.setPlaying(false);
     await Promise.all([super.endLesson(), d0 > 0 ? this.clock.tween(500, (k) => { st.dim = d0 * (1 - k); }) : null]);
     st.dim = 0;
     st.bare = false;
-    st.barSpot = null;
-    // The "Lesson finished" bar stays a while: off the part that was circled (I-96).
-    const cr = this.lastScreen?.circ?.rect;
-    st.barAvoid = cr ? () => [cr] : null;
     Bubble.limits = null;
     setLayoutBounds(BOARD_LIMITS);
     st.setBoardLeft(false);
     if (st.boardPlace) st.setBoardPlace(null);
     st.boardOpaque = false;
     // For the kit library (brain kitOutcome): how its kit steps went. Set before closeKit resets them.
-    if (this.lastOutcome && this.kitRuns) Object.assign(this.lastOutcome, { kitSteps: this.kitOk || 0, kitFails: this.kitFails || 0 });
-    this.closeKit(); // it faded with the board (KitCard.sync follows the backdrop)
+    if (this.lastOutcome && this.kitRuns) Object.assign(this.lastOutcome, { kitSteps: this.kitOk || 0, kitFails: this.kitFails || 0, kitWarned: this.kitBad?.size || 0, skipped: this.kitSkipped || 0 });
+    // A finished drawing stays in its patch, still, until the card closes or something new is asked
+    // (UI review R-1, 2026-12-11: it faded ~3 s after the last step and a child who asked "draw it"
+    // lost the picture). A stopped or broken one goes as before.
+    // A kit lesson that drew nothing at all (every step failed) is a failed drawing too (N-1).
+    if (this.kitRuns && !this.kitOk && !this.stopRequested) this.drawingFailed = true;
+    this.keptDrawing = !!(this.patch && this.kitCard && !this.stopRequested && !this.kitFailed && (this.kitOk || 0) > 0);
+    if (this.keptDrawing) {
+      this.kitAt = null;
+      this.kitBackTo = null;
+      this.onKitChange?.();
+    } else {
+      if (this.patch && this.kitCard && !this.stopRequested) { const c = this.kitCard; await this.clock.tween(300, (k) => { c.fade = 1 - k; c.sync(); }); }
+      this.closeKit(); // it faded with the board (KitCard.sync follows the backdrop), or as a patch above
+      this.patch = null;
+      this.kitBig = false;
+    }
+    this.patchOpening = null;
     for (const p of this.pictures.values()) p.remove();
     this.pictures.clear();
     this.screenMap = null;
@@ -1822,13 +2166,21 @@ export class ScreenRunner extends Runner {
     const id = String(step.id || `m${this.autoId++}`);
     let b = step.box ?? step.rect ?? step.area ?? step.region;
     if (typeof b === 'string') b = b.split(/[\s,]+/).map(Number);
-    let rect = null;
+    let rect = null, sliver = false;
     if (Array.isArray(b) && b.length >= 4 && b.slice(0, 4).every(Number.isFinite)) {
       let [x0, y0, x1, y1] = b;
       if (x1 < x0) [x0, x1] = [x1, x0];
       if (y1 < y0) [y0, y1] = [y1, y0];
       const a = this.pxToScreen(x0, y0), c = this.pxToScreen(x1, y1);
       if (a && c) rect = { x: a[0], y: a[1], w: Math.max(6, c[0] - a[0]), h: Math.max(6, c[1] - a[1]) };
+      // A box mostly outside the circled image is cut to a sliver at its edge (tester run 7: a box
+      // 62 px tall reaching past a 210 px circle drew 10 px). It is kept as an unseen anchor, so a
+      // point or an arrow at it still works, and not drawn.
+      const m = this.screenMap;
+      if (rect && m) {
+        const inside = (lo, hi, max) => (hi > lo ? (Math.min(hi, max) - Math.max(lo, 0)) / (hi - lo) : 1);
+        if (inside(x0, x1, m.sentW) < 0.4 || inside(y0, y1, m.sentH) < 0.4) sliver = true;
+      }
     }
     if (!rect) {
       const t = step.target && this.thing(step.target);
@@ -1836,15 +2188,37 @@ export class ScreenRunner extends Runner {
       console.warn('mark: no box on the screen', step);
       return;
     }
+    if (sliver) {
+      console.warn('mark: box mostly outside the circled part, not drawn', id, step.box);
+      this.stage.addProp(new ScreenMark({ id, stage: this.stage, rect, hidden: true }));
+      return;
+    }
     const style = STYLE_WORDS[String(step.style || 'box').toLowerCase()] || 'box';
-    const m = this.stage.addProp(new ScreenMark({ id, stage: this.stage, rect, style, label: step.label || '', color: colorOf(step.color), colorSet: !!step.color }));
-    // Marked while the board covers that part of the screen: it stays under the board's sheet.
     const st = this.stage;
+    // A section's box (a box with a label, D-034): the boxes of the sections before it and their
+    // row highlights fade, so the page does not end with every box lit (tester run 1). Its label
+    // becomes the notes' heading when the next answer line is not one (do_answer).
+    if (style === 'box' && step.label && this.screenMap) {
+      const old = [...st.props.values()].filter((p) => p.kind === 'screenmark' && p.id !== 'circ' && !p.hidden && !p.pts && p.alpha > 0.45 && ((p.style === 'box' && p.label) || p.style === 'highlight'));
+      if (old.length) {
+        const a0 = new Map(old.map((p) => [p, p.alpha]));
+        this.clock.tween(400, (k) => { for (const p of old) p.alpha = a0.get(p) + ((p.style === 'highlight' ? 0.25 : 0.4) - a0.get(p)) * k; });
+      }
+      if (!step[HEAD_DONE]) this.pendingHead = String(step.label);
+    }
+    const m = st.addProp(new ScreenMark({ id, stage: st, rect, style, label: step.label || '', color: colorOf(step.color), colorSet: !!step.color }));
+    // Marked while the board covers that part of the screen: it stays under the board's sheet.
     if (st.boardOpaque && st.backdrop.alpha > 0.3) {
       const bx0 = st.bx - 30 * st.bs, by0 = st.by - 30 * st.bs, bx1 = st.bx + 1030 * st.bs, by1 = st.by + 630 * st.bs;
       if (rect.x < bx1 && rect.x + rect.w > bx0 && rect.y < by1 && rect.y + rect.h > by0) m.underBoard = true;
     }
     if (m.label) this.placeMarkLabel(m);
+    // Going down a page row by row (D-034): the row being explained is the bright one; the rows
+    // before it fade, so the eye finds the current row (owner: "highlighting too weak").
+    if (style === 'highlight') {
+      const old = [...st.props.values()].filter((p) => p !== m && p.kind === 'screenmark' && p.style === 'highlight' && p.alpha > 0.4);
+      if (old.length) this.clock.tween(400, (k) => { for (const p of old) p.alpha = 1 - 0.65 * k; });
+    }
     m.progress = 0;
     m.glow(1800);
     await this.clock.tween(520, (k) => { m.progress = k; }, ease.inOut);
@@ -1868,6 +2242,10 @@ export class ScreenRunner extends Runner {
       hard.push({ x: r.x - 300, y: r.y - 150, w: r.width + 600, h: 150 });
     }
     for (const b of st.bubbles) hard.push(rectOf(st.toScreenRect(b.bounds(), 6)));
+    // Nor under the answer card (a DOM box over the canvas: a chip there is hidden). Its whole
+    // column: the card grows upward as lines come, over a chip placed beside its old top.
+    const card = this.avoidRect?.() || this.notes.rect();
+    if (card) hard.push({ x: card.x - 8, y: card.y - 8, w: card.w + 16, h: card.h + 16 });
     // Nor on a note, code or 3D card already up beside me (I-98).
     for (const c of st.props.values()) if (['note', 'code', 'card3d', 'picture'].includes(c.kind) && c.alpha > 0.05) hard.push(rectOf(st.toScreenRect(c.bounds(), 6)));
     // A flow's chip goes by the middle of its path (its box may be mostly empty page).
@@ -2146,6 +2524,83 @@ export class ScreenRunner extends Runner {
   pinnedRects() { return [...this.pinned.map((c) => c.screenRect()), ...[...this.stage.props.values()].filter((c) => c.kind === 'card3d' && c.pinned).map((c) => this.stage.toScreenRect(c.drawnBounds(), 4))]; }
   pinnedContains(x, y) { return [...this.pinned, ...[...this.stage.props.values()].filter((p) => p.kind === 'code')].some((c) => { const r = c.screenRect(); return x >= r.x && x <= r.x + r.width && y >= r.y && y <= r.y + r.height; }); }
 
+  // ---- the answer text (D-034): answer text="..." [kind=head|item|row|tip]
+  // Each line goes into the notes panel as it plays. On the screen (a quick answer or a Circle's
+  // page part) the line gets time to be read; with no page to point at, the stickman points at
+  // the line itself. In a board or kit lesson the lines come before the drawing and do not wait.
+  async do_answer(step) {
+    const text = String(step.text ?? step.line ?? '');
+    const kind = String(step.kind || step.type || 'item');
+    // box= (Circle): the row or line on the page this note is about, highlighted as the note
+    // appears; the earlier highlights fade (do_mark). The box rides on the line itself, so it
+    // cannot drift a line off or light up all rows at once (tester findings, 2026-12-09).
+    if (this.animOnly) return; // the notes already say it
+    const box = step.box ?? step.rect;
+    if (box != null && this.screenMap) this.do_mark({ id: `_a${this.autoId++}`, box, style: step.style || 'highlight', color: step.color });
+    if (step[SHOWN]) return; // already in the panel (Show all)
+    const head = this.sectionHead(kind, text);
+    if (head) this.notes.add({ text: head, kind: 'head' });
+    const row = this.notes.add({ text, kind });
+    if (!row) return;
+    this.notes.setPlaying(this.playing);
+    this.placeNotes();
+    if (!this.onScreen || this.kitCard || this.notesAll) return;
+    const lit = box != null && !!this.screenMap;
+    // A kit Circle: the board waits behind the page part, so its notes go in with little pause
+    // (a row whose box lights up gets a moment, so the eye can go from the page to the note).
+    if (this.kitLesson && this.screenMap) { if (lit) await this.clock.wait(300); return; }
+    const me = this.main, st = this.stage;
+    if (me && !this.screenMap && !me.bubble) {
+      const p = this.notes.pointAt(row, me.x * st.s + st.ox);
+      if (p) { const at = st.toStage(...p); me.face(at[0]); await super.do_pose({ who: 'me', pose: 'point', at, ms: 1 }); }
+    }
+    // A short stagger so lines arrive one by one; the section's say is the real pause (owner,
+    // 2026-12-09: "too slow"; it was up to 1.6 s a line).
+    // A line whose box lights up on the page waits longer: the eye goes there and back.
+    await this.clock.wait(lit ? 900 : kind === 'row' ? 150 : 250);
+  }
+  // A section's box label waiting to be the notes' heading: used when it is numbered, the next
+  // answer line is not a heading itself and is not a point starting with the same word (a diagram part "1. Left side"
+  // before "Left side: ..."). Without it, two sections' tables ran into one (tester run 1).
+  sectionHead(kind, text) {
+    const ph = this.pendingHead;
+    this.pendingHead = null;
+    // Only a numbered label ("3. Risks") names a section; a diagram part's ("CO2 in") does not, and
+    // as a heading it cut one table of parts into many (live check 2026-12-09).
+    if (!ph || kind === 'head' || !String(text).trim() || !/^\s*\d+[.)]\s/.test(ph)) return null;
+    const first = (ph.replace(/^\s*\d+[.)]?\s*/, '').toLowerCase().match(/[a-z0-9]+/) || [''])[0].replace(/s$/, '');
+    // (A table row always gets it: "Risk | Easy meaning" under "3. Risks" is a new table.)
+    if (first && kind !== 'row' && String(text).toLowerCase().replace(/^[^a-z0-9]+/, '').startsWith(first)) return null;
+    return ph;
+  }
+  // "Show all" on the notes panel: every answer line already written goes into the panel now
+  // (with its section headings); the lesson goes on, its highlights and says as before, and the
+  // lines written later come without a pause (tester finding 5: notes written in 10 s took 90 s).
+  showAllNotes() {
+    this.notesAll = true;
+    const items = [this.heldItem, ...(this.queue?.items || [])];
+    let pending = this.pendingHead;
+    this.pendingHead = null;
+    for (const it of items) {
+      const st = it?.step;
+      if (!st || st[SHOWN]) continue;
+      const d = String(st.do || '').toLowerCase();
+      if (d === 'mark' && st.label && this.screenMap && STYLE_WORDS[String(st.style || 'box').toLowerCase()] === 'box') { pending = String(st.label); st[HEAD_DONE] = true; continue; }
+      if (d !== 'answer') continue;
+      const text = String(st.text ?? st.line ?? ''), kind = String(st.kind || st.type || 'item');
+      this.pendingHead = pending;
+      pending = null;
+      const head = this.sectionHead(kind, text);
+      if (head) this.notes.add({ text: head, kind: 'head' });
+      this.notes.add({ text, kind });
+      st[SHOWN] = true;
+    }
+    this.pendingHead = pending;
+    this.placeNotes();
+  }
+  // The answer card places itself (chat.js); a new line only makes it look again.
+  placeNotes() { this.notes.place(); }
+
   // ---- note cards (quick answers)
   // note id items="name: words; name: words" [title] [pick=<item name or number>]
   // The same id again with pick= marks another item (or adds items).
@@ -2388,7 +2843,8 @@ export class ScreenRunner extends Runner {
 
   // ---- pictures (brain/picture.js)
   // A real picture from Wikimedia Commons (brain/photo.js): the same card, filled by the brain.
-  async do_photo(step) { if (this.kitLesson) return; return this.do_picture({ ...step, photo: true }); } // kit lesson: K.photo shows it
+  // A written answer (no board) shows its photo in the answer card instead (app.js → chat.photo).
+  async do_photo(step) { if (this.kitLesson || !this.boardAllowed) return; return this.do_picture({ ...step, photo: true }); } // kit lesson: K.photo shows it
   async do_picture(step) {
     if (this.kitLesson) return; // kit lesson: K.picture (or K.photo) shows it in the card
     const id = String(step.id || `pic${this.autoId++}`);
