@@ -16,8 +16,11 @@ const STUCK_MS = 3000;     // no heartbeat for this long (not paused): the code 
 // means the lesson's base is missing; two failures in a row mean later steps lean on broken ones.
 export function kitBroken({ card = false, ok = 0, failsInRow = 0 } = {}) {
   if (card) return 'card';
-  if (ok === 0 && failsInRow >= 1) return 'first step';
-  if (failsInRow >= 2) return 'two steps in a row';
+  // No engine whiteboard takes over any more (I-238): a broken step is skipped and the drawing
+  // goes on in its patch; it is given up only when nothing has drawn after two steps, or after
+  // three broken steps in a row.
+  if (ok === 0 && failsInRow >= 2) return 'first steps';
+  if (failsInRow >= 3) return 'three steps in a row';
   return null;
 }
 

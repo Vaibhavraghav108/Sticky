@@ -5,7 +5,7 @@
 const fs = require('fs');
 const path = require('path');
 const dir = process.argv[2] || path.join(__dirname, '..', 'node_modules', '@tabler', 'icons', 'icons', 'outline');
-const NAMES = ['arrow-up', 'chevron-down', 'chevron-up', 'x', 'history', 'paperclip', 'lasso', 'plus', 'settings', 'player-pause', 'player-play', 'player-stop', 'refresh', 'ghost-2', 'trash', 'pencil', 'search', 'check', 'arrow-back-up'];
+const NAMES = ['arrow-up', 'chevron-down', 'chevron-up', 'x', 'history', 'paperclip', 'lasso', 'plus', 'settings', 'player-pause', 'player-play', 'player-stop', 'refresh', 'ghost-2', 'trash', 'pencil', 'search', 'check', 'arrow-back-up', 'route'];
 const out = {};
 for (const name of NAMES) {
   const svg = fs.readFileSync(path.join(dir, `${name}.svg`), 'utf8');

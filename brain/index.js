@@ -28,7 +28,7 @@ try { ({ parseMemoryLine } = require('./memory')); } catch { parseMemoryLine = (
 const { snapLine, validPixels } = require('./snap');
 const { KitLibrary, kitKeepable } = require('./kitlib');
 const { questionType, wantsWritten, EXACT_REPLY } = require('./qtype');
-const { EXACT_SYSTEM, KIT_PROMPT, KIT_PROMPT_VERSION, KIT_SCREEN_PROMPT, KIT_SCREEN_PROMPT_VERSION, KIT_CODE_VERSION, buildKitMessage, BOARD_WORDS, QUICK_WORDS, DRAW_WORDS, systemFor, buildScreenMessage, buildUserMessage } = require('./prompt');
+const { WANTS_3D, EXACT_SYSTEM, KIT_PROMPT, KIT_PROMPT_VERSION, KIT_SCREEN_PROMPT, KIT_SCREEN_PROMPT_VERSION, KIT_CODE_VERSION, buildKitMessage, BOARD_WORDS, QUICK_WORDS, DRAW_WORDS, systemFor, buildScreenMessage, buildUserMessage } = require('./prompt');
 
 const CACHE_MAX_FILES = 400;
 // A pre-started Claude process waits at most this long for a question, then it is
@@ -772,6 +772,10 @@ function answerMode(input) {
   if (input?.animate) return 'board'; // The user clicked Show me on a previous written answer.
   const q = String(input?.question || '');
   if (wantsWritten(q)) return 'quick';
+  // "Show me in 3D" (owner 2026-12-11, I-237): the model stands on the desktop beside the
+  // stickman, not inside a drawing patch or a whiteboard, so a typed 3D ask is a quick answer
+  // with model3d (the quick prompt's 3D rule), even with "show me" or Always draw.
+  if (WANTS_3D.test(q)) return 'quick';
   if (input?.answer === 'board') return 'board';
   // The question's type no longer draws by itself (owner 2026-12-11, D-039): a how or compare
   // answer is written, with a yellow Show me chip (renderer/chat.js) to draw it.

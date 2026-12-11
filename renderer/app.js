@@ -160,12 +160,15 @@ const lessonsPanel = createLessons({ overlay, stage, me, isBusy: () => runner.pl
 // The one chat surface: first ask, mid-lesson questions and follow-ups (renderer/chat.js, D-027).
 // A question is being written (not just a finished answer's bar showing): the stickman stays put.
 function askUp() { return chat.composing(); }
+// Guidance needs one shared window, built so far only for Linux (the ScreenCast portal,
+// brain/windowcast.js); main.js passes guidesupport. Defined before the chat, which shows Guide.
+const canGuide = params.get('guidesupport') === '1' || SHOT_MODE;
 let chat = null; // made below; the lesson controls ask it to re-render
 chat = createChat({
-  overlay, runner, stage,
+  overlay, runner, stage, canGuide,
   // "guide me…" typed while (or right after) a lesson plays is guidance too, not a detour.
   askDetour: (q, extra = {}) => {
-    if (canGuide && wantsGuide(q) && !extra.screen && !extra.file && !extra.text) { startGuide(q); return; }
+    if (canGuide && wantsGuide(q) && !extra.screen && !extra.file && !extra.text && !extra.picture) { startGuide(q); return; }
     askDetour(q, extra);
   },
   circle: (q) => startCircle(q),
@@ -179,10 +182,11 @@ chat = createChat({
     partQueue = null;
     runner.pendingPart = null;
     overlay.cancelPart?.();
-    // A typed "guide me…/how do I…" with nothing attached is guidance too, as when spoken (owner
-    // typed "guide me to order pizza from swiggy" and got a lesson, 2026-12-07).
+    // Guidance: the card's Guide button was on, or an explicit "guide me…" with nothing attached
+    // (a screenshot, file or circle means the question is about that, I-244).
     const q = String(data?.question || '');
-    if (q && canGuide && wantsGuide(q) && !data.screen && !data.file && !data.text && !data.usePrevious) {
+    if (canGuide && data?.guide) { startGuide(q || 'guide me'); return; }
+    if (q && canGuide && wantsGuide(q) && !data.screen && !data.file && !data.text && !data.picture && !data.usePrevious) {
       startGuide(q);
       return;
     }
@@ -193,6 +197,7 @@ chat = createChat({
   // a think-and-squish when it opens, a nod and a hop when it goes away.
   acknowledge: () => { me.setPose('think'); me.squish(0.5); },
   settle: () => {
+    syncEsc(); // the card closed: Esc goes back to the other apps
     if (runner.playing) return;
     me.setPose('catch');
     setTimeout(() => {
@@ -288,15 +293,22 @@ setInterval(() => {
 }, 300);
 
 // ---- The user's screenshot (picture-card.js, main.js setPicture) -------------------------------
-// Held as a thumbnail in the answer card; the full view opens beside the card when it is clicked
-// or when the answer marks it. While it is shown, an invisible 'circ' mark ('glide' style is never
+// Held as a thumbnail in the answer card; the full view opens beside the card only when the
+// thumbnail is clicked. It used to open by itself when the answer marked it, but over a busy
+// screen it looked like a broken copy of the screen (I-243, owner 2026-12-12). Its marks are kept
+// and drawn only while it is open (ScreenMark.veiled). While it is shown, an invisible 'circ' mark ('glide' style is never
 // drawn) sits at its place, so bubbles and the board keep off it as off a circled part.
 const picCard = new PictureCard({ onHide: () => { if (stage.props.get('circ')?.pic) stage.props.delete('circ'); }, cardRect: () => chat.rect() });
-setInterval(() => {
-  picCard.setAway(stage.backdrop.alpha > 0.05);
-  // The answer draws a mark on the screenshot: the full view opens (and stays until its ×).
-  if (picCard.open && !picCard.shown && runner.playing && runner.screenMap && [...stage.props.values()].some((p) => p.kind === 'screenmark' && p.id !== 'circ' && !p.hidden && p.alpha > 0.05)) { picCard.reveal(); picFrame(); }
-}, 200);
+setInterval(() => picCard.setAway(stage.backdrop.alpha > 0.05), 200);
+// Is this lesson's screen map the screenshot (not a circled part of the real screen)?
+function picLesson() {
+  const m = runner.screenMap, r = picCard.open ? picCard.rect() : null;
+  return !!(m && r && Math.abs(m.x - r.x) < 1 && Math.abs(m.y - r.y) < 1 && Math.abs(m.w - r.w) < 1);
+}
+stage.onPicture = picLesson;
+// Test hook (SHOT_PIC_OPEN=ms): click the card's screenshot thumbnail then, as the learner would.
+if (SHOT_MODE && params.get('picopen')) setTimeout(() => { const b = document.querySelector('#chat [data-act="picture"]'); console.log(`[picopen] ${b && !b.hidden ? 'clicked' : 'no thumbnail'}`); b?.click(); }, Number(params.get('picopen')));
+stage.pictureClosed = () => !picCard.visibleRect();
 function picFrame() {
   const r = picCard.visibleRect();
   const c = stage.props.get('circ');
@@ -359,6 +371,10 @@ let activeId = null;
 // with noKit. Once per lesson.
 let lessonKit = false, lessonQuick = false, kitLines = 0, fellBackFor = null, replacedByFallback = false;
 function kitFallback(why) {
+  // A kit drawing that breaks is no longer redone as an engine lesson on the big whiteboard
+  // (owner 2026-12-11, I-238: "smaller one is ok"): the runner gives the drawing up and the
+  // written answer stays. Only the Low trial's silent start (STICKY_KIT_LOW, I-159) still falls back.
+  if (why !== 'slow start') return false;
   if (!lessonKit || fellBackFor === activeId) return false; // nothing to fall back to: the runner gives the drawing up (N-1)
   fellBackFor = activeId;
   replacedByFallback = runner.playing; // its end must not mark the engine's lesson as stopped
@@ -404,7 +420,9 @@ overlay.onBrain((ev) => {
   // Dev (SHOT_PICS): pre-made picture events for the canned lesson about to play.
   if (ev.type === 'pic' && SHOT_MODE && ev.shot) { if (runner.kitLesson && !ev.m3d) { runner.kitPicture(ev); return; } if (params.get('answer') === 'quick' && !ev.m3d) { if (ev.photo) chat.photo({ src: ev.photo, credit: ev.credit }); return; } runner.nextLive = true; runner.onPicture(ev); return; }
   // A written answer's real photo (brain/photo.js) goes in the answer card, above the answer.
-  if (ev.type === 'pic') { if (ev.id === activeId) { if (lessonKit && !ev.m3d) runner.kitPicture(ev); else if (lessonQuick) { if (ev.photo) chat.photo({ src: ev.photo, credit: ev.credit }); } else runner.onPicture(ev); } return; }
+  // A written answer's photo goes into the card; its 3D model's parts (ev.m3d) still go to the 3D
+  // card beside the stickman: they were dropped here, so a quick 3D answer never showed its model (I-237).
+  if (ev.type === 'pic') { if (ev.id === activeId) { if (lessonKit && !ev.m3d) runner.kitPicture(ev); else if (lessonQuick && !ev.m3d) { if (ev.photo) chat.photo({ src: ev.photo, credit: ev.credit }); } else runner.onPicture(ev); } return; }
   if (ev.id !== activeId || !queue) return;
   if (ev.type === 'recipes') { runner.addRecipes(ev.text); return; } // a move Claude defined in this lesson
   if (ev.type === 'kithead') { if (lessonKit) runner.kitHead(ev); return; } // open the kit card early
@@ -507,10 +525,42 @@ function sendExplain(data) {
 // still being written (the stickman "starting the lesson"). Before, it was armed only once the
 // lesson played, so Esc during the wait did nothing (owner, 2026-12-07). The rest of the time Esc
 // belongs to the user's other apps.
-let escArmed = false;
+// Since I-235 it also stays armed for ESC_GRACE_MS after the answer ends while the card is still
+// open, so one Esc closes a finished answer too (the overlay rarely has the keyboard; before, Esc
+// after the lesson did nothing). Not longer: a card left open must not take Esc from other apps.
+const ESC_GRACE_MS = 60000;
+let escArmed = false, escWasBusy = false, escGraceUntil = 0, escGraceTimer = 0;
 function syncEsc() {
-  const on = !!(runner.playing || chat.preparing());
+  const busy = !!(runner.playing || chat.preparing());
+  if (escWasBusy && !busy) escGraceUntil = Date.now() + ESC_GRACE_MS;
+  escWasBusy = busy;
+  const grace = !busy && chat.isOpen() && Date.now() < escGraceUntil;
+  const on = busy || grace;
   if (on !== escArmed) { escArmed = on; overlay.lessonPlaying(on); }
+  clearTimeout(escGraceTimer);
+  if (grace) escGraceTimer = setTimeout(syncEsc, escGraceUntil - Date.now() + 50);
+}
+// Esc closes one layer per press (owner 2026-12-12, I-241; was one press for all, I-235):
+//   1. a small layer on top (the part menu, the history drawer);
+//   2. what plays: the answer being written, the drawing or board, the guidance (stopped; the card
+//      stays with the written answer), or a finished drawing kept in its patch;
+//   3. the card.
+// The second press reaches Sticky because the global Esc stays armed while the card is open after
+// an answer (syncEsc's grace); I-235's old fault was that it was released when the lesson stopped.
+// The same press can arrive twice (the window's keydown and the global key or portal): presses
+// closer than ESC_SAME_MS count once, or one press would close two layers.
+const ESC_SAME_MS = 250;
+let lastEscAt = 0;
+async function escapeAll() {
+  if (Date.now() - lastEscAt < ESC_SAME_MS) return;
+  lastEscAt = Date.now();
+  if (partMenu.isOpen()) { closePartMenu(); return; }
+  if (chat.closeLayer()) return;
+  if (busyForEsc() || guide.active()) { await stopEverything(); return; }
+  if (runner.keptDrawing) { await runner.dropDrawing(); syncEsc(); return; }
+  if (chat.isOpen()) chat.hide(false, { clear: true });
+  escGraceUntil = 0;
+  syncEsc();
 }
 const busyForEsc = () => runner.playing || chat.preparing();
 // Test hook (SHOT_PART="again:fmap@9000"): pick a part at that time, as if tapped.
@@ -554,7 +604,6 @@ function heardQuestion(text) {
 // Guidance needs one shared window, built so far only for Linux (the ScreenCast portal,
 // brain/windowcast.js). Elsewhere (macOS, Windows) a "how do I…" is answered as an ordinary
 // question, as before, instead of failing (main.js passes guidesupport).
-const canGuide = params.get('guidesupport') === '1' || SHOT_MODE;
 async function startGuide(goal, g = null) {
   // A bare "guide me" guides toward what was asked just before ("how do I search on Instagram",
   // then "guide me"); with nothing before it, the guide's first reply asks what they want.
@@ -652,9 +701,10 @@ runner.onPlaying = (on) => {
   idle.poke();
 };
 window.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && partMenu.isOpen()) { e.preventDefault(); closePartMenu(); return; }
-  if (e.key === 'Escape' && chat.escape()) { e.preventDefault(); return; }
-  if (e.key === 'Escape' && busyForEsc()) { e.preventDefault(); stopEverything(); }
+  if (e.key !== 'Escape') return;
+  if (!partMenu.isOpen() && !chat.isOpen() && !busyForEsc() && !guide.active()) return;
+  e.preventDefault();
+  escapeAll();
 });
 
 async function stopEverything() {
@@ -950,6 +1000,7 @@ async function grabScreen(fixture = null) {
 // reads the other settings (answer mode, model) itself.
 function takeSettings(s) {
   if (!s) return;
+  runner.waitSteps = s.waitSteps === true; // Settings → Answers → Wait for me (I-234)
   if ('board' in s && !boardHandles.dragging() && JSON.stringify(s.board || null) !== JSON.stringify(stage.userBoard || null)) stage.setUserBoard(s.board);
 }
 overlay.getSettings?.().then((st) => takeSettings(st?.settings)).catch(() => {});
@@ -1166,7 +1217,7 @@ overlay.onCommand(async (cmd) => {
   else if (cmd === 'replay') lessonControls.replay();
   else if (cmd === 'lessons') lessonsPanel.toggle();
   else if (cmd === 'circle') startCircle();
-  else if (cmd === 'stop') { if (!chat.escape()) stopEverything(); } // global Esc: close the chat's own layer first
+  else if (cmd === 'stop') escapeAll(); // global Esc (I-241: one layer per press)
   else if (cmd === 'wave') { // say hello (the About me window opened); never over a lesson
     if (runner.playing || dragging || askUp()) return;
     me.setPose('wave');

@@ -27,6 +27,16 @@ const THUMB_W = 900;
 // A drawn picture costs ~$0.03 to $0.07. Measured 2026-12-05 on a heart diagram.
 const visionTier = (lessonTier) => (lessonTier === 'fast' ? 'fast' : 'smart');
 const MAX_TRIES = 3; // vision checks per photo (wrong hits get two more chances, often from another source)
+const DIAGRAM_TITLE = /diagram|schematic|cutaway|cross[- ]section|structure|labell?ed/i;
+const DIAGRAM_TRIES = 2; // more checks for the diagram search, when the photo search found nothing (I-240)
+// "cyclone separator industrial" → "cyclone separator diagram"; null when the words already ask for
+// a diagram. Words that ask for a photo's setting are dropped. Pure: photo.test.mjs.
+function diagramQuery(query) {
+  const q = String(query || '').trim();
+  if (!q || /\b(diagram|schematic|cutaway|cross[- ]section|labell?ed)\b/i.test(q)) return null;
+  const words = q.split(/\s+/).filter((w) => !/^(industrial|photo|photograph|picture|image|real|close-?up|view)$/i.test(w));
+  return words.length ? `${words.join(' ')} diagram` : null;
+}
 
 // 'photo id=ph1 of="human heart" parts="aorta,left ventricle"' → { id, query, parts, labels, title } or null
 function parsePhotoLine(line) {
@@ -153,7 +163,22 @@ async function searchOpenverse(query, { fetchImpl = fetch, ms = 7000 } = {}) {
     w: r.width || 0, h: r.height || 0, page: r.foreign_landing_url || '',
     license: ccName(r.license, r.license_version), artist: strip(r.creator).slice(0, 60),
     from: `Openverse${r.source ? ` (${String(r.source).replace(/_/g, ' ')})` : ''}`,
+    // Its thumbnail proxy sometimes fails (424 on a cyclone diagram, I-240): a picture that comes
+    // from Wikimedia is fetched from Wikimedia's own thumbnail server instead. Other hosts: never.
+    alt: wikiThumb(r.url, r.width) || undefined,
   }));
+}
+// "https://upload.wikimedia.org/wikipedia/commons/a/ab/X.png" → its thumbnail at a standard width; null for any
+// other address. Pure: photo.test.mjs.
+// Wikimedia serves thumbnails only at standard widths and never wider than the file (else 400):
+// the largest standard width that fits, 960 at most.
+const THUMB_WIDTHS = [960, 500, 330, 250];
+function wikiThumb(url, fileWidth = 0) {
+  const width = THUMB_WIDTHS.find((w) => !fileWidth || w <= fileWidth) || 250;
+  const m = String(url || '').match(/^https:\/\/upload\.wikimedia\.org\/wikipedia\/(commons|en)\/([0-9a-f])\/([0-9a-f]{2})\/([^/?#]+)$/);
+  if (!m) return null;
+  const [, wiki, a, ab, file] = m;
+  return `https://upload.wikimedia.org/wikipedia/${wiki}/thumb/${a}/${ab}/${file}/${width}px-${file}${/\.svg$/i.test(file) ? '.png' : ''}`;
 }
 
 // NASA's image library: public-domain space pictures, asked only for space topics.
@@ -282,7 +307,7 @@ function imageSize(b) {
 
 const VISION_SYSTEM = `You check pictures for a teaching app and find parts in them.
 You get ONE picture, its size in pixels, a topic and a list of part names.
-First line: YES if the picture clearly shows the topic (the real thing, or a clear diagram or cutaway of it) and any words printed on it are English; otherwise NO and a few words why. A map, a chart, a page of text, a different thing, a picture where the topic is tiny, or a crowded poster with many small words (it is shown small, about 470 px wide): NO.
+First line: YES if the picture clearly shows the topic (the real thing, or a clear diagram or cutaway of it) and any words printed on it are English; otherwise NO and a few words why. The topic must be the MAIN SUBJECT, big and clearly recognisable: a building, a factory, a site, a street or a landscape where the thing might be somewhere is NO (I-240). A map, a chart, a page of text, a different thing (a furnace or a chimney is not a separator), a picture where the topic is tiny, or a crowded poster with many small words (it is shown small, about 470 px wide): NO.
 After YES, one line per part you can see: name x0,y0,x1,y1
 = a tight box around that part ITSELF in pixels of the picture, not around its printed label word. In a labelled diagram, read the label, follow its leader line to its end, and box the shape the line ends on. A box never includes printed words. Use the part names exactly as given. Leave out parts that are not visible. Nothing else.`;
 
@@ -349,13 +374,29 @@ function findPhoto(spec, { cwd, emit, isCancelled, fetchImpl = fetch, tier = 'fa
 
   const done = (async () => {
     let found = memo.get(key);
-    if (!found) {
-      const { cands, why } = await searchAll(spec.query, { fetchImpl });
-      if (why) result.why = why;
-      for (const c of cands.slice(0, MAX_TRIES)) {
+    // The search words, then (I-240) the same thing as a diagram: free libraries hold few clear
+    // photos of a machine or device (a "cyclone separator" search gave a chimney and a 1930s
+    // machine shop), but many labelled diagrams, which teach it better. The diagram search gets
+    // DIAGRAM_TRIES more checks, only when nothing fitted, and never re-checks a picture.
+    const queries = [[spec.query, MAX_TRIES]];
+    const dq = diagramQuery(spec.query);
+    if (dq) queries.push([dq, DIAGRAM_TRIES]);
+    const tried = new Set();
+    for (const [query, limit] of queries) {
+      if (found || dead()) break;
+      const { cands, why } = await searchAll(query, { fetchImpl });
+      if (why && !result.why) result.why = why;
+      // In the diagram pass a picture titled as a diagram goes first (the search also returns the
+      // same Wikipedia lead photos again).
+      const fresh = cands.filter((x) => !tried.has(x.url));
+      if (query !== spec.query) fresh.sort((a, b) => DIAGRAM_TITLE.test(b.title || '') - DIAGRAM_TITLE.test(a.title || ''));
+      for (const c of fresh.slice(0, limit)) {
+        tried.add(c.url);
         if (dead()) break;
         let img;
-        try { img = await download(c.url, { fetchImpl }); } catch (e) { result.why = `download: ${e.message}`; continue; }
+        try { img = await download(c.url, { fetchImpl }); } catch (e) {
+          try { if (!c.alt) throw e; img = await download(c.alt, { fetchImpl }); } catch (e2) { result.why = `download: ${e2.message}`; continue; }
+        }
         result.tries++;
         const user = `Picture: ${img.w} x ${img.h} pixels.\nTopic: ${spec.query}\nParts: ${spec.parts.map((p) => spec.labels[p] || p).join(', ')}`;
         let text = '';
@@ -390,4 +431,4 @@ function findPhoto(spec, { cwd, emit, isCancelled, fetchImpl = fetch, tier = 'fa
   return { cancel: () => { cancelled = true; run?.cancel(); }, done };
 }
 
-module.exports = { searchAll, download, imageSize, parsePhotoLine, photoFits, findPhoto, rankCandidates, parseVision, partSvg };
+module.exports = { wikiThumb, diagramQuery, searchAll, download, imageSize, parsePhotoLine, photoFits, findPhoto, rankCandidates, parseVision, partSvg };

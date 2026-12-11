@@ -15,8 +15,9 @@
 
 const SOLVE = /\b(solve|calculate|compute|evaluate|simplify|factori[sz]e|differentiate|integrate|work out|find the (value|sum|product|area|volume|derivative|integral|roots?) of)\b|[a-z0-9)]\s*=\s*[-a-z0-9(]|\b\d+(\.\d+)?\s*([+*/^×÷]|-(?=\s*\d)|x(?=\s*\d))\s*\(?\d/i;
 const COMPARE = /\b(vs\.?|versus|differences? between|differen(t|ce) from|differs? from|compared? (to|with)|compare|comparison (of|between)|which is better)\b/i;
-// The same words as renderer/guide.js GUIDE_WORDS: a task in an app to be guided through, not a
-// mechanism to explain. Keep the two in step.
+// A task in an app ("how do I…"), not a mechanism to explain. Broader than renderer/guide.js
+// GUIDE_WORDS on purpose: since I-244 such questions are answered, not guided, unless the Guide
+// button is on, and this only shapes that answer.
 const GUIDE = /\b(how (do|can|should|would) i|how i (can|should|do)|how to|guide me|walk me through|show me (how|where)|take me (to|through)|where (do|should|can) i|where is the .+ (button|option|setting|menu)|help me (to )?(order|book|find|change|set|open|buy|send|pay|cancel|search|get|go|use|make|do)|navigate to)\b/i;
 // "how many / how much / how long…" asks for a fact, not a mechanism.
 const HOW_FACT = /\bhow (many|much|long|old|far|big|tall|often|fast|heavy|large|small|deep|high)\b/i;

@@ -129,7 +129,8 @@ export function createSettings({ overlay, stage, me, isBusy = () => false }) {
       ${k(...m, 'C')}<span>circle part of the screen and ask about it</span>
       ${k(...m, 'E')}<span>explain the selected text</span>
       ${k(...m, 'V')}<span>hold and talk · hold and glide over something to ask about it (needs Talk to me)</span>
-      ${k('Esc')}<span>stop a lesson</span>
+      ${k('Esc')}<span>stop the answer or drawing · press again to close the card</span>
+      ${k('Alt', '←', '→')}<span>earlier and later answers (also ‹ › in the card)</span>
       ${k(...m, 'Q')}<span>quit</span>`;
   }
 
@@ -178,6 +179,7 @@ export function createSettings({ overlay, stage, me, isBusy = () => false }) {
         ${card('Answers', group('answer', ANSWERS, (d) => `<b>${d.name}</b><small>${d.sub}</small>`), 'Show me on any answer draws it, whichever you pick.', 'wide')}
         ${card('Depth', group('depth', DEPTHS, (d) => `<b>${d.name}</b><small>${d.sub}</small>`), 'Your level is set in Memory and history → Learning profile.')}
         ${card('Drawing speed', `<div class="opts small">${SPEEDS.map((v) => opt('speed', v, `<b>${v.name}</b>`)).join('')}</div>`)}
+        ${sw('waitSteps', 'Wait for me', 'a drawing stops after each step until you press Next')}
         ${card('Text size', `<div class="opts small">${FONTS.map((v) => opt('cardFont', v, `<b>${v.name}</b>`)).join('')}</div>`, 'The answer card’s text.')}
         ${sw('photos', 'Real pictures', 'answers and drawings may show a real photo or diagram from free libraries (Wikimedia Commons, Wikipedia, Openverse, NASA); only the search words are sent there')}
         ${sw('pictures', 'Colour pictures', 'cartoon pictures instead of line drawings', ' <span style="color:var(--color-text-disabled)">(beta)</span>')}`,

@@ -54,3 +54,14 @@ test('code in an answer line: backticks and code-like calls, not words in bracke
   assert.deepEqual(codeSpans('The pump(s) and f(x) stay words'), [{ text: 'The pump(s) and f(x) stay words' }]);
   assert.equal(codeSpans("print('hi') and len()").filter((p) => p.code).length, 2);
 });
+
+test('a heading run into its first step is split, and step numbers are read (I-239)', async () => {
+  const { STEP_AFTER_TERM, stepNumber } = await import('./notes.js');
+  const m = 'How a tornado forms: 1. Warm, moist air rises fast.'.match(STEP_AFTER_TERM);
+  assert.equal(m[1], 'How a tornado forms');
+  assert.equal(m[2], '1. Warm, moist air rises fast.');
+  assert.equal('Tornado: a narrow funnel of air.'.match(STEP_AFTER_TERM), null);
+  assert.deepEqual(stepNumber('2. Winds roll the air.'), { n: '2', rest: 'Winds roll the air.' });
+  assert.deepEqual(stepNumber('Step 3: It touches down.'), { n: '3', rest: 'It touches down.' });
+  assert.equal(stepNumber('Cyclone: huge storm'), null);
+});
