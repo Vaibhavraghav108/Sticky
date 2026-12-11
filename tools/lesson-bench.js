@@ -6,11 +6,11 @@
 //                                                    (default: the app's user-data cache). Free.
 //   node tools/lesson-bench.js script <file>         score one script file (one line per action)
 //   node tools/lesson-bench.js live [--tier fast|smart|best] [--provider claude|codex]
-//                                   [--depth simple|deep] [--only name,name] [--limit n] [--voice]
+//                                   [--depth simple|deep] [--only name,name] [--limit n]
 //                                   run the questions through the real brain. COSTS USAGE:
 //                                   one lesson call per question plus any generated pictures.
 //
-// Live runs use a fresh temporary data folder (empty cache, no memory, no threads, no growth),
+// Live runs use a fresh temporary data folder (empty cache, no memory, no threads),
 // so they never touch the user's data and every question is a real model call. Output:
 // shots/bench/<time>/ with report.md, results.json and <name>.txt scripts (replay one with
 // SHOT_SCRIPT=$PWD/shots/bench/<time>/<name>.txt npm run shot).
@@ -39,14 +39,14 @@ const med = (a) => { const b = a.filter((x) => x != null).sort((x, y) => x - y);
 const avg = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0);
 
 function table(rows) {
-  const out = ['| name | score | scenes | talk | change | reveals | rebuilt | moods | me acts | long says | remade | unused | echoes | flags |', '|---|---|---|---|---|---|---|---|---|---|---|---|---|---|'];
-  for (const r of rows) out.push(`| ${r.name} | ${r.check.score} | ${r.check.scenes} | ${r.check.talk} | ${r.check.change} | ${r.check.reveals} | ${r.check.rebuilt} | ${r.check.moods} | ${r.check.meActs} | ${r.check.longSays} | ${r.check.remade} | ${r.check.unused} | ${r.check.echoes} | ${r.check.flags.join('; ').replace(/\|/g, '/')} |`);
+  const out = ['| name | score | scenes | talk | change | reveals | rebuilt | moods | me acts | long says | remade | unused | flags |', '|---|---|---|---|---|---|---|---|---|---|---|---|---|'];
+  for (const r of rows) out.push(`| ${r.name} | ${r.check.score} | ${r.check.scenes} | ${r.check.talk} | ${r.check.change} | ${r.check.reveals} | ${r.check.rebuilt} | ${r.check.moods} | ${r.check.meActs} | ${r.check.longSays} | ${r.check.remade} | ${r.check.unused} | ${r.check.flags.join('; ').replace(/\|/g, '/')} |`);
   return out.join('\n');
 }
 
 function summary(rows) {
   const c = rows.map((r) => r.check);
-  return `lessons ${rows.length} · mean score ${avg(c.map((x) => x.score)).toFixed(0)} · mean talk ${avg(c.map((x) => x.talk)).toFixed(1)} · mean change ${avg(c.map((x) => x.change)).toFixed(1)} · mean reveals ${avg(c.map((x) => x.reveals)).toFixed(1)} · lessons with rebuilt objects ${c.filter((x) => x.rebuilt).length} · mean moods ${avg(c.map((x) => x.moods)).toFixed(1)} · lessons where me acts ${c.filter((x) => x.meActs).length}\nmeasured, not scored: mean long says ${avg(c.map((x) => x.longSays)).toFixed(1)} · mean remade ${avg(c.map((x) => x.remade)).toFixed(1)} · mean unused ${avg(c.map((x) => x.unused)).toFixed(1)} · mean echoed speak= ${avg(c.map((x) => x.echoes)).toFixed(1)}`;
+  return `lessons ${rows.length} · mean score ${avg(c.map((x) => x.score)).toFixed(0)} · mean talk ${avg(c.map((x) => x.talk)).toFixed(1)} · mean change ${avg(c.map((x) => x.change)).toFixed(1)} · mean reveals ${avg(c.map((x) => x.reveals)).toFixed(1)} · lessons with rebuilt objects ${c.filter((x) => x.rebuilt).length} · mean moods ${avg(c.map((x) => x.moods)).toFixed(1)} · lessons where me acts ${c.filter((x) => x.meActs).length}\nmeasured, not scored: mean long says ${avg(c.map((x) => x.longSays)).toFixed(1)} · mean remade ${avg(c.map((x) => x.remade)).toFixed(1)} · mean unused ${avg(c.map((x) => x.unused)).toFixed(1)}`;
 }
 
 // ---- cache: score what is already there (board lessons only: 3+ script lines and a title) ----
@@ -97,7 +97,7 @@ async function live() {
     const t0 = Date.now();
     // Real pictures as in the app (on unless --no-photos). Plain Node has no nativeImage, so the
     // vision call sees see-through diagrams on black (the app puts them on white first).
-    brain.explain({ question: q.q, answer: 'board', photos: !process.argv.includes('--no-photos'), ...(process.argv.includes('--voice') ? { voice: true } : {}) }, { tier, depth });
+    brain.explain({ question: q.q, answer: 'board', photos: !process.argv.includes('--no-photos') }, { tier, depth });
     // 'end' comes after the script and its pictures are done (and logged); 4-minute cap.
     await Promise.race([finished, new Promise((r) => setTimeout(r, 240000))]);
     brain.dispose();
@@ -107,7 +107,7 @@ async function live() {
     if (pics.length) fs.writeFileSync(path.join(out, `${q.name}.pics.json`), JSON.stringify(pics));
     const check = checkLesson(lines);
     rows.push({ name: q.name, shape: q.shape, q: q.q, ms, error, check });
-    console.log(`${pad(q.name, 20)} score ${pad(check.score, 4)} talk ${pad(check.talk, 3)} change ${pad(check.change, 3)} moods ${pad(check.moods, 2)} me ${pad(check.meActs, 2)} spoken ${pad(check.spoken, 4)} ${error ? 'ERROR ' + error : ''}`);
+    console.log(`${pad(q.name, 20)} score ${pad(check.score, 4)} talk ${pad(check.talk, 3)} change ${pad(check.change, 3)} moods ${pad(check.moods, 2)} me ${pad(check.meActs, 2)} ${error ? 'ERROR ' + error : ''}`);
   }
 
   // Usage and cost from the throwaway usage log (lesson calls and picture calls).

@@ -1,25 +1,11 @@
-#lesson-controls button, #lesson-controls select { font: 12px system-ui, sans-serif; border: 1px solid #d0d0c7; border-radius: 7px; padding: 7px 10px; color: #30363d; background: #fffdf6; cursor: pointer; }
-
 button:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px solid #0969da; outline-offset: 2px; }
-#settings { max-width: calc(100vw - 24px); max-height: calc(100vh - 24px); overflow: auto; font-size: 13px; line-height: 1.4; }
+#settings { max-width: calc(100vw - 32px); max-height: calc(100vh - 32px); overflow: hidden; font-size: 13px; line-height: 1.4; } /* the pane scrolls, not the panel (R-11: two scrollbars) */
 #settings .sec > .name { font-size: 13px; font-weight: 600; }
 #settings .opt b, #settings .opts.small .opt b { font-size: 14px; line-height: 1.6; }
 #settings .opt small, #settings .row .txt small, #settings .note { font-size: 11px; line-height: 1.5; color: var(--color-text-secondary); }
 #settings .usage, #settings .keys, #settings .link, #settings kbd { font-size: 12px; }
 #settings details { margin-top: 12px; border-top: var(--border-width) solid var(--color-border); padding-top: 8px; }
 #settings summary { cursor: pointer; }
-#lesson-controls { position: fixed; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px; max-width: min(560px, calc(100vw - 40px)); background: #fffdf6; color: #30363d; border: 1px solid #a1a3a1; border-radius: 12px; box-shadow: 0 3px 12px #0002; font: 12px system-ui, sans-serif; }
-#lesson-controls[hidden], #lesson-controls [hidden] { display: none; }
-#lesson-controls .lesson-status { padding: 0 5px; color: #656e77; }
-#lesson-controls label { display: flex; align-items: center; gap: 4px; }
-#lesson-controls button:hover { background: #fff3bf; }
-
-#lesson-controls button:disabled { opacity: .5; cursor: default; }
-
-/* The finished-lesson bar fades away after a while (lesson-controls.js hideLater). */
-#lesson-controls { transition: opacity 0.4s; }
-#lesson-controls.fading { opacity: 0; }
-#lesson-controls.quiet { display: none; }
 
 /* Whiteboard handles (renderer/boardhandles.js): move it, resize it, ↺ back to normal. */
 .board-grip { position: fixed; z-index: 3; display: flex; align-items: center; gap: 6px; padding: 3px 6px 3px 10px; background: #fffdf6; color: #30363d; border: 1px solid #a1a3a1; border-radius: 999px; box-shadow: 0 2px 8px #0002; font: 12px system-ui, sans-serif; cursor: grab; user-select: none; touch-action: none; }

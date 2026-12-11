@@ -12,14 +12,14 @@ app.whenReady().then(async () => {
   try {
     fs.mkdirSync(out, { recursive: true });
     ipcMain.handle('peek-selection', () => ({ text: 'DNS translates a domain name into an IP address.', source: 'selected' }));
-    ipcMain.handle('get-settings', () => ({ settings: { tier: 'fast', depth: 'simple', speed: 1, answer: 'auto', voice: false, idle: 'still', size: 1 }, mod: 'mac', usage: { today: { lessons: 0, cost: 0 }, total: { lessons: 0, cost: 0 }, perLesson: {} } }));
+    ipcMain.handle('get-settings', () => ({ settings: { tier: 'fast', depth: 'simple', speed: 1, answer: 'auto', idle: 'still', size: 1 }, mod: 'mac', usage: { today: { lessons: 0, cost: 0 }, total: { lessons: 0, cost: 0 }, perLesson: {} } }));
     ipcMain.handle('threads:info', () => null);
     ipcMain.handle('threads:list', () => []);
     const open = async () => {
       win?.destroy();
       win = new BrowserWindow({ width: 1200, height: 800, useContentSize: true, show: true, backgroundColor: '#e9edf2', webPreferences: { preload: path.join(root, 'preload.js'), contextIsolation: true, sandbox: true, backgroundThrottling: false } });
       win.webContents.on('console-message', event => { if (event.level === 'error') console.error(event.message); });
-      await win.loadFile(path.join(root, 'renderer/index.html'), { query: { debug: '1', idle: 'still', voice: '0' } });
+      await win.loadFile(path.join(root, 'renderer/index.html'), { query: { debug: '1', idle: 'still' } });
       await wait(500);
     };
     const js = code => win.webContents.executeJavaScript(code);

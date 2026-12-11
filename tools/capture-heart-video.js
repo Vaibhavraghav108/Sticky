@@ -1,21 +1,17 @@
 // Records the landing-page preview video: someone searches "how does the heart work", opens a heart
-// diagram, circles it, and Sticky explains it right on the page, out loud.
+// diagram, circles it, and Sticky explains it right on the page.
 // The real renderer plays a canned Circle lesson (same script format the AI writes). No Claude call,
 // no desktop capture, no settings writes (isolated IPC like capture-docs.js).
-// Voice: Sticky's local Kokoro voice speaks the bubbles. It needs the voice model already downloaded
-// (Settings → Voice in the app). Every played audio buffer is tapped with its start time and mixed
-// into audio.wav next to the frames.
+// The video is silent (the spoken voice was removed on 2026-12-11).
 //
 // Run:  env -u ELECTRON_RUN_AS_NODE npx electron tools/capture-heart-video.js
 // Then: tools/encode-heart-video.sh   (frames + audio -> site/public/video/)
-// Env:  HEART_OUT (frame folder, default shots/heart-video), HEART_VOICE (Kokoro voice, default af_heart).
+// Env:  HEART_OUT (frame folder, default shots/heart-video).
 const { app, BrowserWindow, ipcMain } = require('electron');
 const fs = require('fs');
 const path = require('path');
-const { Voice } = require('../brain/voice');
 const root = path.resolve(__dirname, '..');
 const out = process.env.HEART_OUT || path.join(root, 'shots/heart-video');
-const VOICE_NAME = process.env.HEART_VOICE || 'af_heart';
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 // Heart diagram: Wikimedia Commons "Heart diagram-en.svg" by ZooFari, CC BY-SA 3.0 (site/video/heart.svg).
@@ -61,24 +57,13 @@ app.whenReady().then(async () => {
     fs.mkdirSync(out, { recursive: true });
     for (const f of fs.readdirSync(out)) if (/^frame-\d+\.jpg$/.test(f)) fs.unlinkSync(path.join(out, f));
     ipcMain.handle('peek-selection', () => ({ text: '', source: 'none' }));
-    ipcMain.handle('get-settings', () => ({ settings: { tier: 'smart', depth: 'simple', speed: 1, answer: 'quick', voice: true, voiceName: VOICE_NAME, idle: 'still', size: 1.15 }, mod: 'mac', usage: { today: { lessons: 0, cost: 0 }, total: { lessons: 0, cost: 0 }, perLesson: {} } }));
+    ipcMain.handle('get-settings', () => ({ settings: { tier: 'smart', depth: 'simple', speed: 1, answer: 'quick', idle: 'still', size: 1.15 }, mod: 'mac', usage: { today: { lessons: 0, cost: 0 }, total: { lessons: 0, cost: 0 }, perLesson: {} } }));
     ipcMain.handle('threads:info', () => null);
     ipcMain.handle('threads:list', () => []);
 
-    // The voice model lives in the app's own data folder (this harness runs as "Electron", so name it).
-    const voiceDir = path.join(app.getPath('appData'), 'stickman-tutor');
-    if (!fs.existsSync(path.join(voiceDir, 'voice'))) throw new Error(`no voice model in ${voiceDir}/voice: turn on Settings → Voice in the app once`);
-    let ready;
-    const voiceReady = new Promise(res => { ready = res; });
-    const voice = new Voice(voiceDir, st => { if (st.state === 'ready') ready(); if (st.state === 'error') console.error('[voice]', st.message); });
-    voice.start();
-    ipcMain.handle('voice:say', (e, text, who, speed) => voice.say(String(text || ''), String(who || ''), Number(speed) || 1));
-    ipcMain.on('voice:cancel', () => voice.cancel());
-    await Promise.race([voiceReady, wait(90000).then(() => { throw new Error('voice model did not load in 90 s'); })]);
-
-    win = new BrowserWindow({ width: 1280, height: 720, useContentSize: true, show: true, resizable: false, backgroundColor: '#ffffff', webPreferences: { preload: path.join(root, 'preload.js'), contextIsolation: true, sandbox: true, backgroundThrottling: false, autoplayPolicy: 'no-user-gesture-required' } });
+    win = new BrowserWindow({ width: 1280, height: 720, useContentSize: true, show: true, resizable: false, backgroundColor: '#ffffff', webPreferences: { preload: path.join(root, 'preload.js'), contextIsolation: true, sandbox: true, backgroundThrottling: false } });
     win.webContents.on('console-message', event => { if (event.level === 'error') console.error(event.message); });
-    await win.loadFile(path.join(root, 'renderer/index.html'), { query: { debug: '1', idle: 'still', voice: '1', voicename: VOICE_NAME, size: '1.15' } });
+    await win.loadFile(path.join(root, 'renderer/index.html'), { query: { debug: '1', idle: 'still', size: '1.15' } });
     await wait(800);
     const js = code => win.webContents.executeJavaScript(code);
 
@@ -90,8 +75,6 @@ app.whenReady().then(async () => {
     const caption = async (text) => {
       await js(`(() => { const c = document.getElementById('story'); c.style.opacity = 0; c.style.transform = 'translateY(8px)'; setTimeout(() => { c.innerHTML = ${JSON.stringify(text)}; c.style.opacity = ${text ? 1 : 0}; c.style.transform = 'none'; }, 350); })()`);
     };
-    // Tap the voice: remember each audio buffer and the wall-clock time it starts playing.
-    await js(`(() => { window.__aud = []; const start = AudioBufferSourceNode.prototype.start; AudioBufferSourceNode.prototype.start = function (when = 0, ...rest) { const b = this.buffer; if (b) window.__aud.push({ t: Date.now() + Math.max(0, when - this.context.currentTime) * 1000, sr: b.sampleRate, pcm: Array.from(b.getChannelData(0)) }); return start.call(this, when, ...rest); }; })()`);
     await wait(1200);
 
     // Record every painted frame with its time, so encoding keeps real timing even if paints are uneven.
@@ -126,8 +109,8 @@ app.whenReady().then(async () => {
     await js(`(async () => { document.getElementById('draw')?.remove(); const {ScreenMark}=await import('./screen.js'); const pts=[]; for(let i=0;i<=48;i++){ pts.push([${cx}+${rx}*Math.cos(i*Math.PI/24), ${cy}+${ry}*Math.sin(i*Math.PI/24)]); } __sticky.stage.addProp(new ScreenMark({id:'circ',stage:__sticky.stage,rect:{x:${PIC.x},y:${PIC.y},w:${PIC.w},h:${PIC.h}},style:'loop',loop:pts})); })()`);
     await wait(700);
 
-    // Beat 3: Sticky explains on the page, out loud.
-    await caption('Sticky explains it right on the page, out loud.');
+    // Beat 3: Sticky explains on the page.
+    await caption('Sticky explains it right on the page.');
     win.webContents.send('brain', { type: 'screenmap', map: { x: PIC.x, y: PIC.y, w: PIC.w, h: PIC.h, sentW: IMG.w, sentH: IMG.h } });
     win.webContents.send('brain', { type: 'start', id: 'heart', answer: 'quick' });
     for (const line of LESSON) win.webContents.send('brain', { type: 'line', id: 'heart', line });
@@ -151,21 +134,7 @@ app.whenReady().then(async () => {
     const list = frames.map((f, i) => `file '${name(i)}'\nduration ${(((frames[i + 1]?.t ?? f.t + 33) - f.t) / 1000).toFixed(3)}`).join('\n');
     fs.writeFileSync(path.join(out, 'frames.txt'), `${list}\nfile '${name(frames.length - 1)}'\n`);
 
-    // Mix the tapped voice clips onto one track aligned with the frames.
-    const aud = await js('window.__aud');
-    const sr = aud[0]?.sr || 24000;
-    const mix = new Float32Array(Math.ceil((frames.at(-1).t / 1000 + 0.5) * sr));
-    for (const a of aud) {
-      const off = Math.round((a.t - t0) / 1000 * sr);
-      for (let i = 0; i < a.pcm.length && off + i < mix.length; i++) if (off + i >= 0) mix[off + i] += a.pcm[i];
-    }
-    const wav = Buffer.alloc(44 + mix.length * 2);
-    wav.write('RIFF', 0); wav.writeUInt32LE(36 + mix.length * 2, 4); wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22);
-    wav.writeUInt32LE(sr, 24); wav.writeUInt32LE(sr * 2, 28); wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34); wav.write('data', 36); wav.writeUInt32LE(mix.length * 2, 40);
-    mix.forEach((v, i) => wav.writeInt16LE(Math.round(Math.max(-1, Math.min(1, v)) * 32767), 44 + i * 2));
-    fs.writeFileSync(path.join(out, 'audio.wav'), wav);
-    console.log(`Captured ${frames.length} frames over ${(frames.at(-1).t / 1000).toFixed(1)} s and ${aud.length} voice clips into ${out}`);
-    voice.stop();
+    console.log(`Captured ${frames.length} frames over ${(frames.at(-1).t / 1000).toFixed(1)} s into ${out}`);
   } catch (error) { console.error(error); process.exitCode = 1; }
   finally { win?.destroy(); app.exit(process.exitCode || 0); }
 });

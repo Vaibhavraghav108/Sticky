@@ -1,103 +1,124 @@
 import { StepQueue } from './engine/lineformat.js';
+import { stepLine } from './card-layout.js';
 
-// Playback owns its controls and replay buffer; replays never call the brain.
-export function createLessonControls({ runner, stage, overlay, stop }) {
-  const el = document.createElement('div');
-  el.id = 'lesson-controls';
-  el.hidden = true;
-  el.setAttribute('role', 'group');
-  el.setAttribute('aria-label', 'Lesson controls');
-  el.innerHTML = `<span class="lesson-status" role="status"></span>
-    <button data-act="pause">Pause</button><button data-act="replay">Replay</button>
-    <label>Speed <select aria-label="Lesson speed"><option value="0.6">Slow</option><option value="1">Normal</option><option value="1.3">Quick</option></select></label>
-    <button data-act="stop">Stop</button><button data-act="deeper">Go deeper</button>
-    <button data-act="tooSimple">Too simple</button><button data-act="tooHard">Too hard</button>
-    <button data-act="dismiss" aria-label="Dismiss lesson controls">×</button>`;
-  document.body.append(el);
-  let current = null, saved = null, serial = 0, hideTimer = null, hovered = false;
-  // A finished lesson's bar (Replay, Go deeper…) goes away by itself after a while: the board
-  // is gone and it was left floating alone in the middle of the screen. Replay stays in the menu.
-  const FINISHED_MS = 25000;
-  el.addEventListener('pointerenter', () => { hovered = true; });
-  el.addEventListener('pointerleave', () => { hovered = false; });
-  function hideLater() {
-    clearTimeout(hideTimer);
-    hideTimer = setTimeout(function tick() {
-      if (current || el.hidden) return;
-      if (hovered) { hideTimer = setTimeout(tick, 3000); return; }
-      el.classList.add('fading');
-      setTimeout(() => { el.classList.remove('fading'); if (!current) el.hidden = true; overlay.lessonState?.({ playing: false, replay: !!saved }); }, 400);
-    }, FINISHED_MS);
-  }
-  const button = (name) => el.querySelector(`[data-act="${name}"]`);
-  const speed = el.querySelector('select');
+// Playback owns its controls and replay buffer; replays never call the brain. The controls are
+// the answer card's step bar and its after-answer row (index.html #chat .ac-steps, .ac-actions;
+// docs/working/answer-card.md): the card shows them, this module says which apply and acts.
+//   step bar (while a drawing plays; one row, UI review R-7): ◀ Back, ❚❚ Pause/▶ Resume, ▶ Next,
+//   the step dots and "Step x of n", I don't get it, ■ Stop. ⤢ Bigger (only when it grows the patch
+//   20 %) sits in the drawing patch's corner (V-1). Back, Next, I don't get it, the dots and
+//   Bigger: kit lessons only. The speed is in Settings → Answers (it was a menu here); while paused
+//   a Slower toggle takes I don't get it's place (N-7, V-1, V-3).
+//   after it: Replay drawing (free; only after a drawing), Too simple / Too hard (an AI lesson's
+//   level feedback, asked every third answer).
+// A written answer (runner.writtenAnswer) has no step bar: its text comes as fast as it is written
+// (R-5) and the card's status row has its one Stop. quiet(): the status row owns the card now
+// (thinking, or a drawing still being prepared), so the step bar stays hidden (R-4).
+export function createLessonControls({ runner, stage, overlay, stop, root = document.getElementById('chat'), notes = null, onChange = () => {}, quiet = () => false, wantLevel = () => true }) {
+  const $ = (s) => root.querySelector(s);
+  // ⤢ Bigger lives in the drawing patch's corner, outside the card (V-1).
+  const patchBig = document.getElementById('patch-bigger');
+  const button = (name) => (name === 'bigger' ? patchBig : $(`[data-act="${name}"]`));
+  const bar = $('.ac-steps'), dots = $('.ac-dots'), stepNo = $('.ac-stepno'), level = $('.ac-level');
+  let current = null, saved = null, serial = 0, lastState = '', drawn = false, lastAt = null, stream = null, failed = false;
+  let answers = 0; // AI answers this run: the level question comes with every third one
+  const set = (el, prop, v) => { if (el && el[prop] !== v) el[prop] = v; };
+  const attr = (el, k, v) => { if (el && el.getAttribute(k) !== v) el.setAttribute(k, v); };
+  // A kit card opened, or the step changed: Back and Next, the dots, and the answer line of
+  // this step (the brain numbers a "how" answer's items "1. ", "2. "…, one kit step each).
+  runner.onKitChange = () => {
+    if (runner.kitCard) drawn = true;
+    if (notes && runner.kitAt !== lastAt) { lastAt = runner.kitAt; notes.setCurrent(runner.kitCard && !runner.inPart ? stepLine(notes.lines, runner.kitAt) : -1); }
+    render();
+    onChange();
+  };
   function render() {
     const running = !!current;
-    button('pause').hidden = !running;
-    button('pause').textContent = stage.clock.paused ? 'Resume' : 'Pause';
-    button('pause').setAttribute('aria-pressed', String(stage.clock.paused));
-    button('stop').hidden = !running;
-    button('replay').hidden = running || !saved;
-    button('dismiss').hidden = running;
-    for (const name of ['deeper', 'tooSimple', 'tooHard']) button(name).hidden = running || !saved?.feedback;
-    el.querySelector('.lesson-status').textContent = running ? (stage.clock.paused ? 'Paused' : 'Playing') : saved ? 'Lesson finished' : 'Stopped';
-    speed.value = String(stage.clock.speed);
-    overlay.lessonState?.({ playing: running, replay: !!saved });
-    place();
+    if (current && (stage.backdrop.alpha > 0.5 || stage.bare || runner.kitCard)) { current.board = true; drawn = true; }
+    set(bar, 'hidden', !running || written() || quiet());
+    const paused = !!stage.clock.paused;
+    const pause = button('pause');
+    set(pause, 'textContent', paused ? '▶' : '❚❚');
+    attr(pause, 'aria-pressed', String(paused));
+    attr(pause, 'aria-label', paused ? 'Resume' : 'Pause');
+    attr(pause, 'title', paused ? 'Resume' : 'Pause');
+    // Back and Next step through a kit lesson (I-168); engine lessons have no steps to go back to.
+    const kit = running && !!runner.kitCard && !runner.inPart;
+    set(button('back'), 'hidden', !kit);
+    set(button('next'), 'hidden', !kit);
+    set(button('back'), 'disabled', !runner.kitAt);
+    // Speed mid-lesson (N-7) without a menu in the bar: while paused, a Slower toggle takes the
+    // place of I don't get it (one row, V-1). Pressed it reads "Slower ✓" (V-3: "Normal speed"
+    // read as the state). It is the Settings → Answers → Drawing speed setting (saved).
+    const slow = stage.clock.speed < 0.9;
+    const slowerShown = running && paused && !written();
+    set(button('didntGet'), 'hidden', !kit || runner.kitAt == null || slowerShown);
+    set(button('slower'), 'hidden', !slowerShown);
+    set(button('slower'), 'textContent', slow ? 'Slower ✓' : 'Slower');
+    attr(button('slower'), 'aria-pressed', String(slow));
+    attr(button('slower'), 'title', slow ? 'Slower is on: click for the normal speed' : 'Play the drawings slower (also in Settings → Answers → Drawing speed)');
+    const big = !!runner.kitBig;
+    const bigHidden = !kit || !runner.patchMode || !runner.patch || (!big && runner.patchGrows && !runner.patchGrows());
+    set(button('bigger'), 'hidden', bigHidden);
+    const pr = !bigHidden && runner.kitCard?.rect?.();
+    if (pr && patchBig) { // the patch's top-right corner, left of its step dots
+      const l = `${Math.round(pr.x + pr.w - 76)}px`, t = `${Math.round(pr.y + 6)}px`;
+      if (patchBig.style.left !== l) patchBig.style.left = l;
+      if (patchBig.style.top !== t) patchBig.style.top = t;
+    }
+    set(button('bigger'), 'textContent', big ? '⤡' : '⤢');
+    attr(button('bigger'), 'aria-pressed', String(big));
+    attr(button('bigger'), 'aria-label', big ? 'Smaller drawing' : 'Bigger drawing');
+    attr(button('bigger'), 'title', big ? 'Smaller drawing' : 'Bigger drawing');
+    bar.classList.toggle('kit', kit);
+    // The steps so far, or the answer's numbered items when there are more (one kit step each).
+    const items = notes ? notes.lines.filter((l) => /^\s*(step\s*)?\d+\s*[.):]/i.test(l.text)).length : 0;
+    // Kit steps already received but not played yet count too (a replay or a cached lesson has
+    // them all at once: it said "Step 1 of 1" with five on the way, N-5).
+    const ahead = [runner.heldItem, ...(stream?.items || [])].filter((it) => String(it?.step?.do || '').toLowerCase() === 'kit').length;
+    const n = kit ? Math.max((runner.kitSteps?.length || 0) + ahead, items) : 0, at = runner.kitAt ?? -1;
+    const key = `${n}|${at}`;
+    if (dots.dataset.key !== key) {
+      dots.dataset.key = key;
+      dots.replaceChildren(...Array.from({ length: n }, (_, i) => { const d = document.createElement('i'); if (i < at) d.className = 'done'; if (i === at) d.className = 'now'; return d; }));
+    }
+    // The total only when it is known (N-5: "Step 2 of 2" while steps still came in looked
+    // finished): the whole lesson has arrived, or the answer's numbered lines say how many.
+    const known = !!stream?.closed || items > (runner.kitSteps?.length || 0);
+    const where = n && at >= 0 ? (known ? `Step ${at + 1} of ${n}` : `Step ${at + 1}`) : '';
+    // Paused keeps the place (R-17): "Paused · Step 2 of 5".
+    // Paused: the yellow ▶ shows it; the position stays as it was (V-1: "Paused · Step 1…" was cut).
+    set(stepNo, 'textContent', !running ? '' : paused ? where || 'Paused' : runner.inPart ? 'Answering your question' : where || 'Explaining');
+    // Replay only after a drawing: a written answer is all still there in the card (R-8).
+    set(button('replay'), 'hidden', running || !saved || !drawn);
+    set(level, 'hidden', running || !saved?.feedback || !saved.askLevel || !wantLevel());
+    const st = `${running}|${!!saved}`;
+    if (st !== lastState) { lastState = st; overlay.lessonState?.({ playing: running, replay: !!saved }); }
   }
-  // Quick answers (no board open: runner.onScreen) show no bar at all (owner, 2026-12-01): it
-  // comes in with the whiteboard. Esc still stops; Replay and Go deeper are in the menu.
-  // Until the board has really been up (not just at the moment the quick start ends: it flashed).
-  const quiet = () => !!current && (!!runner.onScreen || !current.board);
-  function place() {
-    if (current && (stage.backdrop.alpha > 0.5 || stage.bare)) current.board = true; // the whiteboard (or the bare drawing area) was up
-    el.classList.toggle('quiet', quiet());
-    if (el.hidden) return;
-    // Measured where it cannot wrap: measured at the right edge of the screen, the bar had already
-    // wrapped onto two lines and was then placed by that narrow width (I-96).
-    el.style.left = '0px';
-    const w = el.offsetWidth, h = el.offsetHeight;
-    // Places to try, in order: the runner's spot (Circle it without the board: beside the circle;
-    // a quick answer: beside the stickman's feet), then above the board's drawing area (the usual
-    // place), below it, and the same at the board's right edge. The first that is fully on the
-    // screen and clear of the board's drawing area and of the circled part wins (I-96: in Circle
-    // with the board it sat on the board, or the finished bar wrapped onto the circled diagram).
-    const spot = stage.barSpot?.(w, h);
-    const s = stage.bs, ink = { x: stage.bx, y: stage.by, w: 1000 * s, h: 600 * s };
-    const boardUp = stage.backdrop.alpha > 0.05 || stage.bare;
-    const avoid = [...(stage.barAvoid?.() || []), ...(boardUp ? [ink] : [])];
-    const cands = [spot, { x: stage.bx, y: stage.by - h - 12 }, { x: stage.bx, y: ink.y + ink.h + 32 * s },
-      { x: ink.x + ink.w - w, y: stage.by - h - 12 }, { x: ink.x + ink.w - w, y: ink.y + ink.h + 32 * s },
-      ...avoid.flatMap((r) => [{ x: r.x, y: r.y + r.h + 14 }, { x: r.x, y: r.y - h - 14 }])]
-      .filter(Boolean).map((c) => ({ x: Math.max(12, Math.min(innerWidth - w - 12, c.x)), y: c.y }));
-    const clear = (c) => c.y >= 8 && c.y + h <= innerHeight - 8
-      && !avoid.some((r) => c.x < r.x + r.w && c.x + w > r.x && c.y < r.y + r.h && c.y + h > r.y);
-    const pick = cands.find(clear) || cands[0];
-    el.style.left = `${pick.x}px`;
-    el.style.top = `${Math.max(12, Math.min(innerHeight - h - 8, pick.y))}px`;
-  }
-  window.addEventListener('resize', place);
-  stage.barMoved = place; // the board moved (circle it, or the user dragged it)
-  overlay.onSettings?.((s) => { speed.value = String(s.speed); });
-  // The wheel must never change the speed: the bar floats over the user's page, and scrolling
-  // that page under it used to be able to change the lesson speed.
-  speed.addEventListener('wheel', (e) => e.preventDefault(), { passive: false });
-  speed.addEventListener('change', () => {
-    stage.clock.speed = Number(speed.value);
-    overlay.setSetting?.('speed', stage.clock.speed);
-  });
-  el.addEventListener('click', async (e) => {
+  // A written answer playing: no step bar (the card's status row shows it and its Stop).
+  // A drawing that gave up (V-4) is a written answer from then on: no step bar, a quick end.
+  function written() { return !!current && !!runner.writtenAnswer && !runner.kitCard && !runner.patch && !runner.inPart && (!current.board || !!runner.drawingFailed); }
+  patchBig?.addEventListener('click', () => { if (current) { runner.setKitBig?.(!runner.kitBig); render(); } });
+  root.addEventListener('click', async (e) => {
     const act = e.target.closest('button')?.dataset.act;
+    if (!act) return;
     if (act === 'pause' && current) { stage.clock.paused = !stage.clock.paused; render(); }
-    if (act === 'stop') await stop();
-    if (act === 'replay') replay();
-    if (act === 'deeper') { el.hidden = true; overlay.goDeeper?.(); }
-    if (act === 'tooSimple' || act === 'tooHard') {
+    else if (act === 'back' && current) { runner.kitBack?.(); render(); }
+    else if (act === 'next' && current) { runner.kitNext?.(); render(); }
+    else if (act === 'slower') {
+      const v = stage.clock.speed < 0.9 ? 1 : 0.6;
+      stage.clock.speed = v;
+      overlay.setSetting?.('speed', v);
+      render();
+    }
+    else if (act === 'didntGet' && current) window.dispatchEvent(new Event('sticky:didnt-get-it'));
+    else if (act === 'stop') await stop();
+    else if (act === 'replay') replay();
+    else if (act === 'tooSimple' || act === 'tooHard') {
       overlay.feedback?.(act);
       button('tooSimple').disabled = button('tooHard').disabled = true;
-      el.querySelector('.lesson-status').textContent = 'Level updated';
+      set(level.firstElementChild, 'textContent', 'Level updated.');
     }
-    if (act === 'dismiss') el.hidden = true;
   });
   async function playStream(queue, { feedback = false } = {}) {
     const id = ++serial;
@@ -106,28 +127,43 @@ export function createLessonControls({ runner, stage, overlay, stop }) {
     stage.clock.paused = false;
     await runner.stop();
     if (id !== serial) { queue.end(); return; }
-    const record = { items: [], feedback, cancelled: false };
+    // The level question ("Too simple / Too hard") every third AI answer, not after each (R-8).
+    const record = { items: [], feedback, cancelled: false, askLevel: feedback && answers++ % 3 === 0 };
     current = record;
+    stream = queue;
+    failed = false;
     saved = null;
+    drawn = !!runner.nextKeepNotes; // "Show me": that answer is now being drawn
+    lastAt = null;
     // Copy at consumption, before actions can mutate their arguments.
     const source = { next: async () => {
       const item = await queue.next();
       if (item) record.items.push(structuredClone(item));
       return item;
-    }, end: () => queue.end(), get error() { return queue.error; } };
+    }, end: () => queue.end(), get error() { return queue.error; },
+    get items() { return queue.items; } }; // lines written but not played yet (Show the whole answer)
     stage.clock.paused = false;
-    el.hidden = false;
     button('tooSimple').disabled = button('tooHard').disabled = false;
+    set(level.firstElementChild, 'textContent', 'Was this right for you?');
     render();
-    const playing = runner.playStream(source);
-    place(); // the runner has decided by now: board, or a quick start (hide the bar)
-    await playing;
+    await runner.playStream(source);
     if (id !== serial) return;
     current = null;
-    if (!record.cancelled && !queue.error && record.items.length) { saved = record; hideLater(); }
-    else el.hidden = true;
-    if (!record.board) el.hidden = true; // a quick answer: no "Lesson finished" bar either
+    // A drawing that failed (nothing drawn, or given up with no engine fallback): no Replay drawing
+    // of a blank patch (UI review N-1).
+    if (runner.drawingFailed) drawn = false;
+    failed = !!runner.drawingFailed; // no Show me for this answer: it would try the same drawing (V-4)
+    if (!record.cancelled && !queue.error && record.items.length) saved = record;
+    // Stopped part-way through a drawing: Replay drawing still comes back (N-2, a replay is free).
+    // The lines written but not played yet join it, so the replay has the whole lesson received.
+    else if (record.cancelled && drawn && !queue.error && record.items.length) {
+      for (const item of queue.items || []) record.items.push(structuredClone(item));
+      record.feedback = false;
+      saved = record;
+    }
+    notes?.setCurrent(-1);
     render();
+    onChange();
   }
   function play(script) {
     const q = new StepQueue();
@@ -142,18 +178,13 @@ export function createLessonControls({ runner, stage, overlay, stop }) {
     const q = new StepQueue();
     for (const item of record.items) q.push(structuredClone(item));
     q.end();
-    return playStream(q, { feedback: record.feedback });
+    return playStream(q, { feedback: false });
   }
-  return { play, playStream, replay,
+  return { play, playStream, replay, render,
     cancel() { if (current) current.cancelled = true; stage.clock.paused = false; },
-    hide() { if (!current) el.hidden = true; },
-    rects() {
-      if (el.hidden) return [];
-      place();
-      if (quiet()) return [];
-      const r = el.getBoundingClientRect();
-      return [{ x: r.left - 4, y: r.top - 4, width: r.width + 8, height: r.height + 8 }];
-    },
-    contains(x, y) { return this.rects().some((r) => x >= r.x && x <= r.x + r.width && y >= r.y && y <= r.y + r.height); },
+    replayable: () => !current && !!saved,
+    drawn: () => drawn, // this answer was drawn (a kit card or the board): no Show me chip
+    drawFailed: () => failed || (!!current && !!runner.drawingFailed), // its drawing gave up (V-4)
+    written,
   };
 }

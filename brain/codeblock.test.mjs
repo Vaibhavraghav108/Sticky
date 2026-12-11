@@ -53,3 +53,29 @@ test('a kit head is announced before its code arrives (the card opens early)', (
   c.push('code id=c1 lang=js');
   assert.equal(heads.length, 1); // code blocks are not announced
 });
+
+test('a stray title= line inside a kit block joins the head; the code after it stays in the step (UI review R-3)', () => {
+  const out = collect(['kit caption="A cup and a straw."', 'title="How a Straw Works"', '| S.c = K.custom(() => {});', '| await K.wait(2500);', 'end', 'kit caption="Suck."', '| await K.tween(S.c, { a: 1 }, 100);', 'end']);
+  assert.equal(out.length, 2);
+  const first = JSON.parse(out[0]);
+  assert.equal(first.caption, 'A cup and a straw.');
+  assert.equal(first.title, 'How a Straw Works');
+  assert.equal(first.code, 'S.c = K.custom(() => {});\nawait K.wait(2500);');
+  assert.equal(JSON.parse(out[1]).caption, 'Suck.');
+});
+
+test('an ordinary line after a kit block still ends it; a code block ignores title= lines', () => {
+  const out = collect(['kit caption="a"', '| K.wait(1);', 'say text="hi"']);
+  assert.equal(out.length, 2);
+  assert.equal(out[1], 'say text="hi"');
+  const code = collect(['code id=c1', '| x()', 'title="nope"']);
+  assert.equal(JSON.parse(code[0]).code, 'x()');
+  assert.equal(code[1], 'title="nope"');
+});
+
+test('an old empty JSON kit step takes the code lines after it; a full JSON step passes through (UI review N-1)', () => {
+  const out = collect(['{"do":"kit","caption":"A rectangle.","code":""}', 'title="Perimeter"', '| S.g = K.grid([[1]]);', 'end', '{"do":"kit","caption":"Walk.","code":"S.g.pulse();"}']);
+  assert.equal(out.length, 2);
+  assert.deepEqual(JSON.parse(out[0]), { do: 'kit', caption: 'A rectangle.', code: 'S.g = K.grid([[1]]);', title: 'Perimeter' });
+  assert.equal(JSON.parse(out[1]).code, 'S.g.pulse();');
+});

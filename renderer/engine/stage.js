@@ -280,7 +280,7 @@ export class Stage {
   homePoint() { return this.toStage(this.W - 70, this.H - 16); }
   // Where it goes back to after a lesson or an idle act: the spot the user dropped or threw it
   // to (owner: "it should remain at the position where I send it"), else the corner. The
-  // floor (throws, the friend) is still the bottom of the screen: homePoint().
+  // floor (throws) is still the bottom of the screen: homePoint().
   restPoint() { return this.restSpot || this.homePoint(); }
 
   // --- registry -----------------------------------------------------------
@@ -324,7 +324,7 @@ export class Stage {
   }
 
   frame(now) {
-    // Outside lessons the extras (friends, idle moves) are fine at 30 fps: half the CPU of 60.
+    // Outside lessons the idle moves are fine at 30 fps: half the CPU of 60.
     const cap = this.capFps?.();
     if (cap && now - this.last < 1000 / cap - 1) { this.schedule(); return; }
     // Idle (just breathing): ~20 fps is plenty and saves CPU/battery.
@@ -608,6 +608,11 @@ export class Stage {
       rects = [o, ...rects.slice(1).filter((r) => !(r.x >= o.x && r.y >= o.y && r.x + r.width <= o.x + o.width && r.y + r.height <= o.y + o.height))];
     }
     rects.push(...this.freeScreenRects());
+    // The kit card (an iframe): with no whiteboard behind it (the drawing patch, answer-card.md)
+    // nothing else covers its area, and Linux draws only inside these rects (X11 shape), so it
+    // must be listed itself or the drawing is invisible on the real desktop (tests have no shape).
+    const kw = this.kitWindow;
+    if (kw && kw.alpha > 0.02 && kw.w > 0 && kw.h > 0) rects.push({ x: kw.x - 6, y: kw.y - 6, width: kw.w + 12, height: kw.h + 12 });
     // Screen-space extras (e.g. the chat, which is HTML, not canvas).
     if (this.extraScreenRects) rects.push(...this.extraScreenRects());
     // Round to 4px so tiny breathing motion doesn't trigger updates.

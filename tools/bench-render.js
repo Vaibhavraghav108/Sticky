@@ -7,7 +7,7 @@
 //
 // <dir> holds <name>.txt scripts (and <name>.pics.json pictures, if any): a `lesson-bench.js live`
 // folder under shots/bench/, or tools/lessons. For each script it
-//   1. replays it with `npm run shot` (SHOT_SCRIPT, SHOT_PICS, board on, voice off) in a fresh
+//   1. replays it with `npm run shot` (SHOT_SCRIPT, SHOT_PICS, board on) in a fresh
 //      temporary config folder: no AI call, the user's data untouched;
 //   2. reads the app's own test logs: [lesson-end] (how long it played, stopped?),
 //      [overlap-summary] (renderer/overlapcheck.js: text, object and actor overlaps), warnings
@@ -147,7 +147,7 @@ const f1 = (n) => (Number.isFinite(n) ? n.toFixed(1) : '-');
 
 function report(rows, meta) {
   const judged = rows.filter((r) => r.judge?.scores);
-  const lines = [`# Rendered bench ${meta.stamp}`, '', `Scripts from \`${meta.dir}\`. Replayed in the app (Linux, frames every ${meta.every} ms, board on, voice off, no AI call for the replay).${meta.judgeTier ? ` Judge: ${meta.judgeTier} tier, one vision call per lesson on the contact sheet.` : ' Not judged.'}`, ''];
+  const lines = [`# Rendered bench ${meta.stamp}`, '', `Scripts from \`${meta.dir}\`. Replayed in the app (Linux, frames every ${meta.every} ms, board on, no AI call for the replay).${meta.judgeTier ? ` Judge: ${meta.judgeTier} tier, one vision call per lesson on the contact sheet.` : ' Not judged.'}`, ''];
   lines.push(`lessons ${rows.length} · finished ${rows.filter((r) => r.end && !r.end.stopped).length} · mean board use ${f1(avg(rows.map((r) => r.sheet?.used).filter(Number.isFinite)) * 100)}% · mean text overlaps ${f1(avg(rows.map((r) => r.overlap?.text ?? NaN).filter(Number.isFinite)))} · mean warnings ${f1(avg(rows.map((r) => r.warnings.length)))} · mean lessoncheck ${f1(avg(rows.map((r) => r.check.score)))}`);
   if (judged.length) lines.push(`judge means: ${JUDGE_KEYS.map((k) => `${k} ${f1(avg(judged.map((r) => r.judge.scores[k])))}`).join(' · ')} · cost $${judged.reduce((s, r) => s + (r.judge.costUsd || 0), 0).toFixed(3)}`);
   lines.push('', '| name | played s | board use | blank frames | overlaps text/object/actor | warnings | lessoncheck | judge overall | understand | visual | readable | layout | motion | correct |', '|---|---|---|---|---|---|---|---|---|---|---|---|---|---|');

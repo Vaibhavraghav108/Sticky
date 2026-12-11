@@ -51,7 +51,6 @@ export function createBoardHandles({ stage, runner, overlay }) {
       stage.moveBoard(x0, y0, s);
     }
     sync();
-    stage.barMoved?.(); // the Pause/Stop bar follows the board
   };
   const onUp = () => {
     if (!drag) return;
@@ -71,7 +70,6 @@ export function createBoardHandles({ stage, runner, overlay }) {
     if (rest) stage.restSpot = stage.toStage(...rest);
     save(null);
     sync();
-    stage.barMoved?.();
   });
 
   // Every frame: follow the board; shown only while a lesson's board is up (not on a zoomed

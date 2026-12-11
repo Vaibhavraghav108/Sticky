@@ -1,7 +1,10 @@
 // The overlay's side of the kit card (D-032; the card itself is renderer/kitcard.html). The AI's
-// step code never runs in this page: it goes to the sandboxed frame as text. The frame lies over
-// the board's paper, under the stage canvas (with picUnder), so the stickman, bubbles and the
-// lesson bar stay in front of it; the stage cuts a window in the paper there (Stage.kitWindow).
+// step code never runs in this page: it goes to the sandboxed frame as text. The frame lies under
+// the stage canvas (with picUnder), so the stickman and his bubbles stay in front of it.
+//
+// Two places (docs/working/answer-card.md): a drawing patch (`place` given: a frameless paper
+// rectangle beside the answer card, in screen px, no whiteboard at all), or, with no `place`, over
+// the board's paper as before; the stage then cuts a window in the paper there (Stage.kitWindow).
 
 const INSET_LEFT = 140;     // board units left free for the stickman (the paper starts at -30)
 const STEP_MAX_MS = 45000; // a step that never says done (stuck code): the lesson moves on
@@ -18,17 +21,21 @@ export function kitBroken({ card = false, ok = 0, failsInRow = 0 } = {}) {
   return null;
 }
 
+let handFont = null;
 let kitSource = null;
 async function loadKit() {
   if (kitSource) return kitSource;
   const src = await window.overlay?.sandboxSources?.();
   if (!src?.kit) throw new Error('kit card: kit source unavailable');
   kitSource = src.kit;
+  handFont = src.hand || null;
   return kitSource;
 }
 
 export class KitCard {
-  constructor({ stage, layer, title = '', captions = true, onWarn, onHost }) {
+  constructor({ stage, layer, title = '', captions = true, onWarn, onHost, onFocus, place = null }) {
+    this.place = place; // () => { x, y, w, h } screen px: a drawing patch (no board)
+    this.onFocus = onFocus;
     this.onHost = onHost || null; // kit → app requests (a 3D card over the canvas): (req) → value
     this.captions = captions !== false;
     this.stage = stage;
@@ -59,6 +66,8 @@ export class KitCard {
     f.setAttribute('tabindex', '-1');
     f.className = 'kitcard';
     f.style.cssText = 'position:fixed;left:0;top:0;width:0;height:0;border:0;border-radius:12px;opacity:0;pointer-events:none;background:transparent';
+    // A patch is its own paper: warm, rounded, a soft shadow, no frame (the kit draws in ink).
+    if (this.place) Object.assign(f.style, { background: '#fffdf6', borderRadius: '16px', boxShadow: '0 0 0 1px #1f232814, 0 10px 30px #00000038' });
     this.frame = f;
     const loaded = this.once('loaded');
     f.src = 'kitcard.html';
@@ -66,7 +75,7 @@ export class KitCard {
     this.sync();
     await withTimeout(loaded, START_MS, 'kit card did not load');
     const started = this.once('started');
-    f.contentWindow.postMessage({ op: 'init', kit, title: this.title, captions: this.captions }, '*');
+    f.contentWindow.postMessage({ op: 'init', kit, title: this.title, captions: this.captions, ...(handFont ? { hand: handFont } : {}) }, '*');
     const m = await withTimeout(started, START_MS, 'kit card did not start');
     if (m.error) throw new Error(`kit card: ${m.error}`);
     this.alpha = 1;
@@ -82,6 +91,7 @@ export class KitCard {
     if (f) { this.onceFns.delete(m.op); f(m); return; }
     if (m.op === 'alive') this.quiet = 0;
     else if (m.op === 'warn') this.onWarn(String(m.text || ''));
+    else if (m.op === 'focus' && Number.isFinite(m.x) && Number.isFinite(m.y)) this.onFocus?.(m.x, m.y);
     else if (m.op === 'host' && Number.isInteger(m.seq)) {
       const answer = (value) => this.frame?.contentWindow?.postMessage({ op: 'hostreply', seq: m.seq, value: value ?? false }, '*');
       Promise.resolve(this.onHost ? this.onHost(m.req && typeof m.req === 'object' ? m.req : {}) : false).then(answer, () => answer(false));
@@ -125,6 +135,8 @@ export class KitCard {
   // Where the card lies on screen (px), with the camera: the board paper minus a strip on the
   // left where the stickman stands (he runs to x 90; I-153), at the kit's own 16:9 shape.
   rect() {
+    const p = this.place?.();
+    if (p) return { x: p.x, y: p.y, w: p.w, h: p.h };
     const st = this.stage, k = st.s;
     const x0 = INSET_LEFT, x1 = 1022, w = x1 - x0, h = w * 9 / 16;
     const y0 = -30 + (660 - h) / 2;
@@ -144,7 +156,7 @@ export class KitCard {
 
   sync() {
     const r = this.rect();
-    const a = this.gone ? 0 : this.alpha * (this.stage.backdrop?.alpha ?? 1);
+    const a = this.gone || this.away ? 0 : this.alpha * (this.place ? (this.fade ?? 1) : (this.stage.backdrop?.alpha ?? 1));
     this.stage.kitWindow = a > 0.02 ? { ...r, alpha: a } : null;
     if (!this.frame) return;
     const s = this.frame.style;
@@ -173,6 +185,10 @@ export class KitCard {
 
   // The caption bar waits while the stickman runs to the board: he crossed it and covered its
   // words in the first frames of every kit lesson (judge, 2026-12-09). The card fades it in after.
+  // Set aside while a detour plays on the board (a question asked mid-lesson), then back.
+  setAway(on) { this.away = !!on; this.sync(); }
+  // Fast-forward (Next, and Back's rebuild: I-168): the kit's clock runs rate times faster.
+  setRate(rate) { this.ready.then(() => this.frame?.contentWindow?.postMessage({ op: 'rate', rate }, '*')).catch(() => {}); }
   holdCaption(on) { this.ready.then(() => this.frame?.contentWindow?.postMessage({ op: 'caption', hold: !!on }, '*')).catch(() => {}); }
   photosDone() { this.ready.then(() => this.frame?.contentWindow?.postMessage({ op: 'photosdone' }, '*')).catch(() => {}); }
 

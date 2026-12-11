@@ -1,5 +1,5 @@
 // Hearing the learner (setting `talk`, off by default): Whisper small runs on this computer in
-// the speech worker it shares with the voice (brain/speech.js). Only the recorded question is
+// the shared speech worker (brain/speech.js). Only the recorded question is
 // turned into text; no audio leaves the computer, and nothing is heard unless the talk key is
 // held (brain/talkkey.js).
 const fs = require('fs');

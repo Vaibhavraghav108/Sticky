@@ -60,7 +60,12 @@ Common fields and methods: `x`, `y`, `scale`, `alpha`, `color`;
   `.set(r, c, v)`, `.mark(r, c, color)`, `.cellPos(r, c)` → `[x, y]`.
 - `K.layers(sizes, { x, y, w = 600, h = 360, labels })`: a neural network (columns of circles,
   faint links). `.fire(layer, ms)` → Promise (a wave of activations to that layer),
-  `.highlight(layer, color)`.
+  `.highlight(layer, color)`. Numbers on it: `.value(layer, i, v, color)` puts a number on a node
+  (null removes it); `await .weight(layer, i, j, v, ms)` gives the link from node i of layer to
+  node j of the next layer a weight: its number, thickness and colour (green +, red -); set it
+  again to animate the change (learning). `await .back(layer, ms)` runs the error backward from
+  the output to layer, in red. `.at(layer, i)` and `.linkAt(layer, i, j, f)` give [x, y] to aim
+  K.arrow or K.packet at. Keep networks small when numbers are shown (2-3 nodes a layer).
 - `K.meter(label, { x, y, w = 260, max = 100, unit = '', color = 'red', value = 0 })`: a labelled
   horizontal gauge with the number. `.set(v, ms)` → Promise.
 - `K.list(title, items, { x, y, w = 300 })`: a panel with a title and items. `.active(i)` (highlight
@@ -101,13 +106,12 @@ Common fields and methods: `x`, `y`, `scale`, `alpha`, `color`;
   `\\color{red}{...}` highlights a part. Every formula, equation or unit sum goes in `K.math`,
   never in `K.text`.
 
-
 ## Photos (app, 2026-12-09)
 - `K.photo(id, { x, y, w = 480, h = 360, title })` → node: a framed real photo or textbook diagram
   that the app found for a script line `photo id=<id> of="search words" parts="a,b"` (the kit
   itself never fetches). Until it arrives the frame shows the title; it fades in when it comes,
   with its credit underneath. `await node.ready()` → true when it is there, false when no picture
-  will come (then carry on with drawings). `await node.ring('a', 'Label', { color })` rings a part
+  will come (then the frame is gone: carry on with drawings in its place). `await node.ring('a', 'Label', { color })` rings a part
   named in parts= with a label; `node.unring(part?)`; `node.has(part)`.
 
 ## Pictures (app, 2026-12-09)
@@ -116,9 +120,7 @@ Common fields and methods: `x`, `y`, `scale`, `alpha`, `color`;
   part while the lesson plays. Nothing shows until a part is shown. `await node.ready()` → true
   when it is coming, false when it will not. `await node.show('a')` waits for that part and draws
   it (a wipe); `node.showAll()`, `node.hide(part?)`, `node.has(part)`.
-  `await node.ring('a', 'Label', { color })` lights that part up in its own shape (the other
-  parts fade back; one part at a time) with the label beside the picture, unless the drawn part
-  already shows its name (`{ label: true }` forces it); `node.unring(part?)`.
+  `await node.ring('a', 'Label', { color })`, `node.unring(part?)`.
   `node.at('a')` → `{ x, y }` on the canvas, to aim an arrow, a packet or a flow at a part
   (photos have `at` too).
 
@@ -136,4 +138,3 @@ Common fields and methods: `x`, `y`, `scale`, `alpha`, `color`;
 - Never throw from a lesson call: bad arguments are clamped or ignored with `console.warn`.
 - All methods that animate return Promises; others return the node (chainable).
 - Hit nothing outside 0..1280 x 0..720; parts are drawn at the size given, centred on x, y unless said.
-- Text under 24 px is drawn 1.25x bigger than its size (the card is shown at about 0.7 of the canvas): a `K.text` of size 20 takes about 25 px. Leave room for it; text still wraps or shrinks inside widths and boxes.

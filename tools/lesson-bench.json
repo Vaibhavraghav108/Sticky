@@ -43,5 +43,15 @@
   { "name": "seasons", "shape": "geography", "q": "Why do we have seasons?" },
   { "name": "animal-cell", "shape": "looks", "q": "What does an animal cell look like inside?" },
   { "name": "mona-lisa", "shape": "art", "q": "Why is the Mona Lisa famous?" },
-  { "name": "microwave", "shape": "everyday", "q": "How does a microwave oven heat food?" }
+  { "name": "microwave", "shape": "everyday", "q": "How does a microwave oven heat food?" },
+  { "name": "backprop", "shape": "transformation", "q": "How does backpropagation work, and why does the chain rule let a network learn?" },
+  { "name": "attention", "shape": "transformation", "q": "How does self-attention in a transformer decide which words to focus on?" },
+  { "name": "gradient-descent", "shape": "algorithm", "q": "Why does gradient descent get stuck, and how does momentum or Adam help?" },
+  { "name": "overfitting", "shape": "comparison", "q": "What is the difference between overfitting and underfitting, and how does dropout help?" },
+  { "name": "cnn", "shape": "pipeline", "q": "How does a convolutional neural network recognise a cat in an image?" },
+  { "name": "virtual-memory", "shape": "pipeline", "q": "How does virtual memory work with page tables and the TLB?" },
+  { "name": "fork-exec", "shape": "pipeline", "q": "What happens when a process calls fork() and then exec()?" },
+  { "name": "deadlock", "shape": "cycle", "q": "How does a deadlock happen, and how does the OS prevent it?" },
+  { "name": "scheduler", "shape": "algorithm", "q": "How does the CPU scheduler decide which process runs next (round robin vs priority)?" },
+  { "name": "file-read", "shape": "pipeline", "q": "What happens step by step when a program reads a file from disk, from the system call to the disk and back?" }
 ]

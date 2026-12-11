@@ -14,6 +14,7 @@ Read this file, then the documents relevant to the task. Consult relevant entrie
 | Change prompts, scripts, or animation | [Script reference](docs/reference/scripts.md) |
 | Work on conversation (short-term) memory, threads, or follow-ups | [Short-term memory tracker](docs/working/short-term-memory.md) |
 | Work on glide to ask (hold the key, glide, ask) | [Glide-to-ask tracker](docs/working/glide-ask.md) |
+| Work on the answer card, its controls, or drawing on demand | [Answer-card tracker](docs/working/answer-card.md) |
 | Change settings or stored data | [Settings and data](docs/reference/settings-and-data.md) |
 | Verify or debug behavior | [Testing](docs/how-to/testing.md) |
 | Write or update documentation | [Documentation rules](docs/how-to/documentation.md) |
@@ -27,13 +28,13 @@ Legacy section references in code comments (such as §3.8ad) refer to the old gu
 ## Product constraints
 
 - Animate live on the desktop; do not generate video. Motion is procedural or played from motion data, not manually animated scenes.
-- Explain visually with short speech bubbles. Quick answers may use a few short note-card lines; code cards are supported. Avoid paragraph-heavy lessons.
+- Explain visually with short speech bubbles. The full answer text goes in the answer card beside the stickman ([D-036](history.md#d-036--one-answer-card-drawings-only-when-they-help-decided-from-the-questions-words)), at the length and style the user's prompt asks for ([D-034](history.md#d-034--the-answer-text-first-a-notes-panel-and-the-prompt-decides)); code cards are supported. Never paragraphs in bubbles or on the board.
 - Keep the character original. Alan Becker inspires the genre, not copied characters, colors, designs, or scenes.
 - Build general animation verbs and reusable data/recipes, not topic-specific engine code. The sandboxed drawing-function escape hatch remains planned.
 - The app uses the user's installed Claude Code or Codex CLI for AI requests. This does not restrict development agents or tools.
-- Circle it and glide to ask send only the selected region to the chosen provider. Guidance sends only the one window the user picked, at each step ([D-030](history.md#d-030--guidance-sends-only-the-one-window-the-user-picked)). Full-screen capture may occur locally before cropping or to locate that window. Never send the full screen.
-- Real pictures send only search words to Wikimedia Commons, never screen content or user details, and can be turned off in Settings.
-- The app currently does not provide general control of other apps. App control is a future capability whose scope and permissions must be designed before implementation. Existing selection-reading and window-position integration are described in the architecture.
+- Circle it and glide to ask send only the selected region to the chosen provider. A screenshot the user takes, pastes or drops is shown locally and sent only when they ask about it. Guidance sends only the one window the user picked, at each step ([D-030](history.md#d-030--guidance-sends-only-the-one-window-the-user-picked)). Full-screen capture may occur locally before cropping or to locate that window. Never send the full screen.
+- Real pictures send only search words to free picture libraries (Wikimedia Commons, Wikipedia, Openverse, and NASA for space topics; [D-037](history.md#d-037--real-pictures-from-several-free-libraries-not-only-commons)), never screen content or user details, and can be turned off in Settings.
+- The app currently does not provide general control of other apps. App control is a future capability whose scope and permissions must be designed before implementation. Existing selection-reading and guidance's one-window capture are described in the architecture.
 - Keep running to/from lessons and explicit camera close-ups. Do not restore automatic camera following, mouse fighting, ragdolls, or other rejected features without an explicit request; consult history first.
 
 ## Working rules

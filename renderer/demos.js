@@ -77,36 +77,4 @@ arrow from=laptop to=book label="name"
 arrow from=book to=srv label="number"
 send item=trip text="google.com" from=laptop via=book to=srv
 say who=me text="DNS turns names people like into numbers computers use."`,
-  hunter: `say who=me text="A bird is flying over the village..."
-icon id=home kind=house at=880,430 label=home
-+icon id=tree kind=tree at=560,470
-icon id=bird kind=bird at=120,140
-fly id=bird path="300,90 520,150 700,110"
-spawn id=h at=me to=330,540 label=Hunter color=orange
-icon id=gun kind=rifle holder=h
-shock who=h text="!"
-shoot who=h at=bird
-fall id=bird to=640,540
-say who=h text="Got it! Time to go home."
-walk who=h to=bird
-hold who=h item=bird
-walk who=h to=home
-pose who=me pose=shrug
-say who=me text="Spot, aim, shoot, collect, go home: five steps."`,
-
-  case: `say who=me text="Let's map what happened at 9 pm."
-icon id=shop kind=shop at=860,330 label=shop size=1.3
-spawn id=a at=430,540 label=A color=red
-spawn id=b at=640,540 label=B color=blue
-spawn id=c at=230,330 label="Witness C" color=green
-+write id=t text="9:00 pm  argument" at=500,70
-icon id=gun kind=pistol holder=a
-set id=t text="9:02 pm  one shot"
-shoot who=a at=b
-fall who=b to=760,540 side=back
-measure from=a to=b text="about 5 m"
-arrow from=c to=a label="C sees A?" dashed=1
-+arrow from=c to=b label="C sees B?" dashed=1
-think who=c text="Did I see the gun, or only hear it?"
-say who=me text="Key question: what could Witness C actually see?"`,
 };

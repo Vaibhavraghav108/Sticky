@@ -58,3 +58,16 @@ test('clear empties the library (Settings: Clear saved explanations)', () => {
   assert.equal(new KitLibrary(dir, 'v1').find({ question: 'dns', depth: 'simple', level: 'learning' }), null);
   assert.equal(fs.existsSync(path.join(dir, 'kit-library.json')), false);
 });
+
+test('only a clean kit lesson is kept: no failed step, no missing-object warning, no skipped line (UI review R-3)', async () => {
+  const { kitKeepable } = createRequire(import.meta.url)('./kitlib.js');
+  const ok = { ended: true, kitSteps: 4, kitFails: 0 };
+  assert.equal(kitKeepable(ok), true);
+  assert.equal(kitKeepable({ ...ok, kitWarned: 2 }), false); // "K: tween needs an object and props"
+  assert.equal(kitKeepable({ ...ok, skipped: 3 }), false);   // code lines the parser dropped
+  assert.equal(kitKeepable({ ...ok, kitFails: 1 }), false);
+  assert.equal(kitKeepable({ ...ok, stopped: true }), false);
+  assert.equal(kitKeepable({ ...ok, ended: false }), false);
+  assert.equal(kitKeepable({ ...ok, kitSteps: 2 }), false);
+  assert.equal(kitKeepable(null), false);
+});

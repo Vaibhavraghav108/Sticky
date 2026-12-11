@@ -54,6 +54,7 @@ export function createGuide({ overlay, stage, runner, me, ScreenMark, parseLine,
   el.querySelector('.g-stop').addEventListener('click', () => stop());
 
   let active = false;
+  let goalText = '';
   let queue = null;     // the open lesson stream
   let markId = null;    // the highlight of the current step (a 'spot' ScreenMark)
   let spotRect = null;  // where it was, so a hover that went back can bring it back ('restore')
@@ -161,8 +162,10 @@ export function createGuide({ overlay, stage, runner, me, ScreenMark, parseLine,
 
   return {
     active: () => active,
+    goal: () => (active ? goalText : ''), // the answer card's title while guiding
     async start(goal) {
       active = true;
+      goalText = String(goal || '').trim();
       plan = null;
       badge('Getting ready to guide you…');
       const r = await overlay.guideStart?.({ goal });

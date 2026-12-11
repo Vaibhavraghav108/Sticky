@@ -30,7 +30,7 @@ test('forwards partial answers immediately and does not replay the completed mes
   item('item/started', 'progress', '', 'commentary');
   emit('item/agentMessage/delta', { itemId: 'progress', delta: 'Working on it.\n' });
   item('item/completed', 'progress', 'Working on it.', 'commentary');
-  emit('item/agentMessage/delta', { itemId: 'foreign', delta: 'Another request.\n' }, 'reader');
+  emit('item/agentMessage/delta', { itemId: 'foreign', delta: 'Another request.\n' }, 'picture');
   item('item/started', 'answer', '');
   emit('item/agentMessage/delta', { itemId: 'answer', delta: 'say text="Café."\n' });
   assert.deepEqual(output, ['say text="Café."\n']);

@@ -15,7 +15,7 @@
   const INK = '#1f2937';
   const PALETTE = {
     blue: '#2f6fde', red: '#e0453a', green: '#1f9d55', orange: '#e8590c', purple: '#7c4dff',
-    teal: '#0f9d9a', yellow: '#f2b705', pink: '#e64980', grey: '#6b7280', gray: '#6b7280',
+    teal: '#0f9d9a', yellow: '#f2b705', pink: '#e64980', grey: '#4b5563', gray: '#4b5563',
     ink: INK, white: '#ffffff', bg: BG
   };
   K.palette = PALETTE;
@@ -111,6 +111,7 @@
   let ctx = null;
   let dpr = 1;
   let clock = 0;
+  K._rate = 1; // how fast the kit's clock runs: 1 normally; Next and Back fast-forward a step (I-168)
   let lastStamp = null;
   let lessonStart = 0;
   let lessonCalled = false;
@@ -144,7 +145,7 @@
   function frame(stamp) {
     window.requestAnimationFrame(frame);
     if (lastStamp === null) lastStamp = stamp;
-    const dt = K.paused ? 0 : clamp(stamp - lastStamp, 0, 100); // v2: K.paused freezes tweens and waits
+    const dt = K.paused ? 0 : clamp(stamp - lastStamp, 0, 100) * (K._rate || 1); // v2: K.paused freezes tweens and waits; K._rate fast-forwards (Next, Back: I-168)
     lastStamp = stamp;
     clock += dt;
     K.t = (clock - lessonStart) / 1000;
@@ -235,7 +236,7 @@
   }
   K.roundRect = roundRect;
 
-  const TEXT_K = 1.25;
+  const TEXT_K = 1.35;
   const font = (size, bold) => (bold ? '700 ' : '400 ') + size + 'px ' + FONT;
 
   function wrap(c, text, maxW) {
@@ -246,7 +247,10 @@
         const test = line ? line + ' ' + word : word;
         if (c.measureText(test).width <= maxW) { line = test; continue; }
         if (line) out.push(line);
-        while (word.length > 1 && c.measureText(word).width > maxW) {
+        // A word a little too wide stays whole and runs slightly past the margin: "shad / ow" in a
+        // narrow box read worse than a word over its padding (UI review R-2). Only a much longer one
+        // (a URL, a long formula) is cut.
+        while (word.length > 1 && c.measureText(word).width > maxW * 1.6) {
           let k = word.length - 1;
           while (k > 1 && c.measureText(word.slice(0, k)).width > maxW) k--;
           out.push(word.slice(0, k));
@@ -265,7 +269,7 @@
     ensureStage();
     // The card shows the 1280-wide canvas at about 0.7 on a 1920 screen, so 18 px labels read as
     // 12 px and box subtitles as 10 (bench judge 2026-12-09: "text tiny"). Text under 24 px is
-    // drawn 1.25x bigger; the width limits stay, so long text still wraps or shrinks to fit.
+    // drawn 1.35x bigger (1.25 until the auto-fit round, 2026-12-09); the width limits stay, so long text still wraps or shrinks to fit.
     if (size < 24 && !raw) { size = Math.round(size * TEXT_K); minSize = Math.round(minSize * TEXT_K); }
     const key = [text, maxW, maxLines, size, bold, minSize, !!raw].join('|');
     const hit = fitCache.get(key);
@@ -457,11 +461,13 @@
       return K.tween(this, { x: clamp(num(x, this.x), 0, W), y: clamp(num(y, this.y), 0, H) }, num(ms, 600), 'inOut');
     },
     pulse() {
+      focusOn(this, 'emph');
       this._pu = 0;
       return K.tween(this, { _pu: 1 }, 450, 'linear').then(() => this);
     },
     glow(on, color) {
       const flag = on === undefined ? true : !!on;
+      if (flag) focusOn(this, 'emph');
       if (color) this._glowColor = color;
       K.tween(this, { _glow: flag ? 1 : 0 }, 300, 'out');
       return this;
@@ -542,8 +548,29 @@
     n._dying = false;
     nodes.push(n);
     if (!o.hidden) n.show();
+    timers.push({ at: clock + 350, resolve: () => focusOn(n, 'new') }); // where it settled
     return n;
   };
+
+  // The teacher points at what a step changes (2026-12-09): the first parts a step makes, and any
+  // part it pulses, glows or rings, are reported to the app (K._focus, set by the card page) as a
+  // point on the canvas as shown (after the auto-fit zoom). Not while fast-forwarding.
+  K._focus = null;
+  let focusN = 0, focusAt = -1e9;
+  function focusOn(n, why) {
+    if (!K._focus || (K._rate || 1) > 2 || !n || n._dying || n._noFit || n._model3d) return;
+    if (why === 'new' && focusN >= 2) return;
+    if (clock - focusAt < 1200) return;
+    const a = clamp(num(n.alpha, 1), 0, 1) * clamp(n._a, 0, 1);
+    if (a < 0.2 && why === 'new') return;
+    const b = n._box();
+    const sc = num(n.scale, 1);
+    if (!(b.w > 0 && b.h > 0)) return;
+    focusAt = clock;
+    focusN++;
+    const x = n.x + (b.x + b.w / 2) * sc, y = n.y + (b.y + b.h / 2) * sc;
+    try { K._focus(cam.x + x * cam.s, cam.y + y * cam.s); } catch (e) { /* the page is gone */ }
+  }
 
   function glowColorOf(n) {
     const c = n._glowColor || n.color;
@@ -628,13 +655,15 @@
     const f = fit(s.text, 270, 4, 18, false, 13);
     const w = f.width + 28;
     const h = f.lines.length * f.lh + 18;
+    // What is on screen, in canvas units (the auto-fit zoom can push the canvas edge off it).
+    const vx0 = -cam.x / cam.s, vx1 = (W - cam.x) / cam.s, vy0 = (70 - cam.y) / cam.s, vy1 = (H - cam.y) / cam.s;
     let anchor = n.at('top');
     let below = false;
-    if (anchor[1] - h - 14 < 6) { anchor = n.at('bottom'); below = true; }
-    const ax = clamp(anchor[0], 16, W - 16);
-    const ay = clamp(anchor[1], 4, H - 4);
-    const left = clamp(ax - w / 2, 8, W - 8 - w);
-    const top = clamp(below ? ay + 14 : ay - 14 - h, 6, H - 6 - h);
+    if (anchor[1] - h - 14 < vy0 + 6) { anchor = n.at('bottom'); below = true; }
+    const ax = clamp(anchor[0], vx0 + 16, vx1 - 16);
+    const ay = clamp(anchor[1], vy0 + 4, vy1 - 4);
+    const left = clamp(ax - w / 2, vx0 + 8, vx1 - 8 - w);
+    const top = clamp(below ? ay + 14 : ay - 14 - h, vy0 + 6, vy1 - 6 - h);
     const k = 0.8 + 0.2 * E.back(clamp(age / 250, 0, 1));
     ctx.save();
     resetStyle();
@@ -707,6 +736,7 @@
         const s = queue.shift();
         current++;
         setCaption(s.caption);
+        focusN = 0;
         for (const n of nodes) if (n._glow > 0.01) n.glow(false); // v2: emphasis is for one step
         K.tween(chrome, { dot: current - 1 }, 350, 'inOut');
         await K.wait(300);
@@ -816,15 +846,56 @@
     ctx.fillStyle = BG;
     ctx.fillRect(0, 0, W, H);
     const sorted = nodes.slice().sort((a, b) => (num(a.z, 0) - num(b.z, 0)) || (a._order - b._order));
+    fitCamera(sorted);
+    ctx.setTransform(dpr * cam.s, 0, 0, dpr * cam.s, dpr * cam.x, dpr * cam.y);
     placed = []; // v2: text avoidance for the parts' text this frame
     inLabel = 0;
     try { sorted.forEach(drawNode); } finally { placed = null; inLabel = 0; }
     try {
       sorted.forEach(drawBubble);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0); // the title and caption bar are not zoomed
       drawChrome();
     } catch (e) {
       warn(e);
     }
+  }
+
+  // Auto-fit (2026-12-09): lessons often use a small part of the canvas, so everything reads tiny
+  // on the card (the judge's top complaint, I-169). The drawing is zoomed in, up to 1.4x, to fill
+  // the space between the title and the caption bar, easing as things come and go. Off with a 3D
+  // model (its card is placed by canvas coordinates) or K.autoFit = false.
+  const cam = { s: 1, x: 0, y: 0 };
+  let camAt = null;
+  const FIT = { x0: 30, x1: W - 30, y0: 78, y1: H - 104, max: 1.4, min: 0.72 }; // min: zoom out when it runs off the edge
+  function fitCamera(list) {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, off = K.autoFit === false;
+    for (const n of list) {
+      if (n._model3d) off = true;
+      const a = clamp(num(n.alpha, 1), 0, 1) * clamp(n._a, 0, 1);
+      if (a < 0.3 || n._noFit) continue;
+      const b = n._box();
+      const sc = num(n.scale, 1);
+      if (!(b.w > 0 && b.h > 0)) continue;
+      x0 = Math.min(x0, n.x + b.x * sc); y0 = Math.min(y0, n.y + b.y * sc);
+      x1 = Math.max(x1, n.x + (b.x + b.w) * sc); y1 = Math.max(y1, n.y + (b.y + b.h) * sc);
+    }
+    let ts = 1, tx = 0, ty = 0;
+    if (!off && x1 > x0 && y1 > y0) {
+      const pad = 24;
+      const bw = x1 - x0 + pad * 2, bh = y1 - y0 + pad * 2;
+      const fill = Math.min((FIT.x1 - FIT.x0) / bw, (FIT.y1 - FIT.y0) / bh);
+      const outside = x0 < -4 || x1 > W + 4 || y0 < 50 || y1 > H - 96; // off the card, or in the bottom strip (his speech bubble sits there)
+      ts = outside ? clamp(fill, FIT.min, 1) : clamp(fill, 1, FIT.max);
+      if (ts > 1.02 || ts < 0.98) {
+        tx = (FIT.x0 + FIT.x1) / 2 - ((x0 + x1) / 2) * ts;
+        ty = (FIT.y0 + FIT.y1) / 2 - ((y0 + y1) / 2) * ts;
+      } else ts = 1;
+    }
+    const now = clock;
+    const dt = camAt === null ? 1e9 : Math.max(0, now - camAt);
+    camAt = now;
+    const k = 1 - Math.exp(-dt / 450);
+    cam.s += (ts - cam.s) * k; cam.x += (tx - cam.x) * k; cam.y += (ty - cam.y) * k;
   }
 
   /* ---------------------------------------------------------------- text */
@@ -884,12 +955,26 @@
       // The text must also fit the box's height (the bigger kit text, TEXT_K, overflowed short
       // boxes with a subtitle): smaller sizes until it does.
       let f, fs, mh, sh;
-      for (let ms = 20, ss = 16; ; ms -= 1, ss = Math.max(10, ss - 1)) {
+      // A box's sub line keeps at least 12 (16 drawn): it shrank to 10 and read as about 9 px on a
+      // laptop (UI review R-2); a long one ends in "…" instead.
+      for (let ms = 20, ss = 16; ; ms -= 1, ss = Math.max(12, ss - 1)) {
         f = fit(main, tw, h >= 66 && !sub ? 3 : h >= 56 ? 2 : 1, ms, true, Math.min(ms, 11));
-        fs = sub ? fit(sub, tw, 1, ss, false, 10) : null;
+        fs = sub ? fit(sub, tw, 1, ss, false, 12) : null;
         mh = main ? f.lines.length * f.lh : 0;
         sh = fs ? fs.lh + 2 : 0;
         if (mh + sh <= h - 22 || ms <= 11) break;
+      }
+      // A narrow shape (a wall, a bar): its name shrank to ~7 px on a laptop and touched both
+      // sides (UI review N-6). When the name is much wider than the shape it goes below it, at the
+      // normal label size, like a caption under a picture.
+      const nat = main ? fit(main, 1e4, 1, 20, true, 20) : null;
+      if (nat && tw < 140 && nat.width > tw * 1.15) {
+        const fo = fit(main, Math.max(w + 60, 200), 2, 20, true, 14);
+        const so = sub ? fit(sub, Math.max(w + 60, 200), 1, 16, false, 12) : null;
+        const oh = fo.lines.length * fo.lh;
+        lines(c, fo, 0, h / 2 + 8 + oh / 2, INK, true);
+        if (so) lines(c, so, 0, h / 2 + 10 + oh + so.lh / 2, PALETTE.grey, false);
+        return;
       }
       const top = -(mh + sh) / 2;
       if (main) lines(c, f, tx, top + mh / 2 + 1, INK, true);
@@ -1384,6 +1469,9 @@
     const n = K.node((c, t, node) => {
       const col = K.color(node.color, 'orange');
       const pos = where();
+      // Fades in as it leaves and out as it arrives, so it never sits on the parts it joins.
+      const p = clamp(state.p, 0, 1);
+      c.globalAlpha *= clamp(Math.min(p / 0.12, (1 - p) / 0.15), 0, 1);
       softShadow(c);
       c.fillStyle = col;
       c.strokeStyle = '#ffffff';
@@ -1398,7 +1486,9 @@
         c.fill();
         noShadow(c);
         c.stroke();
-        lines(c, f, x, y + 1, textOn(col), true);
+        // Its words stay on its pill: text avoidance pushed them off it (2026-12-09).
+        inLabel++;
+        try { lines(c, f, x, y + 1, textOn(col), true); } finally { inLabel--; }
       } else {
         c.beginPath();
         c.arc(pos[0], pos[1], 11, 0, Math.PI * 2);
@@ -1413,6 +1503,7 @@
         return { x: p[0] - 16, y: p[1] - 16, w: 32, h: 32 };
       }
     });
+    n._noFit = true; // a moving packet does not move the auto-fit camera
     return K.tween(state, { p: 1 }, ms, 'inOut').then(() => n.remove(220)).then(() => undefined);
   };
 
@@ -1926,7 +2017,7 @@
     const h = clamp(num(o.h, 360), 40, H);
     const labels = Array.isArray(o.labels) ? o.labels.map(str) : [];
     const most = Math.max(1, ...counts);
-    const radius = clamp(Math.min(h / most * 0.36, w / Math.max(1, nl) * 0.25), 3, 18);
+    const radius = clamp(Math.min(h / most * 0.36, w / Math.max(1, nl) * 0.25), 3, most <= 3 ? 28 : 18); // small nets (numbers on them) get bigger nodes
     const px = (l) => (nl <= 1 ? 0 : -w / 2 + radius + (l * (w - 2 * radius)) / (nl - 1));
     const py = (l, i) => (i - (counts[l] - 1) / 2) * Math.min(h / most, radius * 3.6);
     const strength = (l, i) => {
@@ -1934,8 +2025,13 @@
       return 0.3 + 0.7 * (v - Math.floor(v));
     };
     const wave = { front: 0, amt: 0 };
+    const back = { front: 0, amt: 0 }; // the backward (error) wave, output → input, red
     const marks = {};
+    const vals = {};  // 'l,i' → { text, color, a }: a number on a node
+    const wts = {};   // 'l,i,j' → { cur, v, a, label }: a link's weight (thickness, colour, number)
     let generation = 0;
+    let backGen = 0;
+    const wMax = () => Math.max(1, ...Object.values(wts).map((q) => Math.abs(q.v)));
 
     const n = K.node((c, t, node) => {
       const col = K.color(node.color, 'blue');
@@ -1948,13 +2044,24 @@
             const y0 = py(l, i);
             const x1 = px(l + 1);
             const y1 = py(l + 1, j);
-            c.globalAlpha = base * 0.2;
-            c.strokeStyle = PALETTE.grey;
-            c.lineWidth = 1.2;
+            const wq = wts[l + ',' + i + ',' + j];
+            c.globalAlpha = base * (wq ? 0.2 + 0.65 * wq.a : 0.2);
+            c.strokeStyle = wq ? (wq.cur < 0 ? K.color('red') : K.color('green')) : PALETTE.grey;
+            c.lineWidth = wq ? 1.5 + 6 * Math.min(1, Math.abs(wq.cur) / wMax()) * wq.a : 1.2;
             c.beginPath();
             c.moveTo(x0, y0);
             c.lineTo(x1, y1);
             c.stroke();
+            const qb = (l + 1) - back.front; // the backward wave runs from x1 to x0
+            if (back.amt > 0.01 && qb > 0 && qb < 1) {
+              c.globalAlpha = base * back.amt * 0.9;
+              c.strokeStyle = K.color('red');
+              c.lineWidth = 3;
+              c.beginPath();
+              c.moveTo(lerp(x1, x0, Math.max(0, qb - 0.3)), lerp(y1, y0, Math.max(0, qb - 0.3)));
+              c.lineTo(lerp(x1, x0, qb), lerp(y1, y0, qb));
+              c.stroke();
+            }
             if (wave.amt > 0.01 && q > 0 && q < 1) {
               c.globalAlpha = base * wave.amt * 0.8 * strength(l, i);
               c.strokeStyle = col;
@@ -1989,9 +2096,19 @@
             c.beginPath();
             c.arc(x, y, radius, 0, Math.PI * 2);
           }
+          const litB = clamp((l - back.front) * 4 + 1, 0, 1) * back.amt;
+          if (litB > 0.01) {
+            c.globalAlpha = base * litB * 0.3;
+            c.fillStyle = K.color('red');
+            c.beginPath();
+            c.arc(x, y, radius + 7, 0, Math.PI * 2);
+            c.fill();
+            c.beginPath();
+            c.arc(x, y, radius, 0, Math.PI * 2);
+          }
           c.globalAlpha = base;
-          c.strokeStyle = mark ? K.color(mark) : col;
-          c.lineWidth = mark ? 4 : 2.5;
+          c.strokeStyle = litB > 0.5 ? K.color('red') : mark ? K.color(mark) : col;
+          c.lineWidth = mark || litB > 0.5 ? 4 : 2.5;
           c.stroke();
         }
         if (labels[l]) {
@@ -2000,6 +2117,22 @@
             mark ? K.color(mark) : PALETTE.grey, false);
         }
       }
+      // Weights' numbers sit on their links (40% along, near the source), node numbers above the node.
+      for (const [k, q] of Object.entries(wts)) {
+        if (q.label === false || q.a < 0.05) continue;
+        const [l, i, j] = k.split(',').map(Number);
+        const x = lerp(px(l), px(l + 1), 0.4);
+        const y = lerp(py(l, i), py(l + 1, j), 0.4);
+        c.globalAlpha = base * q.a;
+        K.drawLabel(c, fmt(Math.round(q.cur * 100) / 100), x, y, { size: 22, bold: true, color: q.cur < 0 ? 'red' : 'green', border: q.cur < 0 ? 'red' : 'green', padX: 7, padY: 3 });
+      }
+      for (const [k, q] of Object.entries(vals)) {
+        if (q.a < 0.05) continue;
+        const [l, i] = k.split(',').map(Number);
+        c.globalAlpha = base * q.a;
+        K.drawLabel(c, q.text, px(l), py(l, i) - radius - 22, { size: 22, bold: true, color: q.color || 'ink', border: q.color || 'grey', padX: 8, padY: 3 });
+      }
+      c.globalAlpha = base;
     }, Object.assign({}, o, {
       color: o.color || 'blue',
       bounds: () => ({ x: -w / 2, y: -h / 2, w, h: h + (labels.length ? 40 : 0) })
@@ -2015,6 +2148,67 @@
         K.wait(500).then(() => { if (mine === generation) K.tween(wave, { amt: 0 }, 600, 'inOut'); });
         return n;
       });
+    };
+    const nodeIdx = (layer, i, what) => {
+      const l = index(layer, nl, what);
+      if (l < 0) return null;
+      const k = index(i, counts[l], what);
+      return k < 0 ? null : [l, k];
+    };
+    // A number on one node (an activation, an output, an error); null removes it.
+    n.value = (layer, i, v, color) => {
+      const at = nodeIdx(layer, i, 'layers.value');
+      if (!at) return n;
+      const key = at.join(',');
+      if (v === null || v === undefined || v === false) { delete vals[key]; return n; }
+      const q = vals[key] || (vals[key] = { a: 0 });
+      q.text = typeof v === 'number' ? fmt(v) : str(v);
+      q.color = color || null;
+      K.tween(q, { a: 1 }, 250, 'out');
+      return n;
+    };
+    // A link's weight: its number, thickness and colour (green +, red -). Setting it again animates
+    // the change over ms (the network learning). opts.label false hides the number.
+    n.weight = (layer, i, j, v, ms, wopts) => {
+      const at = nodeIdx(layer, i, 'layers.weight');
+      if (!at || at[0] >= nl - 1) { if (at) warn('layers.weight: the last layer has no links out', layer); return done(n); }
+      const jj = index(j, counts[at[0] + 1], 'layers.weight');
+      if (jj < 0) return done(n);
+      const key = at.join(',') + ',' + jj;
+      const val = num(v, 0);
+      const q = wts[key];
+      const label = obj(wopts).label;
+      if (!q) {
+        wts[key] = { cur: val, v: val, a: 0, label: label === false ? false : true };
+        return K.tween(wts[key], { a: 1 }, 300, 'out').then(() => n);
+      }
+      q.v = val;
+      if (label !== undefined) q.label = label === false ? false : true;
+      return K.tween(q, { cur: val }, num(ms, 700), 'inOut').then(() => n);
+    };
+    // The error flowing backward (backpropagation): a red wave from the output back to layer.
+    n.back = (layer, ms) => {
+      if (!nl) return done(n);
+      const to = Math.round(clamp(num(layer, 0), 0, nl - 1));
+      const mine = ++backGen;
+      back.front = nl - 1;
+      K.tween(back, { amt: 1 }, 150, 'out');
+      return K.tween(back, { front: to }, num(ms, 1200), 'linear').then(() => {
+        K.wait(700).then(() => { if (mine === backGen) K.tween(back, { amt: 0 }, 600, 'inOut'); });
+        return n;
+      });
+    };
+    // Canvas points to aim arrows and packets at.
+    n.at = (layer, i) => {
+      const at = nodeIdx(layer, i, 'layers.at') || [0, 0];
+      return [n.x + px(at[0]) * n.scale, n.y + py(at[0], at[1]) * n.scale];
+    };
+    n.linkAt = (layer, i, j, f) => {
+      const at = nodeIdx(layer, i, 'layers.linkAt') || [0, 0];
+      const l = Math.min(at[0], Math.max(0, nl - 2));
+      const jj = clamp(Math.round(num(j, 0)), 0, Math.max(0, (counts[l + 1] || 1) - 1));
+      const t = clamp(num(f, 0.5), 0, 1);
+      return [n.x + lerp(px(l), px(l + 1), t) * n.scale, n.y + lerp(py(l, at[1]), py(l + 1, jj), t) * n.scale];
     };
     n.highlight = (layer, color) => {
       const l = index(layer, nl, 'highlight');
@@ -3035,7 +3229,8 @@
       .replace(/\\[a-zA-Z]+/g, '').replace(/[{}]/g, '').replace(/\s+/g, ' ').trim();
     // A single backslash in a JS string turns \frac, \times, \beta, \rho, \vec, \nu into control
     // characters: put them back (other single-backslash commands lose the backslash and show plainly).
-    const unescape = (t) => str(t).replace(/\f/g, '\\f').replace(/\t/g, '\\t').replace(/\x08/g, '\\b').replace(/\r/g, '\\r').replace(/\v/g, '\\v').replace(/\n(?=[a-z])/g, '\\n');
+    const unescape = (t) => str(t).replace(/\f/g, '\\f').replace(/\t/g, '\\t').replace(/\x08/g, '\\b').replace(/\r/g, '\\r').replace(/\v/g, '\\v').replace(/\n(?=[a-z])/g, '\\n')
+      .replace(/\\\\(?=[a-zA-Z])/g, '\\'); // backslashes doubled once too often: '\\text' → '\text' (a TeX line break before a letter is rare in one formula)
     function load(t) {
       t = unescape(t);
       return host({ do: 'math', tex: t }, 4000).then((r) => new Promise((resolve) => {
@@ -3163,6 +3358,7 @@
     const rings = [];         // { part, label, color, a }
     const view = { a: 0 };    // the picture fades in when it arrives
     let fading = false;
+    let gaveUp = false;       // ready() said false (it waited long enough): the lesson drew instead
     const BAND = 18;          // the credit line under the picture
     // Where the picture lies in the frame (node space), or null while it is not here.
     const place = () => {
@@ -3173,6 +3369,9 @@
       return { p, k, x: -iw / 2, y: -h / 2 + 6 + (h - 12 - BAND - ih) / 2, iw, ih };
     };
     const n = K.node((c, t, node) => {
+      // No picture will come: nothing is drawn, not even the frame and its title (they showed
+      // behind the drawing the lesson made instead: tester run 4, 2026-12-09).
+      if ((photos[id] && photos[id].failed) || ((photosEnded || gaveUp) && !place())) return;
       softShadow(c);
       roundRect(c, -w / 2, -h / 2, w, h, 14);
       c.fillStyle = '#ffffff';
@@ -3210,7 +3409,7 @@
       const p = photos[id] || (photosEnded ? (photos[id] = { failed: true }) : null);
       if (p) { resolve(!p.failed); return; }
       (photoWait[id] = photoWait[id] || []).push((x) => resolve(!!(x && !x.failed)));
-      K.wait(clamp(num(ms, 10000), 0, 30000)).then(() => resolve(!!(photos[id] && !photos[id].failed)));
+      K.wait(clamp(num(ms, 10000), 0, 30000)).then(() => { const ok = !!(photos[id] && !photos[id].failed); if (!ok) gaveUp = true; resolve(ok); });
     });
     n.has = (part) => { const p = photos[id]; return !!(p && p.boxes && p.boxes[partKey(part)]); };
     n.at = (part) => {
@@ -3288,6 +3487,13 @@
     p.id = id;
     if (typeof e.head === 'string' && !p.head) {
       let head = e.head.slice(0, 2000);
+      // The illustrator often writes a label right at the frame's edge, and it was cut ('Mag…'):
+      // widen the frame a little on every side (part boxes are measured from drawn pixels, so the
+      // shift costs nothing).
+      head = head.replace(/viewBox\s*=\s*["']\s*([-\d.]+)[\s,]+([-\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)\s*["']/i, (all, x, y, w, h) => {
+        const mx = Math.round(+w * 0.07), my = Math.round(+h * 0.05);
+        return `viewBox="${+x - mx} ${+y - my} ${+w + 2 * mx} ${+h + 2 * my}"`;
+      });
       const vb = head.match(/viewBox\s*=\s*["']\s*[-\d.]+[\s,]+[-\d.]+[\s,]+([\d.]+)[\s,]+([\d.]+)/i);
       if (vb) { p.vw = clamp(num(+vb[1], 800), 10, 4000); p.vh = clamp(num(+vb[2], 500), 10, 4000); }
       // Width and height make the image draw sharp at any size.
@@ -3322,8 +3528,9 @@
   K.picture = function (id, opts) {
     id = str(id);
     const o = obj(opts);
-    const w = clamp(num(o.w, 560), 80, W);
-    const h = clamp(num(o.h, 380), 60, H);
+    // At least 600 x 390: smaller, the illustrator's own labels could not be read (judge, 2026-12-09).
+    const w = clamp(Math.max(num(o.w, 620), 600), 80, W);
+    const h = clamp(Math.max(num(o.h, 400), 390), 60, H);
     const title = str(o.title || o.label);
     const shown = {};          // part -> { t } (0..1 drawn)
     const rings = [];
@@ -3457,6 +3664,7 @@
     const w = clamp(num(o.w, 600), 200, W);
     const h = clamp(num(o.h, 420), 150, H);
     const n = K.node(() => {}, Object.assign({}, o, { w, h, pop: false, glowShape: 'none' }));
+    n._model3d = true; // auto-fit stays off: the 3D card is placed by canvas coordinates
     const r = { x: n.x, y: n.y, w: w * n.scale, h: h * n.scale };
     host({ do: 'model3d', id, x: r.x, y: r.y, w: r.w, h: r.h }, 5000);
     const remove0 = n.remove.bind(n);

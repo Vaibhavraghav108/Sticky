@@ -13,8 +13,8 @@
 // photo3: a fresh copy each scene instead of one world) and picture-reveal-heavy lessons.
 // Measured, not scored (so bench scores stay comparable): bubbles over the level's word limit,
 // objects written out again with the same id in a later scene (a title clears the board, but any
-// line that names the id brings it back, so the full line is wasted output), objects nothing
-// refers to again, and spoken lines that only repeat their bubble (voice on: output for nothing).
+// line that names the id brings it back, so the full line is wasted output), and objects nothing
+// refers to again.
 
 const TALK = new Set(['say', 'think', 'write', 'text']);
 const CHANGE = new Set([
@@ -25,19 +25,13 @@ const CHANGE = new Set([
 // `set` only rewrites a value in place: the eye barely notices, so it counts a quarter.
 const WEAK = { set: 0.25 };
 // Not part of the picture: metadata and control lines.
-const IGNORE = new Set(['meta', 'learn', 'memo', 'board', 'wait', 'end', 'wide', 'clear', 'remove', 'despawn', 'mood', 'pose', 'anim', 'face', 'point']);
+const IGNORE = new Set(['meta', 'learn', 'memo', 'answer', 'board', 'wait', 'end', 'wide', 'clear', 'remove', 'despawn', 'mood', 'pose', 'anim', 'face', 'point']);
 
 // Bubble word limits per LEVEL (prompt.js AUDIENCE_RULES).
 const SAY_MAX = { new: 12, learning: 12, comfortable: 14, expert: 16 };
 // Lines that make a named thing on the board.
 const MAKES = /^(icon|box|token|spawn|grid|vector|row|table|bars|note|picture|photo|model3d|molecule)$/;
 const wordsOf = (t) => String(t || '').toLowerCase().match(/[\p{L}\p{N}']+/gu) || [];
-// A spoken line that adds (almost) nothing to its bubble: at most 3 new words.
-function echoes(text, speak) {
-  const bubble = new Set(wordsOf(text));
-  const said = wordsOf(speak);
-  return said.length > 0 && said.filter((w) => !bubble.has(w)).length <= 3;
-}
 
 const KV = /([A-Za-z_]\w*)=("(?:[^"\\]|\\.)*"|\S+)/g;
 
@@ -66,7 +60,7 @@ function readLine(raw) {
  */
 function checkLesson(lines, { recipes = [], level = 'learning' } = {}) {
   const sayMax = SAY_MAX[level] || SAY_MAX.learning;
-  let longSays = 0, echoed = 0;
+  let longSays = 0;
   const made = new Map(); // id → { scene, at (line index) } for the measured unused/remade counts
   const remade = new Set();
   const read = [];
@@ -81,7 +75,6 @@ function checkLesson(lines, { recipes = [], level = 'learning' } = {}) {
   // me takes part in the story (carries, walks it, acts) instead of only talking about it.
   const moods = new Set();
   let meActs = 0;
-  let mySays = 0, spoken = 0; // me's says, and how many have a spoken line (speak=, voice on)
   for (const raw of lines || []) {
     const t = String(raw).trim();
     if (/^\+?\s*code\b/.test(t)) inCode = true;
@@ -89,10 +82,8 @@ function checkLesson(lines, { recipes = [], level = 'learning' } = {}) {
     const r = readLine(t);
     if (r) read.push({ r, scene: scenes.length - (r.action === 'title' ? 0 : 1) });
     if (r && (r.action === 'say' || r.action === 'think') && wordsOf(r.args.text).length > sayMax) longSays++;
-    if (r && r.action === 'say' && r.args.speak && echoes(r.args.text, r.args.speak)) echoed++;
     if (r && r.args.mood && /^(me|)$/.test(String(r.args.who ?? 'me'))) moods.add(String(r.args.mood));
     if (r && (r.args.who === 'me' && /^(walk|run|act|pickup|hold|drop|throw|jump|push|pull|fly)$/.test(r.action) || r.args.holder === 'me' || (r.action === 'send' && (r.args.from === 'me' || r.args.to === 'me')))) meActs++;
-    if (r && r.action === 'say' && /^(me|)$/.test(String(r.args.who ?? 'me'))) { mySays++; if (r.args.speak) spoken++; }
     if (!r || IGNORE.has(r.action)) continue;
     if (r.action === 'title') { newScene(r.args.text || ''); continue; }
     if (!scene) newScene('');
@@ -124,7 +115,7 @@ function checkLesson(lines, { recipes = [], level = 'learning' } = {}) {
     if (made.has(id) && made.get(id).scene < si) remade.add(id);
     if (!made.has(id)) made.set(id, { scene: si, at: i });
   });
-  const named = (id, from) => read.slice(from + 1).some(({ r }) => Object.entries(r.args).some(([k, v]) => k !== 'text' && k !== 'speak' && String(v).split(/[\s,.;=]+/).includes(id)));
+  const named = (id, from) => read.slice(from + 1).some(({ r }) => Object.entries(r.args).some(([k, v]) => k !== 'text' && String(v).split(/[\s,.;=]+/).includes(id)));
   const unused = [...made].filter(([id, m]) => !named(id, m.at)).map(([id]) => id);
   const flags = [];
   let score = 100;
@@ -149,11 +140,9 @@ function checkLesson(lines, { recipes = [], level = 'learning' } = {}) {
     rebuilt: rebuilt.length,
     moods: moods.size,
     meActs,
-    spoken: mySays ? +(spoken / mySays).toFixed(2) : 0, // share of me's says with a spoken line
     longSays, // says/thinks over the level's word limit
     remade: remade.size, // ids written out again in a later scene (naming them would do)
     unused: unused.length, // things made and never named again (moved, pointed at, shown…)
-    echoes: echoed, // spoken lines that only repeat their bubble
     score: Math.max(0, score),
     flags,
   };

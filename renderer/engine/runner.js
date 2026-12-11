@@ -173,7 +173,7 @@ export class Runner {
     this.playing = true;
     this.stopRequested = false;
     this.queue = queue;
-    this.stepsRun = 0; // how much of the lesson was played (growth: stopped early or watched?)
+    this.stepsRun = 0; // how much of the lesson was played (lesson outcome: stopped early or watched?)
     this.played = [];  // top-level steps in order (I-74: replay or explain one part of the board)
     const run = (async () => {
       const me = this.main;
@@ -183,15 +183,20 @@ export class Runner {
         await this.beginLesson();
         thinking = this.showThinking(me);
         let item = await firstStep;
+        this.heldItem = item;
+        this.onHeld?.(); // screen.js: a written answer's lines go into the card at once
         this.hideThinking(me, thinking);
         thinking = null;
-        let group = [];
+        let group = [], onlyAnswers = true;
         while (item && !this.stopRequested) {
           if (!item.parallel && group.length) {
             await Promise.all(group);
             group = [];
-            if (this.betweenSteps) await this.betweenSteps(); // reader: doubts play here (never set by the overlay)
-            await this.clock.wait(this.pace?.gap ?? STEP_GAP);
+            if (this.betweenSteps) await this.betweenSteps(); // a board part's detour plays here (screen.js requestPart)
+            // Answer lines (D-034) pace themselves (do_answer); the gap after each one made a page
+            // of 45 notes take ~16 s more (live check 2026-12-09).
+            if (!onlyAnswers) await this.clock.wait(this.pace?.gap ?? STEP_GAP);
+            onlyAnswers = true;
           }
           if (this.stopRequested) break;
           // Page mode: a `show` waits here for its picture part, so the + sentence after it
@@ -199,16 +204,20 @@ export class Runner {
           if (!item.parallel && this.beforeStep) await this.beforeStep(item.step);
           if (this.stopRequested) break;
           this.played.push(item.step);
+          this.heldItem = null;
+          if (String(item.step?.do || '') !== 'answer') onlyAnswers = false;
           group.push(this.exec(item.step));
           this.stepsRun++;
           item = await queue.next();
+          this.heldItem = item; // taken from the queue, not played yet (the notes' Show all)
+          this.onHeld?.();
         }
         await Promise.all(group);
         // Desktop: a part the user tapped near the very end still gets its detour.
         if (this.afterSteps && !this.stopRequested) await this.afterSteps();
         if (queue.error && !this.stopRequested) await this.do_say({ who: 'me', text: queue.error, pose: 'shrug' });
         // Leave the finished picture up for a moment before cleaning up.
-        if (!this.stopRequested) await this.clock.wait(queue.error ? 300 : 2200);
+        if (!this.stopRequested) await this.clock.wait(queue.error ? 300 : this.endHold?.() ?? 2200);
       } catch (err) {
         console.error('lesson failed:', err?.stack || err);
       }
@@ -298,8 +307,8 @@ export class Runner {
     console.log(`recipes: ${[...this.recipes.keys()].join(', ') || 'none'}`);
   }
 
-  // Recipes the user's lessons taught it (brain/growth.js), or one Claude just defined: added on
-  // top of the built-in ones. A built-in name is never replaced.
+  // A recipe Claude just defined in this lesson (brain/recipeblock.js): added on top of the
+  // built-in ones. A built-in name is never replaced.
   addRecipes(text) {
     this.recipes ||= new Map();
     for (const [name, r] of parseRecipes(text)) if (!this.builtIn?.has(name)) this.recipes.set(name, r);
@@ -625,10 +634,28 @@ export class Runner {
   }
 
   // Show a bubble where it covers the least (props, other actors, other bubbles).
+  // The visible screen in stage units (a speech bubble keeps on it).
+  viewRect() {
+    const st = this.stage;
+    if (!st.s || typeof innerWidth === 'undefined') return null;
+    const [x0, y0] = st.toStage(0, 0), [x1, y1] = st.toStage(innerWidth, innerHeight);
+    return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+  }
   showBubble(a, b) {
     b.layout(this.stage.wrap);
     const obs = obstacles(this.stage, { exclude: [a, b, a.bubble], bubbles: true });
-    b.offset = bubbleOffset(b.bw, b.bh, (off) => { b.offset = off; return b.bounds(); }, obs);
+    const view = this.viewRect();
+    b.offset = bubbleOffset(b.bw, b.bh, (off) => { b.offset = off; return b.bounds(); }, obs, view);
+    // Squeezed between the answer card and the screen's edge, a wide bubble had no free spot and
+    // slid under the card (tester, 2026-12-11): try it narrower and taller, keep whichever is freer.
+    const over = cost(b.bounds(), obs, 0);
+    if (over > 0 && b.wrapW > 150) {
+      const wide = { wrapW: b.wrapW, offset: b.offset };
+      b.wrapW = Math.max(130, Math.round(b.wrapW * 0.55));
+      b.layout(this.stage.wrap);
+      b.offset = bubbleOffset(b.bw, b.bh, (off) => { b.offset = off; return b.bounds(); }, obs, view);
+      if (cost(b.bounds(), obs, 0) >= over) { b.wrapW = wide.wrapW; b.layout(this.stage.wrap); b.offset = wide.offset; }
+    }
     b.placedAt = [a.x, a.y];
     a.bubble = b;
     this.stage.bubbles.add(b);
@@ -649,7 +676,7 @@ export class Runner {
       const d = Math.hypot(a.x - p[0], a.y - p[1]);
       if (d > 24 && !a.moving) {
         const obs = obstacles(this.stage, { exclude: [a, b], bubbles: true });
-        b.offset = bubbleOffset(b.bw, b.bh, (off) => { b.offset = off; return b.bounds(); }, obs);
+        b.offset = bubbleOffset(b.bw, b.bh, (off) => { b.offset = off; return b.bounds(); }, obs, this.viewRect());
         b.placedAt = [a.x, a.y];
       } else if (!a.moving && now - (b.checkedAt || 0) > 300) {
         b.checkedAt = now;
@@ -657,7 +684,7 @@ export class Runner {
         const cur = cost(b.bounds(), obs, 4);
         if (cur < 300) continue;
         const old = b.offset;
-        const off = bubbleOffset(b.bw, b.bh, (o) => { b.offset = o; return b.bounds(); }, obs);
+        const off = bubbleOffset(b.bw, b.bh, (o) => { b.offset = o; return b.bounds(); }, obs, this.viewRect());
         b.offset = off;
         if (cost(b.bounds(), obs, 4) > cur * 0.5) b.offset = old;
       }
@@ -712,7 +739,7 @@ export class Runner {
     if (dist < 3) return;
     a.face(dest[0]);
     a.gait = run || dist > 260 ? 'run' : 'walk';
-    const speed = (a.gait === 'run' ? 380 : 175) * (this.speedK || 1); // speedK: the reader's board is drawn small, so walk faster in stage units
+    const speed = a.gait === 'run' ? 380 : 175;
     const stride = a.gait === 'run' ? 30 : 21;
     let px = x0, py = y0;
     // Anticipation: a tiny wind-up (lean back, knees bend) before moving off.
@@ -1012,13 +1039,12 @@ export class Runner {
   async do_point(step) { return this.do_pose({ ...step, pose: 'point' }); }
 
   // Speech bubble. Typing speed + a reading pause scale with the text length.
-  // speak= (voice on): what is said aloud, a teacher's fuller sentence; the bubble keeps text=.
-  async do_say({ who, text, ms, pose, mood, speak }) {
+  async do_say({ who, text, ms, pose, mood }) {
     const a = this.speaker(who);
     if (!a || !text) return;
     // One speaker says one thing at a time (I-85): `say A` then `+say B` (or `+think`) by the
-    // same actor start together, and B used to delete A's bubble at once, so A was never seen
-    // (and with voice on both were spoken over each other). B now waits for A to finish.
+    // same actor start together, and B used to delete A's bubble at once, so A was never seen.
+    // B now waits for A to finish.
     // clock.abort() on Stop resolves every tween, so a waiting sentence never hangs.
     const before = a.sayChain;
     let release;
@@ -1027,16 +1053,15 @@ export class Runner {
     try {
       if (before) await before;
       if (this.stopRequested && this.playing) return;
-      await this.sayNow(a, { text, ms, pose, mood, speak });
+      await this.sayNow(a, { text, ms, pose, mood });
     } finally {
       release();
       if (a.sayChain === mine) a.sayChain = null;
     }
   }
 
-  async sayNow(a, { text, ms, pose, mood, speak }) {
-    // *stressed* words are for the voice (renderer/voice.js phrases); the bubble shows the word.
-    text = String(text ?? '').replace(/\*([^\s*](?:[^*\n]{0,40}?[^\s*])?)\*/g, '$1');
+  async sayNow(a, { text, ms, pose, mood }) {
+    text = String(text ?? '');
     const P = { hold: 1100, perChar: 55, type: 30, ...this.pace };
     this.showSentence(a, String(text), (ms ?? P.hold + String(text).length * P.perChar) + String(text).length * P.type);
     // The face matches the sentence: given mood=, or guessed from the punctuation.
@@ -1050,25 +1075,11 @@ export class Runner {
     const autoPose = pose || (a.pose === 'stand' && !a.held ? 'explain' : null);
     if (autoPose) { this.clearReach(a); a.setPose(autoPose); }
     const len = String(text).length;
-    // Voice (optional, renderer/voice.js): starts with the bubble; the bubble stays until it ends.
-    const said = String(speak || text);
-    const spoken = this.voice?.on ? this.voice.speak(said, a.id, m) : null;
     a.talking = true;
-    a.voiceLevel = spoken ? () => this.voice.level() : null; // the mouth follows the audio
     await this.clock.tween(len * P.type, (t) => { b.shown = t * len; }, ease.linear);
-    const sp = spoken && await spoken;
-    if (sp) {
-      await Promise.all([sp.end, this.clock.wait(ms ?? 500)]); // the mouth moves while it speaks
-      a.talking = false;
-      a.voiceLevel = null;
-      // A question to the learner gets a moment to think before the answer comes.
-      await this.clock.wait(/\?["')]*$/.test(said.trim()) ? 900 : 350);
-    } else {
-      a.talking = false;
-      a.voiceLevel = null;
-      // Long enough to read it twice at a child's pace.
-      await this.clock.wait(ms ?? P.hold + len * P.perChar);
-    }
+    a.talking = false;
+    // Long enough to read it twice at a child's pace.
+    await this.clock.wait(ms ?? P.hold + len * P.perChar);
     await this.clock.tween(160, (t) => { b.alpha = 1 - t; });
     this.stage.bubbles.delete(b);
     if (a.bubble === b) a.bubble = null;

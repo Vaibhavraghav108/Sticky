@@ -313,7 +313,8 @@ test('"shorter" asks for less than last time, only on a follow-up (I-111)', asyn
   assert.doesNotMatch(await answer(m, { question: 'explain tides briefly', answer: 'quick' }), /SHORTER/);
   assert.match(await answer(m, { question: 'shorter', answer: 'quick' }), /SHORTER: give your LAST answer again/);
   assert.doesNotMatch(await answer(m, { question: 'why?', answer: 'quick' }), /SHORTER/);
-  assert.match(await answer(m, { question: 'make it shorter', answer: 'board' }), /SHORTER than your last answer: one scene/);
+  // Always draw: a kit lesson, on every tier since 2026-12-11 (kitTier).
+  assert.match(await answer(m, { question: 'make it shorter', answer: 'board' }), /SHORTER than your last answer: at most half as many answer lines and kit steps/);
   // A form, or a recap, is not "less than before".
   for (const q of ['give me a short note', 'summarise everything we studied in a short note', 'explain the moon briefly', 'make a shorter summary of everything']) assert.doesNotMatch(await answer(m, { question: q, answer: 'quick' }), /SHORTER/, q);
   m.close();
