@@ -55,6 +55,12 @@
         <h2 class="ac-q">How can I help?</h2>
         <span class="ac-thread"><b class="ch-title">New conversation</b> <span class="ch-count"></span></span>
       </div>
+      <!-- ‹ 2 of 3 ›: the earlier answers of this conversation (chat.js pager, I-242; Alt+← / Alt+→). -->
+      <div class="ac-pager" role="group" aria-label="Earlier answers" hidden>
+        <button type="button" data-act="older" class="ch-iconbtn" title="Earlier answer (Alt+←)" aria-label="Earlier answer">‹</button>
+        <span class="ac-pageno" role="status"></span>
+        <button type="button" data-act="newer" class="ch-iconbtn" title="Later answer (Alt+→)" aria-label="Later answer">›</button>
+      </div>
       <button type="button" data-act="history" data-icon="history" class="ch-iconbtn" aria-expanded="false" title="This conversation and earlier ones" aria-label="History"></button>
       <button type="button" data-act="settings" data-icon="settings" class="ch-iconbtn" title="Settings" aria-label="Settings"></button>
       <button type="button" data-act="close" data-icon="x" class="ch-iconbtn" title="Close (Esc)" aria-label="Close"></button>
@@ -121,6 +127,7 @@
     <div class="ch-tools">
       <button type="button" data-act="file" data-icon="paperclip" title="Attach a file to the next question"><span class="ch-lbl">File</span></button>
       <button type="button" data-act="circle" data-icon="lasso" title="Circle part of the screen to ask about it (Ctrl+Alt+C)"><span class="ch-lbl">Circle</span></button>
+      <button type="button" data-act="guide" data-icon="route" aria-pressed="false" title="Guide me step by step in one app window I share (the desktop asks which window)"><span class="ch-lbl">Guide</span></button>
       <button type="button" data-act="prev" data-icon="lasso" aria-pressed="false" title="Send the part you circled earlier with this question" hidden><span class="ch-lbl">Previous circle</span></button>
       <span class="ac-fill"></span>
       <span class="ch-hint">Enter to ask · Esc to close</span>

@@ -47,6 +47,10 @@ export function createLessonControls({ runner, stage, overlay, stop, root = docu
     set(button('back'), 'hidden', !kit);
     set(button('next'), 'hidden', !kit);
     set(button('back'), 'disabled', !runner.kitAt);
+    // Wait for me (I-234): the step is done and waits; Next glows so it is clear what to press.
+    const waiting = kit && !!runner.kitWaiting;
+    button('next')?.classList.toggle('ac-waiting', waiting);
+    attr(button('next'), 'title', waiting ? 'Next step (waiting for you)' : 'Next step');
     // Speed mid-lesson (N-7) without a menu in the bar: while paused, a Slower toggle takes the
     // place of I don't get it (one row, V-1). Pressed it reads "Slower ✓" (V-3: "Normal speed"
     // read as the state). It is the Settings → Answers → Drawing speed setting (saved).

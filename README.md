@@ -41,7 +41,8 @@ Screenshots show the real renderer with canned lessons and sample content, captu
 | --- | --- |
 | Tap the stickman | Open the answer card; during a lesson, pause for a follow-up |
 | Close the follow-up box | Resume the paused lesson |
-| Esc outside the card | Stop the lesson; global-key behavior has a Wayland limitation |
+| Esc | One layer per press: stop the answer or drawing, then close the card; global-key behavior has a Wayland limitation |
+| Alt+← / Alt+→ (or ‹ › in the card) | Earlier and later answers in this conversation |
 | Drag / release quickly | Place / throw the stickman |
 | Drop text, a URL, or a file | Explain the supplied content |
 | Right-click → My lessons | Replay saved desktop lessons without a new generation call |

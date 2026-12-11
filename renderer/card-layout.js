@@ -106,3 +106,22 @@ export function stepLine(lines, step) {
   const list = numbered.length ? numbered : points;
   return step < list.length ? list[step] : -1;
 }
+
+// Does a kit caption just repeat its highlighted card line? Older lessons used the card's words as
+// captions (R-2); newer ones narrate in his own words (D-040). Most of the caption's words
+// (3+ letters) appearing in the line counts as a repeat.
+export function repeatsLine(caption, line) {
+  const words = (t) => String(t || '').toLowerCase().match(/[a-z0-9]{3,}/g) || [];
+  const cap = words(caption);
+  if (!cap.length || !line) return false;
+  const inLine = new Set(words(line));
+  return cap.filter((w) => inLine.has(w)).length / cap.length >= 0.75;
+}
+
+// How long a kit step stays on screen at least, from its start (I-234): 7 s, 10 s when it shows a
+// photo, an illustrated picture or a 3D model (there is more to look at). At the drawing speed
+// setting this is in lesson time, so Slow holds longer.
+export const KIT_HOLD_MS = 7000, KIT_HOLD_PICTURE_MS = 10000;
+export function kitHoldMs(code) {
+  return /\bK\.(photo|picture|model3d)\s*\(|\.ring\s*\(/.test(String(code || '')) ? KIT_HOLD_PICTURE_MS : KIT_HOLD_MS;
+}

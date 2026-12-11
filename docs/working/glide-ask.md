@@ -23,7 +23,7 @@ Hold the talk key (Ctrl+Alt+V), glide the cursor over what you mean, say the que
 
 | Question | Proposal |
 |---|---|
-| Explain vs guide | Decide from the words ("how do I", "guide me", "where do I click" → guide); "guide me" or Esc to correct |
+| Explain vs guide | Decide from the words ("how do I", "guide me", "where do I click" → guide); "guide me" or Esc to correct. Since 2026-12-12 (I-244): only the card's Guide button or "guide me", "walk me through", "take me to", "navigate to" |
 | Whole screen | Opt-in Settings switch, off by default; would need a history entry (changes the "never the full screen" rule) |
 | Circle it | Keep alongside glide for now |
 | Trail in the screenshot | The screenshot finishes ~0.7 s after the key goes down, so the start of the live glow can be in it; the trail is drawn on the sent image anyway. Check whether it matters |
@@ -73,7 +73,7 @@ Guidance ("how do I…", "guide me", "where do I click") sends a picture of the 
 
 ## Guidance, step 2: built (owner-verified on Linux, 2026-12-07)
 
-How it runs: typing in the chat (with nothing attached) or holding the talk key and saying "how do I…", "guide me", "where do I click" starts guidance instead of a lesson ([renderer/guide.js](../../renderer/guide.js) `wantsGuide`).
+How it runs: the card's **Guide** button (then type the goal), or typing or saying "guide me…", "walk me through…", "take me to…" or "navigate to…" with nothing attached, starts guidance instead of a lesson ([renderer/guide.js](../../renderer/guide.js) `wantsGuide`). Until 2026-12-12 "how do I…", "how can I…", "how to…" and "where do I click" started it too; "how can i solve it" about a screenshot then opened the share dialog, so these are answered now (I-244).
 
 - Window: [brain/windowcast.js](../../brain/windowcast.js) runs [brain/windowcast.py](../../brain/windowcast.py) with the system Python; the first time GNOME's picker opens, later the choice is restored from `guide-window` (0600) in the app's data folder. It keeps a reference to the last frame and reports real changes from a grid of block averages ([brain/changegrid.py](../../brain/changegrid.py), see step 3 below).
 - Place: [brain/winlocate.js](../../brain/winlocate.js) finds the window frame on the local screenshot taken when the key went down (coarse block search, then ±8 px). No match: guidance ends with a message. The window is assumed not to move afterwards.

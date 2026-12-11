@@ -2,7 +2,7 @@
 // patch beside the card, the screenshot beside the card, and a kit step's answer line.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cardSpot, cardWidth, patchLayout, patchGain, pictureLayout, stepLine, overlaps, TOP, BOTTOM, PATCH_W } from './card-layout.js';
+import { cardSpot, cardWidth, patchLayout, patchGain, pictureLayout, stepLine, repeatsLine, kitHoldMs, KIT_HOLD_MS, KIT_HOLD_PICTURE_MS, overlaps, TOP, BOTTOM, PATCH_W } from './card-layout.js';
 
 test('the card stands beside the stickman on the side with more room, above the bottom gap', () => {
   // The stickman in the bottom-right corner: the card on its left.
@@ -64,4 +64,20 @@ test('the patch uses the free room on a laptop, and ⤢ is worth showing only wh
   assert.ok(p.rect.w > 560 && p.rect.w <= card.x - 120 - 16, `width ${p.rect.w}`);
   assert.ok(patchGain({ W: 1280, H: 800, card }) < 1.2, 'no point in Bigger at 1280x800');
   assert.ok(patchGain({ W: 1920, H: 1080, card: { x: 1380, y: 640, w: 420, h: 424 } }) >= 1.2);
+});
+
+test('repeatsLine: a caption that copies its card line is left out, his own narration is shown (D-040)', () => {
+  const line = '2. Pen: when the pen is down, each move draws a line; when up, it moves silently.';
+  assert.equal(repeatsLine('When the pen is down, each move draws a line', line), true);
+  assert.equal(repeatsLine("See the pen? It's down, so every step leaves a mark.", line), false);
+  assert.equal(repeatsLine('Watch this.', line), false);
+  assert.equal(repeatsLine('', line), false);
+  assert.equal(repeatsLine('Anything', ''), false);
+});
+
+test('kitHoldMs: a step stays up longer when it shows a photo, picture or 3D model (I-234)', () => {
+  assert.equal(kitHoldMs("S.b = K.box('Beak', { x: 1, y: 2 });"), KIT_HOLD_MS);
+  assert.equal(kitHoldMs("S.p = K.photo('p1', { x: 400 });"), KIT_HOLD_PICTURE_MS);
+  assert.equal(kitHoldMs("await S.p.ring('head', 'Head');"), KIT_HOLD_PICTURE_MS);
+  assert.equal(kitHoldMs(''), KIT_HOLD_MS);
 });

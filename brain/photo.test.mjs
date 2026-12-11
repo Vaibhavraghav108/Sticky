@@ -168,3 +168,34 @@ test('findPhoto: an Openverse picture is credited to its author, licence and sou
   assert.ok(r.ok, r.why);
   assert.equal(evs.find((e) => e.photo).credit, 'Flickr Person · CC BY 2.0 · Openverse (flickr)');
 });
+
+test('diagramQuery: a second search for a diagram when no photo fits (I-240)', () => {
+  const { diagramQuery } = createRequire(import.meta.url)('./photo.js');
+  assert.equal(diagramQuery('cyclone separator industrial'), 'cyclone separator diagram');
+  assert.equal(diagramQuery('human heart'), 'human heart diagram');
+  assert.equal(diagramQuery('heart diagram zz'), null);
+  assert.equal(diagramQuery('jet engine cutaway'), null);
+  assert.equal(diagramQuery(''), null);
+});
+
+test('findPhoto: no photo fits, the diagram search finds one (I-240)', async () => {
+  const urls = [];
+  const fetchImpl = async (url, opts) => {
+    if (/commons|wikipedia|openverse|nasa/.test(String(url)) && !/upload\.wikimedia/.test(String(url))) urls.push(String(url));
+    return fakeFetch(/diagram/.test(decodeURIComponent(String(url)))
+      ? [{ title: 'File:Cyclone diagram-en.png', url: 'https://upload.wikimedia.org/d.png' }]
+      : [{ title: 'File:Chimney.jpg', url: 'https://upload.wikimedia.org/c.png' }])(url, opts);
+  };
+  const r = await findPhoto(parsePhotoLine('photo id=p of="cyclone separator industrial" parts="cone"'), { emit() {}, fetchImpl, modelImpl: fakeModel(['NO a chimney', 'YES\ncone 10,10,50,50']) }).done;
+  assert.ok(r.ok, r.why);
+  assert.equal(r.tries, 2, 'the chimney, then the diagram');
+  assert.ok(urls.some((u) => /diagram/.test(decodeURIComponent(u))), 'a diagram search was made');
+});
+
+test('wikiThumb: an Openverse picture from Wikimedia has a Wikimedia thumbnail to fall back on (I-240)', () => {
+  const { wikiThumb } = createRequire(import.meta.url)('./photo.js');
+  assert.equal(wikiThumb('https://upload.wikimedia.org/wikipedia/commons/a/ab/Cyclone.png', 2000), 'https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Cyclone.png/960px-Cyclone.png');
+  assert.match(wikiThumb('https://upload.wikimedia.org/wikipedia/commons/a/ab/Cyclone.png', 660), /\/500px-Cyclone\.png$/, 'never wider than the file');
+  assert.equal(wikiThumb('https://upload.wikimedia.org/wikipedia/commons/a/ab/C.svg'), 'https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/C.svg/960px-C.svg.png');
+  assert.equal(wikiThumb('https://live.staticflickr.com/1/2.jpg'), null);
+});

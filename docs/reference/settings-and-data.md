@@ -14,6 +14,7 @@ Settings live in `<userData>/settings.json`; main validates updates and broadcas
 | `answer` | Settings → Answers → Answers ([D-036](../../history.md#d-036--one-answer-card-drawings-only-when-they-help-decided-from-the-questions-words)): `quick` = **Draw when I ask** (default: a written answer, drawn for Show me or explicit draw words, D-039; [index.js](../../brain/index.js) `answerMode`) or `board` = **Always draw**. A drawing is a kit lesson in a patch beside the answer card. `auto` exists only for tests (`SHOT_ANSWER`); a saved `auto` becomes `quick` |
 | `board` | `null` or `{ fx, fy, fs }`: the engine whiteboard's saved left/top (screen fractions) and scale, set by dragging its handles |
 | `speed` | `0.6`, `1`, `1.3`; drawing speed (Settings → Answers → Drawing speed; the card's speed menu was removed in the 2026-12-11 UI review). Written answers are not paced |
+| `waitSteps` | `false` (default) or `true`: Settings → Answers → **Wait for me**. A drawing stops after each step (once its hold time has passed) until Next or Back; Next glows yellow while it waits (I-234) |
 | `cardFont` | `13`, `15` (default), `17`, `19`: the answer card's text size in px (Settings → Answers → Text size; replaced the card's A−/A+ and the `font` value in `sticky.answerCard`, UI review R-7) |
 | `size` | `0.7`, `1`, `1.35`, `1.7`; lessons use size 1 |
 | `pictures` | Boolean; optional colour pictures, default off |

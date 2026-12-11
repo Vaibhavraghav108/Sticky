@@ -23,6 +23,7 @@ import { Card3D } from './engine/card3d.js';
 import { buildInSandbox, CAPS as SANDBOX_CAPS } from './engine/sandbox3d.js';
 import { checkModel } from './engine/model3d-check.js';
 import { KitCard, kitBroken } from './engine/kitcard.js';
+import { repeatsLine, kitHoldMs } from './card-layout.js';
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const MARK_COLOR = '#e8590c';
@@ -61,7 +62,13 @@ export class ScreenMark {
     this.rot = 0;
     this.glowUntil = 0;
     this.seed = hashSeed(id);
+    this.onPic = !!stage?.onPicture?.();
   }
+  // A mark on the user's screenshot while that picture is closed (I-243): kept, so it shows when
+  // the thumbnail is clicked, but not drawn, or it would land on the real screen where the picture
+  // would be. Whether it is on the screenshot is fixed when it is made (the lesson's screen map is
+  // dropped when it ends, the mark may stay); app.js sets stage.onPicture and stage.pictureClosed.
+  get veiled() { return this.onPic && !!this.stage.pictureClosed?.(); }
   toStage(x, y) { return this.stage.toStage(x, y); }
   bounds() {
     const [x0, y0] = this.toStage(this.rect.x, this.rect.y);
@@ -73,7 +80,7 @@ export class ScreenMark {
   // still gets its clicks during a lesson.
   screenRects() {
     // 'spot' (guidance) never takes a click: the user taps the very thing it lights up.
-    if (this.hidden || this.style === 'glide' || this.style === 'spot' || this.alpha <= 0.02) return [];
+    if (this.hidden || this.veiled || this.style === 'glide' || this.style === 'spot' || this.alpha <= 0.02) return [];
     if (this.underBoard && this.stage.boardOpaque && this.stage.backdrop.alpha > 0.3) return [];
     const { x, y, w, h } = this.rect, t = 16;
     const out = [
@@ -111,7 +118,7 @@ export class ScreenMark {
   draw(ctx) {
     // 'glide' (glide to ask): the part the user glided over. Never drawn: only its soft spotlight
     // in the dim shows (stage.js), and lessons place things round it as round a circle.
-    if (this.hidden || this.style === 'glide' || this.alpha <= 0) return;
+    if (this.hidden || this.veiled || this.style === 'glide' || this.alpha <= 0) return;
     if (this.style === 'spot') { this.drawSpot(ctx); return; }
     if (this.underBoard && this.stage.boardOpaque && this.stage.backdrop.alpha > 0.3) return; // under the board's sheet
     const b = this.bounds();
@@ -1471,9 +1478,28 @@ export class ScreenRunner extends Runner {
     const st = this.kitSteps[i];
     this.kitAt = i;
     this.onKitChange?.();
-    const skipped = new Promise((resolve) => { this.kitSkipNow = resolve; });
+    let skip;
+    const skipped = new Promise((resolve) => { skip = resolve; this.kitSkipNow = resolve; });
+    const t0 = performance.now();
     const [r] = await Promise.all([this.kitCard.step(st.caption, st.code), Promise.race([this.speakCaption(st.caption), skipped])]);
-    this.kitSkipNow = null;
+    this.kitCard?.setRate(1);
+    // Time to look (I-234: a turtle lesson's steps drew in 2 to 4 s and the photo was gone before
+    // it could be read). The step stays up until it has been on screen for kitHoldMs(); Next ends
+    // the hold. With Settings → Answers → "Wait for me" it then waits for Next (or Back).
+    if (r?.ok && this.kitCard && !this.stopRequested && this.kitBackTo == null) {
+      const shown = (performance.now() - t0) * (this.clock.speed || 1);
+      const rest = kitHoldMs(st.code) - shown;
+      if (rest > 0) await Promise.race([this.clock.wait(rest), skipped]);
+      if (this.waitSteps && this.kitBackTo == null && !this.stopRequested && this.kitCard) {
+        this.kitWaiting = true;
+        this.onKitChange?.();
+        await skipped;
+        this.kitWaiting = false;
+        this.onKitChange?.();
+      }
+    }
+    skip(); // nothing waits on it after this step
+    if (this.kitSkipNow === skip) this.kitSkipNow = null;
     this.kitCard?.setRate(1);
     return r;
   }
@@ -1558,10 +1584,11 @@ export class ScreenRunner extends Runner {
     // The bubble stays up until the next step's words replace it (the step's drawing may take
     // longer than reading them); the words type in quickly.
     this.dropBubble();
-    // The step's line is highlighted in the answer card: that line already says it, so no bubble
-    // repeating it word for word (UI review R-2); the step keeps its reading time.
-    const inCard = !this.inPart && this.notes.lines.some((l) => l.el?.classList?.contains('np-current'));
-    const b = inCard ? null : new Bubble(a, text);
+    // Captions are his own spoken narration of the drawing (owner 2026-12-11, D-040), not the card's
+    // words, so the bubble shows even while the step's card line is highlighted. Only a caption that
+    // just repeats that line (older saved lessons, UI review R-2) is left out; it keeps its reading time.
+    const current = this.inPart ? null : this.notes.lines.find((l) => l.el?.classList?.contains('np-current'));
+    const b = current && repeatsLine(text, current.el?.textContent) ? null : new Bubble(a, text);
     if (b) this.showBubble(a, b);
     const len = String(text).length;
     if (a.pose === 'stand' && !a.held) a.setPose('explain');
@@ -1938,6 +1965,7 @@ export class ScreenRunner extends Runner {
     // or Stop would wait for the step's animation (it is called before super.stop sets
     // stopRequested synchronously, so no later step starts).
     if (this.playing) this.kitCard?.fail('lesson stopped');
+    this.kitSkipNow?.(); // a step held for reading or waiting for Next (I-234) ends too
     return super.stop();
   }
 
@@ -2335,6 +2363,8 @@ export class ScreenRunner extends Runner {
     if (t.kind === 'picture') return super.do_point({ ...step, at: t.id });
     const a = this.actor(step.who || 'me');
     if (!a) return;
+    // On a closed screenshot (I-243): nothing to point at on the real screen; no walk, no line.
+    if (t.veiled) { await this.clock.wait(step.ms ?? 350); return; }
     t.glow?.(2600, true); // a dashed ring turns round it while me points (a spotlight)
     // No board: walk over beside the thing (the whole screen is the stage now).
     if (this.onScreen && t.rect && a === this.main) {
@@ -2361,6 +2391,8 @@ export class ScreenRunner extends Runner {
 
   // Arrows/doodles that reach onto the screen are drawn outside the board.
   async do_arrow(step) {
+    // To or from a mark on a closed screenshot (I-243): it would cross the real screen. Skipped.
+    if ([step.from, step.to].some((r) => { const t = this.thing(r); return t?.kind === 'screenmark' && t.veiled; })) return;
     const before = new Set(this.stage.props.keys());
     // An arrow to a mark on the screen takes that mark's colour (unless it has its own).
     if (!step.color) { const t = this.thing(step.to); if (t?.kind === 'screenmark' && t.ink) step = { ...step, color: t.ink() }; }
@@ -2677,6 +2709,15 @@ export class ScreenRunner extends Runner {
     }
     for (const c of this.pinned) blockers.push({ r: c.bounds(), k: 4 });
     for (const bb of st.bubbles) blockers.push({ r: bb.bounds(), k: 2 });
+    // The answer card (screen px): it is DOM above the canvas, so a 3D model or note placed under
+    // it was hidden; "show me … in 3d" showed only "building the 3D model…" over the card (I-237).
+    // The card is bottom-aligned and grows upward as the answer streams in (140 px tall when a
+    // model3d first line came), so its whole column, up to the top of the screen, is kept free.
+    const nw = st.notesWindow?.();
+    if (nw && nw.width > 0 && nw.height > 0) {
+      const [x0] = st.toStage(nw.x, nw.y), [x1, y1] = st.toStage(nw.x + nw.width, nw.y + nw.height);
+      blockers.push({ r: { x: x0, y: sb.y0, w: x1 - x0, h: y1 - sb.y0 }, k: 6 });
+    }
     const zw = 300, zx = clamp(me.x - zw / 2, sb.x0, sb.x1 - zw);
     blockers.push({ r: { x: zx, y: b.y - 100, w: zw, h: 100 }, k: 1.5 }); // its bubbles go here
     blockers.push({ r: b, k: 4 });

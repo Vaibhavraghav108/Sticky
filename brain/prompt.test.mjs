@@ -213,7 +213,7 @@ test('answer shapes per type and kind=alt in the quick, board and kit prompts', 
   }
   // Kit: one kit step per numbered answer line for how questions (the card highlights note n while step n plays).
   assert.match(P.KIT_PROMPT, /QUESTION TYPE: how = exactly one kit step per numbered answer line, in the same order/);
-  assert.match(P.systemFor({ answer: 'quick' }).version, /^v50-/);
+  assert.match(P.systemFor({ answer: 'quick' }).version, /^v51-/);
 });
 
 test('a written answer may ask for one real photo, never about a screenshot (2026-12-11)', () => {

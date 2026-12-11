@@ -2,6 +2,83 @@
 
 Every task producing a lasting result belongs here: code, docs, or useful investigation findings. Skip routine Q&A/status checks. Major decisions get a summary here and full reasoning in [history.md](history.md). New entries use timestamps with timezone; historical imports retain only known dates.
 
+## 2026-12-12T01:05:00+05:30 — Guidance only when asked: a Guide button (I-244) — awaiting owner verification
+
+Result:
+- A **Guide** button in the card's tools (Linux) turns on guidance for the next question: the send button says **Guide me** and the words are the goal, in one window the user shares ([chat.js](renderer/chat.js) `guideNext`, [index.html](renderer/index.html), new `route` icon in [chat-icons.js](renderer/chat-icons.js)).
+- Ordinary "how do I / how can I / how to / where do I…" questions are answered instead of opening the window-share dialog; only "guide me", "walk me through", "take me to" and "navigate to" still start guidance from words, and never with a screenshot or other source attached ([guide.js](renderer/guide.js), [app.js](renderer/app.js)). Decision recorded as an addition to [D-030](history.md#d-030--guidance-sends-only-the-one-window-the-user-picked).
+
+Verification: 2026-12-12, Linux. `npm test` 242 passed (guide words test updated, including the owner's question). Private Xvfb frame with a screenshot attached shows File · Circle · Guide. Not yet clicked through in a test run or checked by the owner.
+
+## 2026-12-12T00:45:00+05:30 — The screenshot no longer opens by itself over the screen (I-243) — awaiting owner verification
+
+Result:
+- When an answer marks the user's screenshot, the full picture no longer opens beside the card by itself (over a busy screen it looked like a broken copy of the screen). It opens only when the card's thumbnail is clicked, with the answer's marks on it ([app.js](renderer/app.js), [screen.js](renderer/screen.js) `ScreenMark.veiled`).
+- While it is closed, its marks are not drawn and the stickman does not walk over to point at them or draw arrows to them.
+- A temporary chat's line under the header reads "Temporary chat · nothing is saved" (a long first question cut it to "· nothing…").
+- Test hook `SHOT_PIC_OPEN=<ms>` clicks the thumbnail.
+
+Verification: 2026-12-12, Linux, private Xvfb, no AI calls. `npm test` 242 passed. `SHOT_PICTURE=forex-page` with `tools/lessons/visual-light.txt`: card and thumbnail only, nothing drawn on the screen; with `SHOT_PIC_OPEN=14000` the click opened the picture with its marks. Not yet checked by the owner on a real screenshot.
+
+## 2026-12-12T00:30:00+05:30 — Esc one layer per press (I-241); earlier answers in the card (I-242) — awaiting owner verification
+
+Result:
+- Esc closes one layer per press: a menu or the History drawer, then what plays (the answer being written, the drawing or board, the guidance, or a finished drawing kept beside the card), leaving the card with its answer; the next Esc closes the card. Replaces I-235's one press for all ([app.js](renderer/app.js) `escapeAll`).
+- ‹ 2 of 3 › in the card's header and Alt+← / Alt+→ show this conversation's earlier answers as they were, read-only with Copy; a new question no longer loses the last answer ([chat.js](renderer/chat.js), [notes.js](renderer/notes.js) `onClear`). Settings → shortcuts and the README list both.
+- New check `tools/test-answer-pager.js`.
+
+Verification: 2026-12-12, Linux, private Xvfb, no AI calls. `npm test` 242 passed; `tools/test-answer-pager.js` PASS; `tools/test-desktop-design.js` PASS; `SHOT_ESC` with the heart kit demo, during the drawing and after it finished: first Esc removed the drawing and kept the card, second closed it. The real global Esc on Wayland and macOS/Windows are not checked. The owner has not checked it. Not committed.
+
+## 2026-12-12T10:15:00+05:30 — Real pictures: a diagram when no photo fits, and a stricter check (I-240) — awaiting owner verification
+
+Result:
+- When no photo passes the check, the search tries "<thing> diagram" with up to 2 more checks, diagram-titled pictures first ([photo.js](brain/photo.js) `diagramQuery`).
+- The picture check needs the thing to be the main subject: a building, factory, site or street where it might be is a no (it had passed a blast furnace and a business park).
+- An Openverse picture hosted on Wikimedia falls back to Wikimedia's own thumbnail (standard widths only) when Openverse's thumbnail server fails (`wikiThumb`).
+
+Verification: 2026-12-12, Linux. `npm test` 241 passed (new photo tests). Live search for "cyclone separator industrial": Medium rejected two factory photos and found a labelled cyclone ash separator ($0.018); Low found the same on its third try ($0.002); the Openverse diagram downloaded through the fallback. The diagram fallback has not run in a full live ask yet. The owner has not checked it. Not committed.
+
+## 2026-12-12T09:30:00+05:30 — Answer card restyled as "Sticky's notebook" (I-239) — awaiting owner verification
+
+Result:
+- Six designs were mocked up with the owner's tornado answer; the owner picked 3, "Sticky's notebook". The card is now dotted notebook paper with an ink edge and hard shadow: the question under a highlighter, hand-font headings, highlighted key terms, numbered steps in drawn circles, an inked table, the tip as a crooked yellow sticky note, a taped-in photo, inked chips, step-bar buttons and composer; light and dark ([chat.css](renderer/chat.css)).
+- A point that runs into its first step ("How a tornado forms: 1. …") becomes a heading and step 1; step numbers are drawn in circles ([notes.js](renderer/notes.js) `STEP_AFTER_TERM`, `stepNumber`).
+
+Verification: 2026-12-12, Linux, private Xvfb, canned answers (no AI calls): 1920x1080 and 1280x800, light and dark, with a photo, and while a drawing plays. `npm test` 239 passed (new notes test). The owner has not checked it. Not committed.
+
+## 2026-12-12T02:45:00+05:30 — 3D asks on the desktop, not in a drawing (I-237); no big-board fallback (I-238) — awaiting owner verification
+
+Result:
+- "Show me … in 3D" is a written answer with the 3D model beside the stickman, never a kit drawing ([index.js](brain/index.js) `answerMode`). Written answers now pass 3D part events to the model (they were dropped, so their models never appeared), and the model is placed clear of the answer card's column ([app.js](renderer/app.js), [screen.js](renderer/screen.js) `placeCard`). The 3D hint asks for the model, then the answer lines, then a short tour (`PROMPT_VERSION` v51).
+- A kit drawing that breaks is no longer redone on the big whiteboard: failed steps are skipped, and if it cannot go on it is given up in its patch with the written answer kept ([app.js](renderer/app.js) `kitFallback`, [kitcard.js](renderer/engine/kitcard.js) `kitBroken`).
+
+Verification: 2026-12-11, Linux, private Xvfb, `--ignore-gpu-blocklist` for WebGL. `npm test` 238 passed (one run had a timing flake in `brain/memory.test.mjs`, passed on rerun). Two live Low asks (about $0.015 each) and cached replays: the model appeared beside the card with labelled parts; `SHOT_KIT_BREAK=error` replay: no board, "Couldn't draw this one". The owner has not checked it. Not committed.
+
+## 2026-12-12T02:00:00+05:30 — One Esc closes it all (I-235); slow 3D answer looked into (I-236) — awaiting owner verification
+
+Result:
+- One Esc stops the answer, drawing or guidance and closes the card ([app.js](renderer/app.js) `escapeAll`, [chat.js](renderer/chat.js) `closeLayer`). The global Esc stays armed for 60 s after an answer ends while the card is open, so a finished answer closes with one Esc too. New test hook `SHOT_ESC` ([main.js](main.js)).
+- The slow "cyclone separator in 3D" answer: Haiku took 7.8 s to its first line (hidden thinking), the 3D model itself took 7.7 s in parallel, and the answer's text came after the 3D tour. Recorded as I-236; not changed yet.
+
+Verification: 2026-12-11, Linux, private Xvfb, no AI calls. `npm test` 238 passed; `tools/test-desktop-design.js` PASS; `SHOT_ESC` runs: Esc during a kit lesson and after a written answer each closed everything in one press (`shots/ui-review/runs/esc-playing`, `esc-done`). The owner has not checked it. Not committed.
+
+## 2026-12-12T01:30:00+05:30 — Drawings slow enough to follow; "Wait for me" (I-234) — awaiting owner verification
+
+Result:
+- Each drawing step stays up at least 7 s, or 10 s when it shows a photo, picture or 3D model; ▶ Next ends the wait early ([screen.js](renderer/screen.js) `playKit`, [card-layout.js](renderer/card-layout.js) `kitHoldMs`).
+- Settings → Answers → **Wait for me** (`waitSteps`, off by default): a drawing stops after each step until ▶ Next, which glows yellow ([main.js](main.js), [settings.js](renderer/settings.js), [lesson-controls.js](renderer/lesson-controls.js), [chat.css](renderer/chat.css)).
+- The kit prompt says a photo, picture or 3D model stays on screen for the steps about it, explained on it with rings and arrows, not replaced by boxes of words ([prompt.js](brain/prompt.js)).
+
+Verification: 2026-12-11, Linux, private Xvfb, no AI calls. `npm test` 238 passed; `tools/test-desktop-design.js` PASS. The owner's turtle lesson replayed from the cache (`SHOT_SCRIPT` + `SHOT_PICS`): the photo stayed about 9 s (was about 4 s) and the lesson took about 45 s; with `waitSteps` on, step 1 waited with a glowing Next until `SHOT_CONTROL=next@30000`. Not run with a live AI drawing; the owner has not checked it. Not committed.
+
+## 2026-12-12T01:00:00+05:30 — Show me: the stickman narrates in his own words (D-040) — awaiting owner verification
+
+Result:
+- Kit captions are now the stickman's spoken narration of each step, in easy words and written to be read aloud later by a voice, not a copy of the card line ([prompt.js](brain/prompt.js) `KIT_CORE`, CAPTIONS ARE SPOKEN).
+- His bubble shows on every Show me step, beside the highlighted card line; a caption that repeats that line is still hidden ([card-layout.js](renderer/card-layout.js) `repeatsLine`, [screen.js](renderer/screen.js) `speakCaption`). Decision: [D-040](history.md#d-040--show-me-the-stickman-narrates-each-step-in-his-own-words); open check I-233.
+
+Verification: 2026-12-11, Linux, agent only. `npm test` 237 passed (new `repeatsLine` test). Not run with a live AI drawing. The owner has not checked it. Not committed.
+
 ## 2026-12-12T00:30:00+05:30 — UI review 3 fixes (V-1 to V-4) — awaiting owner verification
 
 Result:

@@ -56,6 +56,13 @@ export function showMeQuestion(question, lines = []) {
 const KINDS = new Set(['head', 'item', 'row', 'tip']);
 // A numbered line: "1. …", "Step 2: …" (R-15: shown without a bullet dot).
 export const NUMBERED = /^\s*(step\s*)?\d+\s*[.):]/i;
+// "Heading: 1. first step" → the heading and the step (pure: notes.test.mjs).
+export const STEP_AFTER_TERM = /^([^:]{2,60}):\s+((?:step\s*)?1\s*[.)]\s+.+)$/i;
+// "2. Winds roll…" → { n: '2', rest: 'Winds roll…' }; "Step 3: …" too. Null when not numbered.
+export function stepNumber(text) {
+  const m = String(text || '').match(/^\s*(?:step\s*)?(\d{1,2})\s*[.):]\s*(.*)$/i);
+  return m ? { n: m[1], rest: m[2] } : null;
+}
 // Code in a line (R-16): `backticked`, or a call with code-like arguments such as range(1, 5),
 // print('hi') or len(). "pump(s)" and "f(x)" stay words. Pure: notes.test.mjs.
 const CODE = /`([^`\n]+)`|\b([A-Za-z_][\w.]*\((?:|[^()\n]*[\d,'"=][^()\n]*)\))/g;
@@ -89,6 +96,7 @@ export class AnswerNotes {
     this.onChange = null; // the card re-renders (a line came, or the answer was cleared)
     this.onAlt = null;
     this.onAnimate = null; // "Show me" on one line (app.js animateNote)
+    this.onClear = null;   // just before the answer is cleared (chat.js keeps it for ‹ ›)
     this.onShowAll = null;
     this.playing = false;
     this.busy = false;
@@ -109,6 +117,10 @@ export class AnswerNotes {
     }
     if (!KINDS.has(kind)) kind = 'item'; // forgiving: an unknown kind is a point
     if (kind === 'tip') t = t.replace(/^remember:\s*/i, '') || t; // the card writes "Remember:" itself
+    // "How a tornado forms: 1. Warm air rises…" (owner's card, 2026-12-12): a heading run into its
+    // first step. It is written as the heading, then step 1, so the steps line up (I-239).
+    const run = kind === 'item' && t.match(STEP_AFTER_TERM);
+    if (run) { this.add({ text: run[1], kind: 'head' }); t = run[2]; }
     let row;
     if (kind === 'row') {
       const cells = t.split('|').map((c) => c.trim());
@@ -128,13 +140,16 @@ export class AnswerNotes {
       else if (kind === 'tip') row = fill(h('p', 'np-tip'), t);
       else {
         row = h('p', 'np-item');
+        // A numbered step: its number in a drawn circle (.np-n), the text after it.
+        const num = stepNumber(t);
+        if (num) { row.classList.add('np-num'); row.append(h('span', 'np-n', num.n)); }
+        const body = num ? num.rest : t;
         // "Term: meaning" → the term in bold (a short term, not a sentence with a colon in it).
-        const m = t.match(/^([^:]{1,40}):\s+(.+)$/);
-        if (m && m[1].split(/\s+/).length <= 5) row.append(h('b', '', `${m[1]}: `), fill(document.createDocumentFragment(), m[2]));
-        else fill(row, t);
-        if (NUMBERED.test(t)) row.classList.add('np-num');
+        const m = body.match(/^([^:]{1,40}):\s+(.+)$/);
+        if (m && m[1].split(/\s+/).length <= 5) row.append(h('b', '', `${m[1]}:`), document.createTextNode(' '), fill(document.createDocumentFragment(), m[2])); // the highlighter stops at the colon
+        else fill(row, body);
         // The answer's first sentence, before any heading: the plain answer, not a point.
-        if (!this.lines.length) row.className = 'np-lead';
+        if (!this.lines.length && !num) row.className = 'np-lead';
       }
       this.body.append(row);
     }
@@ -197,6 +212,7 @@ export class AnswerNotes {
     return [fromX < r.left ? r.left - 4 : r.right + 4, r.top + r.height / 2];
   }
   clear() {
+    this.onClear?.(); // the card keeps the answer going away, for ‹ › (chat.js, I-242)
     this.body?.replaceChildren();
     this.lines = [];
     this.alts = [];

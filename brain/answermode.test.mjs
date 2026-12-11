@@ -98,3 +98,10 @@ test('written instructions override drawing defaults; Show me can still illustra
   }
   assert.equal(mode('What is a whiteboard?'), 'quick');
 });
+
+// I-237: a typed 3D ask is a quick answer (the model on the desktop), never a kit drawing.
+assert.equal(mode('show me in 3d'), 'quick');
+assert.equal(mode('working principle of a cyclone separator in 3D'), 'quick');
+assert.equal(answerMode({ answer: 'board', question: 'show me a jet engine in 3D' }), 'quick');
+assert.equal(answerMode({ answer: 'quick', animate: true, question: 'show me in 3d' }), 'board'); // Show me tapped: still drawn
+console.log('answermode 3D: ok');

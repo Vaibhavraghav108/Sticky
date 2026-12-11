@@ -5,11 +5,12 @@
 // the ring and the stickman stay put while the user taps. A badge shows where we are, with
 // Next (for "type it, then say done" steps, or to move on by hand) and ✕.
 
-// The user's words that ask for guidance rather than an explanation. Only "how do I…" in the
-// first person or as an instruction: "how does HTTPS work" is a question to explain, not a task to guide through.
-// Broadened after the owner's "how i can search instagram", "take me to…" and a bare "guide me"
-// went as lessons (2026-12-07).
-const GUIDE_WORDS = /\b(how (do|can|should|would) i|how i (can|should|do)|how to|guide me|walk me through|show me (how|where)|take me (to|through)|where (do|should|can) i|where is the .+ (button|option|setting|menu)|help me (to )?(order|book|find|change|set|open|buy|send|pay|cancel|search|get|go|use|make|do)|navigate to)\b/i;
+// The words that start guidance without the card's Guide button: only an explicit request to be
+// guided. Guidance shares a window (the desktop asks permission), so ordinary "how do I…" or
+// "how can I…" questions are answered, not guided (I-244, owner 2026-12-12: "how can i solve it"
+// about a screenshot opened the share dialog; "I should have an option for this"). Narrowed from
+// the 2026-12-07 list, which also took how do/can I, how to, where do I, show me how and help me….
+const GUIDE_WORDS = /\b(guide me|walk me through|take me (to|through)|navigate to)\b/i;
 // "guide me" / "show me how" with nothing after it: the goal is what they asked just before.
 const VAGUE_GUIDE = /^(please |pls |can you |could you |now |ok(ay)? |so )*(guide me|show me( how)?|walk me through( it| this| that)?|help me( with (it|this|that))?|how (do|can) i do (it|this|that)|how i can do (it|this|that))( please| pls| now| through (it|this|that)| for (it|this|that))*$/i;
 export function vagueGuide(text) {

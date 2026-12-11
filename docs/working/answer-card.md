@@ -17,11 +17,11 @@ Owner, 2026-12-11 (screenshot of a "what is a turtle?" answer): the notes panel 
 | Card, top to bottom | **Header**: the question (hand font), other-meaning chips when the answer offers them, ⚙, ×. **Source strip** (only when there is one): screenshot thumbnail, selected text chip, file chip, each removable. **Answer**: the answer lines (head, item, row table, tip), scrolling, current step highlighted. **Step bar** (only while a drawn answer plays): step dots, ◀ Previous, ❚❚ Pause/▶ Resume, Next ▶, Didn't get it, ■ Stop, speed, ⤢ Bigger. **Action chips** (after an answer): Show me (draws it), Simpler, Example, Copy. **Composer**: one field, Ask, File, a hint line. |
 | States | idle (composer only, compact), thinking (shimmer + "Thinking…" + Stop), answering, paused, done (action chips), stopped, error (message + Retry). |
 | Drawing on demand | A drawn answer (kit steps) appears as a **drawing patch**: a frameless paper rectangle (16:9, about 560 px wide) next to the card, with no whiteboard frame, no dim, no board handles. Steps wipe and redraw inside it. ⤢ Bigger grows it to the old board size; ⤡ shrinks it back. The stickman stands between card and patch and points. |
-| When to draw | Decided **locally from the question's words** (not by Claude): explicit asks ("draw", "show me", "animate", "diagram") and Show me. How/why and compare questions are written first, with a yellow Show me (D-039, owner 2026-12-11). Everything else is a written answer in the card with the stickman pointing. Settings → Answers: "Draw when I ask" (default) or "Always draw". The 2026-12-02 rule "no Claude guessing" still holds. |
+| When to draw | A typed 3D ask ("show me … in 3D", `WANTS_3D`) is never a drawing: it is a written answer with the 3D model on the desktop beside the stickman (I-237). Otherwise decided **locally from the question's words** (not by Claude): explicit asks ("draw", "show me", "animate", "diagram") and Show me. How/why and compare questions are written first, with a yellow Show me (D-039, owner 2026-12-11). Everything else is a written answer in the card with the stickman pointing. Settings → Answers: "Draw when I ask" (default) or "Always draw". The 2026-12-02 rule "no Claude guessing" still holds. |
 | Model for drawings | Kit drawings always use at least Medium (Sonnet): Haiku with the kit scored 3.4/10 (D-032). Written answers use the chosen tier. |
 | Question type | The brain tags each question locally (`define`, `how`, `compare`, `page`, `solve`, `other`) and the prompt gives one answer shape per type (see below). The user's words still decide length and style (D-034). |
-| Screenshot | Shown as a thumbnail in the card's source strip. The full picture opens beside the card only while the answer marks it, or when the thumbnail is clicked. |
-| Engine lessons | Still used for Circle page marks, guidance, the stickman and the fallback when a kit lesson fails; their whiteboard backdrop is unchanged for now. Replacing the fallback is a later step. |
+| Screenshot | Shown as a thumbnail in the card's source strip. The full picture opens beside the card only when the thumbnail is clicked; the answer's marks on it are kept and drawn only while it is open (I-243). |
+| Engine lessons | Still used for Circle page marks, guidance and the stickman. A kit drawing that fails is given up in its patch, not redone on the whiteboard (I-238, owner 2026-12-11: "smaller one is ok"); their whiteboard backdrop is unchanged for now. Replacing the fallback is a later step. |
 
 ### Answer shapes per question type
 
@@ -58,6 +58,14 @@ What the build differs from the decisions above in:
 | Follow-ups, 2026-12-11 (owner feedback) | Built, awaiting owner verification. The screenshot's plain border is cropped ([trim.js](../../brain/trim.js)). Highlights are a crisp fluorescent marker. The card sits directly beside Sticky's resting spot (no edge lane). Bubbles keep off the card (I-188). Written answers may show one real photo in the card. |
 
 | UI review 1 fixes, 2026-12-11 (`shots/ui-review/review-1.md`, I-196 to I-214) | Built, awaiting owner verification. Drawings stay with Replay drawing; no bubble repeats a highlighted line; stray `title=` lines kept in kit blocks and failed lessons not kept; one status row and Stop while thinking, "Drawing it…"; written answers shown as they arrive with no step bar; fewer controls; four Settings tabs; welcome line after onboarding. |
+
+| Show me narration, 2026-12-11 ([D-040](../../history.md#d-040--show-me-the-stickman-narrates-each-step-in-his-own-words), I-233) | Built, awaiting owner verification. Kit captions are his own easy, speakable narration of the drawing; the bubble shows on every step; a caption repeating the highlighted card line is hidden. |
+
+| Drawing pacing, 2026-12-11 (I-234) | Built, awaiting owner verification. Steps hold at least 7 s (10 s with a photo, picture or model); Settings → Answers → Wait for me stops after each step until Next (glows); the kit prompt keeps photos up and explains on them. |
+
+| Esc one layer per press; earlier answers ‹ ›, 2026-12-12 (I-241, I-242) | Built, awaiting owner verification. Esc stops what plays (or removes a kept drawing) and leaves the card; the next Esc closes it. ‹ 2 of 3 › in the header and Alt+← / Alt+→ show this conversation's earlier answers, read-only with Copy, kept in memory while the card closes and reopens. |
+
+| Notebook look, 2026-12-12 (I-239) | Built, awaiting owner verification. Owner picked design 3 of 6, "Sticky's notebook" (dotted paper, ink edge, hand-font headings, highlighter, drawn step circles, sticky-note tip); a "Heading: 1. step" point is split. |
 
 ## Tests run
 
@@ -102,6 +110,14 @@ Not checked: the real onboarding-to-welcome hand-over, the right-click menu, the
 - After a screenshot answer, Ask is disabled on an empty field, and a click on it does not start a lesson.
 
 Round 2's note: not seen: the give-up path ("I couldn't draw this one."), a screenshot answer with page marks turning paced, and the hover hint.
+
+2026-12-12, Linux, private Xvfb, no AI calls, Esc layers and earlier answers (I-241, I-242):
+- `npm test`: 242 passed, 0 failed.
+- `tools/test-answer-pager.js` (new, stubbed IPC): PASS. Three written answers; 2 of 2, older shows the first question and answer with Copy only, Copy copies it, plain → does not page, Alt+→ / Alt+← do; a new answer hides the pager; Esc reported twice counts once and stops the answer with the card kept; the next Esc closes the card; reopened, "3 earlier" and Alt+← shows the last one.
+- `tools/test-desktop-design.js`: PASS.
+- `SHOT_ESC=13000,18000` with the heart kit demo: the first Esc removed the drawing and kept the card, the second closed it. `SHOT_ESC=80000,84000` after the drawing finished: the same with the kept drawing.
+
+Not checked: the real global Esc on GNOME Wayland (portal) for the second press, Alt+arrows while another app has the keyboard (they need the card focused), macOS and Windows.
 
 ## Known gaps
 

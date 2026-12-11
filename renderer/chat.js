@@ -92,7 +92,7 @@ export async function fillHistory(el, overlay, extra = null) {
 //   moved(rect)         the learner dragged the card: the stickman runs to its edge
 //   picture             the user's screenshot (app.js, picture-card.js)
 //   dropDrawing()       the finished drawing kept in its patch goes (the card closed, R-1)
-export function createChat({ overlay, runner, stage, askDetour, askNew, stop, circle, newThread, acknowledge = () => {}, settle = () => {}, dropCircle = () => {}, openSettings = () => {}, intercept = () => false, picture = null, guiding = () => '', showMe = () => {}, moved = () => {}, dropDrawing = () => {} }) {
+export function createChat({ overlay, runner, stage, canGuide = false, askDetour, askNew, stop, circle, newThread, acknowledge = () => {}, settle = () => {}, dropCircle = () => {}, openSettings = () => {}, intercept = () => false, picture = null, guiding = () => '', showMe = () => {}, moved = () => {}, dropDrawing = () => {} }) {
   const el = document.getElementById('chat');
   const $ = (s) => el.querySelector(s);
   const input = $('#chat-input'), log = $('.ch-log'), all = $('.ch-all'), rows = $('.ch-rows'), find = $('.ch-find'), drawer = $('.ch-drawer');
@@ -125,6 +125,7 @@ export function createChat({ overlay, runner, stage, askDetour, askNew, stop, ci
   let area = null;          // the part the user circled (overlay px); its screenshot is in main
   let file = null;          // attached to the next question: { name, path }
   let usePrev = false;      // send the earlier circle with the next question (I-36)
+  let guideNext = false;    // Guide button: the next question is guidance in one shared window (I-244)
   let attaching = false;
   let pending = false;      // tapped: reading the selection before the card appears
   let openToken = 0;        // guards async reads against a closed or reopened card
@@ -140,6 +141,16 @@ export function createChat({ overlay, runner, stage, askDetour, askNew, stop, ci
   let anchor = null;        // { x, bottom }: kept while a lesson plays (the stickman moves about)
   let dragging = false;
   let kitTitle = '';        // the drawing's title: the header's words when no question was typed
+  // Earlier answers of this conversation, for ‹ 2 of 3 › (I-242, owner 2026-12-12: a new question
+  // wiped the last answer). Each answer is kept as it was shown when the next one clears it:
+  // { q, nodes, text, photo }. Read-only: its chips and Show me belong to the newest answer.
+  // Kept while the card is closed and reopened; a new or other conversation starts empty.
+  const PAST_MAX = 30;
+  let past = [];
+  let viewing = -1;         // index into past, or -1: the newest answer (the live card)
+  let curQ = '';            // the question of the answer in the card, taken at its first line
+  let curEpoch = -1;        // the conversation it belongs to (epoch at its first line)
+  let curPhoto = null;      // its real photo, if any
   const prefs = loadPrefs(); // { fx, fb }
   const setFont = (f) => el.style.setProperty('--np-font', `${FONTS.includes(f) ? f : 15}px`);
   setFont(15);
@@ -159,6 +170,9 @@ export function createChat({ overlay, runner, stage, askDetour, askNew, stop, ci
   const picOn = () => !!picture?.active() && !area && !file;
   const hasSource = () => !!(selection || file || area || picOn());
   const hasAnswer = () => !!notes?.open;
+  const pastBody = h('div', 'ac-body ac-past');
+  pastBody.hidden = true;
+  answer.append(pastBody);
 
   async function refreshThread() {
     const mine = epoch;
@@ -175,7 +189,9 @@ export function createChat({ overlay, runner, stage, askDetour, askNew, stop, ci
   // Switching conversation: nothing bound to the old one may leak into the next question.
   function leaveThread() {
     epoch++;
+    forgetPast();
     usePrev = false;
+    guideNext = false;
     file = null;
     selection = '';
     discardArea();
@@ -249,6 +265,10 @@ export function createChat({ overlay, runner, stage, askDetour, askNew, stop, ci
   });
   // The answer's real photo: { src, credit } or null. The credit line is the file's licence and author.
   function setPhoto(p) {
+    if (p?.src) curPhoto = p;
+    showPhoto(viewing >= 0 ? past[viewing]?.photo : p);
+  }
+  function showPhoto(p) {
     const f = $('.ac-photo');
     f.hidden = !p?.src;
     f.classList.remove('big');
@@ -257,6 +277,52 @@ export function createChat({ overlay, runner, stage, askDetour, askNew, stop, ci
     img.src = p.src;
     f.querySelector('figcaption').textContent = String(p.credit || '').slice(0, 160);
   }
+  // ---- earlier answers (‹ ›) --------------------------------------------------------------------
+  // The answer in the card is going (a new answer, a chip's follow-up, × or Esc): keep it.
+  function keepAnswer() {
+    if (!notes?.open || curEpoch !== epoch) return;
+    const text = notes.text();
+    if (past.length && past[past.length - 1].text === text) return; // a replay of the same answer
+    const nodes = [...body.childNodes].map((n) => n.cloneNode(true));
+    for (const n of nodes) for (const o of n.querySelectorAll?.('.np-current, .np-new, .np-animating') || []) o.classList.remove('np-current', 'np-new', 'np-animating');
+    past.push({ q: curQ || notes.heading || kitTitle || 'Earlier answer', nodes, text, photo: curPhoto });
+    if (past.length > PAST_MAX) past.shift();
+  }
+  function forgetPast() { past = []; viewing = -1; pastBody.replaceChildren(); pastBody.hidden = true; body.hidden = false; }
+  // Pages: the kept answers, then the newest (when the card has one).
+  const pageCount = () => past.length + (hasAnswer() ? 1 : 0);
+  const canPage = () => past.length > 0 && !runner.playing && phase !== 'preparing' && !detour && !guiding();
+  function view(i) {
+    viewing = i;
+    const p = i >= 0 ? past[i] : null;
+    pastBody.replaceChildren(...(p ? p.nodes.map((n) => n.cloneNode(true)) : []));
+    pastBody.hidden = !p;
+    body.hidden = !!p;
+    showPhoto(p ? p.photo : curPhoto);
+    drawerMode = null;
+    answer.scrollTop = 0;
+    render();
+  }
+  // step -1: earlier, +1: later. False when there is nowhere to go.
+  function page(step) {
+    if (!canPage()) return false;
+    const to = (viewing < 0 ? past.length : viewing) + step; // past.length = the newest answer
+    if (to < 0 || to > past.length || (to === past.length && !hasAnswer())) return false;
+    view(to === past.length ? -1 : to);
+    return true;
+  }
+  function renderPager() {
+    const pager = $('.ac-pager');
+    const on = canPage() && drawerMode == null;
+    pager.hidden = !on;
+    if (!on) return;
+    const n = pageCount();
+    const at = viewing >= 0 ? viewing : past.length; // past.length = the newest (or an empty card)
+    setText($('.ac-pageno'), viewing >= 0 || hasAnswer() ? `${at + 1} of ${n}` : `${past.length} earlier`);
+    btn('older').disabled = at <= 0;
+    btn('newer').disabled = viewing < 0 || (viewing === past.length - 1 && !hasAnswer());
+  }
+
   function rect() {
     if (el.hidden) {
       // Not shown: where it would be, as a composer (the drawing patch still keeps off it).
@@ -281,11 +347,13 @@ export function createChat({ overlay, runner, stage, askDetour, askNew, stop, ci
     const goal = guiding(); // a guide in progress: its goal, not a lesson's title
     if (goal) return goal;
     if (detour) return detour.question;
+    if (viewing >= 0 && past[viewing]) return past[viewing].q;
     if (s === 'idle' && !hasAnswer()) return 'How can I help?';
     if (runner.kitCard?.title) kitTitle = runner.kitCard.title; // kept while a detour sets the drawing aside
     return shownQ || notes?.lines.find((l) => l.kind === 'head')?.text || kitTitle || 'Here’s how it works';
   }
 
+  const renderAltsShown = () => { alts.hidden = !(notes?.alts || []).length; };
   function renderAlts() {
     const list = notes?.alts || [];
     alts.hidden = !list.length;
@@ -319,16 +387,22 @@ export function createChat({ overlay, runner, stage, askDetour, askNew, stop, ci
     const s = state(), busy = runner.playing || s === 'preparing';
     el.dataset.state = s;
     el.classList.toggle('temp', tempOn);
-    el.classList.toggle('has-answer', hasAnswer());
+    // A lesson or a new answer on its way always shows the newest page.
+    if (viewing >= 0 && (busy || !past[viewing])) view(-1);
+    const old = viewing >= 0; // an earlier answer is on show (‹ ›)
+    el.classList.toggle('has-answer', hasAnswer() || old);
+    el.classList.toggle('past', old);
     // Header: the question on one line (the whole of it on hover, R-14).
     const t = title(s);
     setText($('.ac-q'), t);
     if ($('.ac-q').title !== t) $('.ac-q').title = t;
-    // The conversation's name shows only for a temporary chat (nothing is saved: worth seeing).
-    setText($('.ch-title'), thread ? thread.title : tempOn ? 'Temporary chat' : 'New conversation');
+    // The line shows only for a temporary chat (nothing is saved: worth seeing). It names it
+    // "Temporary chat", not the first question: the header already shows the question, and a long
+    // one cut "· nothing is saved" to "· nothing…" (I-243).
+    setText($('.ch-title'), tempOn ? 'Temporary chat' : thread ? thread.title : 'New conversation');
     setText($('.ch-count'), tempOn ? '· nothing is saved' : thread ? `· ${thread.n} ${thread.n === 1 ? 'question' : 'questions'}` : '');
     const w = $('.ac-welcome');
-    w.hidden = !(welcome && s === 'idle' && !hasAnswer());
+    w.hidden = !(welcome && s === 'idle' && !hasAnswer() && viewing < 0);
     setText(w, welcome);
     // Status: one row while something is on its way, with its one Stop (R-4): thinking, a drawing
     // being prepared, a written answer being written; then stopped or couldn't answer.
@@ -356,20 +430,23 @@ export function createChat({ overlay, runner, stage, askDetour, askNew, stop, ci
     btn('unsource').hidden = slowRead;
     btn('allow').hidden = !needsAccess;
     // The answer, the step bar (lesson-controls.js) and the chips after it.
-    answer.hidden = !hasAnswer();
+    answer.hidden = !hasAnswer() && !old;
+    renderPager();
     controls?.render();
     // The chips fit the answer (R-8): a one-line answer gets Copy and Explain; Show me is the
     // yellow one only for a how or compare question or an answer in steps; Replay drawing only
     // after a drawing (lesson-controls.js).
-    const after = hasAnswer() && !busy && drawerMode == null;
+    // An earlier answer gets Copy only: the other chips act on the newest answer.
+    const after = hasAnswer() && !busy && drawerMode == null && !old;
     const lines = notes?.lines || [];
     const oneLine = isOneLine(lines);
-    $('.ac-actions').hidden = !(after || (!busy && controls?.replayable() && controls?.drawn()));
+    $('.ac-actions').hidden = !(after || (old && drawerMode == null) || (!busy && !old && controls?.replayable() && controls?.drawn()));
     for (const a of ['simpler', 'example']) btn(a).hidden = !after || oneLine;
     btn('more').hidden = !after || !oneLine;
-    btn('copy').hidden = !after;
+    btn('copy').hidden = !(after || (old && drawerMode == null));
     btn('showme').hidden = !after || oneLine || !!controls?.drawn() || !!controls?.drawFailed?.() || !!notes?.busy;
-    $('.ac-note').hidden = !(hasAnswer() && controls?.drawFailed?.());
+    $('.ac-note').hidden = !(hasAnswer() && !old && controls?.drawFailed?.());
+    if (old) { alts.hidden = true; btn('replay').hidden = true; } else renderAltsShown();
     btn('showme').classList.toggle('ac-yellow', ['how', 'compare'].includes(qtype) || lines.some((l) => NUMBERED.test(l.text || '')));
     // The one text field and its one primary button. While a lesson plays the question is a detour:
     // the button still says Ask, the field says the lesson pauses (R-7).
@@ -382,29 +459,33 @@ export function createChat({ overlay, runner, stage, askDetour, askNew, stop, ci
     // The screenshot already answered (V-2): the default is a follow-up, not the same picture
     // explained again (another paid call); a typed question about it still goes.
     const reAsk = !q && reExplain();
-    const label = guide ? 'Tell Sticky' : !q && hasSource() && !runner.playing && !reAsk ? 'Explain' : 'Ask';
+    const guideOn = guideNext && canGuide && !guide;
+    const label = guide ? 'Tell Sticky' : guideOn ? 'Guide me' : !q && hasSource() && !runner.playing && !reAsk ? 'Explain' : 'Ask';
     setText(sendLabel, label);
-    btn('send').disabled = (!q && !hasSource()) || one || reAsk;
+    btn('send').disabled = guideOn ? !q : (!q && !hasSource()) || one || reAsk;
     // During a lesson the empty field needs no button: Ask appears as you type (fewer controls).
     btn('send').hidden = runner.playing && !q && !guide;
     // "The lesson pauses" only while a drawing or lesson plays; a written answer has nothing to pause (N-4).
-    const ph = guide ? 'Answer Sticky, or type stop' : one ? 'One question at a time…' : mid && !controls?.written?.() ? 'Ask a question (the lesson pauses)' : mid ? 'Ask a follow-up…' : file ? 'Ask about the file, or press Enter' : picOn() && reAsk ? 'Ask a follow-up about the picture…' : picOn() ? 'Ask about the picture, or press Enter' : area ? 'Ask about the circled part, or press Enter' : hasAnswer() || thread ? 'Ask a follow-up, or something new…' : 'Ask anything, or paste a link…';
+    const ph = guide ? 'Answer Sticky, or type stop' : guideOn ? 'What do you want to do? I\'ll guide you step by step' : one ? 'One question at a time…' : mid && !controls?.written?.() ? 'Ask a question (the lesson pauses)' : mid ? 'Ask a follow-up…' : file ? 'Ask about the file, or press Enter' : picOn() && reAsk ? 'Ask a follow-up about the picture…' : picOn() ? 'Ask about the picture, or press Enter' : area ? 'Ask about the circled part, or press Enter' : hasAnswer() || thread ? 'Ask a follow-up, or something new…' : 'Ask anything, or paste a link…';
     if (input.placeholder !== ph) input.placeholder = ph;
     // Tools: File and Circle (always in the card, R-10), hidden while a lesson plays (both would
     // start a new answer; Stop first). Previous circle when the conversation holds one.
     btn('file').hidden = btn('circle').hidden = runner.playing || s === 'preparing';
+    // Guide (I-244): guidance only when asked for, since it shares a window. Linux only (canGuide).
+    btn('guide').hidden = !canGuide || !!guide || runner.playing || s === 'preparing';
+    btn('guide').setAttribute('aria-pressed', String(guideOn));
     btn('prev').hidden = !thread?.crop || !!area;
     btn('prev').setAttribute('aria-pressed', String(prevOn()));
     btn('temp').setAttribute('aria-pressed', String(tempOn));
     // The hint only on the empty first card (R-7).
-    $('.ch-hint').hidden = !(s === 'idle' && !hasAnswer());
+    $('.ch-hint').hidden = !(s === 'idle' && !hasAnswer() && viewing < 0);
     $('.ch-tools').hidden = btn('file').hidden && btn('prev').hidden && $('.ch-hint').hidden;
     btn('history').setAttribute('aria-expanded', String(drawerMode != null));
     drawer.hidden = drawerMode == null;
     place();
     // An untouched, empty first prompt goes away after a while; a card with an answer stays
     // until × (it is there to be read).
-    const quiet = !busy && phase === 'idle' && !hasAnswer() && !q && !hasSource() && !attaching && !pending && !hovered && drawerMode == null && document.activeElement !== input;
+    const quiet = !busy && phase === 'idle' && !hasAnswer() && viewing < 0 && !q && !hasSource() && !attaching && !pending && !hovered && drawerMode == null && document.activeElement !== input;
     if (!quiet) idleSince = performance.now();
     else if (performance.now() - idleSince > FIRST_MS) hide();
   }
@@ -429,12 +510,14 @@ export function createChat({ overlay, runner, stage, askDetour, askNew, stop, ci
     file = null;
     selection = '';
     usePrev = false;
+    guideNext = false;
     drawerMode = null;
     discardArea();
     release();
     clearInterval(timer);
     timer = 0;
     $('.ch-preview').hidden = true;
+    if (viewing >= 0) view(-1);
     if (clear && !runner.playing) { notes?.clear(); shownQ = ''; if (phase !== 'preparing') phase = 'idle'; dropDrawing(); }
     if (welcome) { welcome = ''; try { localStorage.setItem(WELCOME_KEY, '1'); } catch { /* shown again: fine */ } }
     if (document.activeElement === input || el.contains(document.activeElement)) { document.activeElement.blur(); if (!keepFocus) overlay.blurWindow?.(); }
@@ -607,6 +690,7 @@ export function createChat({ overlay, runner, stage, askDetour, askNew, stop, ci
     startedNew = true;
     drawerMode = null;
     notes?.clear();
+    forgetPast(); // the clear above kept the old conversation's answer
     shownQ = '';
     render();
     refreshThread();
@@ -627,6 +711,19 @@ export function createChat({ overlay, runner, stage, askDetour, askNew, stop, ci
       input.value = '';
       grow();
       release();
+      render();
+      return;
+    }
+    // Guide on: the words are the goal, in the one window the user shares; anything attached stays.
+    if (guideNext && canGuide) {
+      if (!q) return;
+      guideNext = false;
+      input.value = '';
+      grow();
+      drawerMode = null;
+      detour = null;
+      askNew({ question: q, guide: true });
+      input.blur();
       render();
       return;
     }
@@ -689,21 +786,28 @@ export function createChat({ overlay, runner, stage, askDetour, askNew, stop, ci
     }
   }
 
-  // Esc closes the innermost thing first. False = nothing of ours to close (app.js stops the lesson).
+  // Esc (I-241): the history drawer closes by itself; then app.js stops what plays, then closes
+  // the card, one per press.
+  function closeLayer() {
+    if (el.hidden || !drawerMode) return false;
+    closeDrawer();
+    return true;
+  }
+  // Esc in the text field. True = handled here; false = app.js's escapeAll takes the press (it
+  // stops what plays, or closes the card: one layer per press, I-241).
   function escape() {
     if (el.hidden) return false;
     if (drawerMode) { closeDrawer(); return true; }
-    // An answer is being written or played and nothing is typed: Esc stops it (returns false so
-    // the caller stops), it does not just leave the text field (owner, 2026-12-07).
-    if (!holding && !input.value.trim() && (runner.playing || phase === 'preparing')) { input.blur(); return false; }
-    if (holding || document.activeElement === input) {
+    // Typing paused the lesson (or a draft is written): Esc leaves the field and the lesson goes on.
+    if (holding) {
       input.blur();
       release();
       overlay.blurWindow?.();
       if (phase === 'idle' && !runner.playing && !hasAnswer()) hide();
       return true;
     }
-    if (!runner.playing && phase !== 'preparing') { hide(false, { clear: true }); return true; }
+    // An empty field is not a layer of its own: leaving it took an extra press (I-235).
+    input.blur();
     return false;
   }
 
@@ -741,6 +845,12 @@ export function createChat({ overlay, runner, stage, askDetour, askNew, stop, ci
   el.addEventListener('dragover', (e) => { if (e.dataTransfer?.types?.includes('Files')) e.preventDefault(); });
   el.addEventListener('drop', (e) => { if (e.dataTransfer?.files?.length) { e.preventDefault(); takePicture(e.dataTransfer.files); } });
   input.addEventListener('input', () => { grow(); if (input.value.trim() || file || picOn()) hold(); else release(); render(); });
+  // Alt+← / Alt+→: the earlier and later answers (I-242). Plain arrows move the text cursor.
+  addEventListener('keydown', (e) => {
+    if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || !wanted || suspended) return;
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    if (page(e.key === 'ArrowLeft' ? -1 : 1) || canPage()) e.preventDefault();
+  });
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(); }
     else if (e.key === 'Escape') { e.preventDefault(); if (escape()) e.stopPropagation(); } // false: the window's handler stops the lesson
@@ -779,6 +889,7 @@ export function createChat({ overlay, runner, stage, askDetour, askNew, stop, ci
       input.focus();
     } else if (act === 'picture') picture?.toggle?.();
     else if (act === 'prev') { usePrev = !usePrev; input.focus(); }
+    else if (act === 'guide') { guideNext = !guideNext; input.focus(); }
     else if (act === 'circle') { const q = input.value.trim(); release(); suspended = true; el.hidden = true; circle(q); }
     else if (act === 'new') await startNew();
     else if (act === 'cancel') stop();
@@ -796,7 +907,8 @@ export function createChat({ overlay, runner, stage, askDetour, askNew, stop, ci
     } else if (act === 'showme') showMe(shownQ || question, notes?.lines || []);
     else if (act === 'simpler' || act === 'example' || act === 'more') ask(FOLLOW[act], { written: true });
     else if (act === 'photo') $('.ac-photo').classList.toggle('big');
-    else if (act === 'copy') { notes?.copy(); b.textContent = 'Copied ✓'; setTimeout(() => { b.textContent = 'Copy'; }, 1400); }
+    else if (act === 'older' || act === 'newer') { page(act === 'older' ? -1 : 1); return; }
+    else if (act === 'copy') { if (viewing >= 0) overlay.copyText?.(past[viewing]?.text || ''); else notes?.copy(); b.textContent = 'Copied ✓'; setTimeout(() => { b.textContent = 'Copy'; }, 1400); }
     render();
   });
   $('.ch-source-text').addEventListener('click', () => {
@@ -814,7 +926,12 @@ export function createChat({ overlay, runner, stage, askDetour, askNew, stop, ci
     attachNotes(n) {
       notes = n;
       n.attach(body);
-      n.onChange = () => { if (n.open && !wanted && runner.playing) show(); else if (wanted) render(); };
+      n.onChange = () => {
+        // The answer's first line: remember what it answers, for ‹ › later.
+        if (n.lines.length && curEpoch < 0) { curQ = shownQ || ''; curEpoch = epoch; }
+        if (n.open && !wanted && runner.playing) show(); else if (wanted) render();
+      };
+      n.onClear = () => { keepAnswer(); curQ = ''; curEpoch = -1; curPhoto = null; };
       n.onAlt = () => renderAlts();
       n.cardRect = () => (el.hidden ? null : (() => { const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, width: r.width, height: r.height }; })());
     },
@@ -839,7 +956,9 @@ export function createChat({ overlay, runner, stage, askDetour, askNew, stop, ci
       drawingNext = !!kit;
       qtype = String(type || '');
       streamDone = false;
-      phase = 'preparing'; detour = null; holding = false; drawerMode = null; show();
+      phase = 'preparing'; detour = null; holding = false; drawerMode = null;
+      if (viewing >= 0) view(-1);
+      show();
     },
     // The brain keeps a circled picture only once its answer is under way: look again.
     line() { if (phase === 'preparing') { phase = 'live'; refreshThread(); } },
@@ -897,6 +1016,7 @@ export function createChat({ overlay, runner, stage, askDetour, askNew, stop, ci
     submit,
     release,
     escape,
+    closeLayer,
     hide,
     rect,
     // The learner dropped the stickman somewhere else: the card goes back beside it.

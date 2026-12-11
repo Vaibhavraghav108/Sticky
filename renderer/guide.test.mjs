@@ -5,8 +5,9 @@ import assert from 'node:assert/strict';
 import { wantsGuide, guideCommand, vagueGuide } from './guide.js';
 
 test('guidance words', () => {
-  for (const q of ['How do I order biryani on Swiggy?', 'guide me to change my address', 'where do I click to log out', 'how to add a filter', 'how i can search instagram', 'guide me', 'Guide me.', 'show me where the settings are', 'take me to my orders', 'can you show me how to open chrome', 'where is the save button']) assert.ok(wantsGuide(q), q);
-  for (const q of ['what is this?', 'explain this code', 'why does this work', 'how does HTTPS work']) assert.ok(!wantsGuide(q), q);
+  for (const q of ['guide me to change my address', 'guide me', 'Guide me.', 'take me to my orders', 'walk me through ordering on Swiggy', 'navigate to settings']) assert.ok(wantsGuide(q), q);
+  // Ordinary questions are answered; guidance for these is the card's Guide button (I-244).
+  for (const q of ['what is this?', 'explain this code', 'why does this work', 'how does HTTPS work', 'how can i solve it can you solve it ?', 'How do I order biryani on Swiggy?', 'how to add a filter', 'where do I click to log out', 'can you show me how to open chrome']) assert.ok(!wantsGuide(q), q);
 });
 
 test('spoken commands while guiding', () => {

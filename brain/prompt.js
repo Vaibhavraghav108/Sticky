@@ -51,7 +51,7 @@ const RECIPES = recipeLines(RECIPE_TEXT);
 const { EXACT_REPLY } = require('./qtype');
 const EXACT_SYSTEM = 'Answer the learner using the attached content and conversation when relevant. Follow their requested format literally. Output exactly one script line: answer text="..." (escape embedded double quotes). Put only the requested result inside the quotes. For just a number, use digits with no units or period unless requested. For an acronym, give only its letters. For one sentence, use one sentence. Match the learner’s age and examples. Never add a say, tip or heading.';
 const exactReply = (ctx) => ctx.answer === 'quick' && EXACT_REPLY.test(ctx.question);
-const PROMPT_VERSION = `v50-${crypto.createHash('sha1').update(RECIPE_TEXT).digest('hex').slice(0, 6)}`;
+const PROMPT_VERSION = `v51-${crypto.createHash('sha1').update(RECIPE_TEXT).digest('hex').slice(0, 6)}`;
 
 // SYSTEM_PROMPT is assembled from parts (INTRO, BOARD_RULES, RECIPE_RULES, ...).
 const INTRO = `You direct a stickman who explains things by acting them out on a 1000x600 stage. The AUDIENCE line in the message says who it is for. They must understand it from what they SEE. Output ONLY script lines: one action per line, no prose, no markdown, no code fences.
@@ -494,7 +494,7 @@ function audienceLines(ctx) {
 // 3D: the last line repeats it when the user asks for 3D (Haiku follows the last line best).
 const WANTS_3D = /\b(3d|3-d|three[- ]d\w*|in 3 ?d|turn it (a)?round|rotate it|look inside|inside of it|what it looks like inside|model of)\b/i;
 function model3dAsk(ctx) {
-  return WANTS_3D.test(String(ctx.question || '')) ? ' 3D: the user wants to see it in 3D: build it with model3d make= (show its parts one by one, then cut=on and run=on if it is a machine or organ); a molecule = molecule; no photo.' : '';
+  return WANTS_3D.test(String(ctx.question || '')) ? ' 3D: the user wants to see it in 3D: build it with model3d make= as your FIRST line, then ALL the answer lines, then the tour: show its parts one by one with at most 4 says in all, then cut=on and run=on if it is a machine or organ; a molecule = molecule; no photo.' : '';
 }
 
 // Real pictures: a short reminder in the last line (where Haiku looks), whiteboard lessons only.
@@ -567,7 +567,7 @@ ${KIT_SPEC}
 FORMAT. Reply with ONLY these lines, no prose, no markdown, no code fence:
 memo text="..."   (only when the message has CONTENT: 1 or 2 lines, at most 200 characters, what it shows: its title, key facts, names, numbers; never drawn)
 answer text="..." [kind=head|item|row|tip|alt]   THE ANSWER TEXT (below): ALL its lines come first, after memo and any photo, picture or model3d line, before the first kit step
-kit caption="<what the teacher says during this step, at most 14 words, no double quotes>" title="<a short lesson title: on the FIRST kit step only>"
+kit caption="<what the teacher SAYS ALOUD during this step, in his own easy words (CAPTIONS ARE SPOKEN, below), at most 14 words, no double quotes>" title="<a short lesson title: on the FIRST kit step only>"
 | <JavaScript for this step, every line starting with "| ": the body of an async function>
 end
 kit caption="..."
@@ -579,10 +579,11 @@ In the code: await the animations that should finish before the next step. Keep 
 ${ANSWER_TEXT}
 
 TEACHING.
-- The kit steps ANIMATE THE ANSWER TEXT you wrote: its points in its order, its words in the captions, its numbers and examples on the canvas. Animate what moves or changes (a process, cause and effect, a worked example with real values, amounts that compare); a list of definitions becomes one small picture or example per idea, never boxes of text. What cannot be shown stays in the panel.
+- The kit steps ANIMATE THE ANSWER TEXT you wrote: its points in its order, its numbers and examples on the canvas. Animate what moves or changes (a process, cause and effect, a worked example with real values, amounts that compare); a list of definitions becomes one small picture or example per idea, never boxes of text. What cannot be shown stays in the panel.
+- CAPTIONS ARE SPOKEN: the caption is the teacher talking to the learner while they watch, in his speech bubble (and later read aloud by a voice). Never copy or reword the answer line: the card already shows it. Narrate what is happening on the canvas right now, the way a friendly teacher talks at a whiteboard: everyday words, short sentences, "you", "see", "now", "watch", "so". Example: answer line "2. Pen: when the pen is down, each move draws a line" gives caption "See the pen? It's down, so every move leaves a line." Write it to be heard: no code, brackets, symbols, arrows, markdown or emoji; say code and maths in words ("forward one hundred", "x squared"); no abbreviation a voice would misread. Step 1 can greet the idea in one easy line ("Let's see how the turtle draws.").
 - WISHES in the message are the learner's own request for how to be taught: follow every one, before any rule below (a wish for pictures, a photo or 3D means use them; a wish for easy means everyday words even for an expert topic).
 - Step 1 is short and starts moving at once: a picture the learner already knows or the main parts appearing. It must be FAST to write: at most 6 lines of code.
-- Show the MECHANISM moving: flows, packets, compares and swaps, strokes, phases, meters changing. Every step changes something visible; captions only name it.
+- Show the MECHANISM moving: flows, packets, compares and swaps, strokes, phases, meters changing. Every step changes something visible; the caption talks the learner through it.
 - Real names and real values; correct science; a recap step at the end that runs the whole thing once more (not for QUESTION TYPE: how).
 - The teacher says the caption in his speech bubble in the bottom strip (the bottom 92 px) and points at what the step changes (the parts it makes first, and any part you pulse, glow or ring). Use the whole canvas between the title (top 70 px) and that strip; place things with real coordinates; nothing overlapping; labels on everything.
 - Prefer kit parts; use K.custom(draw) only for something the kit has no part for, and keep it short.
@@ -596,6 +597,7 @@ TEACHING.
   model3d id=m1 make="<the real thing and what the learner must see inside>" parts="outside_part,inner_a,inner_b" label="<2-3 words>"
   3 to 8 parts, outside first, in the order you explain them. It takes a while: step 1 introduces the thing with the kit, and the model comes in step 2. In a step: S.m = K.model3d('m1', { x, y, w: 620, h: 440 }) keeps a place on the canvas where the app shows the turning model (put your own labels and notes beside it, never on it); if await S.m.ready() gives false there is no model: carry on with the kit. Then await S.m.show('part') shows each part (the teacher points at it), await S.m.cut() opens the casing, await S.m.run() makes it work (parts spin, flows run), S.m.view('side'|'top'|'front'), S.m.explode(), S.m.glow('part'), await S.m.at('part') gives its {x, y} for a kit arrow. A lesson with a 3D model has no photo and no picture; a molecule is drawn with the kit.
 - Each step should take 6 to 12 seconds to play (await animations, add K.wait where the eye needs time).
+- A PHOTO, PICTURE OR 3D MODEL STAYS: once shown, keep it (K.clear({ keep: [S.p, ...] })) for every later step about that thing, and explain ON it: ring, point at or arrow to its parts one step at a time, instead of replacing it with boxes of words. Clear it only when the lesson moves to something it does not show.
 - When the lesson moves to a new idea, start the step with await K.clear({ keep: [...] }) keeping only what the new idea builds on; never leave arrows or labels from an earlier idea on screen.
 - Before you write each step, check that the caption says exactly what the picture shows at that moment, and that every number agrees with the numbers shown before.
 - A worked example's numbers follow the picture: a value from input to output on a K.layers([2, 3, 1]) network passes through every layer drawn; for a one-weight example draw K.layers([1, 1]) (or name the one path through each layer).
@@ -684,6 +686,6 @@ function buildKitMessage(ctx) {
 module.exports = {
   wishesFor,
   EXACT_SYSTEM, KIT_PROMPT, KIT_PROMPT_VERSION, KIT_SCREEN_PROMPT, KIT_SCREEN_PROMPT_VERSION, KIT_CODE_VERSION, buildKitMessage,
-  SYSTEM_PROMPT, buildUserMessage, DRAW_WORDS, BOARD_WORDS, QUICK_WORDS,
+  SYSTEM_PROMPT, buildUserMessage, DRAW_WORDS, BOARD_WORDS, QUICK_WORDS, WANTS_3D,
   buildScreenMessage, systemFor, CACHE_BOUNDARY, stripBoundary,
 };

@@ -53,7 +53,7 @@ const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
 // "Always draw". Claude never picks ('auto' is gone; an old saved 'auto' becomes 'quick'). Tests
 // may still use SHOT_ANSWER=auto.
 let settings = { tier: 'fast', depth: 'simple', speed: 1, pictures: false, photos: true, idle: 'lively', size: 1,
-  color: '#1f2328', answer: 'quick', board: null, historyLimit: 30, theme: 'auto', talk: false, watchShots: true, cardFont: 15 };
+  color: '#1f2328', answer: 'quick', board: null, historyLimit: 30, theme: 'auto', talk: false, watchShots: true, cardFont: 15, waitSteps: false };
 // talk: hold Ctrl+Alt+V and ask out loud (Whisper, local; brain/hear.js, brain/talkkey.js). Off by default.
 const FUN_KEYS = ['color'];
 const SPEEDS = [0.6, 1, 1.3];
@@ -75,6 +75,8 @@ const SETTING_OK = {
   color: (v) => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v),
   historyLimit: (v) => [30, 100, 300].includes(v), // how many conversations are kept (brain/threads.js LIMITS)
   talk: (v) => typeof v === 'boolean',
+  // Settings → Answers → Wait for me: a drawing stops after each step until Next (I-234).
+  waitSteps: (v) => typeof v === 'boolean',
   // The answer card's text size (Settings → Answers → Text size; was A−/A+ in the card's header,
   // UI review R-7, 2026-12-11).
   cardFont: (v) => [13, 15, 17, 19].includes(v),
@@ -219,7 +221,7 @@ function createWindow() {
   setHitRects([]);
   if (!IS_LINUX) win.setIgnoreMouseEvents(true, { forward: true });
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'), {
-    query: { shot: SHOT_MODE ? '1' : '0', theme: settings.theme || 'auto', ...(process.env.STICKY_DEBUG ? { debug: '1' } : {}), speed: String(settings.speed), answer: settings.answer, talk: settings.talk && !SHOT_MODE ? '1' : '0', size: String(process.env.SHOT_SIZE || settings.size || 1), pictures: settings.pictures || process.env.SHOT_PICTURES ? '1' : '0', idle: SHOT_MODE ? (process.env.SHOT_IDLE_MODE || 'still') : (settings.idle || 'lively'), ...(process.env.SHOT_IDLE ? { idleshow: '1' } : {}), fun: JSON.stringify(Object.fromEntries(FUN_KEYS.map((k) => [k, process.env.SHOT_FUN && k in JSON.parse(process.env.SHOT_FUN) ? JSON.parse(process.env.SHOT_FUN)[k] : settings[k]]))), ...(process.env.SHOT_MOVES ? { moves: process.env.SHOT_MOVES } : {}), ...(process.env.SHOT_HOUR ? { hour: process.env.SHOT_HOUR } : {}), ...(process.env.SHOT_SETTINGS ? { settings: process.env.SHOT_SETTINGS } : {}), ...(process.env.SHOT_LESSONS ? { lessons: process.env.SHOT_LESSONS } : {}), ...(process.env.SHOT_BOARD_MOVE ? { boardmove: '1' } : {}), ...(process.env.SHOT_CONTROL ? { control: process.env.SHOT_CONTROL } : {}), ...(process.env.SHOT_KIT_BREAK ? { kitbreak: process.env.SHOT_KIT_BREAK } : {}), recipes: readRecipes(), ...(process.env.SHOT_EXPLAIN ? { explain: '1' } : {}), ...(process.env.SHOT_DEMO ? { demo: process.env.SHOT_DEMO } : {}), ...(process.env.SHOT_DRAG ? { drag: process.env.SHOT_DRAG } : {}), ...(process.env.SHOT_EYES ? { eyes: '1' } : {}), ...(process.env.SHOT_ASK ? { ask: process.env.SHOT_ASK } : {}), ...(process.env.SHOT_SCREEN != null ? { screenask: process.env.SHOT_SCREEN } : {}), ...(process.env.SHOT_CIRCLE ? { circle: process.env.SHOT_CIRCLE } : {}), ...(process.env.SHOT_GLIDE ? { glide: process.env.SHOT_GLIDE } : {}), ...(process.env.SHOT_GUIDE ? { guide: '1' } : {}), guidesupport: require('./brain/windowcast').WindowCast.supported() ? '1' : '0', ...(process.env.SHOT_SEQ ? { seq: process.env.SHOT_SEQ } : {}), ...(process.env.SHOT_SCRIPT ? { script: fs.readFileSync(process.env.SHOT_SCRIPT, 'utf8') } : {}), ...(process.env.SHOT_PART ? { part: process.env.SHOT_PART } : {}), ...(process.env.SHOT_PICTURE ? { picture: '1' } : {}), ...(process.env.SHOT_ANIM_CLICK ? { animclick: process.env.SHOT_ANIM_CLICK } : {}) },
+    query: { shot: SHOT_MODE ? '1' : '0', theme: settings.theme || 'auto', ...(process.env.STICKY_DEBUG ? { debug: '1' } : {}), speed: String(settings.speed), answer: settings.answer, talk: settings.talk && !SHOT_MODE ? '1' : '0', size: String(process.env.SHOT_SIZE || settings.size || 1), pictures: settings.pictures || process.env.SHOT_PICTURES ? '1' : '0', idle: SHOT_MODE ? (process.env.SHOT_IDLE_MODE || 'still') : (settings.idle || 'lively'), ...(process.env.SHOT_IDLE ? { idleshow: '1' } : {}), fun: JSON.stringify(Object.fromEntries(FUN_KEYS.map((k) => [k, process.env.SHOT_FUN && k in JSON.parse(process.env.SHOT_FUN) ? JSON.parse(process.env.SHOT_FUN)[k] : settings[k]]))), ...(process.env.SHOT_MOVES ? { moves: process.env.SHOT_MOVES } : {}), ...(process.env.SHOT_HOUR ? { hour: process.env.SHOT_HOUR } : {}), ...(process.env.SHOT_SETTINGS ? { settings: process.env.SHOT_SETTINGS } : {}), ...(process.env.SHOT_LESSONS ? { lessons: process.env.SHOT_LESSONS } : {}), ...(process.env.SHOT_BOARD_MOVE ? { boardmove: '1' } : {}), ...(process.env.SHOT_CONTROL ? { control: process.env.SHOT_CONTROL } : {}), ...(process.env.SHOT_KIT_BREAK ? { kitbreak: process.env.SHOT_KIT_BREAK } : {}), recipes: readRecipes(), ...(process.env.SHOT_EXPLAIN ? { explain: '1' } : {}), ...(process.env.SHOT_DEMO ? { demo: process.env.SHOT_DEMO } : {}), ...(process.env.SHOT_DRAG ? { drag: process.env.SHOT_DRAG } : {}), ...(process.env.SHOT_EYES ? { eyes: '1' } : {}), ...(process.env.SHOT_ASK ? { ask: process.env.SHOT_ASK } : {}), ...(process.env.SHOT_SCREEN != null ? { screenask: process.env.SHOT_SCREEN } : {}), ...(process.env.SHOT_CIRCLE ? { circle: process.env.SHOT_CIRCLE } : {}), ...(process.env.SHOT_GLIDE ? { glide: process.env.SHOT_GLIDE } : {}), ...(process.env.SHOT_GUIDE ? { guide: '1' } : {}), guidesupport: require('./brain/windowcast').WindowCast.supported() ? '1' : '0', ...(process.env.SHOT_SEQ ? { seq: process.env.SHOT_SEQ } : {}), ...(process.env.SHOT_SCRIPT ? { script: fs.readFileSync(process.env.SHOT_SCRIPT, 'utf8') } : {}), ...(process.env.SHOT_PART ? { part: process.env.SHOT_PART } : {}), ...(process.env.SHOT_PICTURE ? { picture: '1' } : {}), ...(process.env.SHOT_PIC_OPEN ? { picopen: process.env.SHOT_PIC_OPEN } : {}), ...(process.env.SHOT_ANIM_CLICK ? { animclick: process.env.SHOT_ANIM_CLICK } : {}) },
   });
   win.once('ready-to-show', () => win.showInactive());
   startCursorWatch();
@@ -978,6 +980,8 @@ function escPressed(how) {
   console.log(`[esc] stop (${how})`);
   win?.webContents.send('command', 'stop');
 }
+// Test hook (SHOT_ESC="12000,20000"): the global Esc at those times after start-up, logged as [esc] stop (test).
+if (SHOT_MODE && process.env.SHOT_ESC) app.whenReady().then(() => String(process.env.SHOT_ESC).split(',').forEach((t) => setTimeout(() => escPressed('test'), Number(t) || 0)));
 ipcMain.on('lesson-playing', (_e, on) => {
   if (on && !escRegistered) {
     escRegistered = globalShortcut.register('Escape', () => escPressed('grab'));
