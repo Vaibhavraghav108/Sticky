@@ -1,0 +1,68 @@
+# Builds the installers on each system (D-041): Windows setup .exe, macOS .dmg (Apple silicon),
+# Linux AppImage and .deb. Each must be built on its own OS (native modules, dmg tools), so this
+# saves the team from needing all three machines. See docs/how-to/release.md.
+#
+# Run it from the Actions tab (Run workflow, once it is on main) to get the installers as
+# downloadable artifacts, or push a tag such as v0.2.0 to also attach them to a draft GitHub Release for a person to publish.
+name: release
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+  # Also on pull requests that change the packaging, so a change is seen to build on all three
+  # systems before it is merged (the installers are downloadable from the run's Artifacts).
+  pull_request:
+    paths:
+      - package.json
+      - package-lock.json
+      - main.js
+      - build/**
+      - .github/workflows/release.yml
+permissions:
+  contents: write # only used to create the draft release on a tag
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: --win
+          - os: macos-latest # Apple silicon runner: builds the arm64 dmg
+            target: --mac
+          - os: ubuntu-latest
+            target: --linux
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      # electron-builder downloads its own Electron; the npm package's binary is not needed.
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      # --ignore-scripts: the native modules ship prebuilt binaries (uiohook-napi prebuilds,
+      # onnxruntime-node bin/, sharp's @img packages), so no install step has to run.
+      - run: npm ci --ignore-scripts
+      - run: npm test
+      - run: npx electron-builder ${{ matrix.target }} --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sticky-${{ runner.os }}
+          path: |
+            dist/*.exe
+            dist/*.dmg
+            dist/*.AppImage
+            dist/*.deb
+          if-no-files-found: error
+      - if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          files: |
+            dist/*.exe
+            dist/*.dmg
+            dist/*.AppImage
+            dist/*.deb

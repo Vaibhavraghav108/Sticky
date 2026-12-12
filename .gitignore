@@ -8,3 +8,4 @@ shots/
 .lock-hash
 __pycache__/
 .claude/settings.local.json
+dist/

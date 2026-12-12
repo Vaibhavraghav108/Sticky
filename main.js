@@ -21,7 +21,13 @@ const providers = require('./brain/providers');
 const { summarizeUsage } = require('./brain/usage');
 const { setProvider } = require('./brain/ai');
 
-// Linux: transparent windows need this; we run through XWayland (see package.json)
+// Keep the data folder Sticky has always used (`stickman-tutor`, the package name) now that
+// package.json also has productName "Sticky" for the installers: Electron would otherwise move
+// to a new, empty `Sticky` folder and settings, history and memory would seem lost.
+// appData follows XDG_CONFIG_HOME on Linux, so test runs with their own config folder still work.
+app.setPath('userData', path.join(app.getPath('appData'), 'stickman-tutor'));
+
+// Linux: transparent windows need this; we run through XWayland (see tools/start.js)
 // because Wayland does not let apps keep a window above others.
 app.commandLine.appendSwitch('enable-transparent-visuals');
 
@@ -1187,12 +1193,15 @@ ipcMain.on('show-menu', () => {
   Menu.buildFromTemplate(buildMenuTemplate()).popup({ window: win });
 });
 
-// macOS menu bar icon. The Dock icon is hidden, so this is the app's only menu
-// besides right-clicking the stickman. Module-level so it isn't garbage collected.
+// macOS menu bar icon / Windows tray icon. The Dock icon is hidden on macOS and the overlay has
+// no taskbar button on Windows, so this is the app's only menu besides right-clicking the
+// stickman (and, once installed, the only visible sign Sticky is running). Module-level so it
+// isn't garbage collected. macOS takes a black template image; Windows needs a colour one,
+// since a black glyph disappears on a dark taskbar (I-247).
 let tray = null;
 function createTray() {
-  const img = nativeImage.createFromPath(path.join(__dirname, 'assets', 'trayTemplate.png'));
-  img.setTemplateImage(true);
+  const img = nativeImage.createFromPath(path.join(__dirname, 'assets', IS_MAC ? 'trayTemplate.png' : 'tray.png'));
+  if (IS_MAC) img.setTemplateImage(true);
   tray = new Tray(img);
   tray.setToolTip('Stickman Tutor');
   const pop = () => {
@@ -1372,6 +1381,15 @@ ipcMain.on('profile:close', (e) => { if (fromProfile(e)) closeProfile(); });
 // other apps' full-screen Spaces; a regular app is not.
 if (IS_MAC && app.dock) app.dock.hide();
 
+// One stickman at a time: opening Sticky again from the Start menu, Applications or a launcher
+// while it runs brings the stickman out instead of starting a second overlay. Shot runs are
+// exempt (test tools start them beside a running app, with their own config folder).
+if (!SHOT_MODE && !app.requestSingleInstanceLock()) app.exit(0);
+app.on('second-instance', () => { if (win && !win.isDestroyed()) showStickman(); });
+// Windows ties taskbar notifications and Start-menu shortcuts to this ID; it matches the
+// installer's appId (package.json "build").
+if (process.platform === 'win32') app.setAppUserModelId('app.sticky.desktop');
+
 // Recipes (data/recipes.txt) go to the overlay at load; the prompt lists them too.
 function readRecipes() {
   try { return fs.readFileSync(path.join(__dirname, 'data', 'recipes.txt'), 'utf8'); } catch { return ''; }
@@ -1389,7 +1407,7 @@ app.whenReady().then(() => {
   // created before the compositor connection is fully set up.
   setTimeout(createWindow, IS_LINUX ? 300 : 0);
   startScreenshotWatch();
-  if (IS_MAC && !SHOT_MODE) createTray();
+  if ((IS_MAC || process.platform === 'win32') && !SHOT_MODE) createTray();
   globalShortcut.register('CommandOrControl+Alt+Q', () => app.quit());
   // Explain the current selection without clicking the stickman.
   globalShortcut.register('CommandOrControl+Alt+E', explainPicked);
