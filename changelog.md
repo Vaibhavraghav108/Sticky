@@ -2,6 +2,16 @@
 
 Every task producing a lasting result belongs here: code, docs, or useful investigation findings. Skip routine Q&A/status checks. Major decisions get a summary here and full reasoning in [history.md](history.md). New entries use timestamps with timezone; historical imports retain only known dates.
 
+## 2026-12-12T12:00:00+05:30 — Team workflow docs for three people
+
+Result:
+- New [team workflow guide](docs/how-to/collaboration.md): who works on which platform, `<first-name>/<topic>` branches, claiming `I-`/`D-` IDs across teammates' branches, keep-both merges for shared files, pull request checklist, and a **Handoff** note format for trackers in `docs/working/`.
+- [AGENTS.md](AGENTS.md): a **Team rules** section (who "the owner" is, code over docs over memory, shared knowledge lives in the repository, handoffs, team-wide IDs, recording the platform); map rows for the team guide and the chat unification plan; rules 1 and 5 updated.
+- [CLAUDE.md](CLAUDE.md): Claude Code notes (private memory is not shared; check recalled facts against code). `.claude/settings.local.json` is now ignored by Git.
+- [Documentation rules](docs/how-to/documentation.md) list the team guide and the handoff note.
+
+Verification: 2026-12-12, Windows 11, inspection only. The ID commands in the team guide were run and returned I-244 and D-040, matching `issues.md` and `history.md`. Links checked with a script. No app code changed. Owner (Aditya) approved 2026-12-12.
+
 ## 2026-12-12T01:05:00+05:30 — Guidance only when asked: a Guide button (I-244) — awaiting owner verification
 
 Result:

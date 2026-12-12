@@ -7,3 +7,4 @@ shots/
 .env.mac
 .lock-hash
 __pycache__/
+.claude/settings.local.json
