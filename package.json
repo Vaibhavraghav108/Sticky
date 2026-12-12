@@ -5,8 +5,8 @@
   "main": "main.js",
   "private": true,
   "scripts": {
-    "start": "ELECTRON_OZONE_PLATFORM_HINT=x11 electron . --ozone-platform=x11",
-    "shot": "ELECTRON_OZONE_PLATFORM_HINT=x11 electron . --ozone-platform=x11 --shot",
+    "start": "node tools/start.js",
+    "shot": "node tools/start.js --shot",
     "mac": "bash tools/mac.sh",
     "test": "node --test \"brain/*.test.mjs\" \"renderer/*.test.mjs\" \"renderer/engine/*.test.mjs\" \"tools/*.test.mjs\"",
     "test:py": "/usr/bin/python3 -I brain/changegrid_test.py"
