@@ -24,6 +24,18 @@ git push origin v0.2.0
 
 The workflow ([release.yml](../../.github/workflows/release.yml)) attaches the installers to a **draft** GitHub Release. A person checks the files and presses Publish.
 
+## Version numbers
+
+Versions are `MAJOR.MINOR.PATCH` and go up slowly (team decision, 2026-12-12):
+
+| Change | Example | New version |
+| --- | --- | --- |
+| Fixes, polish, a small improvement | first-run AI setup, a Windows bug fix | patch: 0.1.0 → **0.1.1** |
+| A noticeable new feature for users | a new way to ask, auto-update | minor: 0.1.x → **0.2.0** |
+| Ready for everyone, stable | — | **1.0.0** |
+
+Several small changes can share one release. When unsure, choose the smaller step. Release notes are written for users, like an app store's "What's new": what they can now do, no issue IDs or team details.
+
 ## Build on your own computer
 
 ```bash
