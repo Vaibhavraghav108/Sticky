@@ -13,6 +13,8 @@ npm install
 npm start
 ```
 
+If `npm start` says Electron failed to install, your npm skipped package install steps (npm 11 does this by default): run `node node_modules/electron/install.js` once, then `npm start` again.
+
 This is a development app, not a packaged release. Linux launch uses XWayland. macOS selection reading may require Accessibility permission; Circle it requires Screen Recording permission. Platform verification is incomplete; see [testing evidence](docs/how-to/testing.md#evidence-and-known-gaps).
 
 ## Ask about what you are reading
