@@ -249,3 +249,22 @@
 #patch-bigger[aria-pressed="true"] { background: #ffe66d; border-color: #1f2328; }
 /* A drawing that gave up says so in the card, not only in a passing bubble (UI review V-4). */
 .ac-note { margin: 4px 0 0; padding: 6px 8px; border-radius: 8px; background: var(--ac-well); color: var(--ac-soft); font-size: 12.5px; }
+
+/* Copy menu (chat.js toggleCopyMenu): under the Copy chip, one row per thing to copy. */
+#chat .ac-actions { position: relative; }
+#chat .ac-copymenu { position: absolute; z-index: 5; bottom: calc(100% + 6px); display: flex; flex-direction: column; min-width: 180px; padding: 4px; border: 2px solid var(--ac-ink); border-radius: 12px; background: var(--ac-well); box-shadow: 3px 3px 0 var(--ac-shadow); }
+#chat .ac-copymenu button { text-align: left; padding: 6px 10px; border: 0; border-radius: 8px; background: transparent; color: var(--ac-ink); font-weight: 600; font-size: 13px; cursor: pointer; }
+#chat .ac-copymenu button:hover, #chat .ac-copymenu button:focus-visible { background: var(--ac-shadow); color: var(--ac-well); outline: none; }
+
+/* Quiz me (chat.js drawQuiz): one question at a time under the answer. */
+#chat .ac-quiz { display: flex; flex-direction: column; gap: 8px; padding-top: 8px; border-top: 1px dashed var(--ac-line); }
+#chat .ac-quiz .qz-head { margin: 0; color: var(--ac-soft); font-size: 13px; font-weight: 600; }
+#chat .ac-quiz .qz-q { margin: 0; font-family: var(--ac-hand); font-size: 19px; line-height: 1.25; color: var(--ac-head); }
+#chat .ac-quiz .qz-opts { display: flex; flex-direction: column; gap: 6px; }
+#chat .ac-quiz .qz-opt { text-align: left; padding: 7px 12px; border: 2px solid var(--ac-ink); border-radius: 12px; background: var(--ac-well); color: var(--ac-ink); font: inherit; cursor: pointer; }
+#chat .ac-quiz .qz-opt:hover:not(:disabled) { background: var(--ac-hover); }
+#chat .ac-quiz .qz-opt:disabled { cursor: default; opacity: 0.7; }
+#chat .ac-quiz .qz-opt.right { opacity: 1; border-color: #2da44e; background: light-dark(#dafbe1, #1f3a28); }
+#chat .ac-quiz .qz-opt.wrong { opacity: 1; border-color: #cf222e; background: light-dark(#ffebe9, #4a2226); }
+#chat .ac-quiz .qz-why { margin: 0; }
+#chat .ac-quiz > .ac-chip, #chat .ac-quiz > .ac-link { align-self: flex-start; }

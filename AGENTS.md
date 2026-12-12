@@ -25,6 +25,7 @@ Read this file, then the documents relevant to the task. Consult relevant entrie
 | Find recent changes and their verification | [Changelog](changelog.md) |
 | Change the landing page or its preview video | [site/README.md](site/README.md) |
 | Build installers, release a version, change the logo | [Build the installers](docs/how-to/release.md) |
+| What goes into the next release (0.2.0) and its checks | [Release 0.2.0 tracker](docs/working/release-0.2.0.md) |
 | The one chat surface (composer, History drawer) | [Chat unification plan](docs/working/chat-unification-plan.md) |
 
 Legacy section references in code comments (such as §3.8ad) refer to the old guide: retrieve it with `git show 37bb0fa:AGENTS.md`. Use the map above for current guidance.

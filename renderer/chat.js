@@ -92,7 +92,7 @@ export async function fillHistory(el, overlay, extra = null) {
 //   moved(rect)         the learner dragged the card: the stickman runs to its edge
 //   picture             the user's screenshot (app.js, picture-card.js)
 //   dropDrawing()       the finished drawing kept in its patch goes (the card closed, R-1)
-export function createChat({ overlay, runner, stage, canGuide = false, askDetour, askNew, stop, circle, newThread, acknowledge = () => {}, settle = () => {}, dropCircle = () => {}, openSettings = () => {}, intercept = () => false, picture = null, guiding = () => '', showMe = () => {}, moved = () => {}, dropDrawing = () => {} }) {
+export function createChat({ overlay, runner, stage, canGuide = false, pin = null, askDetour, askNew, stop, circle, newThread, acknowledge = () => {}, settle = () => {}, dropCircle = () => {}, openSettings = () => {}, intercept = () => false, picture = null, guiding = () => '', showMe = () => {}, moved = () => {}, dropDrawing = () => {} }) {
   const el = document.getElementById('chat');
   const $ = (s) => el.querySelector(s);
   const input = $('#chat-input'), log = $('.ch-log'), all = $('.ch-all'), rows = $('.ch-rows'), find = $('.ch-find'), drawer = $('.ch-drawer');
@@ -102,6 +102,8 @@ export function createChat({ overlay, runner, stage, canGuide = false, askDetour
   const sendLabel = $('.ch-send-label');
   btn('send').append(icon('arrow-up')); // after the label
 
+  let quiz = null;          // Quiz me: { qs, at, picked, right, loading, error } (startQuiz)
+  const quizEl = $('.ac-quiz');
   let phase = 'idle';       // idle | preparing | live | done | stopped | error
   let question = '';        // the one being answered
   let shownQ = '';          // the question in the header (stays with its answer)
@@ -444,6 +446,10 @@ export function createChat({ overlay, runner, stage, canGuide = false, askDetour
     for (const a of ['simpler', 'example']) btn(a).hidden = !after || oneLine;
     btn('more').hidden = !after || !oneLine;
     btn('copy').hidden = !(after || (old && drawerMode == null));
+    btn('quiz').hidden = !after || oneLine;
+    btn('pin').hidden = !pin || !(after || (old && drawerMode == null));
+    if (quiz && (old || !hasAnswer() || busy)) endQuiz(); // the answer it was about is gone
+    if (quiz) $('.ac-actions').hidden = true; // one thing at a time: the quiz, then the chips
     btn('showme').hidden = !after || oneLine || !!controls?.drawn() || !!controls?.drawFailed?.() || !!notes?.busy;
     $('.ac-note').hidden = !(hasAnswer() && !old && controls?.drawFailed?.());
     if (old) { alts.hidden = true; btn('replay').hidden = true; } else renderAltsShown();
@@ -868,6 +874,119 @@ export function createChat({ overlay, runner, stage, canGuide = false, askDetour
   });
   el.addEventListener('pointerenter', () => { hovered = true; });
   el.addEventListener('pointerleave', () => { hovered = false; });
+  // Quiz me (release 0.2.0, brain/quiz.js): three questions about the answer in the card, one at
+  // a time, in place of the chips. Right: the stickman hops. All three right moves the level up
+  // (main.js quiz:done). Leaving the answer (a new question, paging, closing) ends it.
+  const hx = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  async function startQuiz() {
+    const me = (quiz = { qs: [], at: 0, picked: -1, right: 0, loading: true });
+    quizEl.hidden = false;
+    drawQuiz();
+    render();
+    const r = await overlay.quizMake?.({ question: shownQ || question, answer: notes?.text?.() || '' }).catch(() => null);
+    if (quiz !== me) return; // ended meanwhile
+    quiz.loading = false;
+    if (r?.ok && r.questions?.length) quiz.qs = r.questions;
+    else quiz.error = r?.error || 'I couldn’t make a quiz just now.';
+    drawQuiz();
+  }
+  function pickQuiz(i) {
+    const q = quiz?.qs[quiz.at];
+    if (!q || quiz.picked >= 0) return;
+    quiz.picked = i;
+    if (i === q.right) { quiz.right++; window.dispatchEvent(new CustomEvent('sticky-quiz', { detail: { right: true } })); }
+    if (quiz.at === quiz.qs.length - 1) overlay.quizDone?.({ right: quiz.right, total: quiz.qs.length });
+    drawQuiz();
+  }
+  function drawQuiz() {
+    if (!quiz) return;
+    const close = '<button type="button" class="ac-link" data-act="quizend">Close quiz</button>';
+    if (quiz.loading) { quizEl.innerHTML = `<p class="qz-head">Making 3 questions…</p>${close}`; return; }
+    if (quiz.error) { quizEl.innerHTML = `<p class="qz-head">${hx(quiz.error)}</p>${close}`; return; }
+    if (quiz.at >= quiz.qs.length) {
+      const n = quiz.qs.length, all = quiz.right === n;
+      quizEl.innerHTML = `<p class="qz-head">${quiz.right} of ${n} right${all ? '! You’ve got it. I’ll go a little deeper next time.' : '. Ask me about the one you missed.'}</p><button type="button" class="ac-chip" data-act="quizend">Done</button>`;
+      return;
+    }
+    const q = quiz.qs[quiz.at], done = quiz.picked >= 0;
+    quizEl.innerHTML = `<p class="qz-head">Question ${quiz.at + 1} of ${quiz.qs.length}</p><p class="qz-q">${hx(q.q)}</p>
+      <div class="qz-opts">${q.options.map((o, i) => `<button type="button" data-act="quizpick" data-i="${i}" ${done ? 'disabled' : ''} class="qz-opt${done && i === q.right ? ' right' : ''}${done && i === quiz.picked && i !== q.right ? ' wrong' : ''}">${hx(o)}</button>`).join('')}</div>
+      ${done ? `<p class="qz-why">${quiz.picked === q.right ? 'Right! ' : 'Not quite. '}${hx(q.why)}</p><button type="button" class="ac-chip" data-act="quiznext">${quiz.at === quiz.qs.length - 1 ? 'See my score' : 'Next question'}</button>` : ''}
+      ${close}`;
+  }
+  function endQuiz() {
+    if (quiz?.loading) overlay.quizCancel?.();
+    quiz = null;
+    quizEl.hidden = true;
+    quizEl.innerHTML = '';
+  }
+  // Pin it (release 0.2.0, renderer/pins.js): the answer's main point as a note on the desktop.
+  // Text the user selected in the answer wins; otherwise its first line (the short answer).
+  function pinIt(b) {
+    const sel = String(window.getSelection?.() || '').trim();
+    const inCard = sel && el.contains(window.getSelection().anchorNode);
+    const first = viewing >= 0 ? String(past[viewing]?.text || '').split(/\n/).find((l) => l.trim()) : (notes?.lines || []).find((l) => l.text?.trim())?.text;
+    const text = inCard ? sel : first;
+    if (!text) return;
+    pin(text, viewing >= 0 ? past[viewing]?.q : (shownQ || question));
+    b.textContent = 'Pinned ✓';
+    setTimeout(() => { b.textContent = 'Pin it'; }, 1400);
+  }
+  // Copy (release 0.2.0): a small menu of what can be copied on its own. The text, the whole
+  // answer card as a picture, and, when they are showing, the drawing, the 3D model and the
+  // photo. Pictures are taken from Sticky's own window (main.js copy-image), as seen.
+  const px = (b) => ({ x: b.x * stage.s + stage.ox, y: b.y * stage.s + stage.oy, w: b.w * stage.s, h: b.h * stage.s });
+  function copyTargets() {
+    const t = [{ what: 'text', label: 'Text' }, { what: 'card', label: 'Answer as a picture' }];
+    if (viewing >= 0) return t; // an earlier answer: its drawing and model are not on screen
+    if (runner.kitCard?.rect?.()) t.push({ what: 'drawing', label: 'Drawing' });
+    if ([...stage.props.values()].some((p) => p.kind === 'card3d' && p.alpha > 0.5)) t.push({ what: 'model', label: '3D model' });
+    if (!$('.ac-photo').hidden) t.push({ what: 'photo', label: 'Photo' });
+    return t;
+  }
+  function closeCopyMenu() { $('.ac-copymenu')?.remove(); btn('copy').setAttribute('aria-expanded', 'false'); }
+  function toggleCopyMenu(b) {
+    if ($('.ac-copymenu')) { closeCopyMenu(); return; }
+    const m = document.createElement('div');
+    m.className = 'ac-copymenu';
+    m.setAttribute('role', 'menu');
+    for (const t of copyTargets()) {
+      const i = document.createElement('button');
+      Object.assign(i, { type: 'button', textContent: t.label });
+      i.dataset.act = 'copyas'; i.dataset.what = t.what; i.setAttribute('role', 'menuitem');
+      m.append(i);
+    }
+    b.after(m);
+    m.style.left = `${b.offsetLeft}px`;
+    b.setAttribute('aria-expanded', 'true');
+    m.querySelector('button')?.focus();
+  }
+  const box = (r) => ({ x: r.left, y: r.top, w: r.width, h: r.height });
+  function rectOf(what) {
+    // The card from its top to the end of the answer: the question and answer, not the chips or
+    // the text field, which mean nothing in a picture someone else sees.
+    if (what === 'card') { const c = el.getBoundingClientRect(), shown = (viewing >= 0 ? $('.ac-past') : null) || answer; return { x: c.left, y: c.top, w: c.width, h: Math.min(c.height, shown.getBoundingClientRect().bottom - c.top + 10) }; }
+    if (what === 'photo') return box($('.ac-photo img').getBoundingClientRect());
+    if (what === 'drawing') return runner.kitCard?.rect?.();
+    if (what === 'model') { const c = [...stage.props.values()].find((p) => p.kind === 'card3d' && p.alpha > 0.5); return c && px(c.drawnBounds?.() || c.bounds()); }
+    return null;
+  }
+  async function copyAs(what) {
+    closeCopyMenu();
+    let ok = true;
+    if (what === 'text') { if (viewing >= 0) overlay.copyText?.(past[viewing]?.text || ''); else notes?.copy(); }
+    else {
+      // Two frames: the menu is gone from the picture before it is taken.
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const r = rectOf(what);
+      ok = !!r && !!(await overlay.copyImage?.({ x: r.x - 2, y: r.y - 2, w: r.w + 4, h: r.h + 4 }).catch(() => false));
+    }
+    const c = btn('copy');
+    c.textContent = ok ? 'Copied ✓' : 'Couldn’t copy';
+    setTimeout(() => { c.textContent = 'Copy'; }, 1400);
+  }
+  el.addEventListener('keydown', (e) => { if (e.key === 'Escape' && $('.ac-copymenu')) { e.stopPropagation(); closeCopyMenu(); btn('copy').focus(); } }, true);
+  document.addEventListener('pointerdown', (e) => { if ($('.ac-copymenu') && !e.target.closest('.ac-copymenu, [data-act="copy"]')) closeCopyMenu(); });
   el.addEventListener('click', async (e) => {
     const tab = e.target.closest('button[data-tab]')?.dataset.tab;
     if (tab) { await showDrawer(tab); return; }
@@ -908,7 +1027,13 @@ export function createChat({ overlay, runner, stage, canGuide = false, askDetour
     else if (act === 'simpler' || act === 'example' || act === 'more') ask(FOLLOW[act], { written: true });
     else if (act === 'photo') $('.ac-photo').classList.toggle('big');
     else if (act === 'older' || act === 'newer') { page(act === 'older' ? -1 : 1); return; }
-    else if (act === 'copy') { if (viewing >= 0) overlay.copyText?.(past[viewing]?.text || ''); else notes?.copy(); b.textContent = 'Copied ✓'; setTimeout(() => { b.textContent = 'Copy'; }, 1400); }
+    else if (act === 'copy') { toggleCopyMenu(b); return; }
+    else if (act === 'quiz') { startQuiz(); return; }
+    else if (act === 'pin') { pinIt(b); return; }
+    else if (act === 'quizpick') { pickQuiz(Number(b.dataset.i)); return; }
+    else if (act === 'quiznext') { quiz.at++; quiz.picked = -1; drawQuiz(); return; }
+    else if (act === 'quizend') { endQuiz(); render(); return; }
+    else if (act === 'copyas') { await copyAs(b.dataset.what); return; }
     render();
   });
   $('.ch-source-text').addEventListener('click', () => {
@@ -922,6 +1047,7 @@ export function createChat({ overlay, runner, stage, canGuide = false, askDetour
 
   return {
     open,
+    submitNow: () => submit(), // the menu's recap: open with the question, then send it
     // The answer text (runner.notes) is written into the card.
     attachNotes(n) {
       notes = n;
