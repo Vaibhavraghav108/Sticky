@@ -112,10 +112,13 @@ export function createSettings({ overlay, stage, me, isBusy = () => false }) {
         action = `<button class="link" data-act="login" data-id="${p.id}"${b ? ' disabled' : ''}>${b?.kind === 'login' ? 'Waiting for browser…' : 'Log in'}</button>`;
       } else { mark = 'ok'; what = `ready${p.version ? ` · ${esc(p.version)}` : ''}`; }
       const use = p.installed && p.loggedIn ? `<button class="opt${on ? ' on' : ''}" data-key="provider" data-val="${p.id}"><b>${on ? 'In use' : 'Use this'}</b></button>` : '';
-      const note = p.id === 'codex' ? 'Streams lessons on supported Codex installations.' : '';
+      const note = p.id === 'codex' ? 'Streams lessons on supported Codex installations.' : !p.installed || !p.loggedIn ? 'Recommended.' : '';
       return `<div class="vf ${mark}"><span class="sym">${mark === 'ok' ? '✓' : '○'}</span><span class="what">${esc(p.name)} <small>${esc(p.maker)} · ${what}</small>${note ? `<small>${note}</small>` : ''}${action}${b?.log ? `<small class="cmd">${esc(b.log)}</small>` : ''}${b?.error ? `<small class="warn">${esc(b.error)}</small>` : ''}</span>${use}</div>`;
     }).join('');
-    return card('Thinks with', `<div class="vfiles">${rows}</div>`, 'Sticky uses the AI tool already on your computer, with your own login. Nothing is installed until you press Install.', 'wide');
+    // Nothing can answer yet (a new install, I-248): say what to do first, in plain words.
+    const none = !list.some((p) => p.installed && p.loggedIn);
+    const intro = none ? '<div class="setup"><b>Let’s get Sticky thinking.</b> He answers through an AI on your computer, with your own account. Press <b>Install</b> next to Claude Code (recommended), then <b>Log in</b> in the browser window that opens. It takes about a minute.</div>' : '';
+    return card('Thinks with', `${intro}<div class="vfiles">${rows}</div>`, 'Sticky uses the AI tool already on your computer, with your own login. Nothing is installed until you press Install.', 'wide');
   }
   overlay.onProviderProgress?.((p) => { if (busy[p.id]) { busy[p.id].log = p.line; if (isOpen && tab === 'ai') render(); } });
   const showTab = (t) => { tab = TAB_ALIAS[t] || t; render(); };
@@ -320,7 +323,12 @@ export function createSettings({ overlay, stage, me, isBusy = () => false }) {
 
   window.addEventListener('resize', () => { if (isOpen) place(); });
 
-  async function open() {
+  // keep: stay open when the window loses focus, until the user clicks in the panel or closes
+  // it. For the first-run setup (I-248): Windows often gives focus back to the previous app right
+  // after start, and the panel closing on that blur would vanish before it was seen.
+  let keep = false;
+  async function open({ keep: k = false } = {}) {
+    keep = k;
     if (isOpen) return;
     isOpen = true;
     openedAt = performance.now();
@@ -367,7 +375,8 @@ export function createSettings({ overlay, stage, me, isBusy = () => false }) {
   // A blur right after opening is the hand-over from the ask box (or the tray menu) settling,
   // not the user leaving: ignoring it keeps the panel from closing before it appears.
   let openedAt = 0;
-  window.addEventListener('blur', () => { if (isOpen && performance.now() - openedAt > 600) close(); });
+  window.addEventListener('blur', () => { if (isOpen && !keep && performance.now() - openedAt > 600) close(); });
+  el.addEventListener('pointerdown', () => { keep = false; }); // used once: back to the usual behaviour
 
   return {
     open,

@@ -1225,6 +1225,7 @@ overlay.onCommand(async (cmd) => {
     hop();
     setTimeout(() => { if (me.pose === 'wave') me.setPose('stand'); }, 1500);
   } else if (cmd === 'welcome') welcome(); // onboarding is done: say once how to ask (R-13)
+  else if (cmd === 'setup-ai') setupAi(); // no AI can answer yet: Settings → AI (I-248, main.js checkAiSetup)
   else if (cmd === 'aha') { // a good moment: face lights up (mood only while a lesson plays)
     me.setMood('aha', 1.8);
     hop();
@@ -1395,6 +1396,20 @@ function welcome() {
   setTimeout(() => { if (me.pose === 'point' && !runner.playing) { runner.clearReach?.(me); me.setPose('stand'); } }, 3000);
 }
 if (SHOT_MODE && params.get('ask') === '__welcome__') setTimeout(welcome, 900);
+
+// No AI is installed and logged in (I-248): open Settings on its AI tab, where Install and Log in
+// are, and say why. Not over a lesson (there is none without an AI, but a replay could play).
+// The panel says what to do ("Let's get Sticky thinking…"); a bubble would sit under the panel.
+async function setupAi() {
+  if (runner.playing || dragging) return;
+  chat.hide();
+  if (idle.acting) idle.interrupt();
+  await settingsPanel.open({ keep: true });
+  settingsPanel.showTab('ai');
+  me.setPose('wave');
+  setTimeout(() => { if (me.pose === 'wave') me.setPose('explain'); }, 1500);
+  if (SHOT_MODE) console.log('[setup-ai] Settings → AI opened');
+}
 
 // "Tap me to ask": a small bubble that says he can be tapped (UI review R-13: the idle stickman
 // gave no cue). Only on the first launches: once a few seconds after start, and when the cursor

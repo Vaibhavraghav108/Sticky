@@ -16,7 +16,7 @@ Download the installer for your system from the repository's Releases page (or a
 | macOS (Apple silicon) | `Sticky-<version>-mac-arm64.dmg` | Drag Sticky to Applications. The first time, right-click it → **Open**. It lives in the menu bar. |
 | Linux | `.AppImage` or `.deb` | AppImage: make it executable and run it. Debian/Ubuntu: `sudo apt install ./Sticky-<version>-linux-amd64.deb`. |
 
-Sticky answers through your own [Claude Code](https://claude.com/claude-code) or Codex CLI: install one and log in (Settings → AI can do this on Linux and macOS). macOS selection reading may require Accessibility permission; Circle requires Screen Recording permission.
+Sticky answers through your own [Claude Code](https://claude.com/claude-code) or Codex CLI. If neither is set up, Sticky opens Settings → AI the first time it starts: press Install, then Log in. macOS selection reading may require Accessibility permission; Circle requires Screen Recording permission.
 
 ## Run from source (developers)
 

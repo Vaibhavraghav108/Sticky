@@ -26,7 +26,8 @@ This is an index. How each feature behaves lives in [product design](../explanat
 | History drawer | This chat / All chats: search, reopen, rename, delete; Temporary chat | awaiting (D-026, D-027) | L, M | [chat.js](../../renderer/chat.js) |
 | Learning profile | Per-field level (New → Expert), editable | verified (older; D-006) | L | [memory.js](../../brain/memory.js), [profile/](../../profile/) |
 | Two AI providers | Claude Code or Codex CLI, chosen in Settings → AI; Low/Medium/High model | verified (older; D-013, D-014); Windows CLI start fixed I-245 | L, M, W | [providers.js](../../brain/providers.js) |
-| Install a CLI from Settings | One-click install and login of Claude Code or Codex | verified on L (older) | L; W likely broken (I-246) | [providers.js](../../brain/providers.js) |
+| Install a CLI from Settings | One-click install and login of Claude Code or Codex | verified on L (older); W Codex fix awaiting (I-246) | L | [providers.js](../../brain/providers.js) |
+| First-run AI setup | No AI ready at start: Settings opens on AI with setup steps; switches to the other AI if only it is ready | screen verified 2026-12-12 (Aditya); full install untested (I-248) | W | [main.js](../../main.js) `checkAiSetup` |
 
 ## Drawing and showing
 
