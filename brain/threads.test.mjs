@@ -175,6 +175,7 @@ ok(summarizeScript(['answer text="Java: a coding language."', 'answer kind=alt t
   ok(m4.stored() === 30, 'the chosen limit keeps 30');
   m4.setLimit(7); ok(m4.limit === 30, 'a limit that is not offered is ignored');
   ok(asksHistory('what did we study last week?') && asksHistory('what did I ask about DNS before?') && !asksHistory('what is the history of Rome?') && !asksHistory('how do I learn python') && !asksHistory('explain this'), 'history questions are told apart');
+  ok(asksHistory('What did I learn this week?') && asksHistory('what did I study today') && asksHistory('recap my week') && asksHistory('summarise what I learned so far') && !asksHistory('summarise this page') && !asksHistory('review my code') && !asksHistory('what will I learn this week in a CS course'), 'recap questions (release 0.2.0)');
   const e = new Threads(':memory:', { now: () => at });
   const x = e.prepare(); e.addTurn(x.id, { q: 'how does DNS work?', memo: 'DNS page' });
   e.startNew(); at += 2 * day;
@@ -186,6 +187,8 @@ ok(summarizeScript(['answer text="Java: a coding language."', 'answer kind=alt t
   at -= 8 * day;
   const wk = e.episodes('what did we study last week?');
   ok(wk.includes('Tides') && wk.includes('DNS page') && wk.indexOf('Tides') < wk.indexOf('DNS page'), 'newest first');
+  e.addTurn(y.id, { q: 'why two tides a day?', said: 'The moon pulls the sea on both sides of the earth.' });
+  ok(/answered: The moon pulls/.test(e.episodes('What did I learn this week?')) && !/answered:/.test(e.episodes('what did we study last week?')), 'a recap also says what the answers said');
   ok(/DNS page/.test(e.episodes('what did I ask about DNS before?', { exclude: y.id })) && !/Tides/.test(e.episodes('what did I ask about DNS before?', { exclude: y.id })), 'topic words narrow it, the current chat is left out');
   ok(!fs.existsSync(':memory:'), 'the temporary store wrote no file');
   e.close(); m4.close();

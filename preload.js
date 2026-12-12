@@ -50,6 +50,11 @@ contextBridge.exposeInMainWorld('overlay', {
   openProfile: () => ipcRenderer.send('learning-profile'),
   // Settings panel
   getSettings: () => ipcRenderer.invoke('get-settings'),
+  // Auto-update (brain/updater.js): check now, restart into a downloaded version, open its release page.
+  updateCheck: () => ipcRenderer.invoke('update:check'),
+  updateRestart: () => ipcRenderer.send('update:restart'),
+  updateOpen: () => ipcRenderer.send('update:open'),
+  onUpdateState: (fn) => ipcRenderer.on('update-state', (_e, s) => fn(s)),
   setSetting: (key, value) => ipcRenderer.invoke('set-setting', key, value),
   clearCache: () => ipcRenderer.invoke('clear-cache'),
   setProfileEnabled: (on) => ipcRenderer.invoke('set-profile-enabled', !!on),
@@ -73,6 +78,10 @@ contextBridge.exposeInMainWorld('overlay', {
   // A made model's part did not build in the sandbox: the brain may ask the modeller for it again.
   modelReport: (pic, problems) => ipcRenderer.send('model3d:report', { pic: String(pic || '').slice(0, 40), problems: (Array.isArray(problems) ? problems : []).slice(0, 16).map((p) => ({ part: String(p?.part || '').slice(0, 40), why: String(p?.why || '').slice(0, 200) })) }),
   modelPartFailed: (pic, part, error) => ipcRenderer.send('model3d:failed', { pic: String(pic || '').slice(0, 40), part: String(part || '').slice(0, 40), error: String(error || '').slice(0, 200) }),
+  quizMake: (req) => ipcRenderer.invoke('quiz:make', { question: String(req?.question || '').slice(0, 300), answer: String(req?.answer || '').slice(0, 6000) }), // Quiz me
+  quizCancel: () => ipcRenderer.send('quiz:cancel'),
+  quizDone: (r) => ipcRenderer.send('quiz:done', { right: Number(r?.right) || 0, total: Number(r?.total) || 0 }),
+  copyImage: (r) => ipcRenderer.invoke('copy-image', r && { x: +r.x, y: +r.y, w: +r.w, h: +r.h }), // Copy → as a picture
   copyText: (text) => ipcRenderer.send('copy-text', String(text || '').slice(0, 20000)), // code card Copy
   // Hold-to-talk (setting `talk`): the key went 'down' / 'up'; the recorded question → { text } (text '' = nothing heard).
   onTalk: (fn) => ipcRenderer.on('talk', (_e, what) => fn(what === 'down' ? 'down' : 'up')),

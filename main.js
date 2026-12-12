@@ -20,6 +20,10 @@ const { splitHitRects, shouldIgnore } = require('./brain/pass-through');
 const providers = require('./brain/providers');
 const { summarizeUsage } = require('./brain/usage');
 const { setProvider } = require('./brain/ai');
+const { updateMode, startUpdater, RELEASES } = require('./brain/updater');
+const { getAutostart, setAutostart } = require('./brain/autostart');
+const { whatsNew, readNotes } = require('./brain/whatsnew');
+const { makeQuiz, parseQuiz } = require('./brain/quiz');
 
 // Keep the data folder Sticky has always used (`stickman-tutor`, the package name) now that
 // package.json also has productName "Sticky" for the installers: Electron would otherwise move
@@ -59,7 +63,7 @@ const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
 // "Always draw". Claude never picks ('auto' is gone; an old saved 'auto' becomes 'quick'). Tests
 // may still use SHOT_ANSWER=auto.
 let settings = { tier: 'fast', depth: 'simple', speed: 1, pictures: false, photos: true, idle: 'lively', size: 1,
-  color: '#1f2328', answer: 'quick', board: null, historyLimit: 30, theme: 'auto', talk: false, watchShots: true, cardFont: 15, waitSteps: false };
+  color: '#1f2328', answer: 'quick', board: null, historyLimit: 30, theme: 'auto', talk: false, watchShots: true, cardFont: 15, waitSteps: false, autoUpdate: true };
 // talk: hold Ctrl+Alt+V and ask out loud (Whisper, local; brain/hear.js, brain/talkkey.js). Off by default.
 const FUN_KEYS = ['color'];
 const SPEEDS = [0.6, 1, 1.3];
@@ -88,7 +92,14 @@ const SETTING_OK = {
   cardFont: (v) => [13, 15, 17, 19].includes(v),
   // A new screenshot in the Screenshots folder shows in Sticky by itself (owner, 2026-12-09).
   watchShots: (v) => typeof v === 'boolean',
+  // Settings → AI and cost → Check for updates (installed app only; brain/updater.js, D-042).
+  autoUpdate: (v) => typeof v === 'boolean',
+  // Settings → Stickman → Start with my computer. Kept by the system, not in settings.json
+  // (brain/autostart.js): the user can also turn it off in the system's own startup list.
+  startAtLogin: (v) => typeof v === 'boolean',
 };
+// Settings as the panel shows them: the saved ones plus the system's start-at-login state.
+const shownSettings = () => ({ ...settings, startAtLogin: getAutostart(app).on });
 // Talk on: load the hearing model (downloads it the first time) and listen for the hold key.
 // Off: stop both. The microphone itself is opened by the overlay only while the key is held.
 function sendTalkStatus() {
@@ -143,6 +154,11 @@ function wavTo16k(buf) {
 }
 function setSetting(key, value) {
   if (!SETTING_OK[key]?.(value)) return false;
+  if (key === 'startAtLogin') {
+    try { setAutostart(app, value); } catch (e) { console.warn('[autostart]', e.message); }
+    win?.webContents.send('settings-changed', shownSettings());
+    return true;
+  }
   settings[key] = value;
   saveSettings();
   // The overlay applies the ones it draws with at once.
@@ -154,7 +170,8 @@ function setSetting(key, value) {
   if (key === 'historyLimit') threads?.setLimit(value);
   if (key === 'tier') brain?.dropWarm(); // a pre-started process is for one model
   if (key === 'provider') { setProvider(value); brain?.dropWarm(); }
-  win?.webContents.send('settings-changed', settings);
+  if (key === 'autoUpdate') initUpdater();
+  win?.webContents.send('settings-changed', shownSettings());
   return true;
 }
 
@@ -252,7 +269,9 @@ function createWindow() {
   // Already onboarded: check at once that an AI can answer (I-248); after onboarding the check
   // runs when it ends (profile:onboard / profile:skip).
   win.webContents.once('did-finish-load', () => {
-    if (!wantOnboarding()) { setTimeout(() => checkAiSetup(), 1500); return; }
+    const newUser = wantOnboarding();
+    if (!SHOT_MODE || process.env.SHOT_WHATSNEW) setTimeout(() => tellWhatsNew(newUser), 4000); // after the AI check's own line
+    if (!newUser) { setTimeout(() => checkAiSetup(), 1500); return; }
     setTimeout(() => {
       if (!wantOnboarding()) return;
       if (win && !win.isDestroyed()) win.webContents.send('command', 'wave');
@@ -1008,7 +1027,9 @@ ipcMain.on('prewarm', (_e, kind) => { if (!SHOT_MODE || process.env.SHOT_ASK) br
 ipcMain.handle('get-settings', async () => ({
   // SHOT_SETUP_AI=none (test runs): show every provider as not installed, as a new user sees it.
   providers: await Promise.all(providers.ids().map((id) => providers.status(id).then((st) => ({ ...st, ...(SHOT_MODE && process.env.SHOT_SETUP_AI === 'none' ? { installed: false, loggedIn: false, version: undefined } : {}), install: providers.describeInstall(id) })))),
-  settings,
+  settings: shownSettings(),
+  autostart: getAutostart(app), // Settings → Stickman → Start with my computer
+  update: updater?.state() || null, // Settings → AI and cost → Updates
   usage: usageSummary(),
   mod: IS_MAC ? 'mac' : 'ctrl',
   canClearCache: true,
@@ -1032,6 +1053,33 @@ ipcMain.handle('set-profile-enabled', (e, on) => {
   memory.edit({ op: 'setEnabled', on });
   return memory.enabled;
 });
+// Auto-update (D-042, brain/updater.js): an installed app checks the GitHub releases. Windows and
+// AppImage download in the background and install on quit; macOS and .deb are told a version is
+// out. Each change goes to the overlay ('update-state'); the first "ready" or "available" of a
+// version also gets a line from the stickman, and the menu offers the next step.
+let updater = null;
+const told = new Set();
+function initUpdater() {
+  updater?.stop();
+  const mode = updateMode({ isPackaged: app.isPackaged, platform: process.platform, appImage: process.env.APPIMAGE, enabled: settings.autoUpdate !== false && !SHOT_MODE });
+  updater = startUpdater({ app, mode, onState: (st) => {
+    if (!win || win.isDestroyed()) return;
+    win.webContents.send('update-state', st);
+    const key = `${st.status}:${st.version}`;
+    if ((st.status === 'ready' || st.status === 'available') && !told.has(key)) { told.add(key); win.webContents.send('command', `update-${st.status}:${st.version}`); }
+  } });
+}
+function updateMenu() {
+  const st = updater?.state();
+  if (st?.status === 'ready') return [{ label: `Restart to update to ${st.version}`, click: () => updater.restart() }, { type: 'separator' }];
+  if (st?.status === 'available') return [{ label: `Download Sticky ${st.version}…`, click: () => shell.openExternal(st.url) }, { type: 'separator' }];
+  return [];
+}
+ipcMain.handle('update:check', async (e) => (fromOverlay(e) ? updater?.check() : null));
+ipcMain.on('update:restart', (e) => { if (fromOverlay(e)) updater?.restart(); });
+// Only the release pages of this repository open from here.
+ipcMain.on('update:open', (e) => { const url = updater?.state()?.url; if (fromOverlay(e) && url?.startsWith(RELEASES)) shell.openExternal(url); });
+
 // First-run AI check (I-248): Sticky can only answer through an installed, logged-in Claude Code
 // or Codex. A new user (most likely someone who installed Sticky from a release) has neither, and
 // used to find out only after asking. So at start and after onboarding: if the chosen provider is
@@ -1049,6 +1097,15 @@ async function checkAiSetup() {
   return false;
 }
 // After onboarding: set up an AI first if none is ready; the "how to ask" card comes once it is.
+// What's new (brain/whatsnew.js): the first start of a newer version says its lines from
+// data/whats-new.json, once. SHOT_WHATSNEW=<version> pretends an upgrade to it (test runs).
+function tellWhatsNew(newUser) {
+  const current = SHOT_MODE ? process.env.SHOT_WHATSNEW : app.getVersion();
+  const last = SHOT_MODE ? '0.0.0' : settings.lastVersion;
+  const lines = whatsNew({ current, last, newUser: SHOT_MODE ? false : newUser, notes: readNotes() });
+  if (!SHOT_MODE && settings.lastVersion !== current) { settings.lastVersion = current; saveSettings(); }
+  if (lines.length && win && !win.isDestroyed()) win.webContents.send('command', `whats-new:${JSON.stringify(lines)}`);
+}
 function welcomeOrSetup() {
   checkAiSetup().then((ok) => { if (ok && win && !win.isDestroyed()) win.webContents.send('command', 'welcome'); });
 }
@@ -1096,6 +1153,26 @@ ipcMain.handle('threads:temporary', (e, on) => {
   return !!tempThreads;
 });
 // A code card's Copy button (overlay only).
+// Copy as picture (answer card → Copy): a part of the overlay as the user sees it, onto the
+// clipboard as an image. Only our own window is read, never the screen behind it; the rect is
+// in the overlay's CSS px and is kept inside the window.
+ipcMain.handle('copy-image', async (e, r) => {
+  if (!fromOverlay(e) || !win || win.isDestroyed() || !r) return false;
+  const [W, H] = win.getContentSize();
+  const x = Math.max(0, Math.floor(Number(r.x) || 0)), y = Math.max(0, Math.floor(Number(r.y) || 0));
+  const width = Math.min(W - x, Math.ceil(Number(r.w) || 0)), height = Math.min(H - y, Math.ceil(Number(r.h) || 0));
+  if (width < 8 || height < 8) return false;
+  try {
+    // The whole page, then cropped: capturePage's own rect came out scaled wrong at 125 % Windows
+    // display scaling (2026-12-12), and the page's pixel size gives the true scale.
+    const page = await win.webContents.capturePage();
+    if (page.isEmpty()) return false;
+    const k = page.getSize().width / W;
+    const img = page.crop({ x: Math.round(x * k), y: Math.round(y * k), width: Math.round(width * k), height: Math.round(height * k) });
+    clipboard.writeImage(img);
+    return true;
+  } catch (err) { console.warn('[copy-image]', err.message); return false; }
+});
 ipcMain.on('copy-text', (e, text) => { if (fromOverlay(e) && typeof text === 'string') clipboard.writeText(text.slice(0, 20000)); });
 // "My lessons" panel: saved lessons, replayed for free.
 // A maths formula for a kit lesson (K.math), as an SVG picture (brain/mathsvg.js).
@@ -1196,12 +1273,14 @@ function buildMenuTemplate() {
   return [
     // Trimmed in the UI review (R-19, 2026-12-11): Replay is the card's "Replay drawing" chip, Go
     // deeper left the UI (I-183) and the learning profile is in Settings → Memory.
+    ...updateMenu(),
     { label: 'Ask a question…', accelerator: 'CommandOrControl+Alt+Space', click: send('ask') },
     { label: 'Circle part of the screen…', accelerator: 'CommandOrControl+Alt+C', click: send('circle') },
     { label: explainLabel(), click: explainPicked },
     { label: 'Open a file…', click: pickFile },
     ...(lessonState.playing ? [{ label: 'Stop lesson', click: send('stop') }] : []),
     { label: 'My lessons…', click: send('lessons') },
+    { label: 'What did I learn this week?', click: send('recap') }, // a recap from saved chats (brain/threads.js episodes)
     { label: 'Try a demo', submenu: [
       { label: 'How DNS works', click: send('demo:dns') },
       { label: 'Recursion (factorial)', click: send('demo:recursion') },
@@ -1282,7 +1361,7 @@ function startShots() {
   }, total);
 }
 
-app.on('will-quit', () => { providers.stopAll(); hear?.stop(); stopTalkKey?.(); }); // stop the AI providers, speech input and the talk key
+app.on('will-quit', () => { updater?.stop(); providers.stopAll(); hear?.stop(); stopTalkKey?.(); }); // stop the AI providers, speech input and the talk key
 // Renderer input is not trusted: every string from a window is clipped.
 const clipStr = (v, n) => String(v ?? '').slice(0, n);
 
@@ -1326,6 +1405,27 @@ function pushProfile() {
   if (memory && profileWin && !profileWin.isDestroyed()) profileWin.webContents.send('profile:update', memory.snapshot());
 }
 // Too simple / Too hard: the user corrects the level for the last lesson's domain and topic.
+// Quiz me (brain/quiz.js): three questions about the answer in the card, on the user's model.
+// Test runs: SHOT_QUIZ=<file of JSON lines> answers without an AI call.
+let quizRun = null;
+ipcMain.handle('quiz:make', async (e, req) => {
+  if (!fromOverlay(e) || !req) return { ok: false };
+  if (SHOT_MODE && process.env.SHOT_QUIZ) return { ok: true, questions: parseQuiz(fs.readFileSync(process.env.SHOT_QUIZ, 'utf8')) };
+  quizRun?.cancel();
+  const tier = settings.tier || 'fast';
+  const run = (quizRun = makeQuiz({ question: String(req.question || ''), answer: String(req.answer || ''), tier, cwd: brain?.workDir }));
+  const r = await run.done;
+  if (quizRun === run) quizRun = null;
+  brain?.logUsage({ at: new Date().toISOString(), kind: 'quiz', tier, ok: r.ok, error: r.error, model: r.model, ms: r.ms, usage: r.usage && { input: r.usage.input_tokens, cacheWrite: r.usage.cache_creation_input_tokens, cacheRead: r.usage.cache_read_input_tokens, output: r.usage.output_tokens }, costUsd: r.costUsd });
+  return { ok: r.ok, questions: r.questions, error: r.ok ? undefined : 'I couldn’t make a quiz just now.' };
+});
+ipcMain.on('quiz:cancel', (e) => { if (fromOverlay(e)) { quizRun?.cancel(); quizRun = null; } });
+// All right: the level goes up one step for this field, as "Too simple" does. Fewer: nothing
+// (a quiz is practice, not a test; "Too hard" is the way to ask for easier answers).
+ipcMain.on('quiz:done', (e, r) => {
+  if (!fromOverlay(e) || !r || !(r.total >= 3) || r.right !== r.total) return;
+  if (memory && brain?.lastAudience) pushMemoryChanges(memory.signal('tooSimple', { domain: brain.lastAudience.domain, topic: brain.lastAudience.topics?.[0] }));
+});
 function lessonFeedback(kind, aud) {
   pendingDone = null; // the user's correction replaces the implicit "understood"
   if (!memory || !aud) return;
@@ -1432,6 +1532,7 @@ app.whenReady().then(() => {
   setTimeout(createWindow, IS_LINUX ? 300 : 0);
   startScreenshotWatch();
   if ((IS_MAC || process.platform === 'win32') && !SHOT_MODE) createTray();
+  initUpdater();
   globalShortcut.register('CommandOrControl+Alt+Q', () => app.quit());
   // Explain the current selection without clicking the stickman.
   globalShortcut.register('CommandOrControl+Alt+E', explainPicked);

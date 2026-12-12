@@ -2,6 +2,33 @@
 
 Every task producing a lasting result belongs here: code, docs, or useful investigation findings. Skip routine Q&A/status checks. Major decisions get a summary here and full reasoning in [history.md](history.md). New entries use timestamps with timezone; historical imports retain only known dates.
 
+## 2026-12-12T20:30:00+05:30 — Release 0.2.0 features: start with the computer, What's new, Copy menu, Quiz me, Pin it, Recap
+
+Status: implemented, awaiting owner verification; part of release 0.2.0 ([tracker](docs/working/release-0.2.0.md)).
+
+Result:
+- **Start with my computer** (Settings → Stickman): the system's own login item on Windows and macOS, an autostart entry on Linux; installed app only ([autostart.js](brain/autostart.js)).
+- **What's new**: the first start of a newer version has the stickman say its lines from [data/whats-new.json](data/whats-new.json), once; new users hear none ([whatsnew.js](brain/whatsnew.js)).
+- **Copy** on an answer is a menu: Text, Answer as a picture (question and answer only), and when showing, Drawing, 3D model and Photo, as pictures from Sticky's own window ([chat.js](renderer/chat.js) `copyAs`, [main.js](main.js) `copy-image`).
+- **Quiz me**: three multiple-choice questions about the answer on the user's model; all right moves the field's level up one step ([quiz.js](brain/quiz.js)). Logged as `kind: quiz`, counted in cost, not as an answer.
+- **Pin it**: the answer's first line, or text selected in it, stays on the desktop as a sticky note (up to 5, draggable, kept across restarts; [pins.js](renderer/pins.js)).
+- **Recap**: menu → What did I learn this week?; typed "what did I learn today", "recap my week" also work; the recap lists what the answers said, from saved chats ([threads.js](brain/threads.js)).
+- Docs: [release 0.2.0 tracker](docs/working/release-0.2.0.md) (scope, installer checklist for each system), features list, settings and data, testing.
+
+Verification: 2026-12-12, Windows 11. `npm test` 258 passed (new: autostart, whatsnew, quiz parser, recap questions). `tools/test-card-extras.js` passed: Copy → Text and Answer as a picture (picture size checked at 125 % display scaling), Quiz me with canned questions (marks, score reported once), Pin it (note shown, kept, unpinned). Shot frames: the start switch greyed out under `npm run shot`; the What's new lines with `SHOT_WHATSNEW=0.2.0`. Found and fixed while checking: the next quiz question kept the last pick; capturePage's own rect was scaled wrong at 125 %. Not checked: a live quiz or recap answer, copying a drawing, model or photo in the app, start at login and What's new in an installed build, macOS and Linux.
+
+## 2026-12-12T18:45:00+05:30 — Auto-update for installed copies (I-249, D-042); Windows features checked
+
+Status: implemented, awaiting owner verification; held for release 0.2.0 with more features.
+
+Result:
+- Installed Sticky checks GitHub releases ([D-042](history.md#d-042--auto-update-from-github-releases-with-electron-updater), [brain/updater.js](brain/updater.js), electron-updater). Windows and the AppImage download in the background and install on quit; the menu shows **Restart to update to X** and the stickman says once that it is ready. macOS and the deb say a version is out and open its page.
+- Settings → AI and cost has an Updates card: version, status, Check now / Restart now / Download it, and a **Check for updates** switch (`autoUpdate`, default on).
+- The release workflow uploads `latest*.yml` and blockmaps; `package.json` `build.publish` names the repository. Test hook `STICKY_UPDATE_FEED`. Guide: [release how-to → Updates](docs/how-to/release.md#updates).
+- Features list: Circle, Esc one layer at a time, hold-to-talk, 3D models and screenshots marked working on Windows (owner Aditya checked them on Windows 11, 2026-12-12).
+
+Verification: 2026-12-12, Windows 11. `npm test` passed, including 5 new updater tests. `npm run dist:win` wrote `dist/latest.yml` and `resources/app-update.yml`. The unpacked app, pointed at a local folder offering "0.1.2", downloaded the installer and matched its sha512. A shot frame of Settings → AI and cost under `npm run shot` shows the Updates card with "Updates come with installed versions of Sticky." (a first capture found it said "Will check shortly"; fixed). Not checked: an update from a real release, installing on quit, macOS and Linux.
+
 ## 2026-12-12T18:00:00+05:30 — First-run AI setup; Codex installs on Windows (I-248, I-246)
 
 Result:

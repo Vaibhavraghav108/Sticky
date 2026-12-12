@@ -62,7 +62,10 @@ app.whenReady().then(async () => {
     await check(`${C('[data-act=simpler]')}.hidden && ${C('[data-act=showme]')}.hidden && !${C('[data-act=copy]')}.hidden`, 'an earlier answer has Copy only');
     await js(`${C('[data-act=copy]')}.click()`);
     await wait(100);
-    assert.ok(copied.at(-1)?.includes('DNS turns names'), 'Copy copies the earlier answer');
+    await check(`[...document.querySelectorAll('#chat .ac-copymenu button')].map((b)=>b.dataset.what).join() === 'text,card'`, 'an earlier answer offers its text and the card as a picture');
+    await js(`${C('.ac-copymenu [data-what=text]')}.click()`);
+    await wait(100);
+    assert.ok(copied.at(-1)?.includes('DNS turns names'), 'Copy → Text copies the earlier answer');
 
     // Alt+→ back to the newest; plain → does nothing.
     await key('ArrowRight');

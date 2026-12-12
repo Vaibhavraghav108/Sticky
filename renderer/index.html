@@ -106,13 +106,16 @@
       <button type="button" data-act="didntGet" title="Explain this step again, more simply">I don’t get it</button>
       <button type="button" data-act="stop" class="ch-iconbtn" title="Stop the lesson (Esc)" aria-label="Stop">■ Stop</button>
     </div>
+    <div class="ac-quiz" role="group" aria-label="Quiz" aria-live="polite" hidden></div>
     <p class="ac-note" role="status" hidden>Couldn’t draw this one. The written answer is above.</p>
     <div class="ac-actions" role="group" aria-label="What next" hidden>
       <button type="button" data-act="showme" class="ac-chip ac-yellow" title="Draw this answer">Show me</button>
       <button type="button" data-act="more" class="ac-chip" title="A short written explanation of this answer">Explain</button>
       <button type="button" data-act="simpler" class="ac-chip">Simpler</button>
       <button type="button" data-act="example" class="ac-chip">Example</button>
-      <button type="button" data-act="copy" class="ac-chip">Copy</button>
+      <button type="button" data-act="quiz" class="ac-chip" title="Three quick questions to check you got it">Quiz me</button>
+      <button type="button" data-act="pin" class="ac-chip" title="Keep the main point on your desktop as a sticky note (select text in the answer to pin just that)">Pin it</button>
+      <button type="button" data-act="copy" class="ac-chip" aria-haspopup="menu" aria-expanded="false" title="Copy the text, or the answer, drawing, model or photo as a picture">Copy</button>
       <button type="button" data-act="replay" class="ac-chip" title="Play the drawing again (free)">Replay drawing</button>
       <div class="ac-level" hidden><span>Right level?</span>
         <button type="button" data-act="tooSimple" class="ac-link">Too simple</button>
