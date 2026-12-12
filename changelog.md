@@ -2,6 +2,15 @@
 
 Every task producing a lasting result belongs here: code, docs, or useful investigation findings. Skip routine Q&A/status checks. Major decisions get a summary here and full reasoning in [history.md](history.md). New entries use timestamps with timezone; historical imports retain only known dates.
 
+## 2026-12-12T16:30:00+05:30 — Sticky runs on Windows: CLI lookup and npm start (I-245)
+
+Result:
+- The app finds the real `claude.exe` / `codex.exe` behind npm's `.cmd` wrappers, so AI requests can start on Windows ([providers.js](brain/providers.js)).
+- `npm start` and `npm run shot` go through [tools/start.js](tools/start.js), which works on Windows, macOS and Linux (Linux keeps `ELECTRON_OZONE_PLATFORM_HINT=x11` and `--ozone-platform=x11`).
+- Setup note: npm 11 skips packages' install steps, so after `npm install` on Windows Electron was missing; it was fetched with `node node_modules/electron/install.js` (see I-245).
+
+Verification: 2026-12-12, Windows 11, Node 26.3, npm 11.16. `npm test` 242 passed (was 240 of 247 with 7 failing files). Both CLIs reported installed and logged in. `npm start` launched the app; log clean. Owner (Aditya) verified a live answer in the app, 2026-12-12. Not checked: `npm start` on Linux and macOS after the launcher change. Found while checking: I-246 (Settings install on Windows) and I-247 (no tray or Start-menu entry on Windows).
+
 ## 2026-12-12T12:00:00+05:30 — Team workflow docs for three people
 
 Result:

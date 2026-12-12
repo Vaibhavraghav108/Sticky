@@ -48,14 +48,42 @@ function findBin(name) {
   const names = IS_WIN ? [`${name}.exe`, `${name}.cmd`] : [name];
   for (const d of searchDirs()) for (const n of names) {
     const f = path.join(d, n);
-    try { if (fs.statSync(f).isFile()) return f; } catch { /* not in this folder */ }
+    try { if (fs.statSync(f).isFile()) return IS_WIN && /\.cmd$/i.test(f) ? (cmdTarget(f, name) || f) : f; } catch { /* not in this folder */ }
   }
+  return null;
+}
+
+// Windows: npm installs CLIs as a `.cmd` wrapper, and Node refuses to spawn a `.cmd` without a
+// shell (spawn EINVAL since the 2024 batch-file fix). A shell is no answer here: cmd.exe would
+// re-parse the long system prompt we pass as an argument. So find the real .exe behind the
+// wrapper: Claude's wrapper names it; Codex's runs a .js that starts a vendored codex.exe.
+function cmdTarget(cmdFile, name) {
+  let text;
+  try { text = fs.readFileSync(cmdFile, 'utf8'); } catch { return null; }
+  // The last quoted path is the program; an earlier "%dp0%\node.exe" is only Node itself.
+  const m = [...text.matchAll(/"%dp0%\\([^"]+\.(exe|js))"/gi)].filter((x) => !/^node\.exe$/i.test(x[1])).pop();
+  if (!m) return null;
+  const target = path.join(path.dirname(cmdFile), m[1]);
+  if (m[2].toLowerCase() === 'exe') return fs.existsSync(target) ? target : null;
+  // A .js launcher: look for <name>.exe in its package (Codex keeps it in a platform package).
+  return findFile(path.dirname(path.dirname(target)), `${name}.exe`, 8);
+}
+function findFile(dir, file, depth) {
+  let entries;
+  try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return null; }
+  for (const e of entries) if (e.isFile() && e.name.toLowerCase() === file) return path.join(dir, e.name);
+  if (depth <= 0) return null;
+  for (const e of entries) if (e.isDirectory()) { const f = findFile(path.join(dir, e.name), file, depth - 1); if (f) return f; }
   return null;
 }
 
 function run(bin, args, timeout = 8000) {
   return new Promise((resolve) => {
-    execFile(bin, args, { timeout, env: process.env, windowsHide: true }, (err, stdout, stderr) => resolve({ ok: !err, code: err?.code, stdout: String(stdout || ''), stderr: String(stderr || '') }));
+    // execFile throws at once (not through the callback) for a file it cannot start, such as a
+    // Windows .cmd: report that as "not ok" instead of crashing the status check.
+    try {
+      execFile(bin, args, { timeout, env: process.env, windowsHide: true }, (err, stdout, stderr) => resolve({ ok: !err, code: err?.code, stdout: String(stdout || ''), stderr: String(stderr || '') }));
+    } catch (e) { resolve({ ok: false, code: e.code, stdout: '', stderr: e.message }); }
   });
 }
 
