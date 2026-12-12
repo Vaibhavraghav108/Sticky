@@ -112,6 +112,15 @@ function installPlan(id) {
   if (id === 'codex') {
     const npm = findBin('npm') || findNpm();
     if (!npm) return { missing: 'Needs Node.js (npm). Install Node from nodejs.org, then try again.' };
+    // Windows: npm is npm.cmd, which Node will not start without a shell (I-246, as I-245).
+    // Run npm's own script with the node.exe beside it instead. No --prefix: npm's default
+    // global folder there (%APPDATA%\npm) is the user's own and is where findBin looks.
+    if (IS_WIN) {
+      const dir = path.dirname(npm);
+      const node = path.join(dir, 'node.exe'), cli = path.join(dir, 'node_modules', 'npm', 'bin', 'npm-cli.js');
+      if (!fs.existsSync(node) || !fs.existsSync(cli)) return { missing: 'Needs Node.js (npm). Install Node from nodejs.org, then try again.' };
+      return { file: node, args: [cli, 'install', '-g', '@openai/codex'], text: 'npm install -g @openai/codex' };
+    }
     const prefix = path.join(home, '.local');
     return { file: npm, args: ['install', '-g', '--prefix', prefix, '@openai/codex'], text: `npm install -g --prefix ~/.local @openai/codex`, env: { PATH: `${path.dirname(npm)}${path.delimiter}${process.env.PATH || ''}` } };
   }
@@ -173,4 +182,12 @@ function login(id, onLog = () => {}) {
 // Quit: stop installs/logins still running.
 function stopAll() { for (const c of running.values()) try { c.kill('SIGTERM'); } catch { /* already exited */ }; running.clear(); }
 
-module.exports = { PROVIDERS, ids, findBin, status, describeInstall, install, login, stopAll };
+/** Which provider can answer now (installed and logged in): `preferred` if it can, else the
+ * first that can, else null. With every provider's status, for the first-run check. */
+async function pickReady(preferred) {
+  const all = await Promise.all(ids().map(status));
+  const ready = all.filter((s) => s.installed && s.loggedIn);
+  return { id: (ready.find((s) => s.id === preferred) || ready[0])?.id || null, all };
+}
+
+module.exports = { PROVIDERS, ids, findBin, status, pickReady, describeInstall, install, login, stopAll };

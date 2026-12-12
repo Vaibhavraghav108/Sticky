@@ -57,6 +57,7 @@
 #settings .vfiles .name { font-size: var(--font-size-sm); font-weight: var(--font-weight-medium); color: var(--color-text-secondary); }
 #settings .vf { display: flex; gap: var(--spacing-2); align-items: baseline; font-size: var(--font-size-base); margin-top: var(--spacing-0-5); }
 #settings .vf .sym { width: 16px; text-align: center; flex: none; }
+#settings .setup { margin-top: var(--spacing-2); padding: var(--spacing-2) var(--spacing-3); border-radius: 8px; background: var(--color-accent-muted); color: var(--color-text-primary); font-size: var(--font-size-base); line-height: 1.45; } /* first-run: no AI ready yet (I-248) */
 #settings .vf small { font-size: var(--font-size-sm); color: var(--color-text-secondary); }
 #settings .vf.ok .sym { color: var(--color-text-success); }
 #settings .vf.dl .sym { color: var(--color-text-warning); }

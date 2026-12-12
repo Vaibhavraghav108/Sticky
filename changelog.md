@@ -2,6 +2,16 @@
 
 Every task producing a lasting result belongs here: code, docs, or useful investigation findings. Skip routine Q&A/status checks. Major decisions get a summary here and full reasoning in [history.md](history.md). New entries use timestamps with timezone; historical imports retain only known dates.
 
+## 2026-12-12T18:00:00+05:30 — First-run AI setup; Codex installs on Windows (I-248, I-246)
+
+Result:
+- When no AI can answer at start, Settings opens on its AI tab with a "Let's get Sticky thinking" box and Install / Log in buttons; Claude Code is marked Recommended; the stickman waves. If the chosen provider is not ready but the other is, Sticky switches to it quietly. After first-launch onboarding the check runs before the "how to ask" card ([main.js](main.js) `checkAiSetup`, `welcomeOrSetup`; [providers.js](brain/providers.js) `pickReady`; [settings.js](renderer/settings.js); [app.js](renderer/app.js) `setupAi`).
+- The setup panel no longer closes when the window loses focus (Windows hands focus back to the previous app after start) until the user clicks in it or closes it.
+- Codex installs from Settings on Windows: npm's script runs with the `node.exe` beside `npm.cmd` instead of `npm.cmd` itself (I-246).
+- Test hook `SHOT_SETUP_AI=none`: pretend no AI is ready, in the check and in Settings.
+
+Verification: 2026-12-12, Windows 11. `npm test` 242 passed. Shot frames with `SHOT_SETUP_AI=none`: Settings opened on AI with the setup box and both providers offering Install, and stayed open for 10 s (it closed after about 5 s before the keep fix). The Windows Codex install command ran with `--dry-run` (exit 0). A first capture found a quote that broke settings.js; fixed. Owner (Aditya) checked the setup screen on Windows 11, 2026-12-12 ("ya its good"); pressing Install there showed Installing… and started Anthropic's installer, which stopped when the test copy closed. Not checked: a full install and browser login on a machine without Claude Code or Codex; the Codex install on Windows beyond a dry run.
+
 ## 2026-12-12T17:30:00+05:30 — Installers for every system, a stickman logo, and a features list (I-247, D-041)
 
 Result:
