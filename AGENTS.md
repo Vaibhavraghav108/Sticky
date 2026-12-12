@@ -9,6 +9,7 @@ Read this file, then the documents relevant to the task. Consult relevant entrie
 | Task | Read |
 | --- | --- |
 | Start a session, branch, claim an ID, merge, hand off | [Team workflow](docs/how-to/collaboration.md) |
+| Check what features exist, were removed, or are planned (before building anything new) | [Features](docs/reference/features.md) |
 | Install, run, understand the app | [README](README.md) |
 | Find modules and data flow | [Architecture](docs/explanation/architecture.md) |
 | Change user interactions | [Product design](docs/explanation/product-design.md) |
@@ -23,6 +24,7 @@ Read this file, then the documents relevant to the task. Consult relevant entrie
 | Understand a major past decision | [Decision history](history.md) |
 | Find recent changes and their verification | [Changelog](changelog.md) |
 | Change the landing page or its preview video | [site/README.md](site/README.md) |
+| Build installers, release a version, change the logo | [Build the installers](docs/how-to/release.md) |
 | The one chat surface (composer, History drawer) | [Chat unification plan](docs/working/chat-unification-plan.md) |
 
 Legacy section references in code comments (such as §3.8ad) refer to the old guide: retrieve it with `git show 37bb0fa:AGENTS.md`. Use the map above for current guidance.
@@ -63,6 +65,7 @@ Vaibhav (Linux), Chinmay (macOS) and Aditya (Windows) build Sticky together, eac
 - **IDs are team-wide.** Check teammates' branches before taking an `I-` or `D-` number. If two branches clash, the one merged second renumbers.
 - **Shared-file merges keep both sides.** In `changelog.md`, `issues.md` and the trackers, keep both entries in order. Never drop a teammate's entry to resolve a conflict.
 - **Record the platform.** Every check names the OS it ran on. Windows is the least-tested platform.
+- **Check the features list first.** Before building something, look it up in [features](docs/reference/features.md); when a task adds, removes or verifies a feature, update that page in the same task.
 
 ## Documentation contract
 
