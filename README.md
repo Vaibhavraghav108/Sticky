@@ -4,9 +4,23 @@ A desktop companion that acts out explanations. Ask about text, a PDF, code, a w
 
 Built with Electron and a live canvas engine. AI requests use your installed Claude Code or Codex CLI (choose in Settings → AI, which can also install them); optional hold-to-talk turns speech into text locally with Whisper.
 
-## Run locally
+## Install
 
-Install Node.js/npm and [Claude Code](https://claude.com/claude-code), then log in to the CLI. From this repository:
+<img src="assets/logo.svg" alt="Sticky's logo: the stickman waving on a yellow tile" width="96" align="right">
+
+Download the installer for your system from the repository's Releases page (or a **release** workflow run; see [build the installers](docs/how-to/release.md)):
+
+| System | Download | Then |
+| --- | --- | --- |
+| Windows 10/11 | `Sticky-<version>-win-x64.exe` | Run it. If "Windows protected your PC" appears, choose **More info → Run anyway** (the app is not signed yet). Sticky is then in the Start menu and on the desktop, and its face sits in the tray. |
+| macOS (Apple silicon) | `Sticky-<version>-mac-arm64.dmg` | Drag Sticky to Applications. The first time, right-click it → **Open**. It lives in the menu bar. |
+| Linux | `.AppImage` or `.deb` | AppImage: make it executable and run it. Debian/Ubuntu: `sudo apt install ./Sticky-<version>-linux-amd64.deb`. |
+
+Sticky answers through your own [Claude Code](https://claude.com/claude-code) or Codex CLI: install one and log in (Settings → AI can do this on Linux and macOS). macOS selection reading may require Accessibility permission; Circle requires Screen Recording permission.
+
+## Run from source (developers)
+
+Install Node.js/npm and Claude Code or Codex, then log in to the CLI. From this repository:
 
 ```bash
 npm install
@@ -15,7 +29,7 @@ npm start
 
 If `npm start` says Electron failed to install, your npm skipped package install steps (npm 11 does this by default): run `node node_modules/electron/install.js` once, then `npm start` again.
 
-This is a development app, not a packaged release. Linux launch uses XWayland. macOS selection reading may require Accessibility permission; Circle it requires Screen Recording permission. Platform verification is incomplete; see [testing evidence](docs/how-to/testing.md#evidence-and-known-gaps).
+`npm start` and the installed app share settings and history. Linux launch uses XWayland. Platform verification is incomplete; see [features](docs/reference/features.md) and [testing evidence](docs/how-to/testing.md#evidence-and-known-gaps).
 
 ## Ask about what you are reading
 
@@ -58,6 +72,6 @@ The browser extension has been removed; desktop Circle replaces it. General cont
 
 ## Development documentation
 
-Start with [AGENTS.md](AGENTS.md) for working rules and the task-specific document map. Read [architecture](docs/explanation/architecture.md), [product design](docs/explanation/product-design.md), [script reference](docs/reference/scripts.md), and [testing](docs/how-to/testing.md) as needed.
+Start with [AGENTS.md](AGENTS.md) for working rules and the task-specific document map, and [features](docs/reference/features.md) for what already exists. Read [architecture](docs/explanation/architecture.md), [product design](docs/explanation/product-design.md), [script reference](docs/reference/scripts.md), and [testing](docs/how-to/testing.md) as needed.
 
 [Bugs and planned work](issues.md) · [Task changelog](changelog.md) · [Major decisions](history.md) · [Documentation rules](docs/how-to/documentation.md)
