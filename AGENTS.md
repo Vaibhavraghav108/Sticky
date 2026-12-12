@@ -1,6 +1,6 @@
 # Agent guide
 
-Sticky (Stickman Tutor) is an Electron desktop companion that explains selected content through live animation. This guide is written for coding agents and the project owner. `CLAUDE.md` imports this file.
+Sticky (Stickman Tutor) is an Electron desktop companion that explains selected content through live animation. This guide is written for coding agents and the three people building Sticky (see [team rules](#team-rules)). `CLAUDE.md` imports this file.
 
 ## Read before working
 
@@ -8,6 +8,7 @@ Read this file, then the documents relevant to the task. Consult relevant entrie
 
 | Task | Read |
 | --- | --- |
+| Start a session, branch, claim an ID, merge, hand off | [Team workflow](docs/how-to/collaboration.md) |
 | Install, run, understand the app | [README](README.md) |
 | Find modules and data flow | [Architecture](docs/explanation/architecture.md) |
 | Change user interactions | [Product design](docs/explanation/product-design.md) |
@@ -22,6 +23,7 @@ Read this file, then the documents relevant to the task. Consult relevant entrie
 | Understand a major past decision | [Decision history](history.md) |
 | Find recent changes and their verification | [Changelog](changelog.md) |
 | Change the landing page or its preview video | [site/README.md](site/README.md) |
+| The one chat surface (composer, History drawer) | [Chat unification plan](docs/working/chat-unification-plan.md) |
 
 Legacy section references in code comments (such as §3.8ad) refer to the old guide: retrieve it with `git show 37bb0fa:AGENTS.md`. Use the map above for current guidance.
 
@@ -39,16 +41,28 @@ Legacy section references in code comments (such as §3.8ad) refer to the old gu
 
 ## Working rules
 
-1. Work on a feature branch, never directly on `main`. Inspect Git status first and preserve unrelated edits.
+1. Work on a feature branch named `<first-name>/<topic>`, made from the latest `origin/main`, never directly on `main`. Inspect Git status first and preserve unrelated edits.
 2. After the user verifies that a task is complete, update affected documentation and the changelog, then commit that task's changes locally. Agent checks alone do not count as user confirmation. Prepare documentation with the implementation so the user can review both; finalize verification status after confirmation. Stage explicit task files only.
 3. Push and merge only when explicitly requested. This confirmation rule also applies in PM mode unless the user explicitly gives a different workflow for that task.
 4. Never credit an AI agent as author in commits or PRs: no AI `Co-Authored-By`, generated-by text, or agent/model authorship trailers. A conversation `Thread:` identifier is allowed.
-5. Track bugs and unfinished work in [issues.md](issues.md). Add findings promptly, assign the next unused `I-<n>` ID, and never reuse or delete IDs. Mark implemented fixes awaiting user verification; move to Fixed after user verification and add the commit reference when available. Preserve historical fixed entries and their evidence without inventing approval.
+5. Track bugs and unfinished work in [issues.md](issues.md). Add findings promptly, assign the next unused `I-<n>` ID across `origin/main` and teammates' branches ([how](docs/how-to/collaboration.md#claim-ids-without-clashing)), and never reuse or delete IDs. Mark implemented fixes awaiting user verification; move to Fixed after user verification and add the commit reference when available. Preserve historical fixed entries and their evidence without inventing approval.
 6. Keep Python tooling in `myenv/` and Node dependencies in local `node_modules/`. Both are ignored by Git. System-wide tooling installs are permitted when needed.
 7. Keep browser code as plain ES modules, with no framework or bundler unless a change is agreed. Keep the engine dependency-free; the one exception is three.js, used only inside 3D cards and loaded on first use ([D-017](history.md#d-017--threejs-for-3d-cards-inside-the-2d-lesson-one-general-card-and-a-building-kit)). AI-written model code runs only in the 3D sandbox, never in the overlay or Node ([D-019](history.md#d-019--the-ai-writes-3d-models-as-threejs-code-run-in-a-sandbox)). Explain non-obvious reasons in comments.
 8. Preserve forgiving script handling: unknown actions and missing objects should warn/skip rather than crash playback. Bump relevant prompt versions when changing prompt contracts; recipe content is hashed automatically.
 9. Run checks appropriate to the changed behavior. Keep test state isolated. Real Claude calls consume the user's allowance; prefer canned scripts for rendering regressions. Follow the screen-awake and real-input cautions in the testing guide.
 10. Check paths before recursive deletion. Never run unchecked `rm -rf` with interpolated directories.
+
+## Team rules
+
+Vaibhav (Linux), Chinmay (macOS) and Aditya (Windows) build Sticky together, each with their own agent. Details: [team workflow](docs/how-to/collaboration.md).
+
+- **The owner** in docs, issues and these rules is the person who asked for the current task. Only that person's confirmation counts as user verification. Name them when recording it.
+- **Accuracy over recall.** Code beats docs, and docs beat memory or chat summaries. Open a file before naming its functions or behavior. If a document disagrees with the code, fix the document in the same task. Say "not checked" instead of guessing.
+- **Shared knowledge lives in the repository.** Agent memory and chat history are private to one person. Record decisions, findings and unfinished work in the repository docs that own them.
+- **Hand off before stopping.** When a session leaves work unfinished, replace the **Handoff** note at the end of the task's tracker in `docs/working/` (state, next step, what is unverified).
+- **IDs are team-wide.** Check teammates' branches before taking an `I-` or `D-` number. If two branches clash, the one merged second renumbers.
+- **Shared-file merges keep both sides.** In `changelog.md`, `issues.md` and the trackers, keep both entries in order. Never drop a teammate's entry to resolve a conflict.
+- **Record the platform.** Every check names the OS it ran on. Windows is the least-tested platform.
 
 ## Documentation contract
 
