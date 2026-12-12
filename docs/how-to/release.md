@@ -8,7 +8,7 @@ Sticky ships as a normal app on each system ([D-041](../../history.md#d-041--ins
 | macOS (Apple silicon) | `Sticky-<version>-mac-arm64.dmg` | Applications (drag in) | macOS |
 | Linux (x64) | `Sticky-<version>-linux-x86_64.AppImage`, `Sticky-<version>-linux-amd64.deb` | AppImage: anywhere, run it; .deb: `sudo apt install ./<file>.deb` | Linux |
 
-Users still need Claude Code or Codex installed and logged in (Settings → AI can install them; on Windows that is not working yet, I-246).
+Users still need Claude Code or Codex installed and logged in. When none is, Sticky opens Settings → AI at start with Install and Log in buttons (I-248).
 
 ## Build on GitHub (all three at once)
 
