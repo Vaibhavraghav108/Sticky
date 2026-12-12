@@ -101,6 +101,7 @@ npm run shot
 SHOT_DEMO=dns npm run shot
 SHOT_SCRIPT=/absolute/path/to/lesson.txt npm run shot
 SHOT_SETTINGS=1 npm run shot
+SHOT_SETUP_AI=none SHOT_EYES=1 npm run shot   # first-run AI setup as a new user sees it: every provider shown as not installed, Settings opens on AI and stays (I-248); logs [setup-ai]. Close any running Sticky first: they share the data and graphics cache
 SHOT_MOVES='backflip;wave' npm run shot
 SHOT_DRAG=throw npm run shot
 SHOT_ANSWER=board SHOT_SCRIPT=/absolute/path/to/lesson.txt SHOT_ASIDE=/absolute/path/to/aside.txt SHOT_TALK=/absolute/path/to/question.wav@9000 npm run shot   # hold-to-talk without a microphone: the recorded question is heard by the real Whisper and answered with the canned aside (no AI call); logs [talk] heard and [talk] aside

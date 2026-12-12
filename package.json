@@ -1,7 +1,7 @@
 {
   "name": "stickman-tutor",
   "productName": "Sticky",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "A stickman that lives on your desktop and acts out explanations.",
   "author": "Sticky team",
   "main": "main.js",

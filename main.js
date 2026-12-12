@@ -249,8 +249,10 @@ function createWindow() {
   updateTalk();
 
   // First launch: wave, then ask who the user is (never in frame captures unless SHOT_ONBOARD=1).
+  // Already onboarded: check at once that an AI can answer (I-248); after onboarding the check
+  // runs when it ends (profile:onboard / profile:skip).
   win.webContents.once('did-finish-load', () => {
-    if (!wantOnboarding()) return;
+    if (!wantOnboarding()) { setTimeout(() => checkAiSetup(), 1500); return; }
     setTimeout(() => {
       if (!wantOnboarding()) return;
       if (win && !win.isDestroyed()) win.webContents.send('command', 'wave');
@@ -1004,7 +1006,8 @@ ipcMain.on('lesson-playing', (_e, on) => {
 ipcMain.on('prewarm', (_e, kind) => { if (!SHOT_MODE || process.env.SHOT_ASK) brain?.prewarm(settings.tier, kind === 'screen' ? 'screen' : '', { answer: settings.answer, photos: settings.photos !== false }); });
 // Settings panel.
 ipcMain.handle('get-settings', async () => ({
-  providers: await Promise.all(providers.ids().map((id) => providers.status(id).then((st) => ({ ...st, install: providers.describeInstall(id) })))),
+  // SHOT_SETUP_AI=none (test runs): show every provider as not installed, as a new user sees it.
+  providers: await Promise.all(providers.ids().map((id) => providers.status(id).then((st) => ({ ...st, ...(SHOT_MODE && process.env.SHOT_SETUP_AI === 'none' ? { installed: false, loggedIn: false, version: undefined } : {}), install: providers.describeInstall(id) })))),
   settings,
   usage: usageSummary(),
   mod: IS_MAC ? 'mac' : 'ctrl',
@@ -1029,6 +1032,27 @@ ipcMain.handle('set-profile-enabled', (e, on) => {
   memory.edit({ op: 'setEnabled', on });
   return memory.enabled;
 });
+// First-run AI check (I-248): Sticky can only answer through an installed, logged-in Claude Code
+// or Codex. A new user (most likely someone who installed Sticky from a release) has neither, and
+// used to find out only after asking. So at start and after onboarding: if the chosen provider is
+// not ready but the other one is, switch to it quietly; if none is, open Settings → AI with a line
+// from the stickman. Every launch until one is ready, since nothing works without it. Test runs
+// skip it unless SHOT_SETUP_AI=1 (SHOT_SETUP_AI=none pretends nothing is ready).
+async function checkAiSetup() {
+  if (SHOT_MODE && !process.env.SHOT_SETUP_AI) return true;
+  let r;
+  try { r = await providers.pickReady(settings.provider || 'claude'); } catch { return true; } // never block on a failed check
+  if (SHOT_MODE && process.env.SHOT_SETUP_AI === 'none') r.id = null;
+  if (r.id && r.id !== (settings.provider || 'claude')) setSetting('provider', r.id);
+  if (r.id) return true;
+  if (win && !win.isDestroyed()) { showStickman(); win.webContents.send('command', 'setup-ai'); }
+  return false;
+}
+// After onboarding: set up an AI first if none is ready; the "how to ask" card comes once it is.
+function welcomeOrSetup() {
+  checkAiSetup().then((ok) => { if (ok && win && !win.isDestroyed()) win.webContents.send('command', 'welcome'); });
+}
+
 // AI providers (Settings → AI): install the CLI or log in; each answer carries the fresh status.
 // Progress lines go to the overlay. Only the overlay can start these; each press is one explicit user action.
 for (const kind of ['install', 'login']) {
@@ -1356,14 +1380,14 @@ ipcMain.handle('profile:onboard', (e, data) => {
   const changes = memory.onboard({ picks, about: clipStr(data.about, 200) });
   setImmediate(closeProfile);
   pushMemoryChanges(changes);
-  if (win && !win.isDestroyed()) { win.webContents.send('command', 'aha'); setTimeout(() => win?.webContents.send('command', 'welcome'), 900); } // then: how to ask (R-13)
+  if (win && !win.isDestroyed()) { win.webContents.send('command', 'aha'); setTimeout(() => welcomeOrSetup(), 900); } // then: set up an AI, or how to ask (R-13)
   return { ok: true };
 });
 ipcMain.handle('profile:skip', (e) => {
   if (!fromProfile(e) || !memory) return null;
   memory.skipOnboarding();
   setImmediate(closeProfile);
-  if (win && !win.isDestroyed()) setTimeout(() => win?.webContents.send('command', 'welcome'), 600); // how to ask (R-13)
+  if (win && !win.isDestroyed()) setTimeout(() => welcomeOrSetup(), 600); // set up an AI, or how to ask (R-13)
   return { ok: true };
 });
 ipcMain.handle('profile:edit', (e, op) => {
