@@ -4,6 +4,15 @@ This file records why major choices were made. Current behavior lives in [docs](
 
 Historical entries below were extracted from the former AGENTS.md. Their dates are known; exact times were not recorded. Full original notes are recoverable with `git show 37bb0fa:AGENTS.md`. Historical measurements are observations from those runs, not current price or performance guarantees.
 
+## D-041 — Installers for Windows, macOS and Linux with electron-builder
+
+Date: 2026-12-12. Status: accepted by the owner (Aditya: "make the installing thing for all the systems… so normal users can also use"); implemented; the Windows installer owner-verified 2026-12-12, macOS and Linux awaiting.
+Context: Sticky only ran from the repository with `npm start`, so it needed Node, a clone and a terminal; Windows search could not find it and it had no icon (I-247). The team wants ordinary users to install it like any app, while `npm start` keeps working for development.
+Decision: package with electron-builder (a dev dependency; no change to the app's runtime dependencies or the no-bundler rule for browser code). Targets: Windows NSIS one-click per-user installer with Start-menu and desktop shortcuts; macOS dmg (Apple silicon), ad-hoc signed; Linux AppImage and deb. A GitHub Actions workflow builds all three on their own OS. The installed app and `npm start` share one data folder (`stickman-tutor`, pinned in main.js because productName "Sticky" would otherwise move it). Opening Sticky twice brings the running stickman out (single-instance lock). Windows gets a tray icon. The logo is the stickman himself, waving, generated from the engine's bones and face (`tools/build-logo.mjs`).
+Alternatives: Electron Forge (more opinions, same result for our needs); only documenting `npm start` (not usable by ordinary users); one-click install of the CLI inside the installer (left to Settings → AI, which must first work on Windows, I-246); per-machine Windows install (needs admin).
+Consequences: unsigned builds show SmartScreen / Gatekeeper warnings until certificates are bought (I-54); no auto-update yet; no Intel Mac build; the Windows installer is about 210 MB. A package the renderer loads must be in `dependencies` (the hand font moved there).
+References: [release how-to](docs/how-to/release.md), [features](docs/reference/features.md), [package.json](package.json) `build`, I-247, I-54.
+
 ## D-040 — Show me: the stickman narrates each step in his own words
 
 Date: 2026-12-11. Status: implemented, awaiting owner verification. Reverses part (2) of [D-038](#d-038--ui-review-1-fewer-controls-unpaced-written-answers-drawings-that-stay).

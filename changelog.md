@@ -2,6 +2,17 @@
 
 Every task producing a lasting result belongs here: code, docs, or useful investigation findings. Skip routine Q&A/status checks. Major decisions get a summary here and full reasoning in [history.md](history.md). New entries use timestamps with timezone; historical imports retain only known dates.
 
+## 2026-12-12T17:30:00+05:30 — Installers for every system, a stickman logo, and a features list (I-247, D-041)
+
+Result:
+- Installers with electron-builder ([D-041](history.md#d-041--installers-for-windows-macos-and-linux-with-electron-builder)): `npm run dist` (or `dist:win`, `dist:mac`, `dist:linux`) makes a Windows one-click installer with Start-menu and desktop shortcuts, a macOS dmg (Apple silicon, ad-hoc signed) and a Linux AppImage and deb. A new [release workflow](.github/workflows/release.yml) builds all three on GitHub. Guide: [build the installers](docs/how-to/release.md).
+- [main.js](main.js): the data folder stays `stickman-tutor` (the new productName would have moved it); a second launch brings the running stickman out (single-instance); a Windows tray icon with the Mac's menu; Windows app ID.
+- Logo: the stickman himself, waving, on the site's saffron tile; the tray shows his face. Generated from the engine's bones and face by [tools/build-logo.mjs](tools/build-logo.mjs) (`npm run logo`): [assets/logo.svg](assets/logo.svg), `build/icon.png`, `assets/tray.png`.
+- `@fontsource/patrick-hand` moved to `dependencies` (the renderer loads it; the installed app would have lost the hand font).
+- New [features list](docs/reference/features.md): every feature with status and the platforms it was checked on, what was removed and why, what is planned. AGENTS.md asks agents to check it before building. README gains an Install section for users.
+
+Verification: 2026-12-12, Windows 11. `npm run dist:win` built `dist/Sticky-0.1.0-win-x64.exe` (about 212 MB). `dist/win-unpacked/Sticky.exe` launched, loaded the renderer from the archive with no errors in its log, and used the existing `stickman-tutor` data folder (no new folder). The speech worker started from inside the archive. Owner (Aditya) installed it from the setup .exe on Windows 11, 2026-12-12: Sticky in Windows search and on the desktop, the face in the tray, its menu works ("it worked amazing"). Not checked by a person: the macOS and Linux installers, `npm start` on Linux and macOS.
+
 ## 2026-12-12T16:30:00+05:30 — Sticky runs on Windows: CLI lookup and npm start (I-245)
 
 Result:

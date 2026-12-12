@@ -1,7 +1,9 @@
 {
   "name": "stickman-tutor",
+  "productName": "Sticky",
   "version": "0.1.0",
   "description": "A stickman that lives on your desktop and acts out explanations.",
+  "author": "Sticky team",
   "main": "main.js",
   "private": true,
   "scripts": {
@@ -9,16 +11,22 @@
     "shot": "node tools/start.js --shot",
     "mac": "bash tools/mac.sh",
     "test": "node --test \"brain/*.test.mjs\" \"renderer/*.test.mjs\" \"renderer/engine/*.test.mjs\" \"tools/*.test.mjs\"",
-    "test:py": "/usr/bin/python3 -I brain/changegrid_test.py"
+    "test:py": "/usr/bin/python3 -I brain/changegrid_test.py",
+    "dist": "electron-builder --publish never",
+    "dist:win": "electron-builder --win --publish never",
+    "dist:mac": "electron-builder --mac --publish never",
+    "dist:linux": "electron-builder --linux --publish never",
+    "logo": "node tools/build-logo.mjs"
   },
   "devDependencies": {
-    "@fontsource/patrick-hand": "^5.3.0",
     "@iconify-json/fluent-emoji-flat": "^1.2.6",
     "@tabler/icons": "^3.53.0",
     "electron": "^45.5.0",
+    "electron-builder": "^26.18.0",
     "emojilib": "^4.0.3"
   },
   "dependencies": {
+    "@fontsource/patrick-hand": "^5.3.0",
     "@huggingface/transformers": "3.8.1",
     "@mozilla/readability": "^0.6.0",
     "linkedom": "^0.18.15",
@@ -26,5 +34,65 @@
     "pdfjs-dist": "^6.5.438",
     "three": "^0.187.0",
     "uiohook-napi": "^1.5.5"
+  },
+  "build": {
+    "appId": "app.sticky.desktop",
+    "productName": "Sticky",
+    "copyright": "Sticky team",
+    "artifactName": "Sticky-${version}-${os}-${arch}.${ext}",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "package.json",
+      "main.js",
+      "preload.js",
+      "brain/**",
+      "renderer/**",
+      "profile/**",
+      "assets/**",
+      "data/**",
+      "!**/*.test.mjs",
+      "!brain/changegrid_test.py",
+      "!**/__pycache__/**"
+    ],
+    "asarUnpack": [
+      "brain/*.py"
+    ],
+    "npmRebuild": false,
+    "win": {
+      "target": [{ "target": "nsis", "arch": ["x64"] }],
+      "icon": "build/icon.png",
+      "files": ["!node_modules/onnxruntime-node/bin/napi-v3/{darwin,linux}/**"]
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Sticky",
+      "runAfterFinish": true
+    },
+    "mac": {
+      "target": [{ "target": "dmg", "arch": ["arm64"] }],
+      "icon": "build/icon.png",
+      "category": "public.app-category.education",
+      "sign": { "identity": "-", "hardenedRuntime": false },
+      "extendInfo": {
+        "LSUIElement": true,
+        "NSMicrophoneUsageDescription": "Sticky listens only while you hold the talk key, and turns your speech into text on this computer."
+      },
+      "files": ["!node_modules/onnxruntime-node/bin/napi-v3/{win32,linux}/**"]
+    },
+    "linux": {
+      "target": ["AppImage", "deb"],
+      "icon": "build/icon.png",
+      "category": "Education",
+      "synopsis": "A stickman that explains things on your desktop",
+      "maintainer": "Sticky team <noreply@sticky.invalid>",
+      "executableArgs": ["--ozone-platform=x11"],
+      "files": ["!node_modules/onnxruntime-node/bin/napi-v3/{win32,darwin}/**"]
+    }
   }
 }
