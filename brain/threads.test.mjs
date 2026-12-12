@@ -204,7 +204,8 @@ ok(out[3] === 'code id=c1 line=2' && JSON.parse(out[4]).code === 'z', 'line= is 
   ok(s.said === 'Blood comes in. / The ventricles squeeze.' && s.board === true && s.memo === 'The heart', 'kit captions are what was said');
 }
 
-fs.rmSync(dir, { recursive: true, force: true });
+// Windows will not delete a file the threads store still has open; leftovers in the temp folder are harmless.
+try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) { if (process.platform !== 'win32') throw e; }
 console.log(failed ? `${failed} of ${n} FAILED` : `${n} tests passed`);
 process.exit(failed ? 1 : 0);
 
