@@ -41,6 +41,7 @@ Inspect a test's prerequisites before running it. Listing these commands is not 
 ```bash
 env -u ELECTRON_RUN_AS_NODE npx electron tools/test-desktop-design.js
 env -u ELECTRON_RUN_AS_NODE npx electron tools/test-answer-pager.js   # earlier answers (‹ ›, Alt+arrows) and Esc one layer per press (I-241, I-242)
+env -u ELECTRON_RUN_AS_NODE npx electron tools/test-card-extras.js    # the card's Copy menu (text, answer as a picture), Quiz me with canned questions, Pin it; own data folder (COPY_SHOT, QUIZ_SHOT, PIN_SHOT=<png> save pictures)
 env -u ELECTRON_RUN_AS_NODE npx electron tools/shot-profile.js   # profile window with fake data → shots/profile-onboarding.png, profile-panel.png
 env -u ELECTRON_RUN_AS_NODE npx electron tools/test-stickman-place.js   # where he goes when a guide or a question starts, and bubbles at the screen's top (I-250..I-252); frames in shots/place-*.png
 node tools/test-ui-scenarios.js all
@@ -102,6 +103,8 @@ npm run shot
 SHOT_DEMO=dns npm run shot
 SHOT_SCRIPT=/absolute/path/to/lesson.txt npm run shot
 SHOT_SETTINGS=1 npm run shot
+SHOT_IDLE=1 SHOT_WHATSNEW=0.2.0 npm run shot   # "What's new" as after an upgrade to that version (lines from data/whats-new.json); without SHOT_IDLE the test lesson plays and the lines are skipped
+SHOT_QUIZ=<file of JSON lines> npm run shot   # Quiz me answers from the file, no AI call (format: brain/quiz.js)
 SHOT_SETUP_AI=none SHOT_EYES=1 npm run shot   # first-run AI setup as a new user sees it: every provider shown as not installed, Settings opens on AI and stays (I-248); logs [setup-ai]. Close any running Sticky first: they share the data and graphics cache
 SHOT_MOVES='backflip;wave' npm run shot
 SHOT_DRAG=throw npm run shot
