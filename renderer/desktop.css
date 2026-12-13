@@ -19,3 +19,15 @@ button:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px
 .board-corner.se { cursor: nwse-resize; }
 .board-corner:hover::after { background: #ffe887; }
 .board-grip[hidden], .board-corner[hidden] { display: none; }
+
+/* Pin it (renderer/pins.js): sticky notes on the desktop, over other apps, below the card. */
+#pins .pin { position: fixed; z-index: 3; width: 220px; box-sizing: border-box; padding: 12px 14px 10px; background: #fff3a8; color: #2b2b2b;
+  border-radius: 3px 3px 14px 3px; box-shadow: 0 1px 0 #0000001a, 0 8px 18px #0000003d; transform: rotate(var(--tilt, 0deg)); cursor: grab; user-select: none;
+  font: 18px/1.3 'Patrick Hand', 'Comic Sans MS', cursive; animation: pin-in 0.25s ease-out; }
+#pins .pin.moving { cursor: grabbing; box-shadow: 0 1px 0 #0000001a, 0 14px 28px #00000052; }
+#pins .pin::before { content: ''; position: absolute; left: 50%; top: -7px; width: 54px; height: 14px; margin-left: -27px; background: #ffffff8c; transform: rotate(-3deg); }
+#pins .pin-text { margin: 0; overflow-wrap: anywhere; }
+#pins .pin-from { display: block; margin-top: 6px; font: 11px/1.3 system-ui, sans-serif; color: #6b5d1f; }
+#pins .pin-x { position: absolute; top: 2px; right: 4px; border: 0; background: transparent; color: #6b5d1f; font-size: 18px; line-height: 1; cursor: pointer; opacity: 0.5; }
+#pins .pin:hover .pin-x { opacity: 1; }
+@keyframes pin-in { from { opacity: 0; transform: rotate(var(--tilt, 0deg)) translateY(-10px) scale(0.95); } }

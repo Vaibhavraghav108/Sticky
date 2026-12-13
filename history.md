@@ -4,6 +4,15 @@ This file records why major choices were made. Current behavior lives in [docs](
 
 Historical entries below were extracted from the former AGENTS.md. Their dates are known; exact times were not recorded. Full original notes are recoverable with `git show 37bb0fa:AGENTS.md`. Historical measurements are observations from those runs, not current price or performance guarantees.
 
+## D-042 — Auto-update from GitHub releases with electron-updater
+
+Date: 2026-12-12. Status: accepted by the owner (Aditya: "yes build", to ship with more features as 0.2.0); implemented; awaiting owner verification. A whole download was checked on Windows against a local feed; no update has yet come from a real release.
+Context: with installers (D-041) users had to notice a new release and install it over the old one by hand, so most would stay on their first version.
+Decision: an installed Sticky checks the repository's GitHub releases (pre-releases included) 20 s after start and every 6 hours, with electron-updater ([brain/updater.js](brain/updater.js)). Windows (NSIS) and the Linux AppImage download the new version in the background and install it when the user quits; the menu offers "Restart to update to X" and the stickman says once that it is ready. macOS (ad-hoc signed; Squirrel.Mac needs a real signature) and the Linux deb (needs admin rights) only say a version is out and open its release page. `npm start`, test runs and the setting **Check for updates** off (Settings → AI and cost) never check. The release workflow uploads `latest*.yml` and the blockmaps next to the installers; electron-updater reads those.
+Alternatives: a "new version" notice only on every system (users still install by hand); Electron's built-in autoUpdater with update.electronjs.org (needs signed apps and has no Linux); a server of our own (hosting to run, for nothing GitHub does not already do).
+Consequences: versions before the one that ships this (0.1.0, 0.1.1) cannot update themselves; their users install it once by hand. A release must carry the `latest*.yml` files or installed copies see no update. Drafts are ignored until published. The installer is not signed, so this trusts GitHub's HTTPS and the sha512 in `latest.yml`, not a code signature (I-54). Test hook `STICKY_UPDATE_FEED=<url>` reads a plain web folder instead of GitHub.
+References: [release how-to](docs/how-to/release.md#updates), [settings](docs/reference/settings-and-data.md), I-249, D-041.
+
 ## D-041 — Installers for Windows, macOS and Linux with electron-builder
 
 Date: 2026-12-12. Status: accepted by the owner (Aditya: "make the installing thing for all the systems… so normal users can also use"); implemented; the Windows installer owner-verified 2026-12-12, macOS and Linux awaiting.

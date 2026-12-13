@@ -120,6 +120,27 @@ export function createSettings({ overlay, stage, me, isBusy = () => false }) {
     const intro = none ? '<div class="setup"><b>Let’s get Sticky thinking.</b> He answers through an AI on your computer, with your own account. Press <b>Install</b> next to Claude Code (recommended), then <b>Log in</b> in the browser window that opens. It takes about a minute.</div>' : '';
     return card('Thinks with', `${intro}<div class="vfiles">${rows}</div>`, 'Sticky uses the AI tool already on your computer, with your own login. Nothing is installed until you press Install.', 'wide');
   }
+  // Updates (D-042): this version, what the updater is doing, and its one next step. The switch
+  // stops all checking. In `npm start` the updater is off and the card says so.
+  function updatesPane(s, card) {
+    const u = state.update;
+    if (!u) return '';
+    const v = (x) => esc(x || '');
+    const line = {
+      off: s.autoUpdate === false ? 'Not checking for updates.' : 'Updates come with installed versions of Sticky.',
+      idle: 'Will check for updates shortly.', checking: 'Checking for updates…', none: 'You have the newest version.',
+      downloading: `Downloading version ${v(u.version)}… ${u.percent || 0}%`,
+      ready: `Version ${v(u.version)} is ready. It installs when you quit Sticky.`,
+      available: `Version ${v(u.version)} is out.`,
+      error: 'Could not check for updates just now. Sticky will try again later.',
+    }[u.mode === 'off' ? 'off' : u.status] || ''; // off (npm start, or the switch off) keeps status idle
+    const act = u.status === 'ready' ? '<button class="link" data-act="update-restart">Restart now to update</button>'
+      : u.status === 'available' ? '<button class="link" data-act="update-open">Download it</button>'
+      : u.mode !== 'off' && ['none', 'error', 'idle'].includes(u.status) ? '<button class="link" data-act="update-check">Check now</button>' : '';
+    const swRow = `<div class="row${s.autoUpdate !== false ? ' on' : ''}" data-toggle="autoUpdate" role="switch" tabindex="0" aria-checked="${s.autoUpdate !== false}"><div class="txt">Check for updates<small>looks at Sticky's GitHub releases now and then; sends nothing about you</small></div><div class="switch" aria-hidden="true"></div></div>`;
+    return card('Updates', `<div class="upd">Sticky ${v(u.current)} · ${line} ${act}</div>${swRow}`, '', 'wide');
+  }
+  overlay.onUpdateState?.((u) => { if (state) { state.update = u; if (isOpen && tab === 'ai') render(); } });
   overlay.onProviderProgress?.((p) => { if (busy[p.id]) { busy[p.id].log = p.line; if (isOpen && tab === 'ai') render(); } });
   const showTab = (t) => { tab = TAB_ALIAS[t] || t; render(); };
 
@@ -176,6 +197,7 @@ export function createSettings({ overlay, stage, me, isBusy = () => false }) {
     const panes = {
       ai: `
         ${providersPane(s, opt, card)}
+        ${updatesPane(s, card)}
         ${card('Model', group('tier', TIERS, (t) => `<b>${t.name}</b><small>${(provInfo(s.provider)?.tierLabels || {})[t.id] || t.model}</small>${s.provider === 'codex' ? '' : `<small class="cost">${perLesson(u.perLesson[t.id])} ${t.id === 'fast' ? 'a written answer' : 'an answer'}</small>`}`), modelNote, 'wide')}
         ${card('Usage', `<div class="usage">Today: <b>${u.today.lessons} ${u.today.lessons === 1 ? 'answer' : 'answers'} · ${money(u.today.cost)}</b><br>All time: <b>${u.total.lessons} ${u.total.lessons === 1 ? 'answer' : 'answers'} · ${money(u.total.cost)}</b>${models(u)}</div>`, 'Prices are what Claude Code reports. Repeats are free: see Memory and history → Saved explanations.', 'wide')}`,
       lessons: `
@@ -194,6 +216,7 @@ export function createSettings({ overlay, stage, me, isBusy = () => false }) {
         ${card('My colour', `<div class="swatches">${COLOURS.map((c) => `<button class="sw${(s.color || '#1f2328').toLowerCase() === c ? ' on' : ''}" data-key="color" data-val="${c}" style="--c:${c}" aria-label="colour ${c}"></button>`).join('')}</div>`)}
         ${card('', `<div class="row${s.talk ? ' on' : ''}" data-toggle="talk" role="switch" tabindex="0" aria-checked="${!!s.talk}">
           <div class="txt">Talk to me<small>${talkNote(state.talkStatus, s.talk)}</small></div><div class="switch" aria-hidden="true"></div></div>${talkFilesBlock()}`, '', 'wide')}
+        ${state.autostart?.supported ? sw('startAtLogin', 'Start with my computer', state.autostart.note || 'I come out when you log in, ready to help') : sw('startAtLogin', 'Start with my computer', 'only in the installed Sticky, not npm start').replace('class="row', 'aria-disabled="true" class="row off-na')}
         ${sw('watchShots', 'Show my new screenshots', 'a screenshot you take pops up beside me so you can ask about it; it goes to the AI only when you ask')}
         ${card('Keys', `<div class="keys">${keys(mod)}</div>`, '', 'wide')}`,
     };
@@ -269,6 +292,9 @@ export function createSettings({ overlay, stage, me, isBusy = () => false }) {
       render();
       return;
     }
+    if (b.dataset.act === 'update-check') { overlay.updateCheck?.(); return; }
+    if (b.dataset.act === 'update-restart') { overlay.updateRestart?.(); return; }
+    if (b.dataset.act === 'update-open') { overlay.updateOpen?.(); return; }
     if (b.dataset.act === 'profile') { close(); overlay.openProfile?.(); return; }
     if (b.hasAttribute('data-profile-toggle')) {
       if (state.profileEnabled == null || profileBusy) return;
@@ -292,6 +318,7 @@ export function createSettings({ overlay, stage, me, isBusy = () => false }) {
       return;
     }
     let key = b.dataset.key, val = b.dataset.val;
+    if (b.getAttribute('aria-disabled') === 'true') return;
     if (b.dataset.toggle) { key = b.dataset.toggle; val = !state.settings[key]; }
     else if (key === 'speed' || key === 'size' || key === 'historyLimit' || key === 'cardFont') val = Number(val);
     if (!key) return;

@@ -29,6 +29,7 @@
     "@fontsource/patrick-hand": "^5.3.0",
     "@huggingface/transformers": "3.8.1",
     "@mozilla/readability": "^0.6.0",
+    "electron-updater": "^6.8.11",
     "linkedom": "^0.18.15",
     "mathjax-full": "^3.2.1",
     "pdfjs-dist": "^6.5.438",
@@ -40,6 +41,7 @@
     "productName": "Sticky",
     "copyright": "Sticky team",
     "artifactName": "Sticky-${version}-${os}-${arch}.${ext}",
+    "publish": [{ "provider": "github", "owner": "Vaibhavraghav108", "repo": "Sticky", "releaseType": "prerelease" }],
     "directories": {
       "output": "dist",
       "buildResources": "build"
@@ -62,9 +64,18 @@
     ],
     "npmRebuild": false,
     "win": {
-      "target": [{ "target": "nsis", "arch": ["x64"] }],
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
       "icon": "build/icon.png",
-      "files": ["!node_modules/onnxruntime-node/bin/napi-v3/{darwin,linux}/**"]
+      "files": [
+        "!node_modules/onnxruntime-node/bin/napi-v3/{darwin,linux}/**"
+      ]
     },
     "nsis": {
       "oneClick": true,
@@ -75,24 +86,43 @@
       "runAfterFinish": true
     },
     "mac": {
-      "target": [{ "target": "dmg", "arch": ["arm64"] }],
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64"
+          ]
+        }
+      ],
       "icon": "build/icon.png",
       "category": "public.app-category.education",
-      "sign": { "identity": "-", "hardenedRuntime": false },
+      "sign": {
+        "identity": "-",
+        "hardenedRuntime": false
+      },
       "extendInfo": {
         "LSUIElement": true,
         "NSMicrophoneUsageDescription": "Sticky listens only while you hold the talk key, and turns your speech into text on this computer."
       },
-      "files": ["!node_modules/onnxruntime-node/bin/napi-v3/{win32,linux}/**"]
+      "files": [
+        "!node_modules/onnxruntime-node/bin/napi-v3/{win32,linux}/**"
+      ]
     },
     "linux": {
-      "target": ["AppImage", "deb"],
+      "target": [
+        "AppImage",
+        "deb"
+      ],
       "icon": "build/icon.png",
       "category": "Education",
       "synopsis": "A stickman that explains things on your desktop",
       "maintainer": "Sticky team <noreply@sticky.invalid>",
-      "executableArgs": ["--ozone-platform=x11"],
-      "files": ["!node_modules/onnxruntime-node/bin/napi-v3/{win32,darwin}/**"]
+      "executableArgs": [
+        "--ozone-platform=x11"
+      ],
+      "files": [
+        "!node_modules/onnxruntime-node/bin/napi-v3/{win32,darwin}/**"
+      ]
     }
   }
 }

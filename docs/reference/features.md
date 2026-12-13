@@ -14,17 +14,21 @@ This is an index. How each feature behaves lives in [product design](../explanat
 | Written answers first | The answer text, shaped by the question type (define, how, compare, page, solve) | awaiting (D-034, D-039) | L, W | [qtype.js](../../brain/qtype.js), [prompt.js](../../brain/prompt.js) |
 | Notebook look | Dotted paper, highlighter, hand-font headings, sticky-note tip; light and dark | awaiting (I-239) | L | [chat.css](../../renderer/chat.css) |
 | Earlier answers pager | ‹ 2 of 3 › and Alt+← / Alt+→ through this conversation's answers | awaiting (I-242) | L | [chat.js](../../renderer/chat.js) |
-| Esc one layer per press | Closes the top layer, then what plays, then the card | awaiting (I-241) | L | [app.js](../../renderer/app.js) `escapeAll` |
+| Esc one layer per press | Closes the top layer, then what plays, then the card | awaiting on L (I-241); W verified 2026-12-12 (Aditya) | L, W | [app.js](../../renderer/app.js) `escapeAll` |
 | Selected / copied text | New selection or copy is attached to the next question | verified (older) | L; M needs Accessibility | [main.js](../../main.js) `pollOnce` |
 | Open or drop a file / URL / PDF | Explain the content of a file, link or dropped text | verified (older) | L | [context.js](../../brain/context.js) |
-| Circle | Draw around part of the screen; only that crop is sent; marks and notes on the page | verified (older; D-015, D-016) | L, M | [screen.js](../../renderer/screen.js) |
+| Circle | Draw around part of the screen; only that crop is sent; marks and notes on the page | verified (older; D-015, D-016); W 2026-12-12 (Aditya) | L, M, W | [screen.js](../../renderer/screen.js) |
 | Glide to ask | Hold Ctrl+Alt+V, glide over a region, speak; the trail's box is sent | verified 2026-12-07 | L | [glide.js](../../renderer/glide.js), [tracker](../working/glide-ask.md) |
-| Screenshots | A new screenshot shows as a thumbnail; opens on click; sent only when asked about | awaiting (I-243) | L | [main.js](../../main.js) `startScreenshotWatch` |
+| Screenshots | A new screenshot shows as a thumbnail; opens on click; sent only when asked about | awaiting on L (I-243); W verified 2026-12-12 (Aditya) | L, W | [main.js](../../main.js) `startScreenshotWatch` |
 | Guidance | **Guide** toggle: step-by-step help in one window the user shares | verified (guidance, 2026-12-07); Guide toggle awaiting (I-244) | L only (the toggle is Linux-only) | [guide.js](../../renderer/guide.js), [guidance.js](../../brain/guidance.js), D-030 |
-| Hold-to-talk | Hold Ctrl+Alt+V, ask out loud; Whisper runs locally | partial (I-122) | L | [talk.js](../../renderer/talk.js), [speech.js](../../brain/speech.js), D-028 |
+| Hold-to-talk | Hold Ctrl+Alt+V, ask out loud; Whisper runs locally | partial (I-122); W verified 2026-12-12 (Aditya) | L, W | [talk.js](../../renderer/talk.js), [speech.js](../../brain/speech.js), D-028 |
 | Threads and follow-ups | Follow-ups get earlier turns' summaries and matching source parts | verified (older) | L | [threads.js](../../brain/threads.js), [tracker](../working/short-term-memory.md) |
 | History drawer | This chat / All chats: search, reopen, rename, delete; Temporary chat | awaiting (D-026, D-027) | L, M | [chat.js](../../renderer/chat.js) |
 | Learning profile | Per-field level (New → Expert), editable | verified (older; D-006) | L | [memory.js](../../brain/memory.js), [profile/](../../profile/) |
+| Quiz me | Chip on an answer: three multiple-choice questions about it, one at a time; all right moves the level up | awaiting (release 0.2.0) | W (canned questions, test) | [quiz.js](../../brain/quiz.js), [chat.js](../../renderer/chat.js) `startQuiz` |
+| Pin it | Chip on an answer: its first line (or the selected text) stays on the desktop as a sticky note; up to 5; drag, × | awaiting (release 0.2.0) | W (test) | [pins.js](../../renderer/pins.js) |
+| Copy menu | Copy → Text, Answer as a picture, and when shown Drawing, 3D model, Photo, as pictures on the clipboard | awaiting (release 0.2.0); text and answer picture checked by test | W | [chat.js](../../renderer/chat.js) `copyAs`, [main.js](../../main.js) `copy-image` |
+| Recap | Menu → What did I learn this week?; typed "what did I learn today / recap my week" works too; answered from saved chats | awaiting (release 0.2.0) | W (unit tests only) | [threads.js](../../brain/threads.js) `episodes` |
 | Two AI providers | Claude Code or Codex CLI, chosen in Settings → AI; Low/Medium/High model | verified (older; D-013, D-014); Windows CLI start fixed I-245 | L, M, W | [providers.js](../../brain/providers.js) |
 | Install a CLI from Settings | One-click install and login of Claude Code or Codex | verified on L (older); W Codex fix awaiting (I-246) | L | [providers.js](../../brain/providers.js) |
 | First-run AI setup | No AI ready at start: Settings opens on AI with setup steps; switches to the other AI if only it is ready | screen verified 2026-12-12 (Aditya); full install untested (I-248) | W | [main.js](../../main.js) `checkAiSetup` |
@@ -40,7 +44,7 @@ This is an index. How each feature behaves lives in [product design](../explanat
 | Maths formulas | `K.math` TeX in drawings via MathJax | awaiting (I-162, D-033) | L | [mathsvg.js](../../brain/mathsvg.js) |
 | Real pictures | Photos and diagrams from Commons, Wikipedia, Openverse, NASA, parts ringed | awaiting (I-189, I-240; D-018, D-037) | L | [photo.js](../../brain/photo.js) |
 | Own SVG pictures | The AI draws a coloured picture whose parts appear one by one | verified (older) | L | [index.js](../../brain/index.js) `drawPicture` |
-| 3D models | AI-built three.js models in a sandbox; drag, zoom, cutaway; kept in a model library | awaiting (I-80, I-83, I-121, I-237) | L | [card3d.js](../../renderer/engine/card3d.js), [modellib.js](../../brain/modellib.js), D-017, D-019, D-021 |
+| 3D models | AI-built three.js models in a sandbox; drag, zoom, cutaway; kept in a model library | awaiting (I-80, I-83, I-121, I-237); W verified 2026-12-12 (Aditya) | L, W | [card3d.js](../../renderer/engine/card3d.js), [modellib.js](../../brain/modellib.js), D-017, D-019, D-021 |
 | My lessons | Replay saved lessons with no new AI call; kit library reuses watched lessons | verified (older) | L | [lessons.js](../../renderer/lessons.js), [kitlib.js](../../brain/kitlib.js) |
 | Demos | Right-click → Try a demo (DNS, recursion), no AI call | verified (older) | L, M | [demos.js](../../renderer/demos.js) |
 
@@ -62,6 +66,9 @@ This is an index. How each feature behaves lives in [product design](../explanat
 | Right-click menu | Ask, Circle, Explain, Open a file, My lessons, demos, Settings, Quit | verified (older) | L, M, W | [main.js](../../main.js) `buildMenuTemplate` |
 | Tray / menu bar icon | macOS menu bar icon; Windows tray icon (2026-12-12) | verified (M older; W 2026-12-12) | M, W | [main.js](../../main.js) `createTray` |
 | Installers | Windows setup .exe, macOS .dmg, Linux AppImage and .deb, built with electron-builder | W verified 2026-12-12 (Aditya); M, L awaiting (D-041) | W | [package.json](../../package.json) `build`, [release how-to](../how-to/release.md) |
+| Auto-update | Installed copies check GitHub releases; Windows and AppImage download and install on quit, macOS and deb point to the release page; Settings → AI and cost → Check for updates | awaiting (D-042, I-249); download checked on W with a local feed | W (local feed only) | [updater.js](../../brain/updater.js), [release how-to](../how-to/release.md#updates) |
+| Start with my computer | Settings → Stickman switch; installed app only | awaiting (release 0.2.0); switch checked greyed out under `npm start` | W | [autostart.js](../../brain/autostart.js) |
+| What's new | First start of a newer version: the stickman says its lines from data/whats-new.json | awaiting (release 0.2.0) | W (shot run) | [whatsnew.js](../../brain/whatsnew.js) |
 | Logo | The stickman waving on a saffron tile; tray uses his face | verified 2026-12-12 (Aditya) | W | [tools/build-logo.mjs](../../tools/build-logo.mjs), [assets/logo.svg](../../assets/logo.svg) |
 | Usage log | Per-request cost and timing, shown in Settings → AI and cost | verified (older) | L | [usage.js](../../brain/usage.js) |
 
@@ -85,5 +92,5 @@ See [issues.md → Planned work](../../issues.md#planned-work) for the full list
 - Automatic diagram layout for kit drawings (I-163).
 - 2D drawing functions in a sandbox (I-48).
 - A real code execution tracer (I-52).
-- Release work: signing, notarization, auto-update, privacy and terms review (I-54).
+- Release work: signing, notarization, privacy and terms review (I-54).
 - Platform checks still owed (I-56): settings, global Esc, capture permissions, multi-monitor and most of Windows.

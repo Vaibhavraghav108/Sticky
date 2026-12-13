@@ -9,6 +9,7 @@
 //   Ctrl+Alt+Q                 → quit
 
 import { createChat } from './chat.js';
+import { createPins } from './pins.js';
 import { Stage } from './engine/stage.js';
 import { Stickman } from './engine/stickman.js';
 import { ScreenRunner, ScreenMark, PICTURE_CSS, CODE_CSS, mergeCodeBlocks } from './screen.js';
@@ -166,8 +167,10 @@ function askUp() { return chat.composing(); }
 // brain/windowcast.js); main.js passes guidesupport. Defined before the chat, which shows Guide.
 const canGuide = params.get('guidesupport') === '1' || SHOT_MODE;
 let chat = null; // made below; the lesson controls ask it to re-render
+const pins = createPins(); // Pin it: sticky notes on the desktop (renderer/pins.js)
 chat = createChat({
   overlay, runner, stage, canGuide,
+  pin: (text, from) => { pins.add(text, { from }); hop(); },
   // "guide me…" typed while (or right after) a lesson plays is guidance too, not a detour.
   askDetour: (q, extra = {}) => {
     if (canGuide && wantsGuide(q) && !extra.screen && !extra.file && !extra.text && !extra.picture) { startGuide(q); return; }
@@ -954,7 +957,7 @@ async function openAsk(opts = {}) {
   // Start Claude now: its ~1 s start-up overlaps the typing (costs nothing if unused).
   if (!SHOT_MODE || params.get('ask')) overlay.prewarm?.(opts.area || opts.picture || picCard.open ? 'screen' : '');
   // (Test mode never attaches the real selection, except SHOT_ASK=__open__ which only opens it.)
-  const opened = chat.open({ area: opts.area || null, question: opts.question || '', read: !(SHOT_MODE && params.get('ask') !== '__open__') && !opts.area });
+  const opened = chat.open({ area: opts.area || null, question: opts.question || '', read: opts.read !== false && !(SHOT_MODE && params.get('ask') !== '__open__') && !opts.area });
   return opened;
 }
 // The card stands beside the stickman's resting spot (card-layout.js cardSpot), so he goes back
@@ -982,7 +985,7 @@ let circling = null;    // drawing the loop right now
 // The chat, menus and panels are HTML on top of the canvas, so they are part of the click region too.
 stage.extraScreenRects = () => {
   if (circling || glide.busy()) return [{ x: 0, y: 0, width: innerWidth, height: innerHeight }];
-  return [...chat.rects(), ...picCard.rects(), ...partMenu.rects(), ...settingsPanel.rects(), ...lessonsPanel.rects(), ...memChipRects(), ...runner.pinnedRects(), ...boardHandles.rects(), ...talk.rects(), ...guide.rects()]; // settings panel + memory chips are clickable too
+  return [...chat.rects(), ...pins.rects(), ...picCard.rects(), ...partMenu.rects(), ...settingsPanel.rects(), ...lessonsPanel.rects(), ...memChipRects(), ...runner.pinnedRects(), ...boardHandles.rects(), ...talk.rects(), ...guide.rects()]; // settings panel + memory chips are clickable too
 };
 
 // --- Circle it: circle a part of the screen and ask about it ----------------------------
@@ -1198,6 +1201,7 @@ function isInteractive(x, y) {
   if (press) return true; // mid-press/drag: keep getting mouse events, or the release is lost
   if (moving3d || turning || runner.card3dAt(x, y) || runner.card3dGripAt(x, y)) return true; // 3D cards can be dragged round, lesson or not
   if (chat.contains(x, y)) return true;
+  if (pins.contains(x, y)) return true; // Pin it notes: drag, ×
   const pb = document.getElementById('patch-bigger'); // ⤢ in the drawing patch's corner (V-1)
   if (pb && !pb.hidden) { const r = pb.getBoundingClientRect(); if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return true; }
   if (partMenu.contains(x, y)) return true;
@@ -1218,6 +1222,8 @@ overlay.onCommand(async (cmd) => {
   if (cmd === 'ask') { if (runner.playing) chat.askDuringLesson(); else if (chat.isOpen() && chat.composing()) chat.hide(); else openAsk(); }
   else if (cmd.startsWith('demo:')) { overlay.cancel(); chat.hide(); closeAsk(); activeId = null; playDemo(cmd.slice(5)); }
   else if (cmd === 'replay') lessonControls.replay();
+  // Recap (release 0.2.0): asks the question as if typed; the brain adds the week's saved chats.
+  else if (cmd === 'recap') { await openAsk({ question: 'What did I learn this week?', read: false }); chat.submitNow(); } // read: false: not about selected text
   else if (cmd === 'lessons') lessonsPanel.toggle();
   else if (cmd === 'circle') startCircle();
   else if (cmd === 'stop') escapeAll(); // global Esc (I-241: one layer per press)
@@ -1229,6 +1235,10 @@ overlay.onCommand(async (cmd) => {
     setTimeout(() => { if (me.pose === 'wave') me.setPose('stand'); }, 1500);
   } else if (cmd === 'welcome') welcome(); // onboarding is done: say once how to ask (R-13)
   else if (cmd === 'setup-ai') setupAi(); // no AI can answer yet: Settings → AI (I-248, main.js checkAiSetup)
+  // A new version (D-042, main.js initUpdater): said once per version, never over a lesson.
+  else if (cmd.startsWith('update-ready:')) runner.remark(`A new version of me (${cmd.slice(13)}) is ready! It installs when you quit.`, 'cheer').catch(() => {});
+  else if (cmd.startsWith('whats-new:')) whatsNew(cmd.slice(10)); // first start of a new version (main.js tellWhatsNew)
+  else if (cmd.startsWith('update-available:')) runner.remark(`Sticky ${cmd.slice(17)} is out! Get it from my menu.`, 'cheer').catch(() => {});
   else if (cmd === 'aha') { // a good moment: face lights up (mood only while a lesson plays)
     me.setMood('aha', 1.8);
     hop();
@@ -1400,6 +1410,19 @@ function welcome() {
 }
 if (SHOT_MODE && params.get('ask') === '__welcome__') setTimeout(welcome, 900);
 
+// Quiz me (chat.js): a right answer gets a hop and a happy face.
+window.addEventListener('sticky-quiz', (e) => { if (e.detail?.right && !runner.playing) { hop(); me.setMood?.('happy', 1.2); } });
+// What's new: the new version's lines one after another, the first with a hop. Skipped if a
+// lesson or answer is playing (remark does nothing then); it is said once per version anyway.
+async function whatsNew(json) {
+  let lines = [];
+  try { lines = JSON.parse(json); } catch {}
+  for (const [i, line] of lines.entries()) {
+    if (runner.playing) return;
+    if (i === 0) hop();
+    await runner.remark(String(line), i === 0 ? 'cheer' : 'explain').catch(() => {});
+  }
+}
 // No AI is installed and logged in (I-248): open Settings on its AI tab, where Install and Log in
 // are, and say why. Not over a lesson (there is none without an AI, but a replay could play).
 // The panel says what to do ("Let's get Sticky thinking…"); a bubble would sit under the panel.

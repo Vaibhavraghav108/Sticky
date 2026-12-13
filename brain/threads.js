@@ -114,9 +114,15 @@ function openDb(file, now) {
 
 // A question about the user's own past chats: it names themselves, the past and what they did.
 const HISTORY_WORDS = /\b(what|which|did|do|have|had|was|were|i|we|my|our|us|me|the|a|an|about|study|studied|learn|learned|learnt|read|discuss|discussed|talk|talked|cover|covered|ask|asked|chat|chats|conversation|conversations|question|questions|lesson|lessons|yesterday|today|last|this|week|month|time|session|earlier|previous|previously|before|ago|history|past|old|remind|tell|show|list)\b/gi;
+// "Recap" (release 0.2.0, the menu's "What did I learn this week?"): this week, today, recently
+// and "so far" count as the past too, and "recap my week" / "summarise what I learned" ask for it.
+const RECAP = /\b(recap|sum+ari[sz]e|summary)\b/i;
 function asksHistory(q) {
-  return /\b(i|we|my|our|us)\b/i.test(q)
-    && /\b(yesterday|last (week|month|time|session)|earlier|previous(ly)?|before|ago|history|past|old)\b/i.test(q)
+  const me = /\b(i|we|my|our|us)\b/i.test(q);
+  if (/\bwill\b/i.test(q)) return false; // the future ("what will I learn this week"), not history
+  if (me && RECAP.test(q) && /\b(week|today|month|learn(ed|t)?|stud(y|ied)|so far|recently)\b/i.test(q)) return true;
+  return me
+    && /\b(yesterday|today|recently|so far|(last|this) (week|month|time|session)|earlier|previous(ly)?|before|ago|history|past|old)\b/i.test(q)
     && /\b(ask(ed)?|stud(y|ied)|learn(ed|t)?|read|discuss(ed)?|talk(ed)?|cover(ed)?|chats?|conversations?|questions?|lessons?)\b/i.test(q);
 }
 
@@ -301,7 +307,10 @@ class Threads {
     const q = String(question || '');
     if (!asksHistory(q)) return '';
     const now = this.now(), day = 86400000;
-    const since = /\b(yesterday)\b/i.test(q) ? now - 2 * day : /\b(today|earlier today)\b/i.test(q) ? now - day : /\b(last|this) week\b/i.test(q) ? now - 8 * day : /\blast month\b/i.test(q) ? now - 32 * day : 0;
+    const since = /\b(yesterday)\b/i.test(q) ? now - 2 * day : /\b(today|earlier today)\b/i.test(q) ? now - day : /\b((last|this) week|recently|my week)\b/i.test(q) ? now - 8 * day : /\b(last|this) month\b/i.test(q) ? now - 32 * day : 0;
+    // A recap ("what did I learn"): each chat also says what its answers said, so the recap can
+    // tell what was learned, not only what was asked.
+    const learned = RECAP.test(q) || /\blearn(ed|t)?\b/i.test(q);
     const topic = queryTerms(q.replace(HISTORY_WORDS, ' ')).slice(0, 4);
     let rows = this.list().filter((t) => t.id !== exclude && t.updated >= since);
     if (topic.length) { const ids = new Set(this.find(topic.join(' ')).map((t) => t.id)); const m = rows.filter((t) => ids.has(t.id)); if (m.length) rows = m; }
@@ -309,8 +318,10 @@ class Threads {
     const lines = [];
     let used = 0;
     for (const t of rows.slice(0, 8)) {
-      const asked = this.db.prepare('SELECT q, input FROM turns WHERE thread_id = ? ORDER BY id').all(t.id).map((x) => clip(x.q || x.input, 70)).filter(Boolean);
-      const line = `- ${when(t.updated)}, "${t.title}" (${t.n} ${t.n === 1 ? 'question' : 'questions'}): ${asked.slice(0, 4).join(' | ')}`;
+      const turns = this.db.prepare('SELECT q, input, said FROM turns WHERE thread_id = ? ORDER BY id').all(t.id);
+      const asked = turns.map((x) => clip(x.q || x.input, 70)).filter(Boolean);
+      const said = learned ? turns.map((x) => clip(x.said, 110)).filter(Boolean).slice(0, 2).join(' / ') : '';
+      const line = `- ${when(t.updated)}, "${t.title}" (${t.n} ${t.n === 1 ? 'question' : 'questions'}): ${asked.slice(0, 4).join(' | ')}${said ? ` (answered: ${said})` : ''}`;
       if (used + line.length > budget) break;
       lines.push(line);
       used += line.length;

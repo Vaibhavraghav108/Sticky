@@ -22,7 +22,22 @@ git tag v0.2.0
 git push origin v0.2.0
 ```
 
-The workflow ([release.yml](../../.github/workflows/release.yml)) attaches the installers to a **draft** GitHub Release. A person checks the files and presses Publish.
+The workflow ([release.yml](../../.github/workflows/release.yml)) attaches the installers, `latest*.yml` and the `.blockmap` files to a **draft** GitHub Release. A person checks the files and presses Publish. Keep the `latest*.yml` files: installed copies read them to find the update (see [Updates](#updates)).
+
+## Updates
+
+An installed Sticky checks the GitHub releases of this repository 20 s after start and every 6 hours ([brain/updater.js](../../brain/updater.js), [D-042](../../history.md#d-042--auto-update-from-github-releases-with-electron-updater)). Pre-releases count; drafts do not.
+
+| System | What happens |
+| --- | --- |
+| Windows (setup .exe) | Downloads in the background, installs when the user quits; menu: **Restart to update to X** |
+| Linux AppImage | The same |
+| macOS dmg | Says a version is out; **Download Sticky X…** opens its release page (an ad-hoc-signed app cannot update itself) |
+| Linux deb | The same as macOS (installing needs admin rights) |
+
+The user can turn it off in Settings → AI and cost → **Check for updates**. `npm start` never checks.
+
+To try a whole update without publishing: build, put the installer and a `latest.yml` whose `version` is higher into a folder, serve it (`python -m http.server 8765`), and start the unpacked app with `STICKY_UPDATE_FEED=http://127.0.0.1:8765/`. The download lands in `%LOCALAPPDATA%\stickman-tutor-updater\pending` on Windows.
 
 ## Version numbers
 
@@ -62,7 +77,7 @@ The config is the `build` section of [package.json](../../package.json).
 ## Not done yet
 
 - **No code signing.** Windows SmartScreen shows "Windows protected your PC": click **More info → Run anyway**. macOS builds are ad-hoc signed only, so the first open needs right-click → **Open** (or `xattr -dr com.apple.quarantine /Applications/Sticky.app`). Signing needs paid certificates (I-54).
-- **No auto-update.** Install the new version over the old one.
+- **Versions before auto-update** (0.1.0, 0.1.1) cannot update themselves: install the next version over them once.
 - **No Intel Mac build.** The macOS runner is Apple silicon; an Intel build needs an Intel runner or a check that the native modules cross-build.
 - **Size:** about 210 MB for the Windows installer, mostly Electron, onnxruntime (hold-to-talk) and pdf.js/MathJax.
 
