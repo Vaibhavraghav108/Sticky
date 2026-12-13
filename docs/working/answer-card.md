@@ -48,7 +48,7 @@ Owner, 2026-12-11 (screenshot of a "what is a turtle?" answer): the notes panel 
 
 What the build differs from the decisions above in:
 
-- After UI review 1 ([D-038](../../history.md#d-038--ui-review-1-fewer-controls-unpaced-written-answers-drawings-that-stay)): the header has History, ⚙ and × only (text size moved to Settings → Answers). The step bar is one row: ◀, ❚❚/▶, ▶ (next), the step dots and "Step x of n", I don't get it, ⤢ (only when it grows the patch by 20 % or more) and ■. No speed menu (Settings → Answers → Drawing speed). The chips fit the answer: Show me, Explain (one-line answers), Simpler, Example, Copy, "Replay drawing" (only after a drawing) and "Right level?" (every third AI answer).
+- After UI review 1 ([D-038](../../history.md#d-038--ui-review-1-fewer-controls-unpaced-written-answers-drawings-that-stay)): the header has History, ⚙ and × only (text size moved to Settings → Answers). The step bar is one row: ◀, ❚❚/▶, ▶ (next), the step dots and "Step x of n", I don't get it, ⤢ (only when it grows the patch by 20 % or more) and ■. No speed menu (Settings → Answers → Drawing speed). The chips fit the answer: Show me, Explain (one-line answers), Simpler, Example, Copy, "Replay drawing" (only after a drawing). ("Right level?" was removed with the learning profile, D-043.)
 - The step highlight matches a kit step to the n-th numbered answer line ("1. …", "Step 2: …"), or the n-th point when no line is numbered (`stepLine` in card-layout.js). Kit lessons only.
 - While guidance runs the card's title is the guide's goal, the button says "Tell Sticky" and the field "Answer Sticky, or type stop" ([guide.js](../../renderer/guide.js) `goal()`).
 - The stickman steps to the card's edge when it opens and nothing plays (`stepToCard` in [app.js](../../renderer/app.js)); while an answer plays he keeps the lane at the screen edge for his bubbles.
@@ -73,7 +73,7 @@ What the build differs from the decisions above in:
 
 - `npm test`: 220 passed, 0 failed (new: card-layout, qtype; answermode updated).
 - `env -u ELECTRON_RUN_AS_NODE npx electron tools/test-desktop-design.js`: PASS. Before this work it failed on "history reachable without a current conversation".
-- Memory and history: `brain/threads.test.mjs`, `brain/history-wiring.test.mjs`, `tools/test-memory-prompt.js`, `tools/test-memory-wiring.js`: OK.
+- Memory and history: `brain/threads.test.mjs`, `brain/history-wiring.test.mjs`, `tools/test-audience-prompt.js`: OK (2026-12-13; until D-043 also `test-memory-wiring.js`).
 - Test-mode runs (`npm run shot`) with canned lessons in the real renderer.
 - Linux shape: with `SHOT_SHAPE=1` the logged drawing region held the picture rect `[16,456,1104,696]` and the patch rect, after the fix (I-180). Before it, the owner saw only the marks on the real desktop.
 

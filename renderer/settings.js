@@ -87,7 +87,6 @@ export function createSettings({ overlay, stage, me, isBusy = () => false }) {
   let closing = null; // { rect } while the close animation plays
   let follow = 0;
   let cacheMsg = ''; // '', 'confirm', 'done', 'failed'
-  let profileBusy = false;
   let funOpen = false;
   let tab = 'lessons';
   const busy = {}; // provider id → { kind: 'install'|'login', log: string, error?: string } while a button works
@@ -158,28 +157,22 @@ export function createSettings({ overlay, stage, me, isBusy = () => false }) {
       ${k(...m, 'Q')}<span>quit</span>`;
   }
 
-  // Everything memory-related lives here: profile, conversations, saved explanations.
+  // Everything memory-related lives here: conversations, saved explanations.
   function memoryPane(s, card) {
-    const pe = state.profileEnabled; // true | false | null (store unavailable)
-    const profile = card('Learning profile', `<div class="row${pe ? ' on' : ''}" data-profile-toggle role="switch" tabindex="0" aria-checked="${!!pe}"${pe === null || profileBusy ? ' aria-disabled="true"' : ''}>
-        <div class="txt">Use my learning profile<small>${pe === false
-          ? 'Automatic profile updates are paused. Sticky keeps your saved profile and leaves its details out of new requests.'
-          : 'Sticky learns from your questions and can send your About you note, level, and relevant learning details to your AI provider.'}</small></div><div class="switch" aria-hidden="true"></div></div>
-      <div class="foot"><button class="link" data-act="profile">Edit learning profile</button></div>`, pe === null ? 'The profile could not be read right now.' : '', 'wide');
-    const conv = card('Desktop conversations', `<div class="note">Sticky saves your questions, answers, and source text on this device. A follow-up can send a conversation summary and relevant passages to your AI provider. This also works when your learning profile is off.</div>
-      <div class="note">To reopen, search, rename or delete a conversation, tap me and press History (⟲) at the top of the card. Deleting one also removes the saved explanations made only for it. Your learning profile is not tied to one conversation and stays.</div>
+    const conv = card('Desktop conversations', `<div class="note">Sticky saves your questions, answers, and source text on this device. A follow-up can send a conversation summary and relevant passages to your AI provider.</div>
+      <div class="note">To reopen, search, rename or delete a conversation, tap me and press History (⟲) at the top of the card. Deleting one also removes the saved explanations made only for it.</div>
       <div class="name">Conversations kept</div><div class="opts small">${[30, 100, 300].map((n) => `<button class="opt${(s.historyLimit || 30) === n ? ' on' : ''}" data-key="historyLimit" data-val="${n}"><b>${n}</b></button>`).join('')}</div>
       <div class="note">${state.historyStored == null ? 'History is unavailable.' : `${state.historyStored} of ${s.historyLimit || 30} saved.`} When it is full, saving a new conversation removes the oldest one.</div>
-      <div class="note">Want one that is never saved? In History press Temporary: nothing is saved and your learning profile is not used until you switch it off.</div>
+      <div class="note">Want one that is never saved? In History press Temporary: nothing is saved until you switch it off.</div>
       <div class="note">Ask “what did we study last week?” and Sticky sends a short list of your other chats to your AI provider for that question only.</div>
       <details><summary class="note">More limits</summary><div class="note">A new conversation starts after 30 minutes idle · about 1,250 tokens for the conversation note · up to about 1,100 for saved passages. A previous circle is sent again only when you choose Previous circle or retry a circle question.</div></details>`, '', 'wide');
     const status = { done: 'done ✓', failed: 'could not clear, try again' }[cacheMsg] || '';
     const cache = card('Saved explanations', cacheMsg === 'confirm'
-      ? `<div class="note">Remove cached explanations, including the replays in My lessons? Your conversations and learning profile stay saved.</div>
+      ? `<div class="note">Remove cached explanations, including the replays in My lessons? Your conversations stay saved.</div>
          <div class="foot"><button class="link" data-act="clear-yes">Clear saved explanations</button> <button class="link" data-act="clear-no">Cancel</button></div>`
       : `<div class="note">Sticky saves explanations so you can replay them without another AI request. Drawings that played well also answer the same question asked in other words.</div>
          <div class="foot"><button class="link" data-act="clear">Clear saved explanations</button><span class="done" role="status">${status}</span></div>`, '', 'wide');
-    return profile + conv + cache;
+    return conv + cache;
   }
 
   function render() {
@@ -202,7 +195,7 @@ export function createSettings({ overlay, stage, me, isBusy = () => false }) {
         ${card('Usage', `<div class="usage">Today: <b>${u.today.lessons} ${u.today.lessons === 1 ? 'answer' : 'answers'} · ${money(u.today.cost)}</b><br>All time: <b>${u.total.lessons} ${u.total.lessons === 1 ? 'answer' : 'answers'} · ${money(u.total.cost)}</b>${models(u)}</div>`, 'Prices are what Claude Code reports. Repeats are free: see Memory and history → Saved explanations.', 'wide')}`,
       lessons: `
         ${card('Answers', group('answer', ANSWERS, (d) => `<b>${d.name}</b><small>${d.sub}</small>`), 'Show me on any answer draws it, whichever you pick.', 'wide')}
-        ${card('Depth', group('depth', DEPTHS, (d) => `<b>${d.name}</b><small>${d.sub}</small>`), 'Your level is set in Memory and history → Learning profile.')}
+        ${card('Depth', group('depth', DEPTHS, (d) => `<b>${d.name}</b><small>${d.sub}</small>`), 'For one answer, just say it: “like I’m 5”, “in detail”.')}
         ${card('Drawing speed', `<div class="opts small">${SPEEDS.map((v) => opt('speed', v, `<b>${v.name}</b>`)).join('')}</div>`)}
         ${sw('waitSteps', 'Wait for me', 'a drawing stops after each step until you press Next')}
         ${card('Text size', `<div class="opts small">${FONTS.map((v) => opt('cardFont', v, `<b>${v.name}</b>`)).join('')}</div>`, 'The answer card’s text.')}
@@ -272,10 +265,10 @@ export function createSettings({ overlay, stage, me, isBusy = () => false }) {
   }
 
   el.addEventListener('keydown', (e) => {
-    if (e.target.matches('[data-toggle], [data-profile-toggle]') && [' ', 'Enter'].includes(e.key)) { e.preventDefault(); e.target.click(); }
+    if (e.target.matches('[data-toggle]') && [' ', 'Enter'].includes(e.key)) { e.preventDefault(); e.target.click(); }
   });
   el.addEventListener('click', async (e) => {
-    const b = e.target.closest('button, [data-toggle], [data-profile-toggle]');
+    const b = e.target.closest('button, [data-toggle]');
     if (!b || !state) return;
     if (b.dataset.tab) { tab = TAB_ALIAS[b.dataset.tab] || b.dataset.tab; render(); return; }
     if (b.classList.contains('x')) return close();
@@ -295,19 +288,6 @@ export function createSettings({ overlay, stage, me, isBusy = () => false }) {
     if (b.dataset.act === 'update-check') { overlay.updateCheck?.(); return; }
     if (b.dataset.act === 'update-restart') { overlay.updateRestart?.(); return; }
     if (b.dataset.act === 'update-open') { overlay.updateOpen?.(); return; }
-    if (b.dataset.act === 'profile') { close(); overlay.openProfile?.(); return; }
-    if (b.hasAttribute('data-profile-toggle')) {
-      if (state.profileEnabled == null || profileBusy) return;
-      profileBusy = true;
-      const want = !state.profileEnabled;
-      state.profileEnabled = want; render();
-      let got = null;
-      try { got = await overlay.setProfileEnabled?.(want); } catch { /* keep null */ }
-      profileBusy = false;
-      if (typeof got === 'boolean') state.profileEnabled = got; else state.profileEnabled = !want; // failed: undo
-      render();
-      return;
-    }
     if (b.dataset.act === 'clear') { cacheMsg = 'confirm'; render(); return; }
     if (b.dataset.act === 'clear-no') { cacheMsg = ''; render(); return; }
     if (b.dataset.act === 'clear-yes') {

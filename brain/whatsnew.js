@@ -1,5 +1,5 @@
 // "What's new" (release 0.2.0 tracker): on the first start of a newer version the stickman says
-// a few lines about it, from data/whats-new.json. A new user (still to be onboarded) hears
+// a few lines about it, from data/whats-new.json. A new user (first start ever) hears
 // nothing: everything is new to them. A user from before this existed has no saved version,
 // so they are an upgrade too.
 const fs = require('fs');

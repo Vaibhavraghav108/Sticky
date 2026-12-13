@@ -124,7 +124,7 @@ export function Explore() {
 
 export function Pace() {
   return (
-    <Section eyebrow="your speed" title="Learn at your pace, at your level">
+    <Section eyebrow="your speed" title="Learn at your pace">
       <dl className="grid gap-x-10 sm:grid-cols-2">
         {pace.map((p) => (
           <div key={p.title} className="border-t border-border py-6">
@@ -387,7 +387,7 @@ export function Audiences() {
       id="for-you"
       eyebrow="who it’s for"
       title="For anyone who reads something and thinks “wait, what?”"
-      lead="Sticky keeps a learning level for each subject, so a beginner and an expert get different explanations of the same thing."
+      lead="Say how you want it, “like I’m 5” or “in detail”, and Sticky explains it that way."
       className="border-y border-border/70 bg-card"
     >
       <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">

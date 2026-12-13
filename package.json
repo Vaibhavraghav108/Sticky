@@ -52,7 +52,6 @@
       "preload.js",
       "brain/**",
       "renderer/**",
-      "profile/**",
       "assets/**",
       "data/**",
       "!**/*.test.mjs",

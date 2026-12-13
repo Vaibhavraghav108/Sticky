@@ -172,7 +172,6 @@
 
 /* After an answer: Show me, Simpler, Example, Copy (+ replay, text size, level). */
 .ac-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-top: 8px; border-top: 1.5px dashed var(--ac-line); }
-.ac-level { margin-left: auto; display: flex; align-items: center; gap: 2px; font-size: 12px; color: var(--ac-faint); } /* in the chip row (R-8) */
 #chat .ac-actions .ac-chip[data-act="replay"]::before { content: '↻'; margin-right: 2px; }
 
 /* Composer: one field, Ask, File, a hint. */

@@ -1,6 +1,6 @@
 # Architecture
 
-Sticky runs an Electron main process, a desktop renderer, and a separate profile window. Source inspection baseline: 2026-12-02, commit `37bb0fa`; the chat surface changed after that (D-027). This describes implementation, not a claim of complete platform testing.
+Sticky runs an Electron main process and a desktop renderer. Source inspection baseline: 2026-12-02, commit `37bb0fa`; the chat surface changed after that (D-027). This describes implementation, not a claim of complete platform testing.
 
 ## Request and playback flow
 
@@ -94,13 +94,12 @@ During a desktop lesson, a tap on a board thing opens [partmenu.js](../../render
 | [idle.js](../../renderer/idle.js), [throw.js](../../renderer/throw.js) | Local idle behavior, throwing |
 | [partmenu.js](../../renderer/partmenu.js) | Tap menu for one board thing: show again or explain (I-74) |
 | [lesson-controls.js](../../renderer/lesson-controls.js), [settings.js](../../renderer/settings.js), [lessons.js](../../renderer/lessons.js) | The card's step bar and step highlight, settings panel, cached-lesson browser |
-| [memory.js](../../brain/memory.js) | Learner profile |
+| [audience.js](../../brain/audience.js) | Field and level of one request, from its own words (nothing stored) |
 | [threads.js](../../brain/threads.js) | Conversation history in SQLite (`node:sqlite`): questions saved when asked, status and script per turn, search, rename, a memory-only store for temporary chats, and the list of other chats for history questions ([D-026](../../history.md#d-026--temporary-chats-a-visible-history-limit-and-history-questions), [D-022](../../history.md#d-022--conversation-history-in-sqlite-saved-when-asked)) |
 | [note.js](../../brain/note.js) | Builds the "thread so far" note within its budget: latest turns in full, older turns as lines and exact figures |
 | [retrieval.js](../../brain/retrieval.js) | Splits saved source text into passages and picks what a follow-up sends, without an AI call |
 | [usage.js](../../brain/usage.js) | Settings usage summary from `usage.jsonl`: lessons, cost, 3D models, average cost a lesson |
 | [picture.js](../../brain/picture.js), [photo.js](../../brain/photo.js), [codeblock.js](../../brain/codeblock.js) | SVG generation, real pictures from free libraries, code-block collection |
-| [profile/profile.js](../../profile/profile.js) | Onboarding and editable learning profile |
 
 ## Overlay and coordinates
 
@@ -124,7 +123,7 @@ Page text and model output are untrusted. The CLI has no app tools; the runner a
 
 ## Memory
 
-Memory selects a small audience description per request: domain, level, matching topics/terms, and preferences. A typed question picks a domain on one keyword; page or file text needs two. Words in the question such as "simple", "plain" or "like I'm 5" lower the level for that request only (`askedLevel` in [memory.js](../../brain/memory.js)). `meta` and `learn` lines are intercepted before rendering. Cached lessons do not reapply learning updates. User feedback changes levels; visible chips offer Undo.
+Each request carries one AUDIENCE line: a field and a level, worked out from that request alone ([audience.js](../../brain/audience.js)). A typed question picks a field on one keyword; page or file text needs two. The level is `learning`, or `new` for words such as "like I'm 5". The model's `meta` line (its own view of the field, used to judge photos) is intercepted before rendering; `learn` lines in lessons saved before D-043 are dropped. Nothing about the user is stored.
 
 ## Hearing and generated pictures
 

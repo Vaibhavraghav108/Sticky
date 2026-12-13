@@ -1,7 +1,6 @@
 // Quiz me (release 0.2.0): three quick multiple-choice questions about the answer just given, to
 // check it was understood. One small call on the user's chosen model (Low is plenty: the answer
-// is in the request, nothing is looked up). Getting all three right moves the field's level up
-// one step, as "Too simple" does (main.js quiz:done); a wrong answer changes nothing.
+// is in the request, nothing is looked up). The score is shown and not kept.
 const { runModel } = require('./ai');
 
 const QUIZ_VERSION = 'q1';

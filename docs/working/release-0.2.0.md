@@ -15,6 +15,8 @@ What goes into Sticky 0.2.0, how far each part is, and the checks before release
 | 7 | Recap on request ("what did I learn this week?") | built, awaiting owner check; not yet run with a live AI | W (unit tests) | threads.js `asksHistory`, `episodes` |
 | 8 | Guide on Windows and macOS | planned | — | D-030 |
 
+The learning profile was removed for this release (D-043, Vaibhav, 2026-12-13), so Quiz me shows a score and no longer changes a level.
+
 Not in 0.2.0: code signing (no budget, 2026-12-12); other languages ([D-031](../../history.md#d-031--english-only)).
 
 ## Installer checklist for each system
