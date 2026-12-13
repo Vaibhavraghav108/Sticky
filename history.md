@@ -4,6 +4,15 @@ This file records why major choices were made. Current behavior lives in [docs](
 
 Historical entries below were extracted from the former AGENTS.md. Their dates are known; exact times were not recorded. Full original notes are recoverable with `git show 37bb0fa:AGENTS.md`. Historical measurements are observations from those runs, not current price or performance guarantees.
 
+## D-043 — No learning profile
+
+Date: 2026-12-13. Status: accepted by the owner (Vaibhav: "remove this profile feature no need for that"); implemented; awaiting owner verification.
+Context: Sticky kept a level per field (New to Expert), topics, terms, notes and an "About you" line in `memory.json`, filled from first-run questions, the user's words, finished lessons, quizzes and Too simple / Too hard, and sent the matching parts with each question.
+Decision: remove all of it: the profile window and first-run questions, the Settings card, the "Memory updated" chips, Right level?, the quiz's level change, and the prompt's TOPICS / KNOWS / STRUGGLED / NOTES and `learn` rules. The field of a question and the level its own words ask for are still worked out per request ([audience.js](brain/audience.js)), because answers and the photo check use them; nothing is stored.
+Alternatives: hide only the window (the prompts would still carry data the user could not see or change); keep it off by default (still costs prompt text and tests).
+Consequences: answers start at the `learning` level unless the question says otherwise. The first launch goes straight to the AI check and How to ask. Old `memory.json` files are left on disk, unread. Saved conversations and Recap are unaffected. Answers cached before this are made again, because the prompts changed.
+Supersedes: the knowledge-level half of [D-006](#d-006--separate-knowledge-level-lesson-depth-and-growth). References: [features](docs/reference/features.md), [settings and data](docs/reference/settings-and-data.md).
+
 ## D-042 — Auto-update from GitHub releases with electron-updater
 
 Date: 2026-12-12. Status: accepted by the owner (Aditya: "yes build", to ship with more features as 0.2.0); implemented; awaiting owner verification. A whole download was checked on Windows against a local feed; no update has yet come from a real release.
@@ -324,7 +333,7 @@ References: merge `d604f4c`; [product design](docs/explanation/product-design.md
 
 ## D-006 — Separate knowledge level, lesson depth, and growth
 
-Date: 2026-11-29. Status: accepted. Update 2026-12-11: growth (outcome journal, learned moves, pace) was removed ([D-035](#d-035--remove-the-friend-climbing-spoken-voice-pdf-reader-window-and-growth)); the per-domain levels and Brief/Detailed stay.
+Date: 2026-11-29. Status: accepted. Update 2026-12-11: growth (outcome journal, learned moves, pace) was removed ([D-035](#d-035--remove-the-friend-climbing-spoken-voice-pdf-reader-window-and-growth)); the per-domain levels and Brief/Detailed stay. Update 2026-12-13: the knowledge level was removed too ([D-043](#d-043--no-learning-profile)); lesson depth stays.
 
 Context: a person can be expert in one field and new in another. Asking for longer explanations is different from needing simpler vocabulary.
 Decision: store per-domain learner levels and structured facts, keep Brief/Detailed independent, expose memory changes with Undo, and track lesson outcomes separately. Learn reusable moves in a separate call after three watched desktop lessons, offering only strong matches.

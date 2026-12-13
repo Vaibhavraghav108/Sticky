@@ -15,7 +15,7 @@ npm run test:py   # guidance's change grid (needs the system Python with GStream
 
 ```bash
 node --test brain/codex.test.mjs
-node brain/memory.test.mjs
+node --test brain/audience.test.mjs
 node brain/threads.test.mjs
 node --test brain/pass-through.test.mjs   # Linux click-through through the dim: hit rects and cursor decision (I-136)
 node --test brain/note.test.mjs           # the thread note and its budget
@@ -25,8 +25,7 @@ node tools/test-memory-recall.js --live --long   # 4 real calls: numbers buried 
 node tools/test-memory-recall.js --live --recap   # 12 real calls: five pages, then a recap
 node tools/test-memory-recall.js --live --circle   # 4 real calls; first run tools/render-fixtures.js in Electron
 node tools/test-memory-recall.js --live --shorter   # 6 real calls: is "shorter" shorter?
-node tools/test-memory-prompt.js
-node tools/test-memory-wiring.js
+node tools/test-audience-prompt.js
 node tools/test-moves.mjs
 node --test brain/qtype.test.mjs brain/answermode.test.mjs   # question types and when an answer is drawn (D-036)
 node --test renderer/card-layout.test.mjs                    # the answer card, drawing patch and screenshot places; the kit step's answer line
@@ -42,7 +41,6 @@ Inspect a test's prerequisites before running it. Listing these commands is not 
 env -u ELECTRON_RUN_AS_NODE npx electron tools/test-desktop-design.js
 env -u ELECTRON_RUN_AS_NODE npx electron tools/test-answer-pager.js   # earlier answers (‹ ›, Alt+arrows) and Esc one layer per press (I-241, I-242)
 env -u ELECTRON_RUN_AS_NODE npx electron tools/test-card-extras.js    # the card's Copy menu (text, answer as a picture), Quiz me with canned questions, Pin it; own data folder (COPY_SHOT, QUIZ_SHOT, PIN_SHOT=<png> save pictures)
-env -u ELECTRON_RUN_AS_NODE npx electron tools/shot-profile.js   # profile window with fake data → shots/profile-onboarding.png, profile-panel.png
 env -u ELECTRON_RUN_AS_NODE npx electron tools/test-stickman-place.js   # where he goes when a guide or a question starts, and bubbles at the screen's top (I-250..I-252); frames in shots/place-*.png
 node tools/test-ui-scenarios.js all
 node tools/test-mac-selection.js all

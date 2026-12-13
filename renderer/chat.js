@@ -32,7 +32,7 @@ const loadPrefs = () => { try { return JSON.parse(localStorage.getItem(KEY) || '
 const savePrefs = (p) => { try { localStorage.setItem(KEY, JSON.stringify(p)); } catch { /* not kept: fine */ } };
 // The follow-ups the chips ask, in the current conversation.
 const FOLLOW = { simpler: 'Say that more simply', example: 'Give me one concrete example', more: 'Explain that answer a little more, in a few sentences' };
-// The first time the card opens after onboarding it says how to ask (R-13); kept per viewer.
+// The first time the card opens it says how to ask (R-13); kept per viewer.
 const WELCOME_KEY = 'sticky.welcomed';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -876,8 +876,7 @@ export function createChat({ overlay, runner, stage, canGuide = false, pin = nul
   el.addEventListener('pointerenter', () => { hovered = true; });
   el.addEventListener('pointerleave', () => { hovered = false; });
   // Quiz me (release 0.2.0, brain/quiz.js): three questions about the answer in the card, one at
-  // a time, in place of the chips. Right: the stickman hops. All three right moves the level up
-  // (main.js quiz:done). Leaving the answer (a new question, paging, closing) ends it.
+  // a time, in place of the chips. Right: the stickman hops. Leaving the answer (a new question, paging, closing) ends it.
   const hx = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   async function startQuiz() {
     const me = (quiz = { qs: [], at: 0, picked: -1, right: 0, loading: true });
@@ -896,7 +895,6 @@ export function createChat({ overlay, runner, stage, canGuide = false, pin = nul
     if (!q || quiz.picked >= 0) return;
     quiz.picked = i;
     if (i === q.right) { quiz.right++; window.dispatchEvent(new CustomEvent('sticky-quiz', { detail: { right: true } })); }
-    if (quiz.at === quiz.qs.length - 1) overlay.quizDone?.({ right: quiz.right, total: quiz.qs.length });
     drawQuiz();
   }
   function drawQuiz() {
@@ -906,7 +904,7 @@ export function createChat({ overlay, runner, stage, canGuide = false, pin = nul
     if (quiz.error) { quizEl.innerHTML = `<p class="qz-head">${hx(quiz.error)}</p>${close}`; return; }
     if (quiz.at >= quiz.qs.length) {
       const n = quiz.qs.length, all = quiz.right === n;
-      quizEl.innerHTML = `<p class="qz-head">${quiz.right} of ${n} right${all ? '! You’ve got it. I’ll go a little deeper next time.' : '. Ask me about the one you missed.'}</p><button type="button" class="ac-chip" data-act="quizend">Done</button>`;
+      quizEl.innerHTML = `<p class="qz-head">${quiz.right} of ${n} right${all ? '! You’ve got it.' : '. Ask me about the one you missed.'}</p><button type="button" class="ac-chip" data-act="quizend">Done</button>`;
       return;
     }
     const q = quiz.qs[quiz.at], done = quiz.picked >= 0;
@@ -1090,7 +1088,7 @@ export function createChat({ overlay, runner, stage, canGuide = false, pin = nul
     // The brain keeps a circled picture only once its answer is under way: look again.
     line() { if (phase === 'preparing') { phase = 'live'; refreshThread(); } },
     ended() { streamDone = true; if (phase === 'preparing') phase = 'live'; },
-    // After onboarding (R-13): the card opens once, empty, with a line on how to ask.
+    // First launch (R-13): the card opens once, empty, with a line on how to ask.
     welcome() {
       try { if (localStorage.getItem(WELCOME_KEY)) return false; } catch { /* no storage: show it */ }
       welcome = `Type a question, or press ${mod === '⌘⌥' ? '⌘ ⌥ C' : 'Ctrl+Alt+C'} to circle something on your screen.`;

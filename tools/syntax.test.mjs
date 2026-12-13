@@ -18,7 +18,7 @@ function files(dir) {
 
 test('every app file parses', () => {
   const bad = [];
-  const list = ['main.js', 'preload.js', ...files('brain'), ...files('renderer'), ...files('profile')];
+  const list = ['main.js', 'preload.js', ...files('brain'), ...files('renderer')];
   assert.ok(list.length > 50);
   for (const f of list) {
     const src = fs.readFileSync(path.join(root, f), 'utf8');

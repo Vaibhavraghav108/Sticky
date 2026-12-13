@@ -76,7 +76,7 @@ export const features = [
 ] as const
 
 // Who it's for: each uses features described in the README / product design (Circle, PDFs, code cards,
-// per-field learning levels, style instructions).
+// style instructions).
 export const audiences = [
   { who: 'Students', ask: 'Why does the left ventricle need thicker walls?', on: 'Textbook diagrams, lecture slides, notes' },
   { who: 'Developers', ask: 'What does this regex actually match?', on: 'Code, stack traces, docs' },
@@ -140,13 +140,13 @@ export const tokenHabits = [
 export const pace = [
   { title: 'Pause and ask again', body: 'Tap Sticky mid-lesson to pause and ask a follow-up. Close the box and the lesson carries on.' },
   { title: 'Brief or detailed', body: 'Pick Brief for the essentials or Detailed when you want the full story.' },
-  { title: 'Your level, per subject', body: 'Be new to biology and an expert in law. Sticky keeps a learning level for each field, and you can edit it.' },
+  { title: 'Your level, in your words', body: 'Say “like I’m 5” or “I’m a nurse” in your question, and the answer is pitched to match.' },
   { title: 'Replay without waiting', body: 'Saved lessons replay from “My lessons” without a new AI request.' },
 ] as const
 
 export const privacy = [
   { title: 'Only what you point at', body: 'Circle or glide sends just that part. Step-by-step guidance sees only the one window you picked. Never your full screen.' },
-  { title: 'Your lessons stay with you', body: 'Saved lessons, your learning levels and your threads are files on your computer. No Sticky account, no Sticky server.' },
+  { title: 'Your lessons stay with you', body: 'Saved lessons and your threads are files on your computer. No Sticky account, no Sticky server.' },
   { title: 'Voice stays local', body: 'Voice is off by default. Turn it on and speech is generated on your machine after a one-time model download (about 326 MB).' },
 ] as const
 

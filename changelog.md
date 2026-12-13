@@ -2,6 +2,16 @@
 
 Every task producing a lasting result belongs here: code, docs, or useful investigation findings. Skip routine Q&A/status checks. Major decisions get a summary here and full reasoning in [history.md](history.md). New entries use timestamps with timezone; historical imports retain only known dates.
 
+## 2026-12-13T15:45:00+05:30 — Learning profile removed (I-258, D-043)
+
+Result (awaiting owner verification; reasoning in [D-043](history.md#d-043--no-learning-profile)):
+- Gone: the profile window and first-run questions, its Settings card, "Memory updated" chips, "Right level? Too simple / Too hard", the quiz's level change, and the profile lines and rules in the prompts (now v52).
+- Sticky stores nothing about the user's knowledge. "Like I'm 5" in a question still works, for that answer only ([audience.js](brain/audience.js)).
+- First launch: he waves, then the AI check or How to ask. An old `memory.json` is left on disk, unread.
+- Landing page text no longer promises a level per subject (not deployed).
+
+Verification: 2026-12-13, Linux. `npm test` 266 passed; `test-desktop-design`, `test-card-extras`, `test-answer-pager`, `test-stickman-place` and `tools/test-audience-prompt.js` passed; a first launch in an empty settings folder (`SHOT_ONBOARD=1`) showed How to ask and no profile window. Not checked: live AI answers with the new prompt, the site build, macOS, Windows.
+
 ## 2026-12-13T15:28:38+05:30 — The stickman no longer freezes during a guide (I-257)
 
 Result (awaiting owner verification):

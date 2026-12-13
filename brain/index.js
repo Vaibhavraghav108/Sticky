@@ -1,10 +1,9 @@
 // The "brain": input → context → (cache or Claude) → script lines streamed to
 // the overlay. One request at a time; a new request cancels the old one.
 //
-// Memory (brain/memory.js, optional): before the call, memory.select() adds AUDIENCE/TOPICS/...
-// lines to the user message (so the cache key changes with the audience). `meta` / `learn`
-// lines the model writes are applied to memory, emitted as { type:'memory' } and never as
-// `line`; they stay in the cached lines so a replay re-applies `meta` (learn is ignored when cached).
+// Audience (brain/audience.js): the AUDIENCE line (field and level, guessed from this request
+// alone) goes into the user message. `meta` lines the model writes say the field and are never
+// sent as `line`; they stay in the cached lines.
 
 const crypto = require('crypto');
 const fs = require('fs');
@@ -23,8 +22,7 @@ const { drawPicture, parsePictureLine, COMPACT_PICTURE_VERSION } = require('./pi
 const { findPhoto, parsePhotoLine, photoFits } = require('./photo');
 const { buildModel, repairPart, parseModelLine, modelTier, MODEL3D_VERSION } = require('./model3d');
 const { ModelLibrary, replayModel } = require('./modellib');
-let parseMemoryLine;
-try { ({ parseMemoryLine } = require('./memory')); } catch { parseMemoryLine = (raw) => (/^\+?\s*(meta|learn)\b/.test(raw) ? { do: 'ignored' } : null); }
+const { audience, parseMeta } = require('./audience');
 const { snapLine, validPixels } = require('./snap');
 const { KitLibrary, kitKeepable } = require('./kitlib');
 const { questionType, wantsWritten, EXACT_REPLY } = require('./qtype');
@@ -37,26 +35,17 @@ const WARM_MAX_MS = 60000;
 
 const sha = (s, n = 16) => crypto.createHash('sha256').update(s).digest('hex').slice(0, n);
 
-// Key for "which document is this" so memory can remember its domain. null = unknown.
-function docKeyFor(ctx) {
-  const t = String(ctx.text || '').slice(0, 200);
-  return t ? sha(`${ctx.title || ''}${t}`) : null;
-}
-
 class Brain {
   /**
    * @param {string} dataDir  per-user app data folder (cache, logs, settings)
    * @param {(event: object) => void} emit  sends events to the overlay
-   * @param {{ memory?: object }} [opts]  memory: brain/memory.js Memory instance (optional)
+   * @param {{ threads?: object }} [opts]  threads: brain/threads.js Threads instance (optional)
    */
-  constructor(dataDir, emit, { memory, threads } = {}) {
+  constructor(dataDir, emit, { threads } = {}) {
     this.dataDir = dataDir;
     this.emit = emit;
-    this.memory = memory || null;
     this.threads = threads || null; // brain/threads.js: this conversation so far (overlay only)
     this.lastCircle = null;         // the last circled image, for "Previous circle" (memory only)
-    this.lessonReq = null;        // request id of the lesson playing now (main.js 'lesson-outcome')
-    this.lastAudience = null; // { domain, topics, docKey } of the last request, for Too simple/hard
 
     this.cacheDir = path.join(dataDir, 'cache');
     this.kitLib = new KitLibrary(dataDir, KIT_CODE_VERSION); // D-032 step 4
@@ -149,17 +138,16 @@ class Brain {
     }
   }
 
-  // Temporary conversation: a memory-only thread store, no profile, no saved
+  // Temporary conversation: a memory-only thread store, no saved
   // lessons. Nothing is written anywhere; switching it off (store = null) puts the real ones back.
   setTemporary(store) {
     if (store) {
-      if (!this.temp) this.temp = { threads: this.threads, memory: this.memory };
-      this.threads = store; this.memory = null;
+      if (!this.temp) this.temp = { threads: this.threads };
+      this.threads = store;
     } else if (this.temp) {
-      ({ threads: this.threads, memory: this.memory } = this.temp);
+      this.threads = this.temp.threads;
       this.temp = null;
     }
-    this.lastAudience = null;
     this.lastCircle = null; // the circled picture of one mode never reaches the other
   }
   // Is the circled image of this conversation still held? (The ask box then offers it.)
@@ -281,16 +269,7 @@ class Brain {
     else if (held) ctx.circleHeld = true;
     if (thread && curThread?.turns.length && !ctx.text && wantsShorter(ctx.question)) ctx.shorter = true;
     if (shot && thread) this.lastCircle = { data: shot.data, mediaType: shot.mediaType, w: shot.w, h: shot.h, threadId: thread.id };
-    const memory = this.memory;
-    const docKey = docKeyFor(ctx);
-    const userAsked = !!ctx.question;
-    if (memory) {
-      const sel = memory.select({ text: ctx.text, question: ctx.question, docKey });
-      ctx.audience = sel.lines;
-      this.lastAudience = { domain: sel.domain, topics: sel.topics, docKey };
-      memory.beginReply();
-    }
-    this.lessonReq = req.id; // the overlay reports how the lesson ended by request id
+    ctx.audience = audience({ text: ctx.text, question: ctx.question }).lines;
     // `recipe NAME …` … `end`: a new move Claude defines for this lesson. Collected, sent to the
     // renderer as a whole (it must know the recipe before the line that uses it), never drawn as
     // lines, never kept for later lessons.
@@ -310,18 +289,11 @@ class Brain {
       if (r && !req.cancelled) this.emit({ type: 'recipes', id: req.id, text: r.text });
       return true;
     };
-    // Memory lines (meta/learn) are applied here and never reach the stage. True = swallowed.
-    const takeMemoryLine = (line, cached) => {
-      const step = parseMemoryLine(line);
-      if (!step) return false;
-      if (step.do === 'meta' && step.domain) req.domain = step.domain; // photoFits
-      if (step.do === 'meta' && step.domain && this.lastAudience && step.domain !== this.lastAudience.domain) this.lastAudience.domain = step.domain;
-      if (memory && step.do !== 'ignored') {
-        let changes = [];
-        try { changes = memory.applyLine(step, { docKey, userAsked, cached }) || []; } catch (e) { console.log('[brain] memory.applyLine failed', e.message); }
-        if (!req.cancelled) for (const change of changes) this.emit({ type: 'memory', id: req.id, change });
-      }
-      return true;
+    // Meta lines are read here and never reach the stage. True = swallowed.
+    const takeMetaLine = (line) => {
+      const meta = parseMeta(line);
+      if (meta?.domain) req.domain = meta.domain; // photoFits
+      return !!meta;
     };
     const system = overlay.text;
     // The 3D modeller's prompt is part of a lesson's cache key: a cached lesson replays its model.
@@ -345,7 +317,7 @@ class Brain {
       const { lines } = libHit.lesson;
       const code = makeCodeCollector();
       for (const line of [...lines.flatMap((l) => code.push(l)), ...code.finish()]) {
-        if (takeRecipeLine(line) || takeMemoryLine(line, true) || isMemo(line)) continue;
+        if (takeRecipeLine(line) || takeMetaLine(line) || isMemo(line)) continue;
         this.emit({ type: 'line', id: req.id, line });
       }
       this.emit({ type: 'end', id: req.id, cached: true });
@@ -367,7 +339,7 @@ class Brain {
         if (thread) this.tagLesson(cacheFile, thread.id);
         const code = makeCodeCollector();
         for (const line of [...lines.flatMap((l) => code.push(l)), ...code.finish()]) {
-          if (takeRecipeLine(line) || takeMemoryLine(line, true) || isMemo(line)) continue;
+          if (takeRecipeLine(line) || takeMetaLine(line) || isMemo(line)) continue;
           this.emit({ type: 'line', id: req.id, line });
         }
         // Pictures Claude drew for this lesson come back from the cache too (free).
@@ -496,7 +468,7 @@ class Brain {
     const code = makeCodeCollector({ onKitHead }); // `code` … `| line` … `end` → one step
     const playLine = (line) => {
       if (takeRecipeLine(line) || isMemo(line)) return;
-      if (!req.cancelled && takeMemoryLine(line, false)) return;
+      if (!req.cancelled && takeMetaLine(line)) return;
       // A picture the illustrator won't draw (Low model, or over the limit) never reaches the
       // renderer: an empty card would wait for parts that never come. Its show lines do nothing.
       if (/^\+?\s*(picture|illustration)\b/i.test(line) && !startPicture(line)) return;

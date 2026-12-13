@@ -7,7 +7,7 @@
 // Stored locally in SQLite (<userData>/history/history.sqlite): every question the moment it is
 // asked, then its status, the whole answer script and short summaries (history.md D-022), and the
 // text the user selected or attached, split into passages (brain/retrieval.js). Never
-// screenshots. The long-term user model is brain/memory.js; this is separate.
+// screenshots.
 //
 // node:sqlite is synchronous and runs in the main process: saving one 40-page PDF and searching
 // it take milliseconds. Move it to a worker if that stops being true.

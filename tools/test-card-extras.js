@@ -88,8 +88,6 @@ app.whenReady().then(async () => {
     ];
     let made = 0;
     ipcMain.handle('quiz:make', (_e, req) => { made++; assert.ok(req.answer.includes('DNS turns names'), 'the quiz is about the answer'); return { ok: true, questions: QS }; });
-    ipcMain.on('quiz:done', (_e, r) => done.push(r));
-    const done = [];
     await check(`!${C('[data-act=quiz]')}.hidden`, 'Quiz me is offered');
     await js(`${C('[data-act=quiz]')}.click()`);
     await until(`${C('.qz-q')}?.textContent === 'What does DNS do?'`, 'first question shown');
@@ -104,8 +102,6 @@ app.whenReady().then(async () => {
     await check(`${C('.qz-opt[data-i="2"]')}.classList.contains('wrong') && ${C('.qz-opt[data-i="0"]')}.classList.contains('right')`, 'a wrong pick shows the right one');
     await js(`${C('[data-act=quiznext]')}.click()`); await wait(80);
     await check(`${C('.ac-quiz')}.textContent.includes('2 of 3 right')`, 'the score');
-    await wait(100);
-    assert.deepEqual(done, [{ right: 2, total: 3 }], 'the result goes to main once');
     await js(`${C('.ac-quiz [data-act=quizend]')}.click()`); await wait(80);
     await check(`${C('.ac-quiz')}.hidden && !${C('.ac-actions')}.hidden`, 'Done brings the chips back');
     assert.equal(made, 1, 'one quiz request');

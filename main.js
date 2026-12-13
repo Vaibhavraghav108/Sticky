@@ -8,7 +8,6 @@ const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const { Brain } = require('./brain');
-const { Memory } = require('./brain/memory');
 const { Threads } = require('./brain/threads');
 const { captureScreen, prepareShot, preparePicture } = require('./brain/screenshot');
 const { trimBox } = require('./brain/trim');
@@ -46,7 +45,7 @@ let brain;
 let hear = null; // brain/hear.js: Whisper speech-to-text on this computer (setting `talk`)
 let stopTalkKey = null; // brain/talkkey.js: the hold-to-talk key, while `talk` is on
 let talkKey = { state: 'off' }; // the key's status for Settings: { state, how, key } | { state:'error', message }
-let memory = null; // brain/memory.js: what the user knows, per domain (see AGENTS.md 3.8r)
+let firstLaunch = false; // no trace of an earlier start (loadSettings)
 let threads = null; // brain/threads.js: this conversation so far (follow-ups know what "this" is)
 let tempThreads = null; // the same in memory only, while a temporary conversation is on
 const store = () => tempThreads || threads;
@@ -191,6 +190,8 @@ function usageSummary() {
   return summarizeUsage(rows, { tierCost: TIER_COST }); // brain/usage.js
 }
 function loadSettings() {
+  // memory.json is the removed learning profile's file: only users from before 0.2.0 have one.
+  firstLaunch = SHOT_MODE ? process.env.SHOT_ONBOARD === '1' : !fs.existsSync(settingsFile()) && !fs.existsSync(path.join(app.getPath('userData'), 'memory.json'));
   try { settings = { ...settings, ...JSON.parse(fs.readFileSync(settingsFile(), 'utf8')) }; } catch (e) { if (e?.code !== 'ENOENT') console.warn('[settings] cannot read settings, using defaults:', e?.message || e); }
   if (!SETTING_OK.answer(settings.answer)) settings.answer = 'quick';
   if (SHOT_MODE && ['auto', 'quick', 'board'].includes(process.env.SHOT_ANSWER)) settings.answer = process.env.SHOT_ANSWER; // tests: SHOT_ANSWER=auto|quick|board
@@ -258,25 +259,18 @@ function createWindow() {
 
   brain = new Brain(app.getPath('userData'), (ev) => {
     if (win && !win.isDestroyed()) win.webContents.send('brain', ev);
-    if (ev.type === 'memory') pushProfile();
-    // A finished lesson counts as understood, but only once the next one starts: a "too simple /
-    // too hard" correction in between cancels it (pendingDone, below).
-    if (ev.type === 'start') commitLessonDone();
-    if (ev.type === 'end' && !ev.cached && brain?.lastAudience) pendingDone = { ...brain.lastAudience };
-  }, { memory, threads });
+  }, { threads });
   updateTalk();
 
-  // First launch: wave, then ask who the user is (never in frame captures unless SHOT_ONBOARD=1).
-  // Already onboarded: check at once that an AI can answer (I-248); after onboarding the check
-  // runs when it ends (profile:onboard / profile:skip).
+  // First launch: wave, then set up an AI (I-248) or say how to ask. Later launches only check
+  // that an AI can answer. Frame captures: SHOT_ONBOARD=1 plays the first launch.
   win.webContents.once('did-finish-load', () => {
-    const newUser = wantOnboarding();
+    const newUser = firstLaunch;
     if (!SHOT_MODE || process.env.SHOT_WHATSNEW) setTimeout(() => tellWhatsNew(newUser), 4000); // after the AI check's own line
     if (!newUser) { setTimeout(() => checkAiSetup(), 1500); return; }
     setTimeout(() => {
-      if (!wantOnboarding()) return;
       if (win && !win.isDestroyed()) win.webContents.send('command', 'wave');
-      openProfile('onboarding');
+      setTimeout(() => welcomeOrSetup(), 1800); // after the wave (R-13)
     }, 1200);
   });
 
@@ -928,7 +922,7 @@ ipcMain.on('explain-part', (e, req) => {
   const titles = (Array.isArray(req.titles) ? req.titles : []).slice(-6).map((t) => clip(t, 80)).filter(Boolean);
   partBrain ||= new Brain(app.getPath('userData'), (ev) => {
     if (win && !win.isDestroyed()) win.webContents.send('brain-part', ev);
-  }, { memory });
+  });
   const question = [
     `In a whiteboard lesson${titles.length ? ` (scenes: ${titles.join(' / ')})` : ''}, the student tapped "${label}"${req.scene ? ` in the scene "${clip(req.scene, 80)}"` : ''} and did not understand that part.`,
     lines.length ? `What the board did for it:\n${lines.join('\n')}` : '',
@@ -945,7 +939,7 @@ ipcMain.on('explain-ask', (e, req) => {
   if (!question) return;
   askBrain ||= new Brain(app.getPath('userData'), (ev) => {
     if (win && !win.isDestroyed()) win.webContents.send('brain-part', ev);
-  }, { memory, threads });
+  }, { threads });
   if (tempThreads) askBrain.setTemporary(tempThreads);
   askBrain.shareCrop(brain);
   // A quick written answer mid-lesson comes from Haiku (fast, cheap: owner 2026-12-09); a shown one
@@ -974,7 +968,7 @@ ipcMain.on('ask-aside', (e, req) => {
   }
   partBrain ||= new Brain(app.getPath('userData'), (ev) => {
     if (win && !win.isDestroyed()) win.webContents.send('brain-part', ev);
-  }, { memory });
+  });
   const question = [
     `In the middle of a lesson${titles.length ? ` (scenes so far: ${titles.join(' / ')})` : ''}, the student interrupted and asked out loud: "${asked}"`,
     lines.length ? `What the lesson was just showing:\n${lines.join('\n')}` : '',
@@ -984,16 +978,10 @@ ipcMain.on('ask-aside', (e, req) => {
   partBrain.explain({ question, answer: 'quick', written: true }, { tier: settings.tier, depth: 'simple' });
 });
 // How a Claude lesson ended on stage (renderer: runner.lastOutcome): a kit lesson watched to the
-// end joins the kit library, and a lesson stopped early doesn't count as "understood" for memory.
+// end joins the kit library.
 ipcMain.on('lesson-outcome', (e, o) => {
   if (!win || win.isDestroyed() || e.sender !== win.webContents || !o || typeof o !== 'object') return;
   brain?.kitOutcome(o); // a kit lesson watched to the end joins the kit library (D-032)
-  if (!brain || o.id !== brain.lessonReq) return;
-  brain.lessonReq = null;
-  const steps = Math.max(0, Number(o.steps) || 0), got = Math.max(0, Number(o.got) || 0);
-  // Stopped while Claude was still writing: the full length isn't known, assume a usual lesson.
-  const played = !o.stopped ? 1 : steps / Math.max(1, o.ended ? got : Math.max(got, 30));
-  if (o.stopped && played < 0.6) pendingDone = null;
 });
 // Esc stops a lesson (owner: "there is no stop button while it explains"). The overlay is
 // click-through and rarely has keyboard focus, so Esc is a global shortcut, but ONLY while a
@@ -1034,7 +1022,6 @@ ipcMain.handle('get-settings', async () => ({
   usage: usageSummary(),
   mod: IS_MAC ? 'mac' : 'ctrl',
   canClearCache: true,
-  profileEnabled: memory ? memory.enabled : null,
   historyStored: threads ? threads.stored() : null,
   talkStatus: { hear: hear?.status || { state: 'off' }, key: talkKey },
   hearFiles: hearFiles(app.getPath('userData')),
@@ -1048,12 +1035,6 @@ ipcMain.handle('hear:text', async (e, pcm) => {
 });
 ipcMain.handle('set-setting', (_e, key, value) => setSetting(String(key), value));
 ipcMain.handle('clear-cache', (e) => { if (!fromOverlay(e) || !brain) return false; try { brain.clearCache(); return true; } catch { return false; } });
-// Settings → Memory: the learning-profile switch (memory.json `enabled` stays the single source of truth).
-ipcMain.handle('set-profile-enabled', (e, on) => {
-  if (!fromOverlay(e) || !memory || typeof on !== 'boolean') return null;
-  memory.edit({ op: 'setEnabled', on });
-  return memory.enabled;
-});
 // Auto-update (D-042, brain/updater.js): an installed app checks the GitHub releases. Windows and
 // AppImage download in the background and install on quit; macOS and .deb are told a version is
 // out. Each change goes to the overlay ('update-state'); the first "ready" or "available" of a
@@ -1083,7 +1064,7 @@ ipcMain.on('update:open', (e) => { const url = updater?.state()?.url; if (fromOv
 
 // First-run AI check (I-248): Sticky can only answer through an installed, logged-in Claude Code
 // or Codex. A new user (most likely someone who installed Sticky from a release) has neither, and
-// used to find out only after asking. So at start and after onboarding: if the chosen provider is
+// used to find out only after asking. So at every start: if the chosen provider is
 // not ready but the other one is, switch to it quietly; if none is, open Settings → AI with a line
 // from the stickman. Every launch until one is ready, since nothing works without it. Test runs
 // skip it unless SHOT_SETUP_AI=1 (SHOT_SETUP_AI=none pretends nothing is ready).
@@ -1097,7 +1078,6 @@ async function checkAiSetup() {
   if (win && !win.isDestroyed()) { showStickman(); win.webContents.send('command', 'setup-ai'); }
   return false;
 }
-// After onboarding: set up an AI first if none is ready; the "how to ask" card comes once it is.
 // What's new (brain/whatsnew.js): the first start of a newer version says its lines from
 // data/whats-new.json, once. SHOT_WHATSNEW=<version> pretends an upgrade to it (test runs).
 function tellWhatsNew(newUser) {
@@ -1107,6 +1087,7 @@ function tellWhatsNew(newUser) {
   if (!SHOT_MODE && settings.lastVersion !== current) { settings.lastVersion = current; saveSettings(); }
   if (lines.length && win && !win.isDestroyed()) win.webContents.send('command', `whats-new:${JSON.stringify(lines)}`);
 }
+// First launch: set up an AI first if none is ready; the "how to ask" card comes once it is.
 function welcomeOrSetup() {
   checkAiSetup().then((ok) => { if (ok && win && !win.isDestroyed()) win.webContents.send('command', 'welcome'); });
 }
@@ -1132,7 +1113,7 @@ ipcMain.handle('threads:new', (e) => { if (fromOverlay(e)) store()?.startNew(); 
 ipcMain.handle('threads:remove', (e, id) => {
   if (!fromOverlay(e) || !/^[0-9a-f]{12}$/.test(String(id))) return false;
   brain?.forgetCrop(String(id));
-  // What the conversation left in other places goes too (I-110). Memory topics are not linked to one.
+  // What the conversation left in other places goes too (I-110).
   const left = store()?.footprint(String(id));
   const ok = !!store()?.remove(String(id));
   if (ok && left && !tempThreads) { try { brain?.purgeThread(left); } catch (err) { console.warn('[threads] could not purge a deleted conversation:', err?.message || err); } }
@@ -1141,7 +1122,7 @@ ipcMain.handle('threads:remove', (e, id) => {
 ipcMain.handle('threads:select', (e, id) => (fromOverlay(e) && /^[0-9a-f]{12}$/.test(String(id)) ? store()?.select(String(id)) || null : null));
 ipcMain.handle('threads:find', (e, q) => (fromOverlay(e) ? store()?.find(String(q || '').slice(0, 100)) || [] : []));
 ipcMain.handle('threads:rename', (e, id, title) => (fromOverlay(e) && /^[0-9a-f]{12}$/.test(String(id)) ? store()?.rename(String(id), String(title || '')) || null : null));
-// Temporary conversation (Ask box → "Don't save"): a thread store in memory only, no profile, no
+// Temporary conversation (Ask box → "Don't save"): a thread store in memory only, no
 // saved lessons. Off again, or quitting, forgets it.
 ipcMain.handle('threads:temporary', (e, on) => {
   if (!fromOverlay(e) || typeof on !== 'boolean') return !!tempThreads;
@@ -1254,10 +1235,6 @@ ipcMain.on('lesson-state', (e, state) => {
   if (fromOverlay(e)) lessonState = { playing: !!state?.playing, replay: !!state?.replay };
 });
 ipcMain.on('lesson-deeper', (e) => { if (fromOverlay(e) && lastInput) explain(lastInput, { depth: 'deep', deeper: true }); });
-ipcMain.on('lesson-feedback', (e, kind) => {
-  if (fromOverlay(e) && ['tooSimple', 'tooHard'].includes(kind)) lessonFeedback(kind, brain?.lastAudience);
-});
-ipcMain.on('learning-profile', (e) => { if (fromOverlay(e)) openProfile('panel'); });
 
 // Menu label says where the text will come from (same source logic as the chip).
 function explainLabel() {
@@ -1273,7 +1250,7 @@ function buildMenuTemplate() {
   const send = (cmd) => () => { if (cmd !== 'stop') showStickman(); win.webContents.send('command', cmd); };
   return [
     // Trimmed in the UI review (R-19, 2026-12-11): Replay is the card's "Replay drawing" chip, Go
-    // deeper left the UI (I-183) and the learning profile is in Settings → Memory.
+    // deeper left the UI (I-183).
     ...updateMenu(),
     { label: 'Ask a question…', accelerator: 'CommandOrControl+Alt+Space', click: send('ask') },
     { label: 'Circle part of the screen…', accelerator: 'CommandOrControl+Alt+C', click: send('circle') },
@@ -1363,19 +1340,11 @@ function startShots() {
 }
 
 app.on('will-quit', () => { updater?.stop(); providers.stopAll(); hear?.stop(); stopTalkKey?.(); }); // stop the AI providers, speech input and the talk key
-// Renderer input is not trusted: every string from a window is clipped.
-const clipStr = (v, n) => String(v ?? '').slice(0, n);
 
-// --- User memory plumbing (brain/memory.js, AGENTS.md 3.8r) --------------------------------
-// Frame captures never touch the real memory: SHOT_MEMORY=<path> or a fresh temp file.
-function initMemory() {
-  let file = path.join(app.getPath('userData'), 'memory.json');
-  if (SHOT_MODE) {
-    file = process.env.SHOT_MEMORY || path.join(os.tmpdir(), `sticky-shot-memory-${process.pid}.json`);
-    if (!process.env.SHOT_MEMORY) { try { fs.rmSync(file, { force: true }); } catch { /* a leftover test file: nothing to clean */ } }
-  }
-  try { memory = new Memory(file); } catch (err) { console.warn('[memory] disabled:', err?.message || err); memory = null; }
-  // Threads: same rule (SHOT_THREADS=<path.sqlite> to keep one across test runs).
+// --- Saved conversations (brain/threads.js) -------------------------------------------------
+// Frame captures never touch the real ones: SHOT_THREADS=<path.sqlite> (kept across test runs) or
+// a fresh temp file.
+function initThreads() {
   let tfile = path.join(app.getPath('userData'), 'history', 'history.sqlite');
   let legacy = path.join(app.getPath('userData'), 'threads.json'); // earlier versions: imported once
   if (SHOT_MODE) {
@@ -1386,26 +1355,6 @@ function initMemory() {
   try { threads = new Threads(tfile, { legacy, limit: settings.historyLimit }); } catch (err) { console.warn('[threads] disabled:', err?.message || err); threads = null; }
 }
 
-// First-launch onboarding: not in frame captures unless SHOT_ONBOARD=1.
-const wantOnboarding = () => !!memory && !memory.onboarded && (!SHOT_MODE || process.env.SHOT_ONBOARD === '1');
-
-// Memory changes ({id,text,at}) become "Memory updated" chips on the overlay.
-function pushMemoryChanges(changes) {
-  if (win && !win.isDestroyed()) for (const change of changes || []) win.webContents.send('brain', { type: 'memory', change });
-  pushProfile();
-}
-// The lessonDone waiting to be counted; see the brain emit callback in createWindow.
-let pendingDone = null;
-function commitLessonDone() {
-  const aud = pendingDone;
-  pendingDone = null;
-  if (memory && aud) pushMemoryChanges(memory.signal('lessonDone', aud));
-}
-// Keeps an open profile panel in step with the memory.
-function pushProfile() {
-  if (memory && profileWin && !profileWin.isDestroyed()) profileWin.webContents.send('profile:update', memory.snapshot());
-}
-// Too simple / Too hard: the user corrects the level for the last lesson's domain and topic.
 // Quiz me (brain/quiz.js): three questions about the answer in the card, on the user's model.
 // Test runs: SHOT_QUIZ=<file of JSON lines> answers without an AI call.
 let quizRun = null;
@@ -1421,87 +1370,6 @@ ipcMain.handle('quiz:make', async (e, req) => {
   return { ok: r.ok, questions: r.questions, error: r.ok ? undefined : 'I couldn’t make a quiz just now.' };
 });
 ipcMain.on('quiz:cancel', (e) => { if (fromOverlay(e)) { quizRun?.cancel(); quizRun = null; } });
-// All right: the level goes up one step for this field, as "Too simple" does. Fewer: nothing
-// (a quiz is practice, not a test; "Too hard" is the way to ask for easier answers).
-ipcMain.on('quiz:done', (e, r) => {
-  if (!fromOverlay(e) || !r || !(r.total >= 3) || r.right !== r.total) return;
-  if (memory && brain?.lastAudience) pushMemoryChanges(memory.signal('tooSimple', { domain: brain.lastAudience.domain, topic: brain.lastAudience.topics?.[0] }));
-});
-function lessonFeedback(kind, aud) {
-  pendingDone = null; // the user's correction replaces the implicit "understood"
-  if (!memory || !aud) return;
-  pushMemoryChanges(memory.signal(kind, { domain: aud.domain, topic: aud.topics?.[0] }));
-}
-
-// Undo a "Memory updated" chip on the overlay.
-ipcMain.on('memory:undo', (e, id) => {
-  if (!fromOverlay(e) || typeof id !== 'string' || !id || id.length > 64) return;
-  if (!memory?.undo(id)) return;
-  win.webContents.send('brain', { type: 'memoryUndone', id });
-  pushProfile();
-});
-
-// --- Profile window: onboarding card + "What I know about you" panel (profile/) -----------
-let profileWin = null;
-let profileMode = 'onboarding';
-function openProfile(mode) {
-  if (!memory) return;
-  profileMode = mode === 'panel' ? 'panel' : 'onboarding';
-  if (profileWin && !profileWin.isDestroyed()) { // single instance: switch mode (the page re-inits) and focus
-    profileWin.webContents.reload();
-    if (IS_MAC) app.focus({ steal: true });
-    profileWin.show(); profileWin.focus();
-    return;
-  }
-  profileWin = new BrowserWindow({
-    width: 520, height: 640, minWidth: 520, minHeight: 640,
-    title: 'Learning profile', backgroundColor: '#f6f1e6', show: false,
-    webPreferences: { preload: path.join(__dirname, 'profile', 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
-  });
-  profileWin.once('ready-to-show', () => {
-    // The overlay sits at screen-saver level: join it there so the card is not covered.
-    profileWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
-    profileWin.setAlwaysOnTop(true, 'screen-saver');
-    profileWin.show();
-    if (IS_MAC) app.focus({ steal: true });
-    profileWin.focus();
-  });
-  profileWin.on('closed', () => { profileWin = null; });
-  profileWin.loadFile(path.join(__dirname, 'profile', 'index.html'));
-}
-
-const fromProfile = (e) => !!profileWin && !profileWin.isDestroyed() && e.sender === profileWin.webContents;
-const closeProfile = () => { if (profileWin && !profileWin.isDestroyed()) profileWin.close(); };
-ipcMain.handle('profile:init', (e) => (fromProfile(e) && memory ? { mode: profileMode, snapshot: memory.snapshot() } : null));
-ipcMain.handle('profile:onboard', (e, data) => {
-  if (!fromProfile(e) || !memory || !data || typeof data !== 'object') return null;
-  const picks = (Array.isArray(data.picks) ? data.picks : []).slice(0, 20)
-    .filter((p) => p && typeof p === 'object')
-    .map((p) => ({ domain: clipStr(p.domain, 40), level: clipStr(p.level, 20), focus: clipStr(p.focus, 80) }));
-  const changes = memory.onboard({ picks, about: clipStr(data.about, 200) });
-  setImmediate(closeProfile);
-  pushMemoryChanges(changes);
-  if (win && !win.isDestroyed()) { win.webContents.send('command', 'aha'); setTimeout(() => welcomeOrSetup(), 900); } // then: set up an AI, or how to ask (R-13)
-  return { ok: true };
-});
-ipcMain.handle('profile:skip', (e) => {
-  if (!fromProfile(e) || !memory) return null;
-  memory.skipOnboarding();
-  setImmediate(closeProfile);
-  if (win && !win.isDestroyed()) setTimeout(() => welcomeOrSetup(), 600); // set up an AI, or how to ask (R-13)
-  return { ok: true };
-});
-ipcMain.handle('profile:edit', (e, op) => {
-  if (!fromProfile(e) || !memory || !op || typeof op !== 'object' || typeof op.op !== 'string') return null;
-  return memory.edit(op);
-});
-ipcMain.handle('profile:forget', (e) => {
-  if (!fromProfile(e) || !memory) return null;
-  memory.forget();
-  return memory.snapshot();
-});
-ipcMain.on('profile:close', (e) => { if (fromProfile(e)) closeProfile(); });
-
 // macOS: an accessory app (no Dock icon) is allowed to show its windows over
 // other apps' full-screen Spaces; a regular app is not.
 if (IS_MAC && app.dock) app.dock.hide();
@@ -1552,7 +1420,7 @@ function startAppKeys() {
 
 app.whenReady().then(() => {
   loadSettings();
-  initMemory(); // before any Brain is built (createWindow)
+  initThreads(); // before any Brain is built (createWindow)
   if (!SHOT_MODE) {
     // Baseline: text already there at start is "old" and is never attached by itself.
     pollOnce(true).then(() => { seen.copied = known.copied.text; seen.selected = known.selected.text; });

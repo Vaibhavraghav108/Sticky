@@ -41,7 +41,7 @@ Type a question, attach a file, or use selected/copied text. One answer card bes
 
 ![A whiteboard scene showing a browser asking DNS for a website address](docs/images/whiteboard.png)
 
-Settings → Answers → Answers chooses **Draw when I ask** (default) or **Always draw**; **Show me** in the card draws any answer. A drawing plays in a small patch beside the card (⤢ makes it bigger). The card's step bar has previous and next step, pause, speed, Didn't get it and stop; replay and feedback come after. Brief/Detailed controls depth; the learning profile separately tracks knowledge by field.
+Settings → Answers → Answers chooses **Draw when I ask** (default) or **Always draw**; **Show me** in the card draws any answer. A drawing plays in a small patch beside the card (⤢ makes it bigger). The card's step bar has previous and next step, pause, speed, Didn't get it and stop; replay comes after. Brief/Detailed controls depth.
 
 ## Circle part of the screen
 

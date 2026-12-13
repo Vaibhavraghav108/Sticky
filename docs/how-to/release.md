@@ -66,7 +66,7 @@ On Windows, test the unpacked app with `dist\win-unpacked\Sticky.exe`; on Linux 
 
 The config is the `build` section of [package.json](../../package.json).
 
-- **Files:** only what the app loads at runtime (`main.js`, `preload.js`, `brain/`, `renderer/`, `profile/`, `assets/`, `data/` and the runtime `dependencies`). Tests, docs, `tools/`, `site/` and `shots/` are left out. A package the renderer loads (such as the hand font) must be in `dependencies`, not `devDependencies`, or the installed app loses it.
+- **Files:** only what the app loads at runtime (`main.js`, `preload.js`, `brain/`, `renderer/`, `assets/`, `data/` and the runtime `dependencies`). Tests, docs, `tools/`, `site/` and `shots/` are left out. A package the renderer loads (such as the hand font) must be in `dependencies`, not `devDependencies`, or the installed app loses it.
 - **Unpacked files:** `brain/*.py` sit outside the app archive because the system Python runs them (Linux guidance and the GNOME shortcut portal). Native modules are unpacked automatically.
 - **Speech model:** only this system's onnxruntime binaries are packed; the Whisper model is still downloaded when the user turns on Talk to me.
 - **Data folder:** the installed app and `npm start` share the same data folder (`stickman-tutor` under the system's app-data folder; `main.js` pins it), so settings, history and memory carry over.

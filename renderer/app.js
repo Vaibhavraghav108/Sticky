@@ -128,7 +128,7 @@ const idle = new Idle({
   mode: params.get('idle') || (SHOT_MODE ? 'still' : 'lively'), // captures: no surprise acts
   hour: params.get('hour') != null ? Number(params.get('hour')) : null,
   canAct: () => !runner.playing && !askUp() && !dragging && !press && !isFlying(me) && !settingsPanel.isOpen()
-    && !lessonsPanel.isOpen() && !memChips.size
+    && !lessonsPanel.isOpen()
     && !me.bubble && (!me.moving || !!idle.acting),
 });
 window.idle = idle; // DevTools
@@ -158,7 +158,7 @@ stage.capFps = () => (runner.playing || dragging || press || isFlying() || askUp
 // The lesson controls are the answer card's step bar (lesson-controls.js binds to #chat).
 const lessonControls = createLessonControls({ runner, stage, overlay, stop: stopEverything, notes: runner.notes, onChange: () => chat?.refresh(),
   quiet: () => !!chat?.statusOnly(), // thinking or a drawing being prepared: the card's status row, no step bar (R-4)
-  wantLevel: () => (runner.notes.lines.length !== 1) }); // no "right level?" under a one-line answer (R-8)
+});
 // "My lessons": watch a past lesson again, free (renderer/lessons.js).
 const boardHandles = createBoardHandles({ stage, runner, overlay }); // move / resize the whiteboard
 const lessonsPanel = createLessons({ overlay, stage, me, isBusy: () => runner.playing || askUp(), play: (text) => { overlay.cancel(); chat.hide(); closeAsk(); activeId = null; runner.nextAnswer = 'auto'; return window.playText(text); } });
@@ -396,12 +396,10 @@ if (SHOT_MODE && params.get('kitbreak')) runner.shotKitBreak = params.get('kitbr
 // page load, before the script starts) go to K.photo, not to engine picture cards.
 if (SHOT_MODE && /^\s*(kit\b|\{"do":"kit")/m.test(params.get('script') || '')) { runner.kitLesson = true; runner.kitPhotos = new Map(); runner.kitPhotosEnded = false; }
 overlay.onBrain((ev) => {
-  if (ev.type === 'memory') { showMemoryChip(ev.change); return; }
   // Screen mode: where the screenshot Claude sees sits on the overlay (sent just before 'start').
   if (ev.type === 'screenmap') { runner.nextScreenMap = ev.map; return; }
   // Circle it failed before a lesson started: say so and drop the glowing circle.
   if (ev.type === 'screen-error') { chat.failed(); syncEsc(); const c = stage.props.get('circ'); if (c && !runner.playing) runner.fadeRemove(c, 250); runner.remark(ev.message || "I couldn't read that part of the screen."); return; }
-  if (ev.type === 'memoryUndone') { markChipUndone(ev.id); return; }
   if (ev.type === 'thread') { chat.recorded(); return; }
   if (ev.type === 'start') {
     activeId = ev.id;
@@ -422,7 +420,7 @@ overlay.onBrain((ev) => {
     runner.nextLive = true; // picture parts may stream in for this lesson
     runner.newPictureStream();
     runner.nextAnswer = ev.answer || 'board'; // quick answer next to the stickman, or the whiteboard
-    lessonControls.playStream(queue, { feedback: true });
+    lessonControls.playStream(queue);
     return;
   }
   // Dev (SHOT_PICS): pre-made picture events for the canned lesson about to play.
@@ -679,8 +677,7 @@ function askAside(text) {
 
 // Esc stops the lesson (main.js holds Esc as a global key only while one plays).
 // Tell the main process how each Claude lesson ended (watched to the end, or stopped and how
-// far): a kit lesson watched to the end joins the kit library, and a lesson stopped early does
-// not count as understood for memory. Demos are not reported.
+// far): a kit lesson watched to the end joins the kit library. Demos are not reported.
 let playingLesson = null; // { id, ended } of the Claude lesson on stage
 runner.onPlaying = (on) => {
   // The broken kit lesson's end (D-032 step 3) comes after the engine's lesson has started
@@ -988,7 +985,7 @@ let circling = null;    // drawing the loop right now
 // The chat, menus and panels are HTML on top of the canvas, so they are part of the click region too.
 stage.extraScreenRects = () => {
   if (circling || glide.busy()) return [{ x: 0, y: 0, width: innerWidth, height: innerHeight }];
-  return [...chat.rects(), ...pins.rects(), ...picCard.rects(), ...partMenu.rects(), ...settingsPanel.rects(), ...lessonsPanel.rects(), ...memChipRects(), ...runner.pinnedRects(), ...boardHandles.rects(), ...talk.rects(), ...guide.rects()]; // settings panel + memory chips are clickable too
+  return [...chat.rects(), ...pins.rects(), ...picCard.rects(), ...partMenu.rects(), ...settingsPanel.rects(), ...lessonsPanel.rects(), ...runner.pinnedRects(), ...boardHandles.rects(), ...talk.rects(), ...guide.rects()]; // settings panel + memory chips are clickable too
 };
 
 // --- Circle it: circle a part of the screen and ask about it ----------------------------
@@ -1075,101 +1072,10 @@ async function circleNow(typed) {
   layer.addEventListener('contextmenu', (e) => { e.preventDefault(); done(false); });
 }
 
-// --- Memory chips: "🧠 Memory updated: … · Undo" next to the stickman -------------------
-// Several stack (newest on top, max 3). Hidden after a few seconds (paused while hovered).
-// Each chip's rect goes into the hit rects (see extraScreenRects), or clicks would fall through.
-const MEM_MAX = 3;
-const MEM_SHOW_MS = 6000;
-const memEl = document.createElement('div');
-memEl.id = 'mem';
-document.body.append(memEl);
-const memChips = new Map(); // change id -> { el, label, undo, timer }
-let memFollow = 0;
-
-function memChipRects() {
-  const rects = [];
-  for (const c of memChips.values()) {
-    const r = c.el.getBoundingClientRect();
-    rects.push({ x: r.left - 6, y: r.top - 6, width: r.width + 12, height: r.height + 12 });
-  }
-  return rects;
-}
-
-// The stack sits above the stickman's head, right-aligned with it (the answer card is beside it).
-function placeMem() {
-  // Above its head: the answer card stands beside it now.
-  const [hx, hy] = me.headPoint();
-  const sx = hx * stage.s + stage.ox, sy = hy * stage.s + stage.oy;
-  memEl.style.right = `${Math.max(12, window.innerWidth - sx - 40)}px`;
-  memEl.style.bottom = `${Math.max(12, window.innerHeight - sy + 36)}px`;
-}
-function followMem() {
-  cancelAnimationFrame(memFollow);
-  const tick = () => {
-    if (!memChips.size) return;
-    placeMem();
-    memFollow = requestAnimationFrame(tick);
-  };
-  memFollow = requestAnimationFrame(tick);
-}
-
-function hideMemChip(id) {
-  const c = memChips.get(id);
-  if (!c) return;
-  memChips.delete(id);
-  clearTimeout(c.timer);
-  c.el.classList.add('out');
-  setTimeout(() => c.el.remove(), 220);
-}
-function armMemChip(id, ms = MEM_SHOW_MS) {
-  const c = memChips.get(id);
-  if (!c) return;
-  clearTimeout(c.timer);
-  c.timer = setTimeout(() => hideMemChip(id), ms);
-}
-
 // A little hop (like the ask box closing); never while a lesson plays.
 function hop() {
   if (runner.playing || dragging) return;
   stage.clock.tween(260, (k) => { me.yOff = -9 * Math.sin(k * Math.PI); }).then(() => { me.yOff = 0; });
-}
-
-function showMemoryChip(change) {
-  const id = change && change.id;
-  if (id == null || memChips.has(id)) return;
-  const el = document.createElement('div');
-  el.className = 'memchip';
-  const label = document.createElement('span');
-  label.textContent = String(change.text || '🧠 Memory updated').slice(0, 120); // textContent only
-  const undo = document.createElement('a');
-  undo.href = '#';
-  undo.textContent = 'Undo';
-  undo.addEventListener('click', (e) => {
-    e.preventDefault();
-    overlay.undoMemory?.(id);
-    undo.style.display = 'none'; // one click; the result arrives as 'memoryUndone'
-  });
-  if (change.noUndo) undo.style.display = 'none'; // a note, nothing to undo
-  el.append(label, undo);
-  // Hover pauses the timer.
-  el.addEventListener('pointerenter', () => clearTimeout(memChips.get(id)?.timer));
-  el.addEventListener('pointerleave', () => armMemChip(id, 2500));
-  memEl.prepend(el); // newest on top
-  memChips.set(id, { el, label, undo, timer: 0 });
-  while (memChips.size > MEM_MAX) hideMemChip(memChips.keys().next().value); // oldest goes
-  armMemChip(id);
-  placeMem();
-  followMem();
-  if (!runner.playing && !dragging) { me.setMood('aha', 1.6); hop(); }
-}
-
-function markChipUndone(id) {
-  const c = memChips.get(id);
-  if (!c) return;
-  c.label.textContent = '↩ Undone';
-  c.undo.style.display = 'none';
-  c.el.classList.add('undone');
-  armMemChip(id, 1500);
 }
 
 canvas.addEventListener('contextmenu', (e) => {
@@ -1214,10 +1120,6 @@ function isInteractive(x, y) {
   if (runner.pinnedContains(x, y)) return true; // code cards: Copy, ×
   if (lessonsPanel.contains(x, y)) return true;
   if (settingsPanel.contains(x, y)) return true;
-  for (const c of memChips.values()) {
-    const r = c.el.getBoundingClientRect();
-    if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return true;
-  }
   if (guide.rects().some((r) => x >= r.x && y >= r.y && x < r.x + r.width && y < r.y + r.height)) return true;
   return !through && (stage.hitActor(me, x, y) || stage.backdrop.alpha > 0.01);
 }
@@ -1232,22 +1134,19 @@ overlay.onCommand(async (cmd) => {
   else if (cmd === 'lessons') lessonsPanel.toggle();
   else if (cmd === 'circle') startCircle();
   else if (cmd === 'stop') escapeAll(); // global Esc (I-241: one layer per press)
-  else if (cmd === 'wave') { // say hello (the About me window opened); never over a lesson
+  else if (cmd === 'wave') { // say hello (the first launch); never over a lesson
     if (runner.playing || dragging || askUp()) return;
     me.setPose('wave');
     me.setMood('happy', 1.5);
     hop();
     setTimeout(() => { if (me.pose === 'wave') me.setPose('stand'); }, 1500);
-  } else if (cmd === 'welcome') welcome(); // onboarding is done: say once how to ask (R-13)
+  } else if (cmd === 'welcome') welcome(); // first launch: say once how to ask (R-13)
   else if (cmd === 'setup-ai') setupAi(); // no AI can answer yet: Settings → AI (I-248, main.js checkAiSetup)
   // A new version (D-042, main.js initUpdater): said once per version, never over a lesson.
   else if (cmd.startsWith('update-ready:')) runner.remark(`A new version of me (${cmd.slice(13)}) is ready! It installs when you quit.`, 'cheer').catch(() => {});
   else if (cmd.startsWith('whats-new:')) whatsNew(cmd.slice(10)); // first start of a new version (main.js tellWhatsNew)
   else if (cmd.startsWith('update-available:')) runner.remark(`Sticky ${cmd.slice(17)} is out! Get it from my menu.`, 'cheer').catch(() => {});
-  else if (cmd === 'aha') { // a good moment: face lights up (mood only while a lesson plays)
-    me.setMood('aha', 1.8);
-    hop();
-  } else if (cmd.startsWith('speed:')) stage.clock.speed = Number(cmd.slice(6)) || 1;
+  else if (cmd.startsWith('speed:')) stage.clock.speed = Number(cmd.slice(6)) || 1;
   else if (cmd === 'settings') { chat.hide(); closeAsk({ keepFocus: true }); settingsPanel.toggle(); }
   else if (cmd.startsWith('pictures:')) setPictures(cmd === 'pictures:on');
   else if (cmd.startsWith('talk:')) talk.setOn(cmd === 'talk:on');
@@ -1401,7 +1300,7 @@ if (SHOT_MODE && params.get('ask') && params.get('ask') !== '__welcome__') {
   }, 700);
 }
 
-// First launch, after onboarding (R-13): the empty card opens once with a line on how to ask, and
+// First launch (R-13): the empty card opens once with a line on how to ask, and
 // the stickman points at it. Never over a lesson or a question being written. SHOT_ASK=__welcome__
 // shows it in a capture.
 function welcome() {

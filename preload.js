@@ -21,7 +21,7 @@ contextBridge.exposeInMainWorld('overlay', {
   onPicture: (fn) => ipcRenderer.on('picture', (_e, info) => fn(info)),
   // A lesson started/ended: main listens for Esc (anywhere) only while one plays.
   lessonPlaying: (on) => ipcRenderer.send('lesson-playing', !!on),
-  // How a Claude lesson ended (watched to the end, or stopped and how far): kit library, memory.
+  // How a Claude lesson ended (watched to the end, or stopped and how far): kit library.
   lessonOutcome: (o) => ipcRenderer.send('lesson-outcome', o),
   onBrain: (fn) => ipcRenderer.on('brain', (_e, ev) => fn(ev)),
   // One part of the board explained again (I-74): its own brain, so the lesson keeps going.
@@ -37,8 +37,6 @@ contextBridge.exposeInMainWorld('overlay', {
   requestAccessibility: () => ipcRenderer.send('request-accessibility'),
   focusWindow: () => ipcRenderer.send('focus-window'),
   blurWindow: () => ipcRenderer.send('blur-window'),
-  // Undo a "Memory updated" chip (change id from the brain's { type:'memory' } event)
-  undoMemory: (id) => ipcRenderer.send('memory:undo', String(id)),
   prewarm: (kind) => ipcRenderer.send('prewarm', kind || ''),
   attachFile: () => ipcRenderer.invoke('attach-file'),
   lessonState: (state) => ipcRenderer.send('lesson-state', state),
@@ -46,8 +44,6 @@ contextBridge.exposeInMainWorld('overlay', {
   listLessons: () => ipcRenderer.invoke('lessons:list'),
   getLesson: (id) => ipcRenderer.invoke('lessons:get', id),
   goDeeper: () => ipcRenderer.send('lesson-deeper'),
-  feedback: (kind) => ipcRenderer.send('lesson-feedback', kind),
-  openProfile: () => ipcRenderer.send('learning-profile'),
   // Settings panel
   getSettings: () => ipcRenderer.invoke('get-settings'),
   // Auto-update (brain/updater.js): check now, restart into a downloaded version, open its release page.
@@ -57,7 +53,6 @@ contextBridge.exposeInMainWorld('overlay', {
   onUpdateState: (fn) => ipcRenderer.on('update-state', (_e, s) => fn(s)),
   setSetting: (key, value) => ipcRenderer.invoke('set-setting', key, value),
   clearCache: () => ipcRenderer.invoke('clear-cache'),
-  setProfileEnabled: (on) => ipcRenderer.invoke('set-profile-enabled', !!on),
   // AI providers: install the CLI, browser login (each returns the new status). Progress lines arrive via onProviderProgress.
   providerInstall: (id) => ipcRenderer.invoke('provider:install', String(id)),
   providerLogin: (id) => ipcRenderer.invoke('provider:login', String(id)),
@@ -80,7 +75,6 @@ contextBridge.exposeInMainWorld('overlay', {
   modelPartFailed: (pic, part, error) => ipcRenderer.send('model3d:failed', { pic: String(pic || '').slice(0, 40), part: String(part || '').slice(0, 40), error: String(error || '').slice(0, 200) }),
   quizMake: (req) => ipcRenderer.invoke('quiz:make', { question: String(req?.question || '').slice(0, 300), answer: String(req?.answer || '').slice(0, 6000) }), // Quiz me
   quizCancel: () => ipcRenderer.send('quiz:cancel'),
-  quizDone: (r) => ipcRenderer.send('quiz:done', { right: Number(r?.right) || 0, total: Number(r?.total) || 0 }),
   copyImage: (r) => ipcRenderer.invoke('copy-image', r && { x: +r.x, y: +r.y, w: +r.w, h: +r.h }), // Copy → as a picture
   copyText: (text) => ipcRenderer.send('copy-text', String(text || '').slice(0, 20000)), // code card Copy
   // Hold-to-talk (setting `talk`): the key went 'down' / 'up'; the recorded question → { text } (text '' = nothing heard).

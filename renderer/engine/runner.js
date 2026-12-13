@@ -2428,8 +2428,8 @@ export class Runner {
   do_bow(step) { return this.do_anim({ ...step, what: 'bow' }); }
   do_clap(step) { return this.do_anim({ ...step, what: 'clap' }); }
 
-  // Memory lines (brain/memory.js) are read by the brain; in a replayed cached script they reach
-  // the engine too and mean nothing here.
+  // `meta` is read by the brain (brain/audience.js), and `learn` is in lessons saved before the
+  // learning profile was removed (D-043); in a replay they reach the engine and mean nothing.
   do_meta() {}
   do_learn() {}
 

@@ -6,7 +6,7 @@ const path = require('path');
 const assert = require('node:assert/strict');
 const root = path.join(__dirname, '..');
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-let inputs = [], states = [], feedback = [], settings = { speed: 1, tier: 'fast', depth: 'simple', pictures: false };
+let inputs = [], states = [], settings = { speed: 1, tier: 'fast', depth: 'simple', pictures: false };
 app.whenReady().then(async () => {
   let win;
   try {
@@ -33,7 +33,6 @@ app.whenReady().then(async () => {
     ipcMain.handle('threads:turns', () => null);
     ipcMain.handle('screen:capture', () => ({ ok: true }));
     ipcMain.on('lesson-state', (_e, data) => states.push(data));
-    ipcMain.on('lesson-feedback', (_e, data) => feedback.push(data));
     win = new BrowserWindow({ width: 1100, height: 800, show: true, backgroundColor: '#20252c', webPreferences: { preload: path.join(root, 'preload.js'), contextIsolation: true, sandbox: true, backgroundThrottling: false } });
     const errors = [];
     win.webContents.on('console-message', (event) => { if (event.level === 'error') errors.push(event.message); });
@@ -102,7 +101,7 @@ app.whenReady().then(async () => {
     await until(`document.querySelector('#settings').textContent.includes('Brief') && !document.querySelector('#settings').textContent.includes('10-year-old')`, 'depth labels');
     await check(`document.querySelectorAll('#settings .tabs [data-tab]').length === 4`, 'settings: four tabs (UI review R-11)');
     await js(`document.querySelector('#settings [data-tab="memory"]').click()`);
-    await check(`!!document.querySelector('#settings [data-act="clear"]') && !!document.querySelector('#settings [data-act="profile"]') && document.querySelector('#settings').textContent.includes('Saved explanations')`, 'memory section');
+    await check(`!!document.querySelector('#settings [data-act="clear"]') && !document.querySelector('#settings').textContent.toLowerCase().includes('profile') && document.querySelector('#settings').textContent.includes('Saved explanations')`, 'memory section');
     await js(`document.querySelector('#settings [data-tab="ai"]').click()`);
     await shot('design-settings');
     await command('settings');
@@ -125,10 +124,6 @@ app.whenReady().then(async () => {
     win.webContents.send('brain', { type: 'line', id: 'test', line: 'say who=me text="Hello"' });
     win.webContents.send('brain', { type: 'end', id: 'test' });
     await wait(10000);
-    await check(`!document.querySelector('#chat [data-act=tooHard]').hidden`, 'completed AI lesson exposes feedback');
-    await js(`document.querySelector('#chat [data-act=tooHard]').click()`);
-    await wait(50);
-    assert.deepEqual(feedback, ['tooHard']);
     await shot('design-finished');
     // A late parallel line must wait for Resume, even if it needs no tween.
     win.webContents.send('brain', { type: 'start', id: 'late' });
@@ -231,7 +226,7 @@ app.whenReady().then(async () => {
     await check(`(()=>{const r=document.querySelector('#settings').getBoundingClientRect();return r.left>=0 && r.right<=innerWidth && r.top>=0 && r.bottom<=innerHeight})()`, 'settings scrolls within small window');
     assert.ok(states.some(s => s.playing) && states.some(s => s.replay));
     assert.deepEqual(errors, []);
-    console.log('PASS: attachment + question, selection preview, settings, pause/resume, free replay, stop while paused, feedback and state IPC.');
+    console.log('PASS: attachment + question, selection preview, settings, pause/resume, free replay, stop while paused and state IPC.');
   } catch (error) { console.error(error); process.exitCode = 1; }
   finally { win?.destroy(); app.exit(process.exitCode || 0); }
 });

@@ -24,8 +24,7 @@ This is an index. How each feature behaves lives in [product design](../explanat
 | Hold-to-talk | Hold Ctrl+Alt+V, ask out loud; Whisper runs locally | partial (I-122); W verified 2026-12-12 (Aditya) | L, W | [talk.js](../../renderer/talk.js), [speech.js](../../brain/speech.js), D-028 |
 | Threads and follow-ups | Follow-ups get earlier turns' summaries and matching source parts | verified (older) | L | [threads.js](../../brain/threads.js), [tracker](../working/short-term-memory.md) |
 | History drawer | This chat / All chats: search, reopen, rename, delete; Temporary chat | awaiting (D-026, D-027) | L, M | [chat.js](../../renderer/chat.js) |
-| Learning profile | Per-field level (New → Expert), editable | verified (older; D-006) | L | [memory.js](../../brain/memory.js), [profile/](../../profile/) |
-| Quiz me | Chip on an answer: three multiple-choice questions about it, one at a time; all right moves the level up | awaiting (release 0.2.0) | W (canned questions, test) | [quiz.js](../../brain/quiz.js), [chat.js](../../renderer/chat.js) `startQuiz` |
+| Quiz me | Chip on an answer: three multiple-choice questions about it, one at a time, with a score | awaiting (release 0.2.0) | W (canned questions, test) | [quiz.js](../../brain/quiz.js), [chat.js](../../renderer/chat.js) `startQuiz` |
 | Pin it | Chip on an answer: its first line (or the selected text) stays on the desktop as a sticky note; up to 5; drag, × | awaiting (release 0.2.0) | W (test) | [pins.js](../../renderer/pins.js) |
 | Copy menu | Copy → Text, Answer as a picture, and when shown Drawing, 3D model, Photo, as pictures on the clipboard | awaiting (release 0.2.0); text and answer picture checked by test | W | [chat.js](../../renderer/chat.js) `copyAs`, [main.js](../../main.js) `copy-image` |
 | Recap | Menu → What did I learn this week?; typed "what did I learn today / recap my week" works too; answered from saved chats | awaiting (release 0.2.0) | W (unit tests only) | [threads.js](../../brain/threads.js) `episodes` |
@@ -82,6 +81,7 @@ This is an index. How each feature behaves lives in [product design](../explanat
 | Growth (lesson journal, learned moves, pace) | 2026-12-11 | Prompt cost, little value (D-035) |
 | Browser extension and page scrolling | 2026-11 | Replaced by desktop Circle ([D-008](../../history.md#d-008--desktop-circle-replaces-the-browser-extension)) |
 | Automatic camera following, ragdolls, mouse fights, flying home, sounds/music | 2026-11 | Owner disliked them ([D-007](../../history.md#d-007--companion-motion-and-feature-removals)) |
+| Learning profile (per-field levels, About you, first-run questions, "Memory updated" chips, Too simple / Too hard) | 2026-12-13 | Owner: no need for it ([D-043](../../history.md#d-043--no-learning-profile)) |
 | Separate ask box, notes panel, floating lesson bar | 2026-12-11 | Replaced by the answer card (D-036) |
 
 ## Planned, not built

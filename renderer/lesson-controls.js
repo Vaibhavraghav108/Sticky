@@ -9,19 +9,17 @@ import { stepLine } from './card-layout.js';
 //   20 %) sits in the drawing patch's corner (V-1). Back, Next, I don't get it, the dots and
 //   Bigger: kit lessons only. The speed is in Settings → Answers (it was a menu here); while paused
 //   a Slower toggle takes I don't get it's place (N-7, V-1, V-3).
-//   after it: Replay drawing (free; only after a drawing), Too simple / Too hard (an AI lesson's
-//   level feedback, asked every third answer).
+//   after it: Replay drawing (free; only after a drawing).
 // A written answer (runner.writtenAnswer) has no step bar: its text comes as fast as it is written
 // (R-5) and the card's status row has its one Stop. quiet(): the status row owns the card now
 // (thinking, or a drawing still being prepared), so the step bar stays hidden (R-4).
-export function createLessonControls({ runner, stage, overlay, stop, root = document.getElementById('chat'), notes = null, onChange = () => {}, quiet = () => false, wantLevel = () => true }) {
+export function createLessonControls({ runner, stage, overlay, stop, root = document.getElementById('chat'), notes = null, onChange = () => {}, quiet = () => false }) {
   const $ = (s) => root.querySelector(s);
   // ⤢ Bigger lives in the drawing patch's corner, outside the card (V-1).
   const patchBig = document.getElementById('patch-bigger');
   const button = (name) => (name === 'bigger' ? patchBig : $(`[data-act="${name}"]`));
-  const bar = $('.ac-steps'), dots = $('.ac-dots'), stepNo = $('.ac-stepno'), level = $('.ac-level');
+  const bar = $('.ac-steps'), dots = $('.ac-dots'), stepNo = $('.ac-stepno');
   let current = null, saved = null, serial = 0, lastState = '', drawn = false, lastAt = null, stream = null, failed = false;
-  let answers = 0; // AI answers this run: the level question comes with every third one
   const set = (el, prop, v) => { if (el && el[prop] !== v) el[prop] = v; };
   const attr = (el, k, v) => { if (el && el.getAttribute(k) !== v) el.setAttribute(k, v); };
   // A kit card opened, or the step changed: Back and Next, the dots, and the answer line of
@@ -95,7 +93,6 @@ export function createLessonControls({ runner, stage, overlay, stop, root = docu
     set(stepNo, 'textContent', !running ? '' : paused ? where || 'Paused' : runner.inPart ? 'Answering your question' : where || 'Explaining');
     // Replay only after a drawing: a written answer is all still there in the card (R-8).
     set(button('replay'), 'hidden', running || !saved || !drawn);
-    set(level, 'hidden', running || !saved?.feedback || !saved.askLevel || !wantLevel());
     const st = `${running}|${!!saved}`;
     if (st !== lastState) { lastState = st; overlay.lessonState?.({ playing: running, replay: !!saved }); }
   }
@@ -118,21 +115,15 @@ export function createLessonControls({ runner, stage, overlay, stop, root = docu
     else if (act === 'didntGet' && current) window.dispatchEvent(new Event('sticky:didnt-get-it'));
     else if (act === 'stop') await stop();
     else if (act === 'replay') replay();
-    else if (act === 'tooSimple' || act === 'tooHard') {
-      overlay.feedback?.(act);
-      button('tooSimple').disabled = button('tooHard').disabled = true;
-      set(level.firstElementChild, 'textContent', 'Level updated.');
-    }
   });
-  async function playStream(queue, { feedback = false } = {}) {
+  async function playStream(queue) {
     const id = ++serial;
     // A follow-up asked while the lesson was paused: the old lesson must be able to leave (its
     // exit animation runs on the clock).
     stage.clock.paused = false;
     await runner.stop();
     if (id !== serial) { queue.end(); return; }
-    // The level question ("Too simple / Too hard") every third AI answer, not after each (R-8).
-    const record = { items: [], feedback, cancelled: false, askLevel: feedback && answers++ % 3 === 0 };
+    const record = { items: [], cancelled: false };
     current = record;
     stream = queue;
     failed = false;
@@ -147,8 +138,6 @@ export function createLessonControls({ runner, stage, overlay, stop, root = docu
     }, end: () => queue.end(), get error() { return queue.error; },
     get items() { return queue.items; } }; // lines written but not played yet (Show the whole answer)
     stage.clock.paused = false;
-    button('tooSimple').disabled = button('tooHard').disabled = false;
-    set(level.firstElementChild, 'textContent', 'Was this right for you?');
     render();
     await runner.playStream(source);
     if (id !== serial) return;
@@ -162,7 +151,6 @@ export function createLessonControls({ runner, stage, overlay, stop, root = docu
     // The lines written but not played yet join it, so the replay has the whole lesson received.
     else if (record.cancelled && drawn && !queue.error && record.items.length) {
       for (const item of queue.items || []) record.items.push(structuredClone(item));
-      record.feedback = false;
       saved = record;
     }
     notes?.setCurrent(-1);
@@ -182,7 +170,7 @@ export function createLessonControls({ runner, stage, overlay, stop, root = docu
     const q = new StepQueue();
     for (const item of record.items) q.push(structuredClone(item));
     q.end();
-    return playStream(q, { feedback: false });
+    return playStream(q);
   }
   return { play, playStream, replay, render,
     cancel() { if (current) current.cancelled = true; stage.clock.paused = false; },
