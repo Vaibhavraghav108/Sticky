@@ -641,9 +641,15 @@ export class Runner {
     const [x0, y0] = st.toStage(0, 0), [x1, y1] = st.toStage(innerWidth, innerHeight);
     return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
   }
+  // What a bubble of `a` keeps off: the things on stage and his own face and body. Near the top of
+  // the screen the spot over his head is held down onto his face (I-252): beside it is better.
+  bubbleObstacles(a, b) {
+    const [hx, hy] = a.headPoint();
+    return [...obstacles(this.stage, { exclude: [a, b, a.bubble], bubbles: true }), { rect: { x: hx - 14, y: hy + 4, w: 28, h: Math.max(20, a.y - hy - 4) }, weight: 3, owner: a }];
+  }
   showBubble(a, b) {
     b.layout(this.stage.wrap);
-    const obs = obstacles(this.stage, { exclude: [a, b, a.bubble], bubbles: true });
+    const obs = this.bubbleObstacles(a, b);
     const view = this.viewRect();
     b.offset = bubbleOffset(b.bw, b.bh, (off) => { b.offset = off; return b.bounds(); }, obs, view);
     // Squeezed between the answer card and the screen's edge, a wide bubble had no free spot and
@@ -675,12 +681,12 @@ export class Runner {
       if (!a || !p || a.bubble !== b) continue;
       const d = Math.hypot(a.x - p[0], a.y - p[1]);
       if (d > 24 && !a.moving) {
-        const obs = obstacles(this.stage, { exclude: [a, b], bubbles: true });
+        const obs = this.bubbleObstacles(a, b);
         b.offset = bubbleOffset(b.bw, b.bh, (off) => { b.offset = off; return b.bounds(); }, obs, this.viewRect());
         b.placedAt = [a.x, a.y];
       } else if (!a.moving && now - (b.checkedAt || 0) > 300) {
         b.checkedAt = now;
-        const obs = obstacles(this.stage, { exclude: [a, b], bubbles: true });
+        const obs = this.bubbleObstacles(a, b);
         const cur = cost(b.bounds(), obs, 4);
         if (cur < 300) continue;
         const old = b.offset;

@@ -68,6 +68,8 @@ function ensureDesktopFile(appId = APP_ID, comment = 'Stickman Tutor: hold Ctrl+
   }
 }
 
+// The installed app's files are in app.asar, which python cannot read: *.py lies beside it (asarUnpack).
+const PORTAL_PY = path.join(__dirname, 'talkkey-portal.py').replace(/app\.asar(?=[\\/])/, 'app.asar.unpacked');
 const SYSTEM_PYTHON = ['/usr/bin/python3', '/bin/python3'].find((p) => { try { fs.accessSync(p, fs.constants.X_OK); return true; } catch { return false; } }) || 'python3';
 const isWayland = () => process.platform === 'linux' && (process.env.XDG_SESSION_TYPE === 'wayland' || !!process.env.WAYLAND_DISPLAY);
 
@@ -108,7 +110,7 @@ function startTalkKey({ onDown, onUp, onStatus = () => {}, globalShortcut }) {
 
   function viaPortal() {
     if (!ensureDesktopFile()) { viaHook(); return; }
-    const child = spawn(SYSTEM_PYTHON, [path.join(__dirname, 'talkkey-portal.py'), APP_ID, 'CTRL+ALT+v'], { stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = spawn(SYSTEM_PYTHON, [PORTAL_PY, APP_ID, 'CTRL+ALT+v'], { stdio: ['pipe', 'pipe', 'pipe'] });
     let buf = '', ready = false, err = '';
     child.stdout.on('data', (d) => {
       buf += d;
@@ -149,4 +151,4 @@ function prettyTrigger(s) {
   return [...mods, key.length === 1 ? key.toUpperCase() : key].join('+');
 }
 
-module.exports = { startTalkKey, HoldKey, prettyTrigger, ensureDesktopFile };
+module.exports = { startTalkKey, HoldKey, prettyTrigger, ensureDesktopFile, PORTAL_PY };

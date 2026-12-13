@@ -42,6 +42,7 @@ Inspect a test's prerequisites before running it. Listing these commands is not 
 env -u ELECTRON_RUN_AS_NODE npx electron tools/test-desktop-design.js
 env -u ELECTRON_RUN_AS_NODE npx electron tools/test-answer-pager.js   # earlier answers (‹ ›, Alt+arrows) and Esc one layer per press (I-241, I-242)
 env -u ELECTRON_RUN_AS_NODE npx electron tools/shot-profile.js   # profile window with fake data → shots/profile-onboarding.png, profile-panel.png
+env -u ELECTRON_RUN_AS_NODE npx electron tools/test-stickman-place.js   # where he goes when a guide or a question starts, and bubbles at the screen's top (I-250..I-252); frames in shots/place-*.png
 node tools/test-ui-scenarios.js all
 node tools/test-mac-selection.js all
 ```

@@ -14,6 +14,7 @@ const { captureScreen, prepareShot, preparePicture } = require('./brain/screensh
 const { trimBox } = require('./brain/trim');
 const { Guidance } = require('./brain/guidance');
 const { startEscKey } = require('./brain/esckey');
+const { startPortalKeys } = require('./brain/portalkeys');
 const { Hear, hearFiles, cleanHeard } = require('./brain/hear');
 const { startTalkKey } = require('./brain/talkkey');
 const { splitHitRects, shouldIgnore } = require('./brain/pass-through');
@@ -1419,6 +1420,36 @@ function readRecipes() {
   try { return fs.readFileSync(path.join(__dirname, 'data', 'recipes.txt'), 'utf8'); } catch { return ''; }
 }
 
+// The app's own keys, from any app: Ctrl+Alt (Cmd+Option on macOS) with Space, C, E, Q. On Linux
+// Wayland an X11 grab misses them while a Wayland app has the keyboard, so they are also bound
+// through the desktop's shortcut portal (brain/portalkeys.js, I-253). The grabs stay: they work
+// with no portal, or before the user has allowed it. Both can report the same press.
+const APP_KEYS = [
+  { id: 'ask', key: 'Space', description: 'Ask Sticky a question', run: () => { showStickman(); win?.webContents.send('command', 'ask'); } },
+  { id: 'circle', key: 'C', description: 'Circle part of the screen and ask about it', run: () => { showStickman(); win?.webContents.send('command', 'circle'); } },
+  { id: 'explain', key: 'E', description: 'Explain the selected text', run: () => explainPicked() },
+  { id: 'quit', key: 'Q', description: 'Quit Sticky', run: () => app.quit() },
+];
+let stopAppKeys = null;
+function startAppKeys() {
+  const lastAt = {};
+  const press = (id, how) => {
+    // Held down, a grab repeats (first after ~500 ms): one press, or Ask would open and close.
+    const since = Date.now() - (lastAt[id] || 0);
+    lastAt[id] = Date.now();
+    if (since < 600) return;
+    console.log(`[keys] ${id} (${how})`);
+    APP_KEYS.find((k) => k.id === id)?.run();
+  };
+  for (const k of APP_KEYS) if (!globalShortcut.register(`CommandOrControl+Alt+${k.key}`, () => press(k.id, 'grab'))) console.warn(`[keys] ${k.key} is taken by another app`);
+  if (SHOT_MODE) return; // test runs must not take the keys from a running Sticky
+  stopAppKeys = startPortalKeys({
+    appId: 'stickman-tutor-keys', comment: 'Sticky: ask, circle, explain and quit from any app',
+    keys: APP_KEYS.map(({ id, key, description }) => ({ id, trigger: `CTRL+ALT+${key.toLowerCase()}`, description })),
+    onPress: (id) => press(id, 'portal'),
+  });
+}
+
 app.whenReady().then(() => {
   loadSettings();
   initMemory(); // before any Brain is built (createWindow)
@@ -1432,17 +1463,12 @@ app.whenReady().then(() => {
   setTimeout(createWindow, IS_LINUX ? 300 : 0);
   startScreenshotWatch();
   if ((IS_MAC || process.platform === 'win32') && !SHOT_MODE) createTray();
-  globalShortcut.register('CommandOrControl+Alt+Q', () => app.quit());
-  // Explain the current selection without clicking the stickman.
-  globalShortcut.register('CommandOrControl+Alt+E', explainPicked);
-  // Open the ask box from anywhere.
-  globalShortcut.register('CommandOrControl+Alt+Space', () => { showStickman(); win?.webContents.send('command', 'ask'); });
-  // Circle a part of the screen and ask about it, from anywhere.
-  globalShortcut.register('CommandOrControl+Alt+C', () => { showStickman(); win?.webContents.send('command', 'circle'); });
+  startAppKeys();
 });
 
 app.on('will-quit', () => {
   globalShortcut.unregisterAll();
+  stopAppKeys?.();
   brain?.dispose();
 });
 app.on('window-all-closed', () => app.quit());

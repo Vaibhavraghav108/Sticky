@@ -93,6 +93,27 @@ export function pictureLayout({ W, H, card, img, bar = 32 }) {
   return { x, y, w, h };
 }
 
+// Where the stickman stands to explain a thing on the real screen: [x, feetY] in screen px, or null
+// when there is no room round it (it is about as big as the screen): he then stays where he is.
+// me: his feet now; s: his scale (he is about 90 * s px tall).
+// I-250: with no room on either side it used to pick "right of it" anyway, which for a full-screen
+// window is the top right edge of the screen.
+export function standSpot({ W, H, rect, me, s = 1 }) {
+  const SIDE = 90, floor = H - 14, top = 150; // top: his head and a bubble beside it still fit
+  const roomR = W - (rect.x + rect.w), roomL = rect.x;
+  if (roomR >= SIDE || roomL >= SIDE) {
+    const x = clamp(roomR >= SIDE ? rect.x + rect.w + 46 : rect.x - 46, 40, W - 40);
+    // Level with the thing. Beside a tall one, at the height he is already at (not always its top).
+    const high = rect.y + Math.min(rect.h, 160) * 0.5 + 90 * s;
+    return [x, clamp(clamp(me[1], high, Math.max(high, rect.y + rect.h)), top, floor)];
+  }
+  const x = clamp(clamp(me[0], rect.x + 40, rect.x + rect.w - 40), 40, W - 40);
+  const under = rect.y + rect.h + 12 + 90 * s;
+  if (under <= floor) return [x, Math.max(top, under)];
+  if (rect.y - 12 >= top) return [x, rect.y - 12];
+  return null;
+}
+
 // The answer item a kit step goes with: the n-th numbered line ("1. …", "Step 2: …"), or, when no
 // line is numbered, the n-th plain point. lines: [{ kind, text }]. → index into lines, or -1.
 export function stepLine(lines, step) {

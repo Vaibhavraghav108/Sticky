@@ -23,7 +23,7 @@ import { Card3D } from './engine/card3d.js';
 import { buildInSandbox, CAPS as SANDBOX_CAPS } from './engine/sandbox3d.js';
 import { checkModel } from './engine/model3d-check.js';
 import { KitCard, kitBroken } from './engine/kitcard.js';
-import { repeatsLine, kitHoldMs } from './card-layout.js';
+import { repeatsLine, kitHoldMs, standSpot } from './card-layout.js';
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const MARK_COLOR = '#e8590c';
@@ -1185,6 +1185,8 @@ const OFF_BOARD_OK = new Set(['answer', 'mark', 'point', 'say', 'think', 'pose',
   'picture', 'photo', 'show', 'reveal', 'flow',
   // So is a 3D card (D-019): "I saw a jet on a web page, show me it in 3D and inside".
   'model3d', 'part3d', 'molecule', 'glow', 'cut', 'explode', 'spin', 'view', 'angle']);
+// Two screen maps (pxToScreen) that place the same picture at the same spot.
+const sameMap = (a, b) => !!a && !!b && ['x', 'y', 'w', 'h', 'sentW', 'sentH'].every((k) => a[k] === b[k]);
 const BOARD_LIMITS = { x0: 12, y0: 66, x1: 988, y1: 588 };
 // What a kit lesson may still play in the drawing patch besides what works off the board.
 const PATCH_OK = new Set(['kit', 'model3d', 'part3d', 'photo', 'picture', 'title']);
@@ -1314,21 +1316,21 @@ export class ScreenRunner extends Runner {
     const b = this.screenBounds(20);
     return [clamp(Number(p[0]) || 0, b.x0, b.x1), clamp(Number(p[1]) || 0, b.y0 + 60, b.y1)];
   }
-  // Where the stickman stands to explain a screen thing: beside it (the side with more room),
-  // feet level with its bottom, so its arm points at it.
+  // Where the stickman stands to explain a screen thing: beside it, so its arm points at it
+  // (card-layout.js standSpot). null: no room round it, he stays where he is.
   standBeside(rect) {
-    const st = this.stage, k = 1 / st.s;
+    const st = this.stage, me = this.main;
+    const spot = (r) => standSpot({ W: st.W, H: st.H, rect: r, me: [me.x * st.s + st.ox, me.y * st.s + st.oy], s: st.s });
     // A mark inside the circle: stand beside the circle (never on the words being explained).
     // Guidance (renderer/guide.js): the "circle" is the whole shared window, so the stickman
     // runs to the thing to tap instead, as a friend pointing at the screen would.
+    let to = null;
     const circMark = st.props.get('circ');
     const circ = circMark?.guide ? null : circMark?.rect;
-    if (circ && rect !== circ && rect.x >= circ.x - 4 && rect.y >= circ.y - 4 && rect.x + rect.w <= circ.x + circ.w + 4 && rect.y + rect.h <= circ.y + circ.h + 4) rect = circ;
-    const roomR = st.W - (rect.x + rect.w), roomL = rect.x;
-    const sx = roomR >= 90 || roomR >= roomL ? rect.x + rect.w + 46 : rect.x - 46;
-    const sy = clamp(rect.y + Math.min(rect.h, 160) * 0.5 + 90 * st.s, 150, st.H - 14);
-    const [x, y] = st.toStage(clamp(sx, 40, st.W - 40), sy);
-    return [x, y + 0 * k];
+    if (circ && rect !== circ && rect.x >= circ.x - 4 && rect.y >= circ.y - 4 && rect.x + rect.w <= circ.x + circ.w + 4 && rect.y + rect.h <= circ.y + circ.h + 4) to = spot(circ);
+    // No room beside the circle (it fills the screen): beside the mark itself.
+    to ||= spot(rect);
+    return to && st.toStage(...to);
   }
   // `board`: the whiteboard comes in (on the side away from the circle) and the stickman runs to it.
   async do_board() { return this.kitLesson && this.patchMode && this.patchHost ? this.openPatch() : this.openBoard(); } // a kit lesson draws in a patch
@@ -1629,8 +1631,12 @@ export class ScreenRunner extends Runner {
     const desk = !this.kitCard && !this.screenMap && !(st.backdrop.alpha > 0.5) && !st.bare;
     // On a screenshot he may point at the page, so a bubble there may sit higher, but not on a long
     // tail far from him (N-3: ~280 px up at the screen's top right).
-    const far = desk ? 60 : this.screenMap && !this.kitCard ? 140 : Infinity;
-    if (this.playing && a === this.main && st.s && -(b.offset?.[1] || 0) * st.s > far) {
+    // Guidance has no card with the words, so its bubbles always show (I-252).
+    const far = desk ? 60 : this.screenMap && !this.kitCard && !st.props.get('circ')?.guide ? 140 : Infinity;
+    // How far it really is above its usual place: near the screen's top it is held down, whatever
+    // the offset says, and a bubble right beside him was dropped (I-252).
+    const r = b.rect(), up = a.headPoint()[1] - 34 - (r.y + r.h);
+    if (this.playing && a === this.main && st.s && up * st.s > far) {
       st.bubbles.delete(b);
       if (a.bubble === b) a.bubble = null;
     }
@@ -1814,8 +1820,11 @@ export class ScreenRunner extends Runner {
     this.skipped3d.clear();
     let circ = this.stage.props.get('circ');
     // Replay / Go deeper of a circle lesson: the circle and its map come back.
-    if (!circ && this.screenMap && this.lastScreen?.circ) circ = this.stage.addProp(new ScreenMark({ id: 'circ', stage: this.stage, ...this.lastScreen.circ, style: this.lastScreen.circ.style || 'loop' }));
-    if (this.screenMap && circ?.rect) this.lastScreen = { map: this.screenMap, circ: { rect: circ.rect, loop: circ.loop, style: circ.style } };
+    // Only for that same picture: an ordinary screenshot question has a map and no circle, and took
+    // over an earlier lesson's circle (I-251).
+    if (!circ && sameMap(this.screenMap, this.lastScreen?.map) && this.lastScreen?.circ) circ = this.stage.addProp(new ScreenMark({ id: 'circ', stage: this.stage, ...this.lastScreen.circ, style: this.lastScreen.circ.style || 'loop' }));
+    if (circ?.guide) this.lastScreen = null; // the whole shared window, not a circled part
+    else if (this.screenMap && circ?.rect) this.lastScreen = { map: this.screenMap, circ: { rect: circ.rect, loop: circ.loop, style: circ.style } };
     else if (!this.screenMap) this.lastScreen = null;
     if (this.screenMap && circ?.rect) {
       // Circle lesson: dim the screen, run to the circle, explain there.
@@ -1824,9 +1833,14 @@ export class ScreenRunner extends Runner {
       const sb = this.screenBounds(10);
       Bubble.limits = { x0: sb.x0, x1: sb.x1, y0: sb.y0 };
       setLayoutBounds({ x0: sb.x0, y0: sb.y0, x1: sb.x1, y1: sb.y1 });
+      // Guidance: the part is the whole shared window, so nowhere is "beside it"; he waits for the
+      // step's own thing (do_point) instead of running to the window's top right first (I-250).
+      const to = circ.guide ? null : this.standBeside(circ.rect);
+      // Nothing to keep off either: speech bubbles would be pushed out to the window's edge.
+      if (!to) circ.noBlock = true;
       await Promise.all([
         this.clock.tween(400, (k) => { if (!this.dimLifted) st.dim = Math.max(st.dim || 0, k); }),
-        this.walkTo(me, this.standBeside(circ.rect), { run: true }),
+        this.walkTo(me, to, { run: true }),
       ]);
       me.face(st.toStage(circ.rect.x + circ.rect.w / 2, 0)[0]);
       me.setPose('stand');
@@ -2369,7 +2383,7 @@ export class ScreenRunner extends Runner {
     // No board: walk over beside the thing (the whole screen is the stage now).
     if (this.onScreen && t.rect && a === this.main) {
       const to = this.standBeside(t.rect);
-      if (Math.hypot(to[0] - a.x, to[1] - a.y) > 30) await this.walkTo(a, to);
+      if (to && Math.hypot(to[0] - a.x, to[1] - a.y) > 30) await this.walkTo(a, to);
     }
     // Guidance can take its highlight away while the stickman walks (the page changed or the
     // next step is being worked out): then there is nothing left to point at.

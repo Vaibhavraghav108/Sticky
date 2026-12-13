@@ -2,7 +2,7 @@
 // patch beside the card, the screenshot beside the card, and a kit step's answer line.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cardSpot, cardWidth, patchLayout, patchGain, pictureLayout, stepLine, repeatsLine, kitHoldMs, KIT_HOLD_MS, KIT_HOLD_PICTURE_MS, overlaps, TOP, BOTTOM, PATCH_W } from './card-layout.js';
+import { cardSpot, cardWidth, patchLayout, patchGain, pictureLayout, stepLine, standSpot, repeatsLine, kitHoldMs, KIT_HOLD_MS, KIT_HOLD_PICTURE_MS, overlaps, TOP, BOTTOM, PATCH_W } from './card-layout.js';
 
 test('the card stands beside the stickman on the side with more room, above the bottom gap', () => {
   // The stickman in the bottom-right corner: the card on its left.
@@ -80,4 +80,19 @@ test('kitHoldMs: a step stays up longer when it shows a photo, picture or 3D mod
   assert.equal(kitHoldMs("S.p = K.photo('p1', { x: 400 });"), KIT_HOLD_PICTURE_MS);
   assert.equal(kitHoldMs("await S.p.ring('head', 'Head');"), KIT_HOLD_PICTURE_MS);
   assert.equal(kitHoldMs(''), KIT_HOLD_MS);
+});
+
+test('where the stickman stands to explain a thing on the screen (I-250)', () => {
+  const S = { W: 1600, H: 900, me: [800, 540] };
+  // The whole screen: no place beside it; he stays (it used to be the top right edge).
+  assert.equal(standSpot({ ...S, rect: { x: 0, y: 0, w: 1600, h: 900 } }), null);
+  // Room on the right, then only on the left.
+  assert.equal(standSpot({ ...S, rect: { x: 300, y: 560, w: 120, h: 40 } })[0], 466);
+  assert.equal(standSpot({ ...S, rect: { x: 1500, y: 300, w: 80, h: 40 } })[0], 1454);
+  // Beside a tall part he keeps his height; a short one he stands level with.
+  assert.deepEqual(standSpot({ ...S, rect: { x: 100, y: 20, w: 600, h: 860 } }), [746, 540]);
+  assert.deepEqual(standSpot({ ...S, rect: { x: 100, y: 300, w: 600, h: 40 } }), [746, 410]);
+  // As wide as the screen: under it, else on top of it, where he already is across.
+  assert.deepEqual(standSpot({ ...S, rect: { x: 0, y: 100, w: 1600, h: 200 } }), [800, 402]);
+  assert.deepEqual(standSpot({ ...S, rect: { x: 0, y: 500, w: 1600, h: 390 } }), [800, 488]);
 });

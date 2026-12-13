@@ -47,6 +47,8 @@ const [hx, hy] = stage.homePoint();
 const me = stage.addActor(new Stickman({ id: 'me', x: hx, y: hy, main: true }));
 // Test hook (tools/test-mac-selection.js): lets the e2e test find the stickman on screen.
 if (params.get('debug') === '1') window.__sticky = { me, stage, get runner() { return runner; }, closeAsk: () => closeAsk(), chat: () => chat.debug(),
+  // tools/test-stickman-place.js: start a guide, or an unseen circled part, without the mouse.
+  get guide() { return guide; }, circ: (rect) => { stage.addProp(new ScreenMark({ id: 'circ', stage, rect, style: 'glide' })); },
   // The old ask box's test hook, answered from the chat (tools/test-ui-scenarios.js, test-mac-selection.js).
   state: () => { const d = chat.debug(); return { askOpen: chat.isOpen(), askPending: !!d.pending, askSelection: d.selection || '', askSource: /^with copied/.test(d.source) ? 'copied' : 'selected', askTimes: {}, chip: d.source || '' }; } };
 me.facing = me.facingVis = -1;
@@ -519,6 +521,7 @@ function sendExplain(data) {
   if (data?.question && !vagueGuide(data.question)) lastAsked = String(data.question);
   chat.sent(data);
   syncEsc();
+  runner.nextScreenMap = null; // one left by a request that failed; this one sends its own, if any
   overlay.explain(data);
 }
 // Esc is a global key only while something of ours is under way: a lesson playing, or an answer

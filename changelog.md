@@ -2,6 +2,26 @@
 
 Every task producing a lasting result belongs here: code, docs, or useful investigation findings. Skip routine Q&A/status checks. Major decisions get a summary here and full reasoning in [history.md](history.md). New entries use timestamps with timezone; historical imports retain only known dates.
 
+## 2026-12-13T15:01:00+05:30 — Shortcuts work from any app on GNOME Wayland (I-253, I-254)
+
+Result (awaiting owner verification):
+- Ctrl+Alt+Space (ask), C (circle), E (explain) and Q (quit) are also bound through the desktop's shortcut portal, so they work while a Wayland app has the keyboard. GNOME asks once to allow them. The X11 grabs stay as a fallback; macOS and Windows are unchanged.
+- Esc no longer goes dead when GNOME does not report the key's release.
+- One helper for both: [brain/portalkeys.js](brain/portalkeys.js); [talkkey-portal.py](brain/talkkey-portal.py) takes a list of keys. In the installed Linux app it is now run from beside the packed archive, which Python cannot read (not tried in an installed build).
+
+Verification: 2026-12-13, Linux (GNOME 50, Wayland). `npm test` 246 passed; the portal accepted the talk key and Esc through the changed helper. Not checked: real presses of any key, and GNOME's dialog for the four new ones.
+
+## 2026-12-13T14:56:00+05:30 — The stickman no longer detours to the top right (I-250, I-251, I-252)
+
+Result (awaiting owner verification):
+- A guide sends him straight to the first thing to tap, not to the window's top right first.
+- A question asked after a guide is answered where the user put him. He also stays there when the circled or glided part is as big as the screen.
+- Beside a tall circled part he keeps his height instead of climbing to its top.
+- Speech bubbles near the top of the screen go beside his head, whole and off his face, and are no longer dropped there.
+- New regression check [tools/test-stickman-place.js](tools/test-stickman-place.js) (real renderer, hidden window, no AI).
+
+Verification: 2026-12-13, Linux. The new check failed on the old code (he ran from 800,540 to 1560,164 in a guide and in the question after it) and passes now; `npm test` 243 passed; `tools/test-desktop-design.js` passed. Not checked: a live guide with a shared window, macOS, Windows.
+
 ## 2026-12-12T18:00:00+05:30 — First-run AI setup; Codex installs on Windows (I-248, I-246)
 
 Result:
