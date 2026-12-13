@@ -531,6 +531,7 @@ export function createChat({ overlay, runner, stage, canGuide = false, pin = nul
     if (was) settle();
   }
   function hold() {
+    if (guiding()) return; // a guide waits for the person anyway, and nothing would start it again (I-257)
     if (!runner.playing || stage.clock.paused) return;
     holding = true;
     stage.clock.paused = true;

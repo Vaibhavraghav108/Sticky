@@ -614,17 +614,21 @@ export class Stage {
     const kw = this.kitWindow;
     if (kw && kw.alpha > 0.02 && kw.w > 0 && kw.h > 0) rects.push({ x: kw.x - 6, y: kw.y - 6, width: kw.w + 12, height: kw.h + 12 });
     // Screen-space extras (e.g. the chat, which is HTML, not canvas).
-    if (this.extraScreenRects) rects.push(...this.extraScreenRects());
+    const extra = this.extraScreenRects ? this.extraScreenRects() : [];
+    rects.push(...extra);
     // Round to 4px so tiny breathing motion doesn't trigger updates.
     const snap = (list) => list.map((r) => ({ x: Math.floor(r.x / 4) * 4, y: Math.floor(r.y / 4) * 4, width: Math.ceil(r.width / 4 + 1) * 4, height: Math.ceil(r.height / 4 + 1) * 4 }));
     rects = snap(rects);
+    // Guiding (I-257): he is drawn, but only the HTML things take clicks.
+    const through = !!this.clickThrough?.();
+    const hit = through ? snap(extra) : rects;
     // Dimmed screen: Linux draws only inside the window's shape, so the shape is the whole
     // screen, but clicks must still reach the apps under it (owner 2026-12-07: "I can't do my
     // task" during a lesson; it used to take every click, I-136). So the main process gets the
     // interactive rects too (`hit`) and lets clicks through everywhere else (main.js).
     const dimmed = this.dim > 0.005;
-    const out = dimmed ? { shape: [{ x: 0, y: 0, width: this.W, height: this.H }], hit: rects } : rects;
-    const key = (dimmed ? 'd|' : '') + rects.map((r) => `${r.x},${r.y},${r.width},${r.height}`).join(';');
+    const out = dimmed ? { shape: [{ x: 0, y: 0, width: this.W, height: this.H }], hit } : through ? { shape: rects, hit } : rects;
+    const key = (dimmed ? 'd|' : '') + (through ? 't|' : '') + rects.map((r) => `${r.x},${r.y},${r.width},${r.height}`).join(';');
     if (key === this._lastHitKey) return;
     this._lastHitKey = key;
     this.onHitRects(out);

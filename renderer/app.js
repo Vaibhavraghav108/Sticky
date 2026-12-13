@@ -49,7 +49,7 @@ const me = stage.addActor(new Stickman({ id: 'me', x: hx, y: hy, main: true }));
 // Test hook (tools/test-mac-selection.js): lets the e2e test find the stickman on screen.
 if (params.get('debug') === '1') window.__sticky = { me, stage, get runner() { return runner; }, closeAsk: () => closeAsk(), chat: () => chat.debug(),
   // tools/test-stickman-place.js: start a guide, or an unseen circled part, without the mouse.
-  get guide() { return guide; }, circ: (rect) => { stage.addProp(new ScreenMark({ id: 'circ', stage, rect, style: 'glide' })); },
+  get guide() { return guide; }, interactive: (x, y) => isInteractive(x, y), circ: (rect) => { stage.addProp(new ScreenMark({ id: 'circ', stage, rect, style: 'glide' })); },
   // The old ask box's test hook, answered from the chat (tools/test-ui-scenarios.js, test-mac-selection.js).
   state: () => { const d = chat.debug(); return { askOpen: chat.isOpen(), askPending: !!d.pending, askSelection: d.selection || '', askSource: /^with copied/.test(d.source) ? 'copied' : 'selected', askTimes: {}, chip: d.source || '' }; } };
 me.facing = me.facingVis = -1;
@@ -115,7 +115,10 @@ overlay.onTalk?.((what) => {
   glidePending = { ...g, at: Date.now(), shot: grabScreen() };
   if (!SHOT_MODE) overlay.prewarm?.('screen'); // start Claude while the words are worked out
 });
-const talk = createTalk({ overlay, stage, me, shouldPause: () => runner.playing, onHeard: heardQuestion, onMiss: glideMiss });
+// During a guide clicks go through him, his bubbles and the light to the app being used: he stands
+// right by the thing to tap (I-257). The answer card and the guide's badge still take theirs.
+stage.clickThrough = () => guide.active();
+const talk = createTalk({ overlay, stage, me, shouldPause: () => runner.playing && !guide.active(), onHeard: heardQuestion, onMiss: glideMiss });
 talk.setOn(params.get('talk') === '1');
 overlay.getSettings?.().then((s) => talk.setStatus(s?.talkStatus)).catch(() => {});
 // Idle life (renderer/idle.js): small cute acts when nobody needs it, sleeps after a while.
@@ -737,7 +740,7 @@ let lastInteractive = null;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 canvas.addEventListener('pointerdown', (e) => {
-  if (e.button !== 0 || isFlying()) return;
+  if (e.button !== 0 || isFlying() || guide.active()) return; // guiding: the canvas takes no clicks (I-257)
   // Circle it: the screen is dimmed. On macOS/Windows a click on the dimmed screen lifts the dim
   // and the lesson goes on (owner, 2026-12-01: it used to stop the lesson); after that, clicks
   // reach the apps underneath. On Linux clicks off Sticky's things go straight through, dim or
@@ -976,7 +979,7 @@ function stepToCard() {
   if (!r || !r.w) return;
   const to = stage.restPoint();
   if (Math.hypot((me.x - to[0]) * stage.s, (me.y - to[1]) * stage.s) < 40) return;
-  runner.walkTo(me, to).then(() => { if (!runner.playing) { me.face(stage.toStage(r.x + r.w / 2, 0)[0]); me.setPose('stand'); } });
+  runner.walkTo(me, to, { quick: true }).then(() => { if (!runner.playing) { me.face(stage.toStage(r.x + r.w / 2, 0)[0]); me.setPose('stand'); } });
 }
 function closeAsk({ keepFocus = false } = {}) { chat.hide(keepFocus); }
 
@@ -1197,7 +1200,8 @@ canvas.addEventListener('drop', (e) => {
 
 function isInteractive(x, y) {
   if (circling) return true;
-  if (stage.dim > 0.005 && runner.playing) return true; // dimmed: a click lifts the dim
+  const through = guide.active(); // guiding: only HTML (card, badge, panels) takes clicks (I-257)
+  if (!through && stage.dim > 0.005 && runner.playing) return true; // dimmed: a click lifts the dim
   if (press) return true; // mid-press/drag: keep getting mouse events, or the release is lost
   if (moving3d || turning || runner.card3dAt(x, y) || runner.card3dGripAt(x, y)) return true; // 3D cards can be dragged round, lesson or not
   if (chat.contains(x, y)) return true;
@@ -1205,7 +1209,7 @@ function isInteractive(x, y) {
   const pb = document.getElementById('patch-bigger'); // ⤢ in the drawing patch's corner (V-1)
   if (pb && !pb.hidden) { const r = pb.getBoundingClientRect(); if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return true; }
   if (partMenu.contains(x, y)) return true;
-  if (runner.playing && !runner.inPart && runner.thingAt(x, y)) return true; // board things can be tapped (I-74)
+  if (!through && runner.playing && !runner.inPart && runner.thingAt(x, y)) return true; // board things can be tapped (I-74)
   if (boardHandles.contains(x, y)) return true;
   if (runner.pinnedContains(x, y)) return true; // code cards: Copy, ×
   if (lessonsPanel.contains(x, y)) return true;
@@ -1214,7 +1218,8 @@ function isInteractive(x, y) {
     const r = c.el.getBoundingClientRect();
     if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return true;
   }
-  return stage.hitActor(me, x, y) || stage.backdrop.alpha > 0.01;
+  if (guide.rects().some((r) => x >= r.x && y >= r.y && x < r.x + r.width && y < r.y + r.height)) return true;
+  return !through && (stage.hitActor(me, x, y) || stage.backdrop.alpha > 0.01);
 }
 
 // --- menu commands -----------------------------------------------------------

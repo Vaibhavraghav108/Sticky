@@ -22,6 +22,7 @@ const LESSON_START = [90, 540];
 // Pacing (owner: "a little fast, the user can't keep up"): a short beat between
 // steps and a pause after each scene title, so each change can sink in.
 const STEP_GAP = 350;
+const SPRINT_MS = 600; // the longest a quick run takes (walkTo), before the speed setting
 const SPEECH = new Set(['say', 'think', 'wait', 'mood']);
 // Words that say nothing about WHICH thing is meant (for matching a sentence to the board).
 const STOP_WORDS = new Set('the a an and or but of to in on at is are was were be it its this that these those with for from by as into onto then than so very just now here there they them their our your you we he she his her what how why when who which can will one two'.split(' '));
@@ -173,6 +174,7 @@ export class Runner {
     this.playing = true;
     this.stopRequested = false;
     this.queue = queue;
+    this.hurry = false;
     this.stepsRun = 0; // how much of the lesson was played (lesson outcome: stopped early or watched?)
     this.played = [];  // top-level steps in order (I-74: replay or explain one part of the board)
     const run = (async () => {
@@ -195,7 +197,8 @@ export class Runner {
             if (this.betweenSteps) await this.betweenSteps(); // a board part's detour plays here (screen.js requestPart)
             // Answer lines (D-034) pace themselves (do_answer); the gap after each one made a page
             // of 45 notes take ~16 s more (live check 2026-12-09).
-            if (!onlyAnswers) await this.clock.wait(this.pace?.gap ?? STEP_GAP);
+            if (!onlyAnswers && !this.hurry) await this.clock.wait(this.pace?.gap ?? STEP_GAP);
+            this.hurry = false;
             onlyAnswers = true;
           }
           if (this.stopRequested) break;
@@ -737,23 +740,29 @@ export class Runner {
     return this.clock.tween(ms, (t) => { p.scale = 0.3 + 0.7 * t; p.alpha = Math.min(1, t * 2.5); }, ease.backOut);
   }
 
-  async walkTo(a, dest, { run = false } = {}) {
+  // quick: the stickman going to or from what he explains. He sprints: the trip takes about the
+  // same short time however far it is (owner, 2026-12-13: "it takes time while running, it should
+  // be fast"; across a wide screen it took over 2 s). Walks inside a story keep their pace.
+  async walkTo(a, dest, { run = false, quick = run && a === this.main } = {}) {
     if (!dest) return;
     a.stopMove?.(); // a celebration move still playing ends when it has to go somewhere
     const [x0, y0] = [a.x, a.y];
     const dist = Math.hypot(dest[0] - x0, dest[1] - y0);
     if (dist < 3) return;
     a.face(dest[0]);
-    a.gait = run || dist > 260 ? 'run' : 'walk';
+    a.gait = run || dist > (quick ? 90 : 260) ? 'run' : 'walk';
     const speed = a.gait === 'run' ? 380 : 175;
-    const stride = a.gait === 'run' ? 30 : 21;
+    const normal = (dist / speed) * 1000 * 1.1;
+    const ms = quick ? Math.min(normal, SPRINT_MS, 200 + dist * 0.5) : normal;
+    // Longer strides in a sprint, or the legs would blur (24 = about 4 strides a second).
+    const stride = Math.max(a.gait === 'run' ? 30 : 21, dist / (ms / 1000) / 24);
     let px = x0, py = y0;
     // Anticipation: a tiny wind-up (lean back, knees bend) before moving off.
     if (dist > 40 && !a.held) {
       const prev = a.pose;
       a.setPose('ready');
       a.squish(0.08);
-      await this.clock.wait(a.gait === 'run' ? 140 : 100);
+      await this.clock.wait(quick ? 50 : a.gait === 'run' ? 140 : 100);
       a.setPose(prev === 'ready' ? 'stand' : prev);
     }
     a.squish(-0.1); // stretch as it pushes off
@@ -761,7 +770,7 @@ export class Runner {
     a.moving = true;
     // Speeds up, cruises, slows down (the step cycle follows the real distance, so
     // feet never slide). A little longer than constant speed to make up for the ramps.
-    await this.clock.tween((dist / speed) * 1000 * 1.1, (t) => {
+    await this.clock.tween(ms, (t) => {
       a.x = lerp(x0, dest[0], t);
       a.y = lerp(y0, dest[1], t);
       a.phase += Math.hypot(a.x - px, a.y - py) / stride;
@@ -968,7 +977,7 @@ export class Runner {
     if (!a) return;
     this.clearReach(a);
     await this.rise(a);
-    await this.walkTo(a, this.standPoint(a, to), { run });
+    await this.walkTo(a, this.standPoint(a, to), { run, quick: false });
     const tp = this.point(to);
     if (tp && !Array.isArray(to)) a.face(tp[0]);
   }
@@ -1066,6 +1075,13 @@ export class Runner {
     }
   }
 
+  // Stop the sentence being said and go straight on to the next step, with no pause between.
+  cutSpeech(a = this.main) {
+    if (!a?.cutSay) return;
+    this.hurry = true;
+    a.cutSay();
+  }
+
   async sayNow(a, { text, ms, pose, mood }) {
     text = String(text ?? '');
     const P = { hold: 1100, perChar: 55, type: 30, ...this.pace };
@@ -1082,11 +1098,16 @@ export class Runner {
     if (autoPose) { this.clearReach(a); a.setPose(autoPose); }
     const len = String(text).length;
     a.talking = true;
-    await this.clock.tween(len * P.type, (t) => { b.shown = t * len; }, ease.linear);
+    // cutSpeech ends the sentence at once (guidance: the next step is here).
+    let isCut = false;
+    const cut = new Promise((r) => { a.cutSay = () => { isCut = true; r(); }; });
+    const unlessCut = (p) => (isCut ? null : Promise.race([p(), cut]));
+    await unlessCut(() => this.clock.tween(len * P.type, (t) => { b.shown = t * len; }, ease.linear));
     a.talking = false;
     // Long enough to read it twice at a child's pace.
-    await this.clock.wait(ms ?? P.hold + len * P.perChar);
-    await this.clock.tween(160, (t) => { b.alpha = 1 - t; });
+    await unlessCut(() => this.clock.wait(ms ?? P.hold + len * P.perChar));
+    await unlessCut(() => this.clock.tween(160, (t) => { b.alpha = 1 - t; }));
+    a.cutSay = null;
     this.stage.bubbles.delete(b);
     if (a.bubble === b) a.bubble = null;
     if (m && a.mood === m) a.setMood(m, 0.6); // let the look fade out shortly after

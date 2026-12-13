@@ -23,6 +23,7 @@ app.whenReady().then(async () => {
     ipcMain.handle('threads:list', () => []);
     ipcMain.handle('screen:capture', () => ({ ok: true }));
     ipcMain.handle('guide:start', () => ({ ok: true }));
+    ipcMain.handle('guide:tell', () => true);
     win = new BrowserWindow({ width: W, height: H, show: false, frame: false, backgroundColor: '#20252c', webPreferences: { offscreen: true, preload: path.join(root, 'preload.js'), contextIsolation: true, sandbox: true, backgroundThrottling: false } });
     const js = (code) => win.webContents.executeJavaScript(code);
     const send = (ch, ev) => win.webContents.send(ch, ev);
@@ -88,7 +89,47 @@ app.whenReady().then(async () => {
     await shot('guide-talk-only');
     const bp = p.said["It's a chat: the AI reports fixing Sticky's position bugs."];
     check(home(p) && bp && bp.inside && !bp.face, 'guide that only talks: said where the user put him', JSON.stringify(p));
-    // 5. A circled or glided part about as big as the screen.
+    // 5. Fast (I-256): across the whole screen he arrives and speaks quickly, and a step that comes
+    // while he is still saying the last one does not wait for that sentence to end.
+    await load();
+    const race = (text, x) => js(`(async()=>{const {me,stage}=__sticky;const t0=performance.now();let said=0,there=0;
+      while(performance.now()-t0<12000&&!(said&&there)){const t=performance.now()-t0;
+        if(!said&&me.bubble?.text===${JSON.stringify(text)})said=Math.round(t);
+        if(!there&&!me.moving&&Math.abs(me.x*stage.s+stage.ox-${x})<120)there=Math.round(t);
+        await new Promise(r=>setTimeout(r,16));}
+      return {said,there};})()`);
+    await js(`__sticky.guide.start('speed')`);
+    await wait(200);
+    guideStep({ kind: 'step', n: 1, say: 'Tap the first field, over here on the left side', box: [60, 600, 160, 640] });
+    const r1 = await race('Tap the first field, over here on the left side', 206);
+    check(r1.said && r1.said < 1200 && r1.there && r1.there < 1600, 'guide: first step is quick', JSON.stringify(r1));
+    await wait(700); // he is still talking
+    guideStep({ kind: 'step', n: 2, say: 'Now this one', box: [1400, 300, 1460, 340] });
+    setTimeout(() => shot('sprint').catch(() => {}), 300); // mid-run
+    const r2 = await race('Now this one', 1506);
+    check(r2.said && r2.said < 600 && r2.there && r2.there < 1100, 'guide: next step across the screen, mid-sentence', JSON.stringify(r2));
+    // 6. A guide never freezes (I-257, owner's Google Docs run): a tap on him, words typed in the
+    // card or sent from it pause a lesson, but in a guide nothing would start it again.
+    const alive = async (name, text, x, n) => {
+      guideStep({ kind: 'step', n, say: text, box: [x, 300, x + 60, 340] });
+      const r = await race(text, x + 106);
+      await wait(500);
+      const st = await js(`({paused:__sticky.stage.clock.paused,spots:[...__sticky.stage.props.values()].filter((p)=>p.style==='spot').length})`);
+      check(r.said && r.there && !st.paused && st.spots === 1, name, JSON.stringify({ ...r, ...st }));
+    };
+    await js(`(()=>{const {me,stage}=__sticky;const [hx,hy]=me.headPoint();const at={clientX:hx*stage.s+stage.ox,clientY:hy*stage.s+stage.oy+30,pointerId:1,button:0,bubbles:true};
+      const c=document.querySelector('canvas');c.dispatchEvent(new PointerEvent('pointerdown',{...at,buttons:1}));c.dispatchEvent(new PointerEvent('pointerup',{...at,buttons:0}));})()`);
+    await wait(300);
+    await alive('guide goes on after a tap on him', 'After the tap', 300, 3);
+    const type = (v) => js(`(()=>{const t=document.querySelector('#chat-input');t.value=${JSON.stringify(v)};t.dispatchEvent(new Event('input'));})()`);
+    await type('what now');
+    await alive('guide goes on while words are in the card', 'While you type', 1200, 4);
+    await js(`document.querySelector('#chat-input').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}))`);
+    await wait(200);
+    await alive('guide goes on after words are sent', 'After you asked', 400, 5);
+    const through = await js(`(()=>{const {me,stage}=__sticky;const [hx,hy]=me.headPoint();return !__sticky.interactive(hx*stage.s+stage.ox,hy*stage.s+stage.oy+30);})()`);
+    check(through, 'guide: a click on him goes to the app under him', '');
+    // 7. A circled or glided part about as big as the screen.
     await load();
     await js(`__sticky.circ(${JSON.stringify(rect)})`);
     send('brain', { type: 'screenmap', map });

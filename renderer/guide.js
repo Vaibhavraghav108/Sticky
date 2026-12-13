@@ -90,7 +90,9 @@ export function createGuide({ overlay, stage, runner, me, ScreenMark, parseLine,
     markId = null;
     if (!m) return;
     const a0 = m.alpha;
-    stage.clock.tween(160, (k) => { m.alpha = a0 * (1 - k); }).then(() => { if (stage.props.get(m.id) === m) stage.props.delete(m.id); });
+    stage.clock.tween(160, (k) => { m.alpha = a0 * (1 - k); });
+    // By real time, not the lesson's clock: with that stopped, old lights piled up (I-257).
+    setTimeout(() => { if (stage.props.get(m.id) === m) stage.props.delete(m.id); }, 200);
   }
 
   function spot(rect) {
@@ -103,6 +105,8 @@ export function createGuide({ overlay, stage, runner, me, ScreenMark, parseLine,
 
   function step(ev) {
     const s = ev.step;
+    runner.cutSpeech?.(); // the last step's sentence: the person is already past it (I-256)
+    stage.clock.paused = false; // whatever paused it: a new step must always be shown (I-257)
     if (!queue) open(ev);
     // This lesson's map, not the next one's: left in nextScreenMap, the ordinary question after a
     // guide was played on the guide's window and he ran to the screen's top right (I-251).
@@ -119,7 +123,8 @@ export function createGuide({ overlay, stage, runner, me, ScreenMark, parseLine,
       spot(rect);
       push(`point who=me at=${markId}`);
     }
-    push(`say who=me text="${quote(s.say)}"`);
+    // With a place to point at he speaks on the way there, not only once he has arrived.
+    push(`${s.box && markId ? '+' : ''}say who=me text="${quote(s.say)}"`);
     if (s.kind === 'done') { badge('✓ Done'); return; }
     // An answer, a question back or "open X first" is not a numbered step; the guide goes on and
     // listens (type or hold the talk key to answer).
