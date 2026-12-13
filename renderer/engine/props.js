@@ -919,7 +919,9 @@ export class Bubble {
     const tip = (bx, by) => {
       // Short near the head; a bubble pushed far up (over a tall answer card) gets a long, thin
       // tail that still reaches its speaker, so it is clear who is talking.
-      const d = Math.hypot(hx - bx, hy - by) || 1, dx = hx - bx, dy = hy - by, k = d > 110 ? Math.min(1, (d - 22) / d) : Math.min(1, 70 / d);
+      const d = Math.hypot(hx - bx, hy - by) || 1, dx = hx - bx, dy = hy - by, k0 = d > 110 ? Math.min(1, (d - 22) / d) : Math.min(1, 70 / d);
+      // Beside his head the tail stops at its edge: it ran across his face (I-252).
+      const k = side === 'bottom' ? k0 : Math.min(k0, Math.max(0.25, (d - 20) / d));
       return [bx + dx * k, by + dy * k];
     };
     const ty = Math.min(Math.max(hy, r.y + 14), r.y + r.h - 14);

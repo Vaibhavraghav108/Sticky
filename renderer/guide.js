@@ -104,7 +104,9 @@ export function createGuide({ overlay, stage, runner, me, ScreenMark, parseLine,
   function step(ev) {
     const s = ev.step;
     if (!queue) open(ev);
-    else runner.nextScreenMap = ev.map;
+    // This lesson's map, not the next one's: left in nextScreenMap, the ordinary question after a
+    // guide was played on the guide's window and he ran to the screen's top right (I-251).
+    else runner.screenMap = ev.map;
     clearSpot();
     spotRect = null;
     if (s.plan?.length) plan = s.plan;
