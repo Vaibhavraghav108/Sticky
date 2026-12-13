@@ -2,6 +2,22 @@
 
 Every task producing a lasting result belongs here: code, docs, or useful investigation findings. Skip routine Q&A/status checks. Major decisions get a summary here and full reasoning in [history.md](history.md). New entries use timestamps with timezone; historical imports retain only known dates.
 
+## 2026-12-13T15:28:38+05:30 — The stickman no longer freezes during a guide (I-257)
+
+Result (awaiting owner verification):
+- A tap on him or words typed in the card no longer stop him during a guide, and old highlights always go away.
+- Clicks pass through him to the app while guiding. He cannot be dragged until the guide ends.
+
+Verification: 2026-12-13, Linux, [tools/test-stickman-place.js](tools/test-stickman-place.js) reproduced it (frozen, 2 to 3 highlights at once) and passes now; `npm test` 264 passed, and the click-through, card, pager and desktop-design checks pass. Not checked: a live guide, macOS, Windows.
+
+## 2026-12-13T15:19:00+05:30 — The stickman is fast while guiding and explaining (I-256)
+
+Result (awaiting owner verification):
+- He sprints to the thing he explains, to a drawing or board, and back: 0.6 s at most, however wide the screen. Walks inside a story keep their pace.
+- In a guide he speaks while running, and a new step cuts the last sentence short. The first step starts while the screen dims.
+
+Verification: 2026-12-13, Linux, [tools/test-stickman-place.js](tools/test-stickman-place.js) at 1600x900: a step across the screen, given while he was still talking, took 9.2 s to reach and 10.3 s to be said before; 0.7 s and 0.05 s now. `npm test` 263 passed. Not checked: a live guide, macOS, Windows. The AI's own answer time (about 2.5 s a step) is unchanged.
+
 ## 2026-12-13T15:09:00+05:30 — Release 0.2.0 branch merged with the position and shortcut fixes; app start repaired (I-255)
 
 Result: `aditya/auto-update` merged into `vaibhav/stickman-stays-put`. On that branch the overlay did not load: a comment in the Recap command ([app.js](renderer/app.js)) swallowed the rest of its line. Fixed, and [tools/syntax.test.mjs](tools/syntax.test.mjs) now checks in `npm test` that every app file parses.

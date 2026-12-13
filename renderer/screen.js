@@ -1838,10 +1838,9 @@ export class ScreenRunner extends Runner {
       const to = circ.guide ? null : this.standBeside(circ.rect);
       // Nothing to keep off either: speech bubbles would be pushed out to the window's edge.
       if (!to) circ.noBlock = true;
-      await Promise.all([
-        this.clock.tween(400, (k) => { if (!this.dimLifted) st.dim = Math.max(st.dim || 0, k); }),
-        this.walkTo(me, to, { run: true }),
-      ]);
+      const dim = this.clock.tween(400, (k) => { if (!this.dimLifted) st.dim = Math.max(st.dim || 0, k); });
+      // Guidance: the first step starts while the screen dims.
+      await Promise.all([circ.guide ? null : dim, this.walkTo(me, to, { run: true })]);
       me.face(st.toStage(circ.rect.x + circ.rect.w / 2, 0)[0]);
       me.setPose('stand');
       // A Circle or screenshot answer is written like any other (UI review N-3): its lines go into
@@ -2383,7 +2382,7 @@ export class ScreenRunner extends Runner {
     // No board: walk over beside the thing (the whole screen is the stage now).
     if (this.onScreen && t.rect && a === this.main) {
       const to = this.standBeside(t.rect);
-      if (to && Math.hypot(to[0] - a.x, to[1] - a.y) > 30) await this.walkTo(a, to);
+      if (to && Math.hypot(to[0] - a.x, to[1] - a.y) > 30) await this.walkTo(a, to, { quick: true });
     }
     // Guidance can take its highlight away while the stickman walks (the page changed or the
     // next step is being worked out): then there is nothing left to point at.
