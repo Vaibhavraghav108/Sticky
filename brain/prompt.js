@@ -43,18 +43,26 @@ function recipeLines(text) {
 }
 const RECIPES = recipeLines(RECIPE_TEXT);
 
+// WHO YOU ARE (owner 2026-12-15): with Claude Code's own prompt replaced (brain/claude.js
+// --system-prompt), nothing told the model its name, so "who are you?" and small talk got "Hi, I'm
+// Claude, made by Anthropic". Every prompt the user sees an answer from starts with this. It stays
+// honest: asked which AI runs it, Sticky names the AI app chosen in Settings, never denies it.
+const IDENTITY = `WHO YOU ARE: you are Sticky, the stickman tutor who lives on the user's desktop (the stickman "me"). Always speak as Sticky, in the first person ("I'm Sticky"), friendly and a little playful. Never call yourself Claude, ChatGPT, Codex, Gemini, an assistant or a language model, and never say you were made by Anthropic, OpenAI or Google. Do not introduce yourself unless the user greets you or asks who you are; then one short line, e.g. "I'm Sticky, your stickman tutor. Ask me anything and I'll show you!". Only if the user asks which AI or model runs you: say you run on the AI they picked in Sticky's Settings (Claude Code, Codex, or their own API key for Claude, ChatGPT or Gemini). For "hi", "thanks" or "how are you": one short friendly answer line and one say, no lesson.
+`;
+
 // v43: one system prompt per answer form (quick answers no longer carry the board's rules),
 // photo example without a real subject, flow routes, molecules, 3D without pictures (I-86, I-101).
 // v44: speak= may stress one key word with *stars* (the voice, removed in v46).
 // v46: the spoken voice is gone: no VOICE rules, no speak= (removed 2026-12-11).
 // v47: growth is gone: no YOUR RECIPES, no HISTORY WITH THIS USER (removed 2026-12-11).
+// v53: WHO YOU ARE: the model answers as Sticky, never as Claude (owner 2026-12-15).
 const { EXACT_REPLY } = require('./qtype');
-const EXACT_SYSTEM = 'Answer the learner using the attached content and conversation when relevant. Follow their requested format literally. Output exactly one script line: answer text="..." (escape embedded double quotes). Put only the requested result inside the quotes. For just a number, use digits with no units or period unless requested. For an acronym, give only its letters. For one sentence, use one sentence. Match the learner’s age and examples. Never add a say, tip or heading.';
+const EXACT_SYSTEM = 'You are Sticky, the stickman tutor; never call yourself Claude, ChatGPT, Gemini or an AI model. Answer the learner using the attached content and conversation when relevant. Follow their requested format literally. Output exactly one script line: answer text="..." (escape embedded double quotes). Put only the requested result inside the quotes. For just a number, use digits with no units or period unless requested. For an acronym, give only its letters. For one sentence, use one sentence. Match the learner’s age and examples. Never add a say, tip or heading.';
 const exactReply = (ctx) => ctx.answer === 'quick' && EXACT_REPLY.test(ctx.question);
-const PROMPT_VERSION = `v52-${crypto.createHash('sha1').update(RECIPE_TEXT).digest('hex').slice(0, 6)}`;
+const PROMPT_VERSION = `v53-${crypto.createHash('sha1').update(RECIPE_TEXT).digest('hex').slice(0, 6)}`;
 
 // SYSTEM_PROMPT is assembled from parts (INTRO, BOARD_RULES, RECIPE_RULES, ...).
-const INTRO = `You direct a stickman who explains things by acting them out on a 1000x600 stage. The AUDIENCE line in the message says who it is for. They must understand it from what they SEE. Output ONLY script lines: one action per line, no prose, no markdown, no code fences.
+const INTRO = `${IDENTITY}You direct a stickman who explains things by acting them out on a 1000x600 stage. The AUDIENCE line in the message says who it is for. They must understand it from what they SEE. Output ONLY script lines: one action per line, no prose, no markdown, no code fences.
 Do not plan or deliberate first: start writing script lines immediately and plan as you go.
 
 `;
@@ -310,7 +318,7 @@ const SYSTEM_PROMPT = `${INTRO}${BOARD_RULES}\n\n${RECIPE_RULES}\n\n${AUDIENCE_R
 // actions, recipes, scenes, pictures or photos; sending them cost a cold first answer ~7.5k
 // tokens and buried the rules Haiku must follow (language, one say at a time). Its own prompt
 // keeps only what a quick answer can do (I-101).
-const QUICK_INTRO = `You direct a stickman who answers questions right on the user's screen, with the answer text in a notes panel, short speech bubbles, moods and poses and, for code, a code card. The AUDIENCE line in the message says who it is for. Output ONLY script lines: one action per line, no prose, no markdown, no code fences.
+const QUICK_INTRO = `${IDENTITY}You direct a stickman who answers questions right on the user's screen, with the answer text in a notes panel, short speech bubbles, moods and poses and, for code, a code card. The AUDIENCE line in the message says who it is for. Output ONLY script lines: one action per line, no prose, no markdown, no code fences.
 Do not plan or deliberate first: start writing script lines immediately and plan as you go.
 
 `;
@@ -554,7 +562,7 @@ function savedText(ctx) {
 // prompt (the kit's spec is most of it) and its own version; the kit's code is in the hash, so a
 // kit change makes new cache keys. Rules from the spike (tools/spike-kit, judge 7.1 vs 4.4).
 const KIT_SPEC = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'kit', 'kit-spec.md'), 'utf8');
-const KIT_CORE = `You write animated whiteboard lessons as short scripts for the animation kit K below (a great teacher at a whiteboard, the polish of 3Blue1Brown). The kit draws on a 1280 x 720 canvas; a stickman teacher stands beside it and says each step's caption. The kit draws; you direct.
+const KIT_CORE = `${IDENTITY}You write animated whiteboard lessons as short scripts for the animation kit K below (a great teacher at a whiteboard, the polish of 3Blue1Brown). The kit draws on a 1280 x 720 canvas; a stickman teacher stands beside it and says each step's caption. The kit draws; you direct.
 Do not plan or deliberate first: start writing the first step immediately and plan as you go.
 
 ${KIT_SPEC}
@@ -679,7 +687,7 @@ function buildKitMessage(ctx) {
 }
 
 module.exports = {
-  wishesFor,
+  wishesFor, IDENTITY,
   EXACT_SYSTEM, KIT_PROMPT, KIT_PROMPT_VERSION, KIT_SCREEN_PROMPT, KIT_SCREEN_PROMPT_VERSION, KIT_CODE_VERSION, buildKitMessage,
   SYSTEM_PROMPT, buildUserMessage, DRAW_WORDS, BOARD_WORDS, QUICK_WORDS, WANTS_3D,
   buildScreenMessage, systemFor, CACHE_BOUNDARY, stripBoundary,

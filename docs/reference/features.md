@@ -10,6 +10,7 @@ This is an index. How each feature behaves lives in [product design](../explanat
 
 | Feature | What it does | Status | Platforms | Code / record |
 | --- | --- | --- | --- | --- |
+| Starter questions | The empty card offers three clickable questions ("Try:"), picked at random | implemented, awaiting owner verification (2026-12-15) | L | [chat.js](../../renderer/chat.js) `STARTERS` |
 | Answer card | One card beside the stickman: ask, the answer, step bar, sources, chips (Show me, Simpler, Example, Copy) | awaiting (D-036, I-186) | L; W (a live answer, 2026-12-12) | [chat.js](../../renderer/chat.js), [notes.js](../../renderer/notes.js) |
 | Written answers first | The answer text, shaped by the question type (define, how, compare, page, solve) | awaiting (D-034, D-039) | L, W | [qtype.js](../../brain/qtype.js), [prompt.js](../../brain/prompt.js) |
 | Notebook look | Dotted paper, highlighter, hand-font headings, sticky-note tip; light and dark | awaiting (I-239) | L | [chat.css](../../renderer/chat.css) |
@@ -29,6 +30,7 @@ This is an index. How each feature behaves lives in [product design](../explanat
 | Copy menu | Copy → Text, Answer as a picture, and when shown Drawing, 3D model, Photo, as pictures on the clipboard | awaiting (release 0.2.0); text and answer picture checked by test | W | [chat.js](../../renderer/chat.js) `copyAs`, [main.js](../../main.js) `copy-image` |
 | Recap | Menu → What did I learn this week?; typed "what did I learn today / recap my week" works too; answered from saved chats | awaiting (release 0.2.0) | W (unit tests only) | [threads.js](../../brain/threads.js) `episodes` |
 | Two AI providers | Claude Code or Codex CLI, chosen in Settings → AI; Low/Medium/High model | verified (older; D-013, D-014); Windows CLI start fixed I-245 | L, M, W | [providers.js](../../brain/providers.js) |
+| API keys (Anthropic, OpenAI, Gemini) | No CLI: paste your own API key in Settings → AI; checked, saved encrypted, Low/Medium/High pick that company's models (D-044) | implemented, awaiting owner verification (I-260); not checked with a real key | L | [apikeys.js](../../brain/apikeys.js) |
 | Install a CLI from Settings | One-click install and login of Claude Code or Codex | verified on L (older); W Codex fix awaiting (I-246) | L | [providers.js](../../brain/providers.js) |
 | First-run AI setup | No AI ready at start: Settings opens on AI with setup steps; switches to the other AI if only it is ready | screen verified 2026-12-12 (Aditya); full install untested (I-248) | W | [main.js](../../main.js) `checkAiSetup` |
 

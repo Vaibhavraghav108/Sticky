@@ -1,4 +1,5 @@
-// AI providers the app can think with: Claude Code or Codex (ChatGPT). Finds the installed
+// AI providers the app can think with: Claude Code, Codex (ChatGPT), or the user's own API key for
+// Anthropic, OpenAI or Gemini (D-044, no CLI). For the CLIs: finds the installed
 // CLI, reports whether it is logged in, installs it for the user, and starts the login.
 //
 // Install is "one click" but never silent: the Settings panel shows what will run first
@@ -27,6 +28,10 @@ const PROVIDERS = {
     streams: true, // App Server, with codex exec as the compatibility fallback
   },
 };
+// No CLI at all: the user's own API key for Anthropic, OpenAI or Gemini (brain/apikeys.js, D-044).
+// Nothing to install; "logged in" means a key is saved.
+const { KEY_PROVIDERS } = require('./apikeys');
+for (const [id, k] of Object.entries(KEY_PROVIDERS)) PROVIDERS[id] = { id, name: k.name, maker: k.maker, apiKey: true, tierLabels: k.tierLabels, streams: true, placeholder: k.placeholder, where: k.where, cheap: k.cheap };
 const ids = () => Object.keys(PROVIDERS);
 
 // Apps started from a desktop icon often lack the shell's PATH: look in the usual places too.
@@ -91,6 +96,7 @@ function run(bin, args, timeout = 8000) {
 async function status(id) {
   const p = PROVIDERS[id];
   if (!p) return { id, installed: false, loggedIn: false };
+  if (p.apiKey) return { id, name: p.name, maker: p.maker, apiKey: true, installed: true, loggedIn: KEY_PROVIDERS[id].mod.hasKey(), streams: p.streams, tierLabels: p.tierLabels, placeholder: p.placeholder, where: p.where, cheap: p.cheap };
   const bin = findBin(p.bin);
   const out = { id, name: p.name, maker: p.maker, installed: !!bin, path: bin || undefined, loggedIn: false, streams: p.streams, tierLabels: p.tierLabels, loginHelp: p.loginHelp };
   if (!bin) return out;

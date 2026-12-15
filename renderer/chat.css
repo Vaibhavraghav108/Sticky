@@ -54,6 +54,15 @@
 .ac-thread { display: block; font-size: 11px; color: var(--ac-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ac-thread b { font-weight: 600; }
 #chat:not(.temp) .ac-thread { display: none; } /* only a temporary chat names itself: nothing is saved */
+/* Starter questions on the empty card (chat.js STARTERS): small hand-drawn sticky notes. */
+.ac-try { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.ac-try-lbl { font: 17px/1 var(--ac-hand); color: var(--ac-soft); margin-right: 2px; }
+#chat .ac-try-q { min-height: 26px; padding: 2px 9px; border: 1.5px solid var(--ac-ink); border-radius: 10px 8px 11px 9px; background: var(--ac-well);
+  color: var(--ac-ink); font-size: 13px; white-space: normal; text-align: left; transition: transform var(--duration-fast), box-shadow var(--duration-fast); }
+#chat .ac-try-q:nth-of-type(2) { transform: rotate(-0.6deg); }
+#chat .ac-try-q:nth-of-type(3) { transform: rotate(0.5deg); }
+#chat .ac-try-q:hover { background: var(--ac-hover); transform: translate(-1px, -1px); box-shadow: 2px 2px 0 var(--ac-shadow); }
+@media (prefers-reduced-motion: reduce) { #chat .ac-try-q, #chat .ac-try-q:hover { transform: none; transition: none; } }
 .ac-welcome { margin: 0; padding: 8px 10px; border-radius: 10px; background: var(--ac-mark); color: var(--ac-ink); font-size: 14px; }
 /* ‹ 2 of 3 ›: earlier answers (I-242). An earlier answer is read-only: no per-line Show me. */
 .ac-pager { display: flex; align-items: center; gap: 0; flex: none; font-size: 12px; color: var(--ac-soft); white-space: nowrap; }
