@@ -2,6 +2,16 @@
 
 Every task producing a lasting result belongs here: code, docs, or useful investigation findings. Skip routine Q&A/status checks. Major decisions get a summary here and full reasoning in [history.md](history.md). New entries use timestamps with timezone; historical imports retain only known dates.
 
+## 2026-12-15T16:15:00+05:30 — Drawings in the notebook look; step dots no longer hide under ⤢
+
+Result (awaiting owner verification; owner: "update the kit ... so users can see more better visualization"):
+- The drawing's title gets a yellow highlighter stroke that swipes in under it, like the "Settings" heading ([kit.js](renderer/kit/kit.js) `drawChrome`).
+- The step dots now sit just after the title, ink for done steps and a yellow dot with an ink ring for the current one. Before, they were drawn in from the right edge, so from 5 steps up they ran under the patch's ⤢ Bigger button.
+- The drawing has faint dotted notebook paper behind it, like the answer card. It is drawn once as a pattern, so a frame costs one extra fill (`drawPaper`).
+- Code only: [kit-spec.md](renderer/kit/kit-spec.md) (the prompt) is unchanged, because prompt changes to the kit lowered judged lessons before (I-166). The spec still says "step dots top-right", which is harmless because the top band stays reserved. Changing kit.js changes `KIT_CODE_VERSION`, so cached lessons are made again once.
+
+Verification: 2026-12-15, Linux. `npm test` 272 passed. `tools/bench-render.js` on saved compound-interest and electric-circuit lessons, before and after: 0 overlaps, 0 warnings both times. The new sheets show the highlighted title, the dots clear of ⤢ (6- and 7-step lessons) and the paper. Not checked: a live lesson in the app, macOS, Windows, a judge run. Still open (I-169): free text can sit on top of a drawn part (in electric-circuit, "Energy becomes light and heat" touches the bulb). Text avoidance covers only text against text.
+
 ## 2026-12-15T15:30:00+05:30 — Starter questions, a clearer AI tab, Settings in the notebook look
 
 Result (awaiting owner verification; owner: "make it more interesting, good ui and setting ui"):

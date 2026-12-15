@@ -802,33 +802,49 @@
     ctx.restore();
   }
 
+  // Notebook look (2026-12-15), matching the chat panel and Settings: the title gets a yellow
+  // highlighter stroke, and the step dots sit just after the title (ink done, yellow now) so the
+  // card's ⤢ button in the top-right corner never covers them (it did from 5 steps up).
   function drawChrome() {
     const gap = total > 1 ? Math.min(22, 360 / (total - 1)) : 22;
     const dotsW = total ? gap * (total - 1) + 16 : 0;
+    let dotsX = 44;
     if (title) {
-      const f = fit(title, W - 110 - dotsW, 1, 28, true, 18);
+      const f = fit(title, W - 190 - dotsW, 1, 28, true, 18);
+      const a = clamp((clock - titleStart) / 400, 0, 1);
       ctx.save();
       resetStyle();
-      ctx.globalAlpha = clamp((clock - titleStart) / 400, 0, 1);
+      ctx.globalAlpha = a;
+      const hw = (f.width + 12) * clamp((clock - titleStart) / 600, 0, 1); // swipes in left to right
+      if (hw > 1) {
+        ctx.fillStyle = 'rgba(255, 212, 59, 0.55)';
+        ctx.beginPath();
+        roundRect(ctx, 34, 42 + f.size * 0.08, hw, Math.max(8, f.size * 0.42), 4);
+        ctx.fill();
+      }
       lines(ctx, f, 40, 42, INK, true, 'left');
       ctx.restore();
+      dotsX = 40 + f.width + 30;
     }
     if (total) {
-      const x0 = W - 44 - gap * (total - 1);
-      const r = Math.max(2, Math.min(6, gap * 0.32));
+      const x0 = dotsX;
+      const r = Math.max(2, Math.min(5, gap * 0.28));
       ctx.save();
       resetStyle();
       for (let i = 0; i < total; i++) {
         ctx.beginPath();
         ctx.arc(x0 + i * gap, 42, r, 0, Math.PI * 2);
-        ctx.fillStyle = i < current ? '#9db7ea' : '#d9d5cc';
+        ctx.fillStyle = i < current ? 'rgba(31, 41, 55, 0.55)' : 'rgba(31, 41, 55, 0.2)';
         ctx.fill();
       }
       if (current) {
         ctx.beginPath();
-        ctx.arc(x0 + chrome.dot * gap, 42, r * 1.35, 0, Math.PI * 2);
-        ctx.fillStyle = PALETTE.blue;
+        ctx.arc(x0 + chrome.dot * gap, 42, r * 1.5, 0, Math.PI * 2);
+        ctx.fillStyle = '#ffd43b';
         ctx.fill();
+        ctx.lineWidth = 1.8;
+        ctx.strokeStyle = INK;
+        ctx.stroke();
       }
       ctx.restore();
     }
@@ -838,6 +854,29 @@
     drawCaption(caption, (oldCaption ? clamp(m * 2 - 1, 0, 1) : m) * hold);
   }
 
+  // Dotted notebook paper (2026-12-15), like the chat panel: faint so parts and text stay the
+  // stars. Drawn once into a pattern tile; it does not zoom with the camera.
+  let paper = null;
+  function drawPaper() {
+    if (paper === null) {
+      try {
+        const step = 28;
+        const t = document.createElement('canvas');
+        t.width = t.height = Math.round(step * dpr);
+        const tc = t.getContext('2d');
+        tc.fillStyle = 'rgba(31, 41, 55, 0.09)';
+        tc.beginPath();
+        tc.arc(t.width / 2, t.height / 2, 1.1 * dpr, 0, Math.PI * 2);
+        tc.fill();
+        paper = ctx.createPattern(t, 'repeat') || false;
+        if (paper && paper.setTransform) paper.setTransform(new DOMMatrix([1 / dpr, 0, 0, 1 / dpr, 6, 6]));
+      } catch (e) { paper = false; }
+    }
+    if (!paper) return;
+    ctx.fillStyle = paper;
+    ctx.fillRect(0, 0, W, H);
+  }
+
   function render() {
     if (!ctx) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -845,6 +884,7 @@
     ctx.globalCompositeOperation = 'source-over';
     ctx.fillStyle = BG;
     ctx.fillRect(0, 0, W, H);
+    drawPaper();
     const sorted = nodes.slice().sort((a, b) => (num(a.z, 0) - num(b.z, 0)) || (a._order - b._order));
     fitCamera(sorted);
     ctx.setTransform(dpr * cam.s, 0, 0, dpr * cam.s, dpr * cam.x, dpr * cam.y);
