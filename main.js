@@ -2,7 +2,7 @@
 // screen. Only the parts the stickman is using accept mouse clicks; everything
 // else passes through to the apps underneath. Also hosts the "brain" that
 // turns what you're reading into a lesson script via Claude Code.
-const { app, BrowserWindow, ipcMain, screen, Menu, Tray, nativeImage, globalShortcut, clipboard, dialog, systemPreferences, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, screen, Menu, Tray, nativeImage, globalShortcut, clipboard, dialog, systemPreferences, shell, safeStorage } = require('electron');
 const { execFile } = require('child_process');
 const path = require('path');
 const fs = require('fs');
@@ -19,7 +19,8 @@ const { startTalkKey } = require('./brain/talkkey');
 const { splitHitRects, shouldIgnore } = require('./brain/pass-through');
 const providers = require('./brain/providers');
 const { summarizeUsage } = require('./brain/usage');
-const { setProvider } = require('./brain/ai');
+const { IDS: PROVIDER_IDS, setProvider, setApiKey } = require('./brain/ai');
+const { KEY_PROVIDERS, isKeyProvider } = require('./brain/apikeys');
 const { updateMode, startUpdater, RELEASES } = require('./brain/updater');
 const { getAutostart, setAutostart } = require('./brain/autostart');
 const { whatsNew, readNotes } = require('./brain/whatsnew');
@@ -71,7 +72,7 @@ const SIZES = [0.7, 1, 1.35, 1.7];
 // Allowed values for each setting (the settings panel sends key + value).
 const SETTING_OK = {
   tier: (v) => ['fast', 'smart', 'best'].includes(v),
-  provider: (v) => ['claude', 'codex'].includes(v), // which AI CLI thinks (brain/providers.js)
+  provider: (v) => PROVIDER_IDS.includes(v), // which AI thinks (brain/providers.js): a CLI, or an API key for Anthropic, OpenAI or Gemini (D-044)
   depth: (v) => ['simple', 'deep'].includes(v),
   answer: (v) => ['quick', 'board'].includes(v),
   // The whiteboard's size and place (renderer/boardhandles.js): fractions of the screen, or null = default.
@@ -189,6 +190,25 @@ function usageSummary() {
   } catch (e) { if (e?.code !== 'ENOENT') console.warn('[usage] cannot read usage.jsonl:', e?.message || e); }
   return summarizeUsage(rows, { tierCost: TIER_COST }); // brain/usage.js
 }
+// API keys (D-044, Settings → AI): Anthropic, OpenAI and Gemini, each in its own file
+// (brain/apikeys.js names them), never in settings.json. Encrypted with the system keychain
+// (Electron safeStorage) when there is one; a Linux desktop without a keyring gets a file only
+// the user can read (0600). First byte: 1 = encrypted, 0 = plain.
+const apiKeyFile = (id) => path.join(app.getPath('userData'), KEY_PROVIDERS[id].file);
+function readApiKey(id) {
+  try {
+    const buf = fs.readFileSync(apiKeyFile(id));
+    if (buf[0] === 0x01) return safeStorage.decryptString(buf.subarray(1));
+    if (buf[0] === 0x00) return buf.subarray(1).toString('utf8');
+  } catch (e) { if (e?.code !== 'ENOENT') console.warn(`[api key] cannot read the saved ${id} key:`, e?.message || e); }
+  return '';
+}
+function writeApiKey(id, key) {
+  const enc = safeStorage.isEncryptionAvailable();
+  const body = enc ? Buffer.concat([Buffer.from([0x01]), safeStorage.encryptString(key)]) : Buffer.concat([Buffer.from([0x00]), Buffer.from(key, 'utf8')]);
+  fs.writeFileSync(apiKeyFile(id), body, { mode: 0o600 });
+}
+function removeApiKey(id) { try { fs.unlinkSync(apiKeyFile(id)); } catch { /* none saved */ } }
 function loadSettings() {
   // memory.json is the removed learning profile's file: only users from before 0.2.0 have one.
   firstLaunch = SHOT_MODE ? process.env.SHOT_ONBOARD === '1' : !fs.existsSync(settingsFile()) && !fs.existsSync(path.join(app.getPath('userData'), 'memory.json'));
@@ -196,8 +216,10 @@ function loadSettings() {
   if (!SETTING_OK.answer(settings.answer)) settings.answer = 'quick';
   if (SHOT_MODE && ['auto', 'quick', 'board'].includes(process.env.SHOT_ANSWER)) settings.answer = process.env.SHOT_ANSWER; // tests: SHOT_ANSWER=auto|quick|board
   if (SHOT_MODE && ['fast', 'smart', 'best'].includes(process.env.SHOT_TIER)) settings.tier = process.env.SHOT_TIER; // tests: the model slider
+  if (SHOT_MODE && ['light', 'dark'].includes(process.env.SHOT_THEME)) settings.theme = process.env.SHOT_THEME; // tests: SHOT_THEME=dark
   if (!SETTING_OK.provider(settings.provider)) settings.provider = 'claude';
   setProvider(settings.provider);
+  for (const id of Object.keys(KEY_PROVIDERS)) setApiKey(id, readApiKey(id));
   for (const k of ['duos', 'tricks', 'scenery', 'sounds', 'music', 'mouse', 'friends', 'climb', 'voice', 'voiceName', 'fullChat']) delete settings[k]; // removed features (fullChat: UI review R-10, Circle is always in the card)
 }
 function saveSettings() {
@@ -1102,6 +1124,29 @@ for (const kind of ['install', 'login']) {
     return { ...r, status: { ...(await providers.status(id)), install: providers.describeInstall(id) } };
   });
 }
+// API keys (D-044): checked against that company's API (lists models, no tokens), then saved and
+// used at once. Only the overlay can call these; a key never goes back to the renderer.
+ipcMain.handle('apikey:save', async (e, id, key) => {
+  if (!fromOverlay(e) || !isKeyProvider(id) || typeof key !== 'string' || key.length > 300) return { ok: false, error: 'Not allowed.' };
+  const k = key.trim();
+  const r = await KEY_PROVIDERS[id].mod.checkKey(k);
+  if (!r.ok) return r;
+  try { writeApiKey(id, k); } catch (err) { return { ok: false, error: `Could not save the key: ${err?.message || err}` }; }
+  setApiKey(id, k);
+  setSetting('provider', id);
+  brain?.dropWarm();
+  return { ok: true, status: await providers.status(id) };
+});
+ipcMain.handle('apikey:remove', async (e, id) => {
+  if (!fromOverlay(e) || !isKeyProvider(id)) return { ok: false };
+  removeApiKey(id);
+  setApiKey(id, '');
+  if (settings.provider === id) {
+    const r = await providers.pickReady('claude').catch(() => ({ id: null }));
+    setSetting('provider', r.id || 'claude');
+  }
+  return { ok: true, status: await providers.status(id) };
+});
 // Threads for the ask box: which conversation a question joins, the list, + New, pick one.
 ipcMain.handle('threads:info', (e) => {
   const t = fromOverlay(e) ? store()?.info() : null;

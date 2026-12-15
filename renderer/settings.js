@@ -98,10 +98,11 @@ export function createSettings({ overlay, stage, me, isBusy = () => false }) {
   function providersPane(s, opt, card) {
     const list = state.providers || [];
     if (!list.length) return card('', '<div class="note">Could not check the AI tools.</div>', '', 'wide');
-    const rows = list.map((p) => {
+    const rowOf = (p) => {
       const b = busy[p.id];
       const on = s.provider === p.id;
       let mark, what, action = '';
+      if (p.apiKey) return apiKeyRow(p, b, on);
       if (!p.installed) {
         mark = 'no'; what = 'not installed';
         action = p.install?.missing ? `<small class="warn">${esc(p.install.missing)}</small>`
@@ -113,12 +114,44 @@ export function createSettings({ overlay, stage, me, isBusy = () => false }) {
       const use = p.installed && p.loggedIn ? `<button class="opt${on ? ' on' : ''}" data-key="provider" data-val="${p.id}"><b>${on ? 'In use' : 'Use this'}</b></button>` : '';
       const note = p.id === 'codex' ? 'Streams lessons on supported Codex installations.' : !p.installed || !p.loggedIn ? 'Recommended.' : '';
       return `<div class="vf ${mark}"><span class="sym">${mark === 'ok' ? '✓' : '○'}</span><span class="what">${esc(p.name)} <small>${esc(p.maker)} · ${what}</small>${note ? `<small>${note}</small>` : ''}${action}${b?.log ? `<small class="cmd">${esc(b.log)}</small>` : ''}${b?.error ? `<small class="warn">${esc(b.error)}</small>` : ''}</span>${use}</div>`;
-    }).join('');
-    // Nothing can answer yet (a new install, I-248): say what to do first, in plain words.
+    };
+    // Two groups (owner 2026-12-15, "good settings ui"): the AI apps on this computer (a Claude or
+    // ChatGPT plan) and the user's own API keys (no install, pay per answer). What is in use now
+    // is said first, in the hand font, so nobody has to read five rows to find it.
+    const cli = list.filter((p) => !p.apiKey).map(rowOf).join('');
+    const keys = list.filter((p) => p.apiKey).map(rowOf).join('');
     const none = !list.some((p) => p.installed && p.loggedIn);
-    const intro = none ? '<div class="setup"><b>Let’s get Sticky thinking.</b> He answers through an AI on your computer, with your own account. Press <b>Install</b> next to Claude Code (recommended), then <b>Log in</b> in the browser window that opens. It takes about a minute.</div>' : '';
-    return card('Thinks with', `${intro}<div class="vfiles">${rows}</div>`, 'Sticky uses the AI tool already on your computer, with your own login. Nothing is installed until you press Install.', 'wide');
+    const cur = provInfo(s.provider);
+    const label = (TIERS.find((t) => t.id === s.tier) || {}).name || '';
+    const now = none || !cur?.loggedIn
+      ? '<div class="setup"><b>Let’s get Sticky thinking.</b> Pick one: <b>Install</b> Claude Code (best if you have a Claude plan) and <b>Log in</b> in the browser window that opens, or <b>Add key</b> from Anthropic, OpenAI (ChatGPT) or Google (Gemini) below: no install, pay only for what you use. It takes about a minute.</div>'
+      : `<div class="now"><span class="now-lbl">I’m thinking with</span><span class="now-name">${esc(cur.name)}</span><span class="now-model">${esc(label)}${cur.tierLabels?.[s.tier] ? ` · ${esc(cur.tierLabels[s.tier])}` : ''}</span></div>`;
+    return card('Thinks with', `${now}
+      <div class="grp"><div class="grp-h">On this computer <small>uses your Claude or ChatGPT plan</small></div><div class="vfiles">${cli}</div></div>
+      <div class="grp"><div class="grp-h">Your own API key <small>no install · pay per answer · saved encrypted on this computer</small></div><div class="vfiles">${keys}</div></div>`,
+    'Nothing is installed until you press Install. A key is checked before it is saved and is never shown again.', 'wide');
   }
+  // API keys for Anthropic, OpenAI and Gemini (D-044): no CLI. A key is checked by the app, saved
+  // encrypted, and never shown again; only "key saved" and Remove come back.
+  const keyDraft = {}; // provider id → what is typed in its box
+  const keyErr = {}; // provider id → the last error
+  const keyOpen = {}; // provider id → its paste box is open (closed rows keep the list short)
+  // GPT and Gemini follow prompts written and tuned on Claude: marked beta until they are checked.
+  const BETA = new Set(['openai', 'gemini']);
+  function apiKeyRow(p, b, on) {
+    const ready = p.loggedIn;
+    const what = ready ? 'key saved' : 'no key yet';
+    const open = !ready && (keyOpen[p.id] || keyErr[p.id] || keyDraft[p.id]);
+    const action = ready
+      ? `<button class="link" data-act="apikey-remove" data-id="${p.id}"${b ? ' disabled' : ''}>Remove key</button>`
+      : !open ? `<button class="link" data-act="apikey-open" data-id="${p.id}">Add key</button>`
+      : `<span class="keyrow"><input class="apikey" data-id="${p.id}" type="password" autocomplete="off" spellcheck="false" placeholder="${esc(p.placeholder || '')}" value="${esc(keyDraft[p.id] || '')}" aria-label="${esc(p.name)}"><button class="link" data-act="apikey-save" data-id="${p.id}"${b ? ' disabled' : ''}>${b?.kind === 'save' ? 'Checking…' : 'Save'}</button></span><small>Get a key at ${esc(p.where || '')}. You pay per answer (${esc(p.cheap || '')}).</small>`;
+    const use = ready ? `<button class="opt${on ? ' on' : ''}" data-key="provider" data-val="${p.id}"><b>${on ? 'In use' : 'Use this'}</b></button>` : '';
+    const beta = BETA.has(p.id) ? ' <span class="beta" title="Sticky was tuned on Claude: answers from this AI may be less polished">beta</span>' : '';
+    return `<div class="vf ${ready ? 'ok' : 'no'}"><span class="sym">${ready ? '✓' : '○'}</span><span class="what"><span>${esc(p.name)}${beta}</span><small>${esc(p.maker)} · ${what}</small>${action}${keyErr[p.id] ? `<small class="warn">${esc(keyErr[p.id])}</small>` : ''}</span>${use}</div>`;
+  }
+  el.addEventListener('input', (e) => { if (e.target.matches?.('input.apikey')) keyDraft[e.target.dataset.id] = e.target.value; });
+  el.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches?.('input.apikey')) { e.preventDefault(); el.querySelector(`[data-act="apikey-save"][data-id="${e.target.dataset.id}"]`)?.click(); } });
   // Updates (D-042): this version, what the updater is doing, and its one next step. The switch
   // stops all checking. In `npm start` the updater is off and the card says so.
   function updatesPane(s, card) {
@@ -191,8 +224,8 @@ export function createSettings({ overlay, stage, me, isBusy = () => false }) {
       ai: `
         ${providersPane(s, opt, card)}
         ${updatesPane(s, card)}
-        ${card('Model', group('tier', TIERS, (t) => `<b>${t.name}</b><small>${(provInfo(s.provider)?.tierLabels || {})[t.id] || t.model}</small>${s.provider === 'codex' ? '' : `<small class="cost">${perLesson(u.perLesson[t.id])} ${t.id === 'fast' ? 'a written answer' : 'an answer'}</small>`}`), modelNote, 'wide')}
-        ${card('Usage', `<div class="usage">Today: <b>${u.today.lessons} ${u.today.lessons === 1 ? 'answer' : 'answers'} · ${money(u.today.cost)}</b><br>All time: <b>${u.total.lessons} ${u.total.lessons === 1 ? 'answer' : 'answers'} · ${money(u.total.cost)}</b>${models(u)}</div>`, 'Prices are what Claude Code reports. Repeats are free: see Memory and history → Saved explanations.', 'wide')}`,
+        ${card('Model', group('tier', TIERS, (t) => `<b>${t.name}</b><small>${(provInfo(s.provider)?.tierLabels || {})[t.id] || t.model}</small>${!['claude', 'api'].includes(s.provider) ? '' : `<small class="cost">${perLesson(u.perLesson[t.id])} ${t.id === 'fast' ? 'a written answer' : 'an answer'}</small>`}`), modelNote, 'wide')}
+        ${card('Usage', `<div class="usage">Today: <b>${u.today.lessons} ${u.today.lessons === 1 ? 'answer' : 'answers'} · ${money(u.today.cost)}</b><br>All time: <b>${u.total.lessons} ${u.total.lessons === 1 ? 'answer' : 'answers'} · ${money(u.total.cost)}</b>${models(u)}</div>`, 'Prices are what Claude Code reports, or for an API key its usage at list prices. Repeats are free: see Memory and history → Saved explanations.', 'wide')}`,
       lessons: `
         ${card('Answers', group('answer', ANSWERS, (d) => `<b>${d.name}</b><small>${d.sub}</small>`), 'Show me on any answer draws it, whichever you pick.', 'wide')}
         ${card('Depth', group('depth', DEPTHS, (d) => `<b>${d.name}</b><small>${d.sub}</small>`), 'For one answer, just say it: “like I’m 5”, “in detail”.')}
@@ -282,6 +315,33 @@ export function createSettings({ overlay, stage, me, isBusy = () => false }) {
       if (r && !r.ok && r.error) busy[id] = { kind, error: r.error };
       // Just became ready and nothing else is: use it.
       if (r?.status?.installed && r.status.loggedIn && !provInfo(state.settings.provider)?.loggedIn) { state.settings.provider = id; await overlay.setSetting?.('provider', id); }
+      render();
+      return;
+    }
+    if (b.dataset.act === 'apikey-open') {
+      keyOpen[b.dataset.id] = true;
+      render();
+      el.querySelector(`input.apikey[data-id="${b.dataset.id}"]`)?.focus();
+      return;
+    }
+    if ((b.dataset.act === 'apikey-save' || b.dataset.act === 'apikey-remove') && !busy[b.dataset.id]) {
+      const id = b.dataset.id;
+      const save = b.dataset.act === 'apikey-save';
+      keyErr[id] = '';
+      if (save && !String(keyDraft[id] || '').trim()) { keyErr[id] = 'Paste your API key first.'; render(); return; }
+      busy[id] = { kind: save ? 'save' : 'remove' };
+      render();
+      let r;
+      try { r = await (save ? overlay.apiKeySave(id, keyDraft[id]) : overlay.apiKeyRemove(id)); } catch (err) { r = { ok: false, error: String(err?.message || err) }; }
+      delete busy[id];
+      if (r?.ok) {
+        keyDraft[id] = '';
+        keyOpen[id] = false;
+        // The provider may have changed (saved → this one; removed → another ready one): reload it all.
+        await refresh();
+        return;
+      }
+      keyErr[id] = r?.error || 'Could not save the key.';
       render();
       return;
     }

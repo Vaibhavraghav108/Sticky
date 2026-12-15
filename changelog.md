@@ -2,6 +2,44 @@
 
 Every task producing a lasting result belongs here: code, docs, or useful investigation findings. Skip routine Q&A/status checks. Major decisions get a summary here and full reasoning in [history.md](history.md). New entries use timestamps with timezone; historical imports retain only known dates.
 
+## 2026-12-15T16:15:00+05:30 — Drawings in the notebook look; step dots no longer hide under ⤢
+
+Result (awaiting owner verification; owner: "update the kit ... so users can see more better visualization"):
+- The drawing's title gets a yellow highlighter stroke that swipes in under it, like the "Settings" heading ([kit.js](renderer/kit/kit.js) `drawChrome`).
+- The step dots now sit just after the title, ink for done steps and a yellow dot with an ink ring for the current one. Before, they were drawn in from the right edge, so from 5 steps up they ran under the patch's ⤢ Bigger button.
+- The drawing has faint dotted notebook paper behind it, like the answer card. It is drawn once as a pattern, so a frame costs one extra fill (`drawPaper`).
+- Code only: [kit-spec.md](renderer/kit/kit-spec.md) (the prompt) is unchanged, because prompt changes to the kit lowered judged lessons before (I-166). The spec still says "step dots top-right", which is harmless because the top band stays reserved. Changing kit.js changes `KIT_CODE_VERSION`, so cached lessons are made again once.
+
+Verification: 2026-12-15, Linux. `npm test` 272 passed. `tools/bench-render.js` on saved compound-interest and electric-circuit lessons, before and after: 0 overlaps, 0 warnings both times. The new sheets show the highlighted title, the dots clear of ⤢ (6- and 7-step lessons) and the paper. Not checked: a live lesson in the app, macOS, Windows, a judge run. Still open (I-169): free text can sit on top of a drawn part (in electric-circuit, "Energy becomes light and heat" touches the bulb). Text avoidance covers only text against text.
+
+## 2026-12-15T15:30:00+05:30 — Starter questions, a clearer AI tab, Settings in the notebook look
+
+Result (awaiting owner verification; owner: "make it more interesting, good ui and setting ui"):
+- The empty "How can I help?" card shows **Try:** and three starter questions as small hand-drawn notes, picked at random from 12 (written answers, drawings, 3D). A click asks it. Hidden once anything is typed, attached or answered ([chat.js](renderer/chat.js) `STARTERS`, [chat.css](renderer/chat.css)).
+- Settings → AI: "I'm thinking with **Claude Code** · Medium · Sonnet" first, then two groups, **On this computer** (Claude Code, Codex) and **Your own API key** (Anthropic, OpenAI, Gemini). Key rows stay closed until **Add key**. OpenAI and Gemini are marked **beta** (the prompts were tuned on Claude).
+- Settings now looks like the answer card: dotted paper, a 2 px ink edge, a hard offset shadow, hand-font title and card names, a yellow underline under "Settings"; the setup box is yellow, not blue ([settings.css](renderer/settings.css)).
+
+Verification: 2026-12-15, Linux. `npm test` 272 passed. Captures with `npm run shot` (`SHOT_SETTINGS=tab:ai`, with and without `SHOT_SETUP_AI=none`, `tab:lessons`, `SHOT_ASK=__welcome__`) showed the starters, both AI tab states and the new look, also with `SHOT_THEME=dark` (new test switch). Not checked: a click on a starter in the real app, macOS, Windows.
+
+## 2026-12-15T14:30:00+05:30 — Sticky works with your own API key: Anthropic, OpenAI or Gemini, no CLI (I-260, D-044)
+
+Result (awaiting owner verification; reasoning in [D-044](history.md#d-044--the-users-own-api-key-anthropic-openai-or-gemini-instead-of-a-cli)):
+- Settings → AI has three new choices, **Anthropic API key**, **OpenAI API key** (ChatGPT models) and **Gemini API key**: paste a key, press Save. Sticky checks it with that company, saves it encrypted (`anthropic-key.bin`, `openai-key.bin`, `gemini-key.bin`) and switches to it. Remove key deletes it.
+- Answers, drawings, Circle, pictures, 3D, quiz and guidance all run through it, streamed, with each company's official SDK ([anthropic.js](brain/anthropic.js), [openai-api.js](brain/openai-api.js), [gemini-api.js](brain/gemini-api.js)). Low/Medium/High: Haiku/Sonnet/Opus 5.5; GPT-6 Luna/6.2 Sol/6.3 Astra; Gemini 3.5 Flash-Lite/4 Hydrogen/4 Carbon. Usage shows the cost at list prices.
+- The first-run AI check counts a saved key as ready. The setup text offers both paths. The stickman's errors for a bad key, no credit, rate limits and no internet are in plain words. WHO YOU ARE also rules out "Gemini".
+
+Verification: 2026-12-15, Linux. `npm test` 272 passed (new `brain/anthropic.test.mjs`); made-up keys are turned away by the real Anthropic, OpenAI and Gemini APIs with "rejected (401)"; `SHOT_SETUP_AI=none SHOT_SETTINGS=tab:ai npm run shot` showed the three rows. Not checked: a real answer with a real key on any of the three, how well GPT and Gemini models follow Sticky's prompts, an installed build (`npm run dist`), macOS, Windows, the keychain on macOS and Windows.
+
+## 2026-12-15T12:00:00+05:30 — Sticky answers as Sticky, not Claude (I-259)
+
+Result (awaiting owner verification):
+- Every prompt the user hears from now starts with WHO YOU ARE: the stickman is Sticky, speaks in the first person, and never calls himself Claude, ChatGPT or an AI model.
+- He introduces himself only when greeted or asked ("I'm Sticky, your stickman tutor"). Asked which AI runs him, he names the AI app chosen in Settings (Claude Code or Codex), so he does not deny it.
+- "what's your name", "who made you", "are you claude/an AI" are small talk: a short reply, no lesson.
+- Prompt versions: desktop v53, kit and Circle hashes change by themselves, exact replies `exact-v2`, guidance `g4`.
+
+Verification: 2026-12-15, Linux. `npm test` 267 passed, including a new check that every user-facing prompt carries the rule. Not checked: live AI answers with the new prompt, macOS, Windows.
+
 ## 2026-12-13T15:45:00+05:30 — Learning profile removed (I-258, D-043)
 
 Result (awaiting owner verification; reasoning in [D-043](history.md#d-043--no-learning-profile)):
