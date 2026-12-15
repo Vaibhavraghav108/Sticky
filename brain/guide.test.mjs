@@ -53,7 +53,7 @@ test('a secret is always private: no box, so it never moves on by itself', () =>
 
 test('the prompt makes typing its own step and moves on from what is done', async () => {
   const { GUIDE_PROMPT, GUIDE_VERSION } = createRequire(import.meta.url)('./guide.js');
-  assert.equal(GUIDE_VERSION, 'g3');
+  assert.equal(GUIDE_VERSION, 'g4');
   assert.match(GUIDE_PROMPT, /ONE type/);
   assert.match(GUIDE_PROMPT, /Never repeat what the picture shows done/);
 });

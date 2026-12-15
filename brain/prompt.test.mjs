@@ -213,11 +213,31 @@ test('answer shapes per type and kind=alt in the quick, board and kit prompts', 
   }
   // Kit: one kit step per numbered answer line for how questions (the card highlights note n while step n plays).
   assert.match(P.KIT_PROMPT, /QUESTION TYPE: how = exactly one kit step per numbered answer line, in the same order/);
-  assert.match(P.systemFor({ answer: 'quick' }).version, /^v52-/);
+  assert.match(P.systemFor({ answer: 'quick' }).version, /^v53-/);
 });
 
 test('a written answer may ask for one real photo, never about a screenshot (2026-12-11)', () => {
   assert.ok(P.systemFor({ answer: 'quick', photos: true }).text.includes('A REAL PHOTO'));
   assert.ok(!P.systemFor({ answer: 'quick', photos: false }).text.includes('A REAL PHOTO'));
   assert.ok(!P.systemFor({ answer: 'quick', photos: true, screen: true }).text.includes('A REAL PHOTO'));
+});
+
+test('every prompt the user hears answers as Sticky, never as Claude (owner 2026-12-15)', () => {
+  const G = createRequire(import.meta.url)('./guide.js');
+  const prompts = {
+    quick: P.systemFor({ answer: 'quick' }).text,
+    board: P.systemFor({ answer: 'board' }).text,
+    circle: P.systemFor({ answer: 'quick', screen: true }).text,
+    full: P.SYSTEM_PROMPT,
+    kit: P.KIT_PROMPT,
+    kitScreen: P.KIT_SCREEN_PROMPT,
+    exact: P.EXACT_SYSTEM,
+    guide: G.GUIDE_PROMPT,
+  };
+  for (const [name, text] of Object.entries(prompts)) {
+    assert.match(text, /You are Sticky|you are Sticky/, name);
+    assert.match(text, /never call yourself Claude|Never call yourself Claude/, name);
+  }
+  // It does not deny the AI underneath when asked: it names the app chosen in Settings.
+  assert.ok(P.IDENTITY.includes('Claude Code, Codex, or their own API key'));
 });

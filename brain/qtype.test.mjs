@@ -58,6 +58,6 @@ test('no attachment and nothing specific is other', () => {
 
 // Owner 2026-12-11: "how are you" started a drawn lesson.
 test('small talk is other, never a mechanism to draw', () => {
-  each('other', ['How are you?', 'Hey, how are you doing today?', 'So like how are you doing today? Like what are you doing?', 'hey bro', "what's up", 'hi sticky, how is it going', 'thank you', 'who are you']);
+  each('other', ['How are you?', 'Hey, how are you doing today?', 'So like how are you doing today? Like what are you doing?', 'hey bro', "what's up", 'hi sticky, how is it going', 'thank you', 'who are you', "what's your name", 'who made you?', 'are you claude?', 'are you an AI']);
   each('how', ['how are rainbows formed', 'hey, how does DNS work?']);
 });

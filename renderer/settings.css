@@ -144,6 +144,10 @@
 #settings .vf .what small.warn { color: var(--color-text-error); }
 #settings .vf .what button.link { align-self: flex-start; }
 #settings .vf .what button[disabled] { opacity: .55; cursor: default; }
+/* Anthropic API key row (D-044): a paste box and Save */
+#settings .vf .what .keyrow { display: flex; gap: var(--spacing-2); align-items: center; }
+#settings .vf .what input.apikey { flex: 1; min-width: 0; font-family: var(--font-family-code); font-size: var(--font-size-sm); padding: var(--spacing-1) var(--spacing-2); color: var(--color-text-primary, inherit);
+  background: var(--color-background-card); border: var(--border-width) solid var(--color-border-control); border-radius: var(--radius-element); }
 #settings .vf > .opt { flex: none; padding: var(--spacing-1) var(--spacing-3); }
 
 /* The answer card's marker yellow for what is chosen, as in the card (UI review R-11: a bright
@@ -159,3 +163,37 @@
 #settings .sw.on { box-shadow: 0 0 0 2px var(--color-background-popover), 0 0 0 4px var(--st-on-line); }
 #settings .usage b { background: var(--st-on); }
 #settings .vbar i { background: var(--st-on-line); }
+
+/* AI tab (owner 2026-12-15): what is in use first, then two groups of providers. */
+#settings .now { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--spacing-1) var(--spacing-2); padding: var(--spacing-2) var(--spacing-3);
+  border-radius: 10px; background: var(--st-on); }
+#settings .now-lbl { font-size: var(--font-size-sm); color: var(--color-text-secondary); }
+#settings .now-name { font: 24px/1.1 var(--st-hand); color: var(--color-text-primary); }
+#settings .now-model { font-size: var(--font-size-sm); color: var(--color-text-secondary); }
+#settings .grp { margin-top: var(--spacing-3); }
+#settings .grp-h { font: 19px/1.2 var(--st-hand); color: var(--color-text-primary); border-bottom: 1px dashed var(--color-border); padding-bottom: var(--spacing-0-5); }
+#settings .grp-h small { font: var(--font-size-sm)/1.3 system-ui, -apple-system, 'Segoe UI', sans-serif; color: var(--color-text-secondary); margin-left: var(--spacing-1); }
+#settings .grp .vfiles { margin-top: var(--spacing-1); display: flex; flex-direction: column; gap: var(--spacing-2); }
+#settings .beta { display: inline-block; margin-left: 4px; padding: 0 6px; border-radius: 999px; border: 1px solid var(--st-on-line); font-size: 11px; line-height: 16px;
+  color: light-dark(#8a6d00, #ffe66d); vertical-align: 2px; text-transform: uppercase; letter-spacing: .04em; }
+
+/* "Sticky's notebook", as the answer card (chat.css): dotted paper, a 2 px ink edge, a hard
+   offset shadow and hand-font headings, so Settings looks like part of the same app (owner
+   2026-12-15: "good settings ui"). The cards inside stay plain for reading. */
+#settings {
+  --st-hand: 'Patrick Hand', 'Comic Sans MS', cursive;
+  --st-paper: light-dark(#fffdf6, #24262b);
+  --st-ink: light-dark(#1f2328, #ece9e1);
+  --st-dot: light-dark(#1f23281a, #ece9e11a);
+  background: radial-gradient(circle, var(--st-dot) 1px, transparent 1.4px) 0 0 / 18px 18px, var(--st-paper);
+  border: 2px solid var(--st-ink); border-radius: 18px;
+  box-shadow: 5px 5px 0 light-dark(#1f2328, #000), 0 14px 34px #0000002e;
+}
+#settings::after { background: var(--st-paper); border-right: 2px solid var(--st-ink); border-bottom: 2px solid var(--st-ink); }
+#settings h2 { font: 30px/1.1 var(--st-hand); letter-spacing: .01em; }
+#settings h2::after { content: ''; display: block; width: 92px; height: 6px; margin-top: 2px; border-radius: 3px; background: #ffe66d; transform: rotate(-1deg); }
+#settings .card > .name { font: 18px/1.2 var(--st-hand); color: var(--color-text-primary); letter-spacing: .01em; }
+#settings .card { border-radius: 12px; box-shadow: 2px 2px 0 light-dark(#1f232814, #00000066); }
+#settings .tabs button { font-size: var(--font-size-base); }
+#settings .tabs button.on { box-shadow: inset 3px 0 0 var(--st-on-line); }
+#settings .setup { background: var(--st-on); box-shadow: inset 3px 0 0 var(--st-on-line); }

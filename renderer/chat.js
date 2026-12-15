@@ -34,6 +34,30 @@ const savePrefs = (p) => { try { localStorage.setItem(KEY, JSON.stringify(p)); }
 const FOLLOW = { simpler: 'Say that more simply', example: 'Give me one concrete example', more: 'Explain that answer a little more, in a few sentences' };
 // The first time the card opens it says how to ask (R-13); kept per viewer.
 const WELCOME_KEY = 'sticky.welcomed';
+// Starter questions on the empty card (owner 2026-12-15: "make it more interesting"): three at a
+// time, picked at random each time the card opens empty, so a new user sees what Sticky can do (a
+// written answer, a drawing, a 3D model) without having to think of a question. A click asks it.
+// Only while nothing is typed or attached and no answer is shown: they never sit over an answer.
+const STARTERS = [
+  'Why is the sky blue?',
+  'How does Wi-Fi work? Draw it',
+  'Show me a jet engine in 3D',
+  'How does the heart pump blood?',
+  'Explain black holes like I’m 5',
+  'How do vaccines work? Draw it',
+  'What is compound interest? Give an example',
+  'How does GPS know where I am?',
+  'Show me a water molecule in 3D',
+  'How does a rainbow form? Draw it',
+  'What makes a plane fly?',
+  'How does the internet find a website?',
+];
+function pickStarters(n = 3) {
+  const pool = STARTERS.slice();
+  const out = [];
+  while (out.length < n && pool.length) out.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
+  return out;
+}
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const clip = (s, n) => { const t = String(s || '').replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
@@ -406,6 +430,15 @@ export function createChat({ overlay, runner, stage, canGuide = false, pin = nul
     const w = $('.ac-welcome');
     w.hidden = !(welcome && s === 'idle' && !hasAnswer() && viewing < 0);
     setText(w, welcome);
+    // Starter questions: the empty card only (nothing typed, attached or answered, no drawer).
+    const tryEl = $('.ac-try');
+    const emptyCard = s === 'idle' && !hasAnswer() && viewing < 0 && !drawerMode && !detour && !guideNext && !guiding() && !input.value.trim() && !hasSource() && !runner.playing;
+    if (emptyCard && !tryEl.childElementCount) {
+      tryEl.replaceChildren(Object.assign(document.createElement('span'), { className: 'ac-try-lbl', textContent: 'Try:' }),
+        ...pickStarters().map((q) => Object.assign(document.createElement('button'), { type: 'button', className: 'ac-try-q', textContent: q, title: 'Ask this' })));
+      for (const b of tryEl.querySelectorAll('button')) b.dataset.act = 'try';
+    } else if (!emptyCard && tryEl.childElementCount && (hasAnswer() || s !== 'idle')) tryEl.replaceChildren(); // new picks next time it is empty
+    tryEl.hidden = !emptyCard;
     // Status: one row while something is on its way, with its one Stop (R-4): thinking, a drawing
     // being prepared, a written answer being written; then stopped or couldn't answer.
     const wait = status(s);
@@ -993,6 +1026,7 @@ export function createChat({ overlay, runner, stage, canGuide = false, pin = nul
     const act = b?.dataset.act;
     if (!act) return;
     if (act === 'send') submit();
+    else if (act === 'try') ask(b.textContent);
     else if (act === 'replace') submit({ replace: true });
     else if (act === 'history') await toggleHistory();
     else if (act === 'file') await attach();
