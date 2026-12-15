@@ -57,6 +57,9 @@ contextBridge.exposeInMainWorld('overlay', {
   providerInstall: (id) => ipcRenderer.invoke('provider:install', String(id)),
   providerLogin: (id) => ipcRenderer.invoke('provider:login', String(id)),
   onProviderProgress: (fn) => ipcRenderer.on('provider-progress', (_e, p) => fn(p)),
+  // API keys for Anthropic, OpenAI, Gemini (D-044): save checks it first; neither call ever returns the key.
+  apiKeySave: (id, key) => ipcRenderer.invoke('apikey:save', String(id), String(key || '')),
+  apiKeyRemove: (id) => ipcRenderer.invoke('apikey:remove', String(id)),
   threadInfo: () => ipcRenderer.invoke('threads:info'),
   threadTurns: () => ipcRenderer.invoke('threads:turns'),
   // A question typed while a lesson plays: answered as a detour, the lesson goes on after.

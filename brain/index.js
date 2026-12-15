@@ -216,7 +216,7 @@ class Brain {
     // Screenshots used to be forced onto Sonnet (Haiku marked little on them, 2026-11-30). Owner,
     // 2026-12-02: the model slider decides for everything, Low = Haiku also for Circle it.
     // Desktop and Circle: one system prompt per answer form and settings (brain/prompt.js systemFor).
-    const overlay = answer === 'quick' && EXACT_REPLY.test(input?.question) ? { text: EXACT_SYSTEM, version: 'exact-v1' } : kitLesson ? (shot ? { text: KIT_SCREEN_PROMPT, version: KIT_SCREEN_PROMPT_VERSION } : { text: KIT_PROMPT, version: KIT_PROMPT_VERSION }) : overlaySystem({ answer, screen: !!shot, tier, photos });
+    const overlay = answer === 'quick' && EXACT_REPLY.test(input?.question) ? { text: EXACT_SYSTEM, version: 'exact-v2' } : kitLesson ? (shot ? { text: KIT_SCREEN_PROMPT, version: KIT_SCREEN_PROMPT_VERSION } : { text: KIT_PROMPT, version: KIT_PROMPT_VERSION }) : overlaySystem({ answer, screen: !!shot, tier, photos });
     const earlySystem = overlay.text;
     const taken = this.takeWarm(runTier);
     if (taken && taken.system !== earlySystem) taken.kill();
@@ -764,6 +764,16 @@ function screenContext(input, shot) {
 }
 
 function friendlyError(err = '') {
+  // An API key (D-044): brain/anthropic.js, openai-api.js and gemini-api.js already word their errors.
+  const keyAi = { api: 'Claude', openai: 'ChatGPT', gemini: 'Gemini' }[getProvider()];
+  if (keyAi) {
+    if (/no \w+ api key/i.test(err)) return 'I need an API key to think. Add one in Settings → AI, then tap me again.';
+    if (/401|rejected/i.test(err)) return 'Your API key was not accepted. Check it in Settings → AI.';
+    if (/credit/i.test(err)) return err;
+    if (/429|rate limit|overloaded|529/i.test(err)) return `${keyAi} is busy or out of usage right now. Try again soon.`;
+    if (/internet/i.test(err)) return "I can't reach the internet right now.";
+    return err.length < 140 ? err : 'Something went wrong while thinking.';
+  }
   const codex = getProvider() === 'codex';
   const name = codex ? 'Codex' : 'Claude Code';
   if (/not installed|not found|ENOENT/i.test(err)) return `I need ${name} installed to think. Install it from Settings → AI, then tap me again.`;
