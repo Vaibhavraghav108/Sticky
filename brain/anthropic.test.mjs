@@ -70,5 +70,32 @@ test('OpenAI and Gemini keys: usage in Anthropic field names, cost, no-key messa
     ai.setApiKey(id, '');
   }
   ai.setProvider('claude');
-  assert.deepEqual(providers.ids(), ['claude', 'codex', 'api', 'openai', 'gemini']);
+  assert.deepEqual(providers.ids(), ['claude', 'codex', 'api', 'openai', 'gemini', 'custom']);
+});
+
+test('custom OpenAI-compatible endpoint: config parsing, status, no-endpoint message', async () => {
+  const C = require('./custom-api.js');
+  assert.deepEqual(C.parse('{"baseURL":" http://localhost:20128/v1/ ","model":"free","key":""}'), { service: 'other', baseURL: 'http://localhost:20128/v1', model: 'free', key: '' });
+  assert.equal(C.parse({ service: 'omniroute', key: 'k' }).baseURL, 'http://localhost:20128/v1');
+  assert.equal(C.parse({ key: 'sk-or-v1-abc' }).baseURL, 'https://openrouter.ai/api/v1'); // an OpenRouter key names its service
+  assert.equal(C.parse('{"baseURL":"ftp://x","model":"m"}').baseURL, '');
+  assert.equal(C.parse('not json').baseURL, '');
+  assert.ok(C.looksLikeKey('{"baseURL":"https://x.example/v1","model":"m"}') && !C.looksLikeKey('{"baseURL":"https://x.example/v1"}'));
+  assert.deepEqual(C.usageOf({ prompt_tokens: 100, completion_tokens: 20, prompt_tokens_details: { cached_tokens: 30 } }), { input_tokens: 70, cache_read_input_tokens: 30, cache_creation_input_tokens: 0, output_tokens: 20 });
+  ai.setProvider('custom');
+  const r = await ai.runModel({ system: 'x', user: 'hi' }).done;
+  assert.match(r.error, /No endpoint set/);
+  assert.equal((await providers.status('custom')).loggedIn, false);
+  ai.setApiKey('custom', JSON.stringify({ baseURL: 'http://localhost:20128/v1', model: 'my-combo', key: 'secret' }));
+  const st = await providers.status('custom');
+  assert.equal(st.loggedIn, true);
+  assert.deepEqual(st.endpoint, { service: 'Other', baseURL: 'http://localhost:20128/v1', model: 'my-combo' });
+  assert.ok(!JSON.stringify(st).includes('secret'));
+  assert.equal(st.tierLabels.best, 'my-combo');
+  ai.setApiKey('custom', '');
+  ai.setProvider('claude');
+  // Nothing listening: a clear message, not a crash.
+  const chk = await C.checkKey(JSON.stringify({ baseURL: 'http://127.0.0.1:9/v1', model: 'x' }));
+  assert.equal(chk.ok, false);
+  assert.match(chk.error, /Nothing answered|Could not reach/);
 });

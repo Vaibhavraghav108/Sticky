@@ -144,9 +144,9 @@
 #settings .vf .what small.warn { color: var(--color-text-error); }
 #settings .vf .what button.link { align-self: flex-start; }
 #settings .vf .what button[disabled] { opacity: .55; cursor: default; }
-/* Anthropic API key row (D-044): a paste box and Save */
+/* API key rows (D-044): a paste box and Save; the custom endpoint adds a service picker and a model box */
 #settings .vf .what .keyrow { display: flex; gap: var(--spacing-2); align-items: center; }
-#settings .vf .what input.apikey { flex: 1; min-width: 0; font-family: var(--font-family-code); font-size: var(--font-size-sm); padding: var(--spacing-1) var(--spacing-2); color: var(--color-text-primary, inherit);
+#settings .vf .what input.apikey, #settings .vf .what select.apikey { flex: 1; min-width: 0; font-family: var(--font-family-code); font-size: var(--font-size-sm); padding: var(--spacing-1) var(--spacing-2); color: var(--color-text-primary, inherit);
   background: var(--color-background-card); border: var(--border-width) solid var(--color-border-control); border-radius: var(--radius-element); }
 #settings .vf > .opt { flex: none; padding: var(--spacing-1) var(--spacing-3); }
 

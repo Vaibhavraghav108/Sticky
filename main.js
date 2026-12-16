@@ -190,7 +190,7 @@ function usageSummary() {
   } catch (e) { if (e?.code !== 'ENOENT') console.warn('[usage] cannot read usage.jsonl:', e?.message || e); }
   return summarizeUsage(rows, { tierCost: TIER_COST }); // brain/usage.js
 }
-// API keys (D-044, Settings → AI): Anthropic, OpenAI and Gemini, each in its own file
+// API keys (D-044, Settings → AI): Anthropic, OpenAI, Gemini and a custom endpoint, each in its own file
 // (brain/apikeys.js names them), never in settings.json. Encrypted with the system keychain
 // (Electron safeStorage) when there is one; a Linux desktop without a keyring gets a file only
 // the user can read (0600). First byte: 1 = encrypted, 0 = plain.
@@ -1127,12 +1127,13 @@ for (const kind of ['install', 'login']) {
 // API keys (D-044): checked against that company's API (lists models, no tokens), then saved and
 // used at once. Only the overlay can call these; a key never goes back to the renderer.
 ipcMain.handle('apikey:save', async (e, id, key) => {
-  if (!fromOverlay(e) || !isKeyProvider(id) || typeof key !== 'string' || key.length > 300) return { ok: false, error: 'Not allowed.' };
+  if (!fromOverlay(e) || !isKeyProvider(id) || typeof key !== 'string' || key.length > 2000) return { ok: false, error: 'Not allowed.' }; // 2000: the custom endpoint's JSON (URL, model, key)
   const k = key.trim();
   const r = await KEY_PROVIDERS[id].mod.checkKey(k);
   if (!r.ok) return r;
-  try { writeApiKey(id, k); } catch (err) { return { ok: false, error: `Could not save the key: ${err?.message || err}` }; }
-  setApiKey(id, k);
+  const store = r.save || k; // the custom endpoint returns its completed config (URL and model filled in)
+  try { writeApiKey(id, store); } catch (err) { return { ok: false, error: `Could not save the key: ${err?.message || err}` }; }
+  setApiKey(id, store);
   setSetting('provider', id);
   brain?.dropWarm();
   return { ok: true, status: await providers.status(id) };

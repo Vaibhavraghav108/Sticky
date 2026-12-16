@@ -124,7 +124,7 @@ export function createSettings({ overlay, stage, me, isBusy = () => false }) {
     const cur = provInfo(s.provider);
     const label = (TIERS.find((t) => t.id === s.tier) || {}).name || '';
     const now = none || !cur?.loggedIn
-      ? '<div class="setup"><b>Let’s get Sticky thinking.</b> Pick one: <b>Install</b> Claude Code (best if you have a Claude plan) and <b>Log in</b> in the browser window that opens, or <b>Add key</b> from Anthropic, OpenAI (ChatGPT) or Google (Gemini) below: no install, pay only for what you use. It takes about a minute.</div>'
+      ? '<div class="setup"><b>Let’s get Sticky thinking.</b> Pick one: <b>Install</b> Claude Code (best if you have a Claude plan) and <b>Log in</b> in the browser window that opens, or <b>Add key</b> from Anthropic, OpenAI (ChatGPT) or Google (Gemini) below (or set up your own OpenAI-compatible endpoint, such as OmniRoute): no install, pay only for what you use. It takes about a minute.</div>'
       : `<div class="now"><span class="now-lbl">I’m thinking with</span><span class="now-name">${esc(cur.name)}</span><span class="now-model">${esc(label)}${cur.tierLabels?.[s.tier] ? ` · ${esc(cur.tierLabels[s.tier])}` : ''}</span></div>`;
     return card('Thinks with', `${now}
       <div class="grp"><div class="grp-h">On this computer <small>uses your Claude or ChatGPT plan</small></div><div class="vfiles">${cli}</div></div>
@@ -137,20 +137,38 @@ export function createSettings({ overlay, stage, me, isBusy = () => false }) {
   const keyErr = {}; // provider id → the last error
   const keyOpen = {}; // provider id → its paste box is open (closed rows keep the list short)
   // GPT and Gemini follow prompts written and tuned on Claude: marked beta until they are checked.
-  const BETA = new Set(['openai', 'gemini']);
+  const BETA = new Set(['openai', 'gemini', 'custom']);
+  // The custom endpoint (brain/custom-api.js): pick a service, paste its key; the model is optional
+  // (the service's own auto model, or one picked from the list the endpoint sent back).
+  const SERVICES = [['omniroute', 'OmniRoute'], ['openrouter', 'OpenRouter'], ['opencode', 'OpenCode Zen'], ['other', 'Other (type the URL)']];
+  const keyModels = {}; // provider id → models the endpoint offered on the last Save
+  function customFields(p, field, saveBtn) {
+    const svc = keyDraft[`${p.id}:service`] || 'omniroute';
+    const pick = `<select class="apikey" data-id="${p.id}" data-field="service" aria-label="Service">${SERVICES.map(([v, n]) => `<option value="${v}"${v === svc ? ' selected' : ''}>${n}</option>`).join('')}</select>`;
+    const models = keyModels[p.id] || [];
+    const list = models.length ? `<datalist id="models-${p.id}">${models.map((m) => `<option value="${esc(m)}">`).join('')}</datalist>` : '';
+    const model = field('model', 'text', svc === 'omniroute' ? 'model: empty = auto, or your combo’s name' : svc === 'openrouter' ? 'model: empty = openrouter/auto' : 'model (Save shows the list)', 'Model').replace('<input ', `<input list="models-${p.id}" `);
+    return `<span class="keyrow">${pick}</span>${svc === 'other' ? `<span class="keyrow">${field('url', 'text', 'base URL, e.g. https://example.com/v1', 'Base URL')}</span>` : ''}<span class="keyrow">${model}${list}</span><span class="keyrow">${field('key', 'password', svc === 'omniroute' ? 'API key (empty if your OmniRoute needs none)' : 'API key', 'API key')}${saveBtn}</span><small>Paste the key; the model is optional. An OmniRoute combo: type the combo’s name as the model and OmniRoute handles the fallback. Your questions and selected regions go to this service.</small>`;
+  }
   function apiKeyRow(p, b, on) {
     const ready = p.loggedIn;
-    const what = ready ? 'key saved' : 'no key yet';
-    const open = !ready && (keyOpen[p.id] || keyErr[p.id] || keyDraft[p.id]);
+    // The custom endpoint (brain/custom-api.js) shows its model and base URL, never its key.
+    const what = ready ? (p.endpoint ? `${p.endpoint.service} · ${p.endpoint.model}` : 'key saved') : p.custom ? 'not set up' : 'no key yet';
+    const open = !ready && (keyOpen[p.id] || keyErr[p.id] || keyDraft[p.id] || keyDraft[`${p.id}:service`]);
+    const saveBtn = `<button class="link" data-act="apikey-save" data-id="${p.id}"${b ? ' disabled' : ''}>${b?.kind === 'save' ? 'Checking…' : 'Save'}</button>`;
+    const field = (name, type, ph, label) => `<input class="apikey" data-id="${p.id}" data-field="${name}" type="${type}" autocomplete="off" spellcheck="false" placeholder="${esc(ph)}" value="${esc(keyDraft[`${p.id}:${name}`] || '')}" aria-label="${esc(label)}">`;
     const action = ready
-      ? `<button class="link" data-act="apikey-remove" data-id="${p.id}"${b ? ' disabled' : ''}>Remove key</button>`
-      : !open ? `<button class="link" data-act="apikey-open" data-id="${p.id}">Add key</button>`
+      ? `<button class="link" data-act="apikey-remove" data-id="${p.id}"${b ? ' disabled' : ''}>${p.custom ? 'Remove endpoint' : 'Remove key'}</button>`
+      : !open ? `<button class="link" data-act="apikey-open" data-id="${p.id}">${p.custom ? 'Set up' : 'Add key'}</button>`
+      : p.custom ? customFields(p, field, saveBtn)
       : `<span class="keyrow"><input class="apikey" data-id="${p.id}" type="password" autocomplete="off" spellcheck="false" placeholder="${esc(p.placeholder || '')}" value="${esc(keyDraft[p.id] || '')}" aria-label="${esc(p.name)}"><button class="link" data-act="apikey-save" data-id="${p.id}"${b ? ' disabled' : ''}>${b?.kind === 'save' ? 'Checking…' : 'Save'}</button></span><small>Get a key at ${esc(p.where || '')}. You pay per answer (${esc(p.cheap || '')}).</small>`;
     const use = ready ? `<button class="opt${on ? ' on' : ''}" data-key="provider" data-val="${p.id}"><b>${on ? 'In use' : 'Use this'}</b></button>` : '';
     const beta = BETA.has(p.id) ? ' <span class="beta" title="Sticky was tuned on Claude: answers from this AI may be less polished">beta</span>' : '';
     return `<div class="vf ${ready ? 'ok' : 'no'}"><span class="sym">${ready ? '✓' : '○'}</span><span class="what"><span>${esc(p.name)}${beta}</span><small>${esc(p.maker)} · ${what}</small>${action}${keyErr[p.id] ? `<small class="warn">${esc(keyErr[p.id])}</small>` : ''}</span>${use}</div>`;
   }
-  el.addEventListener('input', (e) => { if (e.target.matches?.('input.apikey')) keyDraft[e.target.dataset.id] = e.target.value; });
+  // A service change redraws the row (the URL box shows only for Other).
+  el.addEventListener('change', (e) => { if (e.target.matches?.('select.apikey')) { keyDraft[`${e.target.dataset.id}:service`] = e.target.value; keyModels[e.target.dataset.id] = []; render(); } });
+  el.addEventListener('input', (e) => { if (e.target.matches?.('input.apikey')) keyDraft[e.target.dataset.field ? `${e.target.dataset.id}:${e.target.dataset.field}` : e.target.dataset.id] = e.target.value; });
   el.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches?.('input.apikey')) { e.preventDefault(); el.querySelector(`[data-act="apikey-save"][data-id="${e.target.dataset.id}"]`)?.click(); } });
   // Updates (D-042): this version, what the updater is doing, and its one next step. The switch
   // stops all checking. In `npm start` the updater is off and the card says so.
@@ -321,27 +339,34 @@ export function createSettings({ overlay, stage, me, isBusy = () => false }) {
     if (b.dataset.act === 'apikey-open') {
       keyOpen[b.dataset.id] = true;
       render();
-      el.querySelector(`input.apikey[data-id="${b.dataset.id}"]`)?.focus();
+      el.querySelector(`input.apikey[data-id="${b.dataset.id}"]`)?.focus(); // the custom row: its first box, the URL
       return;
     }
     if ((b.dataset.act === 'apikey-save' || b.dataset.act === 'apikey-remove') && !busy[b.dataset.id]) {
       const id = b.dataset.id;
       const save = b.dataset.act === 'apikey-save';
       keyErr[id] = '';
-      if (save && !String(keyDraft[id] || '').trim()) { keyErr[id] = 'Paste your API key first.'; render(); return; }
+      const custom = !!provInfo(id)?.custom;
+      if (save && !custom && !String(keyDraft[id] || '').trim()) { keyErr[id] = 'Paste your API key first.'; render(); return; }
+      const service = keyDraft[`${id}:service`] || 'omniroute';
+      if (save && custom && service === 'other' && !String(keyDraft[`${id}:url`] || '').trim()) { keyErr[id] = 'Enter the base URL first.'; render(); return; }
+      // The custom endpoint is saved as one JSON string (brain/custom-api.js parses it).
+      const payload = custom ? JSON.stringify({ service, baseURL: service === 'other' ? keyDraft[`${id}:url`] || '' : '', model: keyDraft[`${id}:model`] || '', key: keyDraft[`${id}:key`] || '' }) : keyDraft[id];
       busy[id] = { kind: save ? 'save' : 'remove' };
       render();
       let r;
-      try { r = await (save ? overlay.apiKeySave(id, keyDraft[id]) : overlay.apiKeyRemove(id)); } catch (err) { r = { ok: false, error: String(err?.message || err) }; }
+      try { r = await (save ? overlay.apiKeySave(id, payload) : overlay.apiKeyRemove(id)); } catch (err) { r = { ok: false, error: String(err?.message || err) }; }
       delete busy[id];
       if (r?.ok) {
         keyDraft[id] = '';
+        keyDraft[`${id}:key`] = ''; // the URL and model stay typed, for a quick re-setup after Remove
         keyOpen[id] = false;
         // The provider may have changed (saved → this one; removed → another ready one): reload it all.
         await refresh();
         return;
       }
       keyErr[id] = r?.error || 'Could not save the key.';
+      if (Array.isArray(r?.models)) keyModels[id] = r.models;
       render();
       return;
     }

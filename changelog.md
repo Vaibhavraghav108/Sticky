@@ -2,6 +2,15 @@
 
 Every task producing a lasting result belongs here: code, docs, or useful investigation findings. Skip routine Q&A/status checks. Major decisions get a summary here and full reasoning in [history.md](history.md). New entries use timestamps with timezone; historical imports retain only known dates.
 
+## 2026-12-16T22:30:00+05:30 — Gemini key fix, faster Gemini, and an "Other endpoint" provider (OmniRoute, OpenRouter, OpenCode Zen)
+
+Result (awaiting owner verification; owner Vaibhav: "i tried pasting a key of gemini it dinit work", "i add a 3rd party api key beacuse sometimes i use omniroute"):
+- I-261: a real Gemini key was refused by the app's own shape check before reaching Google. [gemini-api.js](brain/gemini-api.js) `looksLikeKey` now accepts any 20+ visible characters without spaces; Google's check decides.
+- I-263: Gemini was slow (22 s before the first word on Medium, from Google's queue). Medium now thinks MINIMAL, and a Medium or High question that is overloaded or silent for 8 s goes to Gemini 3.5 Flash-Lite instead ([gemini-api.js](brain/gemini-api.js) `FIRST_WORD_MS`). Checked with a fake Gemini client only.
+- I-262: Settings → AI has a fourth key row, "Other endpoint" ([custom-api.js](brain/custom-api.js), extends [D-044](history.md#d-044--the-users-own-api-key-anthropic-openai-or-gemini-instead-of-a-cli)). Pick OmniRoute, OpenRouter, OpenCode Zen or Other (type the URL), paste the key; the model is optional: OmniRoute `auto`, OpenRouter `openrouter/auto`, or a model or OmniRoute combo name, with the endpoint's model list offered after Save. Saved encrypted as `custom-endpoint.bin`; Settings shows the service and model, never the key.
+
+Verification: 2026-12-16, Linux. `node --test brain/anthropic.test.mjs` 6 passed (one new test). A fake local OpenAI-compatible server: empty model → the model list; an unlisted combo name accepted after a 1-token test; a wrong model → a clear error with the offered models; streamed answer with an image, usage and the real model behind the combo. Not checked: a real Gemini, OmniRoute, OpenRouter or OpenCode Zen key; the Settings row in the running app; macOS, Windows.
+
 ## 2026-12-16T21:30:00+05:30 — New README with fresh screenshots and animations
 
 Result (awaiting owner verification; owner Vaibhav: "make a good readme and push onto the github include images also"):
@@ -30,6 +39,12 @@ Result (awaiting owner verification; owner: "if any user of any age limit is usi
 - Lessons for an age group skip the kit library (neither replayed from it nor kept).
 
 Verification: 2026-12-16, Linux, off-screen only (no app window, no AI call). `npm test` 275 passed, 3 new tests in [audience.test.mjs](brain/audience.test.mjs): 30 example questions, follow-ups, the AGE line, and an adult's kit message being byte-for-byte unchanged. Headless-Chromium contact sheets of one lesson in the default, child and older-adult styles showed the springier and calmer builds, the slower pace and the confetti. The every-part kit lesson ran with 0 warnings in both styles (24.6 s child, 29.3 s older adult, 22.0 s default). Not checked: a real AI lesson for each age (how well the model follows the AGE line), the running app, macOS and Windows.
+
+## 2026-12-16T16:33:00+05:30 — Full Sticky video walkthrough
+
+Produced an 8-minute, 13-second 1080p walkthrough covering the 48 implemented entries in the [feature inventory](docs/reference/features.md). The local output under `shots/project-walkthrough/` includes the MP4, English captions as an SRT file, and a chapter index. The MP4 has English narration, on-screen captions, and 25 embedded chapters.
+
+Verification on Ubuntu 26.04.1 LTS, 2026-12-16. Captured the Electron renderer with sample content and prerecorded responses in an isolated session. Checked chapter and caption timing, reviewed a frame from each chapter, and decoded the full video and audio. Live providers, installers, macOS, and Windows were outside this recording check. Owner review pending.
 
 ## 2026-12-16T16:00:00+05:30 — Kit drawings build up like they are being drawn
 
