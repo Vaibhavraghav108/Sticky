@@ -345,7 +345,7 @@ let cursorTimer = null;
 // every 16 ms and sent to the overlay, which draws the glowing trail and crops round it on
 // release. Polling, not the overlay's pointer events: on GNOME XWayland those started ~650 ms
 // after the key went down and the start of a glide was lost; polling starts within ~30 ms
-// (tools/spike-glide.js, 2026-12-07).
+// (a glide spike, 2026-12-07; removed 2026-12-16, in Git history).
 let glideTimer = null, glideLimit = null;
 function startGlideWatch() {
   if (glideTimer || !win || win.isDestroyed()) return;

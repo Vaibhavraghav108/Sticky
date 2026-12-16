@@ -2,6 +2,17 @@
 
 Every task producing a lasting result belongs here: code, docs, or useful investigation findings. Skip routine Q&A/status checks. Major decisions get a summary here and full reasoning in [history.md](history.md). New entries use timestamps with timezone; historical imports retain only known dates.
 
+## 2026-12-16T18:15:00+05:30 — Removed research notes, reports, mock-ups and finished spikes
+
+Result (owner Vaibhav: "remove the unwanted things from the codebase … also remove research notes and reports"; the list was confirmed by the owner before deleting):
+- Removed from the repository (recoverable from Git history): `research_notes/` (4 notes) and `reports/` (1 report) from the 2026-12 efficiency, teaching and 3D study; `work/ui-photo-examples/` (9 UI mock-up pictures, 13 MB); the finished spikes `tools/spike-kit/build-kit.js`, `gen-lessons.js`, `make-kit-v2.py` (they made the first kit; [kit.js](renderer/kit/kit.js) is edited directly since) and `tools/spike-glide.js`, `spike-glide.html`, `spike-window.py` (glide-to-ask experiments). Nothing in the app, tests or current docs used them.
+- Kept and moved: the every-part kit check is now [tools/kit-check-lesson.js](tools/kit-check-lesson.js).
+- Comments in [kit.js](renderer/kit/kit.js), [prompt.js](brain/prompt.js), [main.js](main.js) and the [glide-ask tracker](docs/working/glide-ask.md) now say where the removed scripts went. Older changelog and history entries keep their links as records.
+- Local only (not in Git): `shots/` emptied except `shots/fixtures/`, which the tests read (about 387 MB of old bench runs, UI reviews and test frames).
+- Checked and kept: every module in `brain/` and `renderer/` is used by the app, and every other tool is named in the testing guide or used by another tool.
+
+Verification: 2026-12-16, Linux. `npm test` 275 passed after the removal; `node tools/kit-check-lesson.js` builds its page; no current doc links to a removed file.
+
 ## 2026-12-16T17:30:00+05:30 — Lessons fit the learner's age, read from their question (D-045)
 
 Result (awaiting owner verification; owner: "if any user of any age limit is using our app it should give the animation accordingly on the basis of the prompt he asked in the chatwindow"; reasoning in [D-045](history.md#d-045--lessons-adapt-to-the-learners-age-read-from-the-question)):
@@ -21,7 +32,7 @@ Result (awaiting owner verification; owner: "make the animation more better and 
 - **`K.clear`** sweeps the old scene away newest first, 30 ms apart (240 ms at most), instead of everything blinking out together.
 - Code only: [kit-spec.md](renderer/kit/kit-spec.md) (the prompt) is unchanged (as with the 2026-12-15 change, I-166), and no lesson needs rewriting.
 
-Verification: 2026-12-16, Linux, off-screen only (no app window). `npm test` 272 passed. A headless-Chromium contact sheet of a DNS lesson, driving the kit's clock frame by frame, showed the staggered build, text writing on, the trail and landing ring, the swept clear and a steady camera. The repository's every-part kit lesson ([check-lesson.js](tools/spike-kit/check-lesson.js)) ran to the end with 0 warnings and took 22.0 s, the same as the old kit. Not yet seen in the running app or on macOS and Windows.
+Verification: 2026-12-16, Linux, off-screen only (no app window). `npm test` 272 passed. A headless-Chromium contact sheet of a DNS lesson, driving the kit's clock frame by frame, showed the staggered build, text writing on, the trail and landing ring, the swept clear and a steady camera. The repository's every-part kit lesson ([kit-check-lesson.js](tools/kit-check-lesson.js)) ran to the end with 0 warnings and took 22.0 s, the same as the old kit. Not yet seen in the running app or on macOS and Windows.
 
 ## 2026-12-15T16:15:00+05:30 — Drawings in the notebook look; step dots no longer hide under ⤢
 

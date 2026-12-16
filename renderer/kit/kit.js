@@ -1,5 +1,5 @@
-// The animation kit (D-032): Claude-written (tools/spike-kit/build-kit.js, Sonnet, 2026-12-08) and
-// patched by tools/spike-kit/make-kit-v2.py (clear, text avoidance, glows per step, pause).
+// The animation kit (D-032): Claude-written (Sonnet, 2026-12-08) and patched once for kit v2 (clear,
+// text avoidance, glows per step, pause); the scripts that did it were removed 2026-12-16 (Git history).
 // From here on this file is the maintained copy: edit it here. API: renderer/kit/kit-spec.md.
 // It runs ONLY inside renderer/kitcard.html (a sandboxed iframe), never in the overlay or Node.
 
