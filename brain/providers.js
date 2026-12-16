@@ -28,10 +28,11 @@ const PROVIDERS = {
     streams: true, // App Server, with codex exec as the compatibility fallback
   },
 };
-// No CLI at all: the user's own API key for Anthropic, OpenAI or Gemini (brain/apikeys.js, D-044).
+// No CLI at all: the user's own API key for Anthropic, OpenAI or Gemini (brain/apikeys.js, D-044),
+// or any OpenAI-compatible endpoint (brain/custom-api.js).
 // Nothing to install; "logged in" means a key is saved.
 const { KEY_PROVIDERS } = require('./apikeys');
-for (const [id, k] of Object.entries(KEY_PROVIDERS)) PROVIDERS[id] = { id, name: k.name, maker: k.maker, apiKey: true, tierLabels: k.tierLabels, streams: true, placeholder: k.placeholder, where: k.where, cheap: k.cheap };
+for (const [id, k] of Object.entries(KEY_PROVIDERS)) PROVIDERS[id] = { id, name: k.name, maker: k.maker, apiKey: true, custom: !!k.custom, tierLabels: k.tierLabels, streams: true, placeholder: k.placeholder, where: k.where, cheap: k.cheap };
 const ids = () => Object.keys(PROVIDERS);
 
 // Apps started from a desktop icon often lack the shell's PATH: look in the usual places too.
@@ -96,7 +97,12 @@ function run(bin, args, timeout = 8000) {
 async function status(id) {
   const p = PROVIDERS[id];
   if (!p) return { id, installed: false, loggedIn: false };
-  if (p.apiKey) return { id, name: p.name, maker: p.maker, apiKey: true, installed: true, loggedIn: KEY_PROVIDERS[id].mod.hasKey(), streams: p.streams, tierLabels: p.tierLabels, placeholder: p.placeholder, where: p.where, cheap: p.cheap };
+  if (p.apiKey) {
+    // The custom endpoint shows its base URL and model (never its key); its one model is every tier.
+    const endpoint = KEY_PROVIDERS[id].mod.info?.() || undefined;
+    const tierLabels = endpoint ? { fast: endpoint.model, smart: endpoint.model, best: endpoint.model } : p.tierLabels;
+    return { id, name: p.name, maker: p.maker, apiKey: true, custom: p.custom, endpoint, installed: true, loggedIn: KEY_PROVIDERS[id].mod.hasKey(), streams: p.streams, tierLabels, placeholder: p.placeholder, where: p.where, cheap: p.cheap };
+  }
   const bin = findBin(p.bin);
   const out = { id, name: p.name, maker: p.maker, installed: !!bin, path: bin || undefined, loggedIn: false, streams: p.streams, tierLabels: p.tierLabels, loginHelp: p.loginHelp };
   if (!bin) return out;
