@@ -2,6 +2,14 @@
 
 Every task producing a lasting result belongs here: code, docs, or useful investigation findings. Skip routine Q&A/status checks. Major decisions get a summary here and full reasoning in [history.md](history.md). New entries use timestamps with timezone; historical imports retain only known dates.
 
+## 2026-12-16T21:30:00+05:30 — New README with fresh screenshots and animations
+
+Result (awaiting owner verification; owner Vaibhav: "make a good readme and push onto the github include images also"):
+- [README.md](README.md) rewritten: centred logo and hero shot, why Sticky, a feature tour (ask about what you read, Circle, Show me and 3D, Quiz me, Guide, history, pins, talk, themes, AI setup), install with the CLI or API-key choice, run from source, a short code map, shortcuts, privacy and contributor links.
+- Eleven new images in [docs/images/](docs/images/README.md) (`readme-*.png`, `readme-circle.gif`, `readme-3d.gif`), cut from the walkthrough capture script run against the current code with canned answers and a sample page. The old `ask.png`, `whiteboard.png` and `circle.png` stay because [site/design/DESIGN.md](site/design/DESIGN.md) and `tools/capture-docs.js` still name them.
+
+Verification: 2026-12-16, Linux (X11, offscreen Electron, `--ignore-gpu-blocklist`); every image inspected by eye; README links and shortcuts checked against [main.js](main.js) and [features](docs/reference/features.md). Not shown: a "Show me" kit drawing, because the drawing patch captured blank offscreen. Owner has not yet reviewed the README on GitHub.
+
 ## 2026-12-16T18:15:00+05:30 — Removed research notes, reports, mock-ups and finished spikes
 
 Result (owner Vaibhav: "remove the unwanted things from the codebase … also remove research notes and reports"; the list was confirmed by the owner before deleting):
