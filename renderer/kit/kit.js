@@ -1,5 +1,5 @@
-// The animation kit (D-032): Claude-written (tools/spike-kit/build-kit.js, Sonnet, 2026-12-08) and
-// patched by tools/spike-kit/make-kit-v2.py (clear, text avoidance, glows per step, pause).
+// The animation kit (D-032): Claude-written (Sonnet, 2026-12-08) and patched once for kit v2 (clear,
+// text avoidance, glows per step, pause); the scripts that did it were removed 2026-12-16 (Git history).
 // From here on this file is the maintained copy: edit it here. API: renderer/kit/kit-spec.md.
 // It runs ONLY inside renderer/kitcard.html (a sandboxed iframe), never in the overlay or Node.
 
@@ -145,7 +145,7 @@
   function frame(stamp) {
     window.requestAnimationFrame(frame);
     if (lastStamp === null) lastStamp = stamp;
-    const dt = K.paused ? 0 : clamp(stamp - lastStamp, 0, 100) * (K._rate || 1); // v2: K.paused freezes tweens and waits; K._rate fast-forwards (Next, Back: I-168)
+    const dt = K.paused ? 0 : clamp(stamp - lastStamp, 0, 100) * (K._rate || 1) * MOTION.pace; // v2: K.paused freezes tweens and waits; K._rate fast-forwards (Next, Back: I-168)
     lastStamp = stamp;
     clock += dt;
     K.t = (clock - lessonStart) / 1000;
@@ -443,14 +443,19 @@
     _isNode: true,
     show(ms) {
       if (this._dying) return done(this);
-      const d = num(ms, 250);
+      this._pending = null; // an explicit show replaces a staggered entrance still waiting
+      const d = num(ms, MOTION.show);
+      // Draw-on (2026-12-16): coming from hidden, `_ink` runs 0 → 1 so parts that use it (boxes
+      // trace their outline, text writes on left to right) look drawn rather than faded in.
+      if (this._a < 0.05) { this._ink = 0; K.tween(this, { _ink: 1 }, Math.max(d * 2, 520), 'out'); }
       if (this._onShow) this._onShow(this);
       return Promise.all([
-        K.tween(this, { _a: 1 }, d, 'out'),
-        K.tween(this, { _s: 1 }, d, 'back')
+        K.tween(this, { _a: 1 }, Math.min(d, 300), 'out'),
+        K.tween(this, { _s: 1 }, d, MOTION.pop)
       ]).then(() => this);
     },
     hide(ms) {
+      this._pending = null; // hidden before its staggered entrance: it must not pop back in
       const d = num(ms, 250);
       return Promise.all([
         K.tween(this, { _a: 0 }, d, 'inOut'),
@@ -546,10 +551,46 @@
     n._pu = 1;
     n._say = null;
     n._dying = false;
+    n._ink = 1;
+    n._pending = null;
     nodes.push(n);
-    if (!o.hidden) n.show();
-    timers.push({ at: clock + 350, resolve: () => focusOn(n, 'new') }); // where it settled
+    // Staggered entrances (2026-12-16): parts a step makes in one go used to pop in the same
+    // frame. Now each waits a beat after the one before (STAGGER ms, at most STAGGER_MAX in all),
+    // so a scene builds up in the order the lesson wrote it. Moving things (packets) and the 3D
+    // placeholder opt out with stagger: false. The kit clock drives it, so Next/Back fast-forward it.
+    let delay = 0;
+    if (o.stagger !== false) {
+      if (burst.at !== clock) { burst.at = clock; burst.n = 0; }
+      delay = Math.min(burst.n * MOTION.stagger, MOTION.staggerMax);
+      burst.n++;
+    }
+    if (!o.hidden) {
+      if (delay > 0) {
+        const token = {};
+        n._pending = token;
+        timers.push({ at: clock + delay, resolve: () => { if (n._pending === token && !n._dying) n.show(); } });
+      } else n.show();
+    }
+    timers.push({ at: clock + delay + 350, resolve: () => focusOn(n, 'new') }); // where it settled
     return n;
+  };
+  const burst = { at: -1, n: 0 };
+
+  // How the drawing moves for the learner's age group (2026-12-16; the app reads it from what they
+  // typed, brain/audience.js ageOf, and sends it at init). The default is every adult's lesson:
+  // unchanged. kid: springy entrances, a little slower, confetti when the lesson is done.
+  // senior: calm entrances with no overshoot, slower, more time between parts. teen: only the
+  // words change (the AGE line in the prompt). pace scales the kit's whole clock.
+  const MOTIONS = {
+    default: { pace: 1, show: 250, pop: 'back', stagger: 90, staggerMax: 540, confetti: false },
+    kid: { pace: 0.9, show: 520, pop: 'elastic', stagger: 120, staggerMax: 720, confetti: true },
+    senior: { pace: 0.75, show: 420, pop: 'out', stagger: 170, staggerMax: 900, confetti: false },
+  };
+  let MOTION = MOTIONS.default;
+  K._style = function (name) {
+    MOTION = MOTIONS[name] || MOTIONS.default;
+    K.style = has(MOTIONS, name) ? name : 'default';
+    return K;
   };
 
   // The teacher points at what a step changes (2026-12-09): the first parts a step makes, and any
@@ -648,7 +689,7 @@
 
   function drawBubble(n) {
     const s = n._say;
-    if (!s) return;
+    if (!s || n._pending) return; // its part has not come in yet (staggered entrance)
     const age = clock - s.start;
     if (age >= s.dur) { n._say = null; return; }
     const a = clamp(Math.min(age / 200, (s.dur - age) / 200), 0, 1);
@@ -748,10 +789,46 @@
         }
       }
       if (!ended) break;
+      if (MOTION.confetti && !confettiDone) { confettiDone = true; confetti(); }
       await K.wait(1500);
       if (!queue.length) { window.__done = true; break; }
     }
     running = false;
+  }
+
+  // A child's lesson ends with a burst of confetti from the top (kid style only): decoration, not
+  // in the auto-fit, not reported to the teacher, gone after about 2.5 s.
+  let confettiDone = false;
+  function confetti() {
+    const cols = ['red', 'blue', 'green', 'orange', 'purple', 'yellow', 'pink', 'teal'];
+    let seed = 7;
+    const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+    const bits = Array.from({ length: 70 }, () => ({
+      x: 80 + rnd() * (W - 160), y: 60 - rnd() * 120, vx: (rnd() - 0.5) * 160, vy: 60 + rnd() * 140,
+      r: rnd() * Math.PI * 2, vr: (rnd() - 0.5) * 9, w: 7 + rnd() * 7, h: 4 + rnd() * 4, c: cols[Math.floor(rnd() * cols.length)]
+    }));
+    const st = { age: 0 };
+    const n = K.node((c) => {
+      const fade = clamp((2.6 - st.age) / 0.6, 0, 1);
+      c.globalAlpha *= fade;
+      for (const b of bits) {
+        c.save();
+        c.translate(b.x, b.y);
+        c.rotate(b.r);
+        c.scale(1, 0.35 + 0.65 * Math.abs(Math.cos(b.r * 1.7))); // tumbling: a flat piece turning over
+        c.fillStyle = K.color(b.c);
+        c.fillRect(-b.w / 2, -b.h / 2, b.w, b.h);
+        c.restore();
+      }
+    }, {
+      x: 0, y: 0, z: 50, pop: false, glowShape: 'none', stagger: false, bounds: () => ({ x: 0, y: 0, w: 1, h: 1 }),
+      update: (dt) => {
+        st.age += dt;
+        for (const b of bits) { b.vy += 260 * dt; b.vx *= 0.99; b.x += b.vx * dt; b.y += b.vy * dt; b.r += b.vr * dt; }
+        if (st.age > 2.6 && !n._dying) n.remove(0);
+      }
+    });
+    n._noFit = true;
   }
 
   function kick() {
@@ -775,7 +852,15 @@
     const o = Array.isArray(opts) ? { keep: opts } : obj(opts);
     const keep = new Set((Array.isArray(o.keep) ? o.keep : []).filter(Boolean));
     const ms = clamp(num(o.ms, 400), 0, 3000);
-    return Promise.all(nodes.filter((n) => !keep.has(n)).map((n) => n.remove(ms))).then(() => K);
+    // Newest first, a beat apart (2026-12-16; 30 ms each, 240 ms at most), so the old scene is
+    // swept away rather than blinking out. Each is marked dying at once, so nothing acts on it.
+    const gone = nodes.filter((n) => !keep.has(n) && !n._dying).sort((a, b) => b._order - a._order);
+    return Promise.all(gone.map((n, i) => {
+      const lag = ms ? Math.min(i * 30, 240) : 0;
+      n._dying = true;
+      n._pending = null;
+      return (lag ? K.wait(lag) : Promise.resolve()).then(() => n.remove(ms));
+    })).then(() => K);
   };
 
   K.end = function () {
@@ -912,7 +997,10 @@
     for (const n of list) {
       if (n._model3d) off = true;
       const a = clamp(num(n.alpha, 1), 0, 1) * clamp(n._a, 0, 1);
-      if (a < 0.3 || n._noFit) continue;
+      // A part still waiting for its staggered entrance, or drawing on, already counts: the
+      // camera frames the whole scene once instead of zooming on the first part and back out.
+      const coming = !n._dying && (n._pending || num(n._ink, 1) < 1);
+      if ((a < 0.3 && !coming) || n._noFit) continue;
       const b = n._box();
       const sc = num(n.scale, 1);
       if (!(b.w > 0 && b.h > 0)) continue;
@@ -948,7 +1036,21 @@
     let value = str(text);
     const layout = () => fit(value, 1200, 12, size, bold, Math.min(size, 12));
     const n = K.node((c, t, node) => {
-      lines(c, layout(), 0, 0, K.color(node.color), bold, align);
+      const f = layout();
+      const ink = clamp(num(node._ink, 1), 0, 1);
+      if (ink < 1) {
+        // Write-on (2026-12-16): the text is revealed left to right as `_ink` goes 0 → 1. Only x
+        // is clipped, never y: text avoidance may slide the lines up or down while they appear.
+        const w = f.width, x0 = align === 'left' ? 0 : align === 'right' ? -w : -w / 2;
+        c.save();
+        c.beginPath();
+        c.rect(x0 - 4, -1e4, (w + 8) * ink, 2e4);
+        c.clip();
+        lines(c, f, 0, 0, K.color(node.color), bold, align);
+        c.restore();
+        return;
+      }
+      lines(c, f, 0, 0, K.color(node.color), bold, align);
     }, Object.assign({}, o, {
       color: o.color || 'ink',
       bounds: () => {
@@ -971,16 +1073,26 @@
     let main = str(label);
     let sub = str(o.sub);
     const kind = o.icon ? str(o.icon) : '';
+    // Draw-on (2026-12-16): the outline is traced round the box as `_ink` goes 0 → 1, the fill
+    // follows, and the words come in once most of the outline is there.
+    const perim = 2 * (w + h) - (8 - 2 * Math.PI) * Math.min(16, w / 2, h / 2);
     const n = K.node((c, t, node) => {
       const col = K.color(node.color, 'blue');
+      const ink = clamp(num(node._ink, 1), 0, 1);
+      const base = c.globalAlpha;
+      c.globalAlpha = base * clamp(ink * 1.6, 0, 1);
       softShadow(c);
       roundRect(c, -w / 2, -h / 2, w, h, 16);
       c.fillStyle = tint(col, 0.1);
       c.fill();
       noShadow(c);
+      c.globalAlpha = base;
       c.strokeStyle = col;
       c.lineWidth = 3;
+      if (ink < 1) c.setLineDash([perim * ink, perim + 1]);
       c.stroke();
+      c.setLineDash([]);
+      c.globalAlpha = base * clamp((ink - 0.35) / 0.45, 0, 1);
       let left = -w / 2 + 10;
       if (kind) {
         const s = Math.max(12, Math.min(h * 0.62, w * 0.3, 52));
@@ -1512,6 +1624,22 @@
       // Fades in as it leaves and out as it arrives, so it never sits on the parts it joins.
       const p = clamp(state.p, 0, 1);
       c.globalAlpha *= clamp(Math.min(p / 0.12, (1 - p) / 0.15), 0, 1);
+      // A short fading trail behind it (2026-12-16), so it reads as moving, not sliding.
+      const g = geometry(from, to, curve);
+      const span = Math.max(1, Math.hypot(g.p1[0] - g.p0[0], g.p1[1] - g.p0[1]));
+      const gap = clamp(14 / span, 0.004, 0.05);
+      for (let i = 6; i >= 1; i--) {
+        const q = p - i * gap;
+        if (q <= 0) continue;
+        const tp = quad(g, q);
+        c.save();
+        c.globalAlpha *= 0.32 * (1 - i / 7);
+        c.fillStyle = col;
+        c.beginPath();
+        c.arc(tp[0], tp[1], (text ? 7 : 9) * (1 - i / 9), 0, Math.PI * 2);
+        c.fill();
+        c.restore();
+      }
       softShadow(c);
       c.fillStyle = col;
       c.strokeStyle = '#ffffff';
@@ -1537,15 +1665,35 @@
         c.stroke();
       }
     }, {
-      x: 0, y: 0, z: 5, color: o.color || 'orange', glowShape: 'none',
+      x: 0, y: 0, z: 5, color: o.color || 'orange', glowShape: 'none', stagger: false,
       bounds: () => {
         const p = where();
         return { x: p[0] - 16, y: p[1] - 16, w: 32, h: 32 };
       }
     });
     n._noFit = true; // a moving packet does not move the auto-fit camera
-    return K.tween(state, { p: 1 }, ms, 'inOut').then(() => n.remove(220)).then(() => undefined);
+    return K.tween(state, { p: 1 }, ms, 'inOut').then(() => {
+      if (isNode(to) && !to._dying) ripple(where(), n.color);
+      return n.remove(220);
+    }).then(() => undefined);
   };
+
+  // A ring that spreads and fades where a packet lands (2026-12-16): the arrival reads as a hit.
+  // It is decoration only: not in the auto-fit, not reported to the teacher, never staggered.
+  function ripple(at, color) {
+    const st = { k: 0 };
+    const r = K.node((c) => {
+      const k = clamp(st.k, 0, 1);
+      c.globalAlpha *= 0.55 * (1 - k);
+      c.strokeStyle = K.color(color, 'orange');
+      c.lineWidth = 3 * (1 - k) + 1;
+      c.beginPath();
+      c.arc(at[0], at[1], 8 + 30 * E.out(k), 0, Math.PI * 2);
+      c.stroke();
+    }, { x: 0, y: 0, z: 4, pop: false, glowShape: 'none', stagger: false, bounds: () => ({ x: at[0] - 4, y: at[1] - 4, w: 8, h: 8 }) });
+    r._noFit = true;
+    K.tween(st, { k: 1 }, 520, 'linear').then(() => r.remove(0));
+  }
 
   /* ---------------------------------------------------------------- flow */
 
@@ -3703,7 +3851,7 @@
     const o = obj(opts);
     const w = clamp(num(o.w, 600), 200, W);
     const h = clamp(num(o.h, 420), 150, H);
-    const n = K.node(() => {}, Object.assign({}, o, { w, h, pop: false, glowShape: 'none' }));
+    const n = K.node(() => {}, Object.assign({}, o, { w, h, pop: false, glowShape: 'none', stagger: false }));
     n._model3d = true; // auto-fit stays off: the 3D card is placed by canvas coordinates
     const r = { x: n.x, y: n.y, w: w * n.scale, h: h * n.scale };
     host({ do: 'model3d', id, x: r.x, y: r.y, w: r.w, h: r.h }, 5000);

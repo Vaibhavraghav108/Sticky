@@ -560,7 +560,7 @@ function savedText(ctx) {
 // itself with the animation kit (renderer/kit/kit-spec.md), as `kit` blocks that play in the
 // sandboxed kit card (renderer/kitcard.html) while the stickman says each caption. Own static
 // prompt (the kit's spec is most of it) and its own version; the kit's code is in the hash, so a
-// kit change makes new cache keys. Rules from the spike (tools/spike-kit, judge 7.1 vs 4.4).
+// kit change makes new cache keys. Rules from the spike (2026-12-08, judge 7.1 vs 4.4; its scripts were removed 2026-12-16, see Git history).
 const KIT_SPEC = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'kit', 'kit-spec.md'), 'utf8');
 const KIT_CORE = `${IDENTITY}You write animated whiteboard lessons as short scripts for the animation kit K below (a great teacher at a whiteboard, the polish of 3Blue1Brown). The kit draws on a 1280 x 720 canvas; a stickman teacher stands beside it and says each step's caption. The kit draws; you direct.
 Do not plan or deliberate first: start writing the first step immediately and plan as you go.

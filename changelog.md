@@ -2,6 +2,38 @@
 
 Every task producing a lasting result belongs here: code, docs, or useful investigation findings. Skip routine Q&A/status checks. Major decisions get a summary here and full reasoning in [history.md](history.md). New entries use timestamps with timezone; historical imports retain only known dates.
 
+## 2026-12-16T18:15:00+05:30 — Removed research notes, reports, mock-ups and finished spikes
+
+Result (owner Vaibhav: "remove the unwanted things from the codebase … also remove research notes and reports"; the list was confirmed by the owner before deleting):
+- Removed from the repository (recoverable from Git history): `research_notes/` (4 notes) and `reports/` (1 report) from the 2026-12 efficiency, teaching and 3D study; `work/ui-photo-examples/` (9 UI mock-up pictures, 13 MB); the finished spikes `tools/spike-kit/build-kit.js`, `gen-lessons.js`, `make-kit-v2.py` (they made the first kit; [kit.js](renderer/kit/kit.js) is edited directly since) and `tools/spike-glide.js`, `spike-glide.html`, `spike-window.py` (glide-to-ask experiments). Nothing in the app, tests or current docs used them.
+- Kept and moved: the every-part kit check is now [tools/kit-check-lesson.js](tools/kit-check-lesson.js).
+- Comments in [kit.js](renderer/kit/kit.js), [prompt.js](brain/prompt.js), [main.js](main.js) and the [glide-ask tracker](docs/working/glide-ask.md) now say where the removed scripts went. Older changelog and history entries keep their links as records.
+- Local only (not in Git): `shots/` emptied except `shots/fixtures/`, which the tests read (about 387 MB of old bench runs, UI reviews and test frames).
+- Checked and kept: every module in `brain/` and `renderer/` is used by the app, and every other tool is named in the testing guide or used by another tool.
+
+Verification: 2026-12-16, Linux. `npm test` 275 passed after the removal; `node tools/kit-check-lesson.js` builds its page; no current doc links to a removed file.
+
+## 2026-12-16T17:30:00+05:30 — Lessons fit the learner's age, read from their question (D-045)
+
+Result (awaiting owner verification; owner: "if any user of any age limit is using our app it should give the animation accordingly on the basis of the prompt he asked in the chatwindow"; reasoning in [D-045](history.md#d-045--lessons-adapt-to-the-learners-age-read-from-the-question)):
+- [audience.js](brain/audience.js) `ageOf` finds a child, a teen or an older adult from what the user typed ("I'm 8", "my 7 year old", "class 4", "high school", "my grandma", "I'm 72", "retired"). Follow-ups in the same conversation keep it ([threads.js](brain/threads.js) `prepare` gives the earlier questions). Nothing is stored. "Like I'm 5", "5 feet", "8 out of 10", "class 5 in python" are not ages.
+- That request's message gets an `AGE:` line: for a child short words, comparisons from their world, at most 3 new things per step, a cheer at the end; for a teen examples from their world; for an older adult respectful plain words and a calm pace. A child is also level `new`. Adults' messages are unchanged.
+- The drawing moves for the age (`K._style` in [kit.js](renderer/kit/kit.js), sent by [kitcard.js](renderer/engine/kitcard.js) at init): a child gets springy entrances, a slightly slower pace and confetti at the end; an older adult calm entrances, a slower pace and more time between parts. Steps stay up 1.25× (child) or 1.4× (older adult) as long ([screen.js](renderer/screen.js) `AGE_HOLD`). The brain sends an `age` event before the kit card opens ([index.js](brain/index.js), [app.js](renderer/app.js)).
+- Lessons for an age group skip the kit library (neither replayed from it nor kept).
+
+Verification: 2026-12-16, Linux, off-screen only (no app window, no AI call). `npm test` 275 passed, 3 new tests in [audience.test.mjs](brain/audience.test.mjs): 30 example questions, follow-ups, the AGE line, and an adult's kit message being byte-for-byte unchanged. Headless-Chromium contact sheets of one lesson in the default, child and older-adult styles showed the springier and calmer builds, the slower pace and the confetti. The every-part kit lesson ran with 0 warnings in both styles (24.6 s child, 29.3 s older adult, 22.0 s default). Not checked: a real AI lesson for each age (how well the model follows the AGE line), the running app, macOS and Windows.
+
+## 2026-12-16T16:00:00+05:30 — Kit drawings build up like they are being drawn
+
+Result (awaiting owner verification; owner: "make the animation more better and good upgrade the kit or animation part"). All in [kit.js](renderer/kit/kit.js), so every kit drawing gets it, saved lessons too:
+- **Staggered entrances.** Parts a step makes together no longer pop in the same frame: each comes 90 ms after the one before (540 ms at most), in the order the lesson wrote them, so arrows arrive after the boxes they join (`K.node`, `STAGGER`). A part hidden or removed before its turn stays hidden. Packets and the 3D placeholder are not staggered. The auto-fit camera counts parts still coming, so it frames the whole scene once instead of zooming on the first part.
+- **Draw-on.** A box traces its outline, then its fill and words come in. `K.text` writes on left to right. Both run on a new `_ink` value (0 → 1, about 0.5 s) that `show()` starts whenever a part appears from hidden.
+- **Packets.** A short fading trail follows the moving chip, and a ring spreads where it lands on a part (`ripple`; decoration only, not in the auto-fit, not reported to the stickman).
+- **`K.clear`** sweeps the old scene away newest first, 30 ms apart (240 ms at most), instead of everything blinking out together.
+- Code only: [kit-spec.md](renderer/kit/kit-spec.md) (the prompt) is unchanged (as with the 2026-12-15 change, I-166), and no lesson needs rewriting.
+
+Verification: 2026-12-16, Linux, off-screen only (no app window). `npm test` 272 passed. A headless-Chromium contact sheet of a DNS lesson, driving the kit's clock frame by frame, showed the staggered build, text writing on, the trail and landing ring, the swept clear and a steady camera. The repository's every-part kit lesson ([kit-check-lesson.js](tools/kit-check-lesson.js)) ran to the end with 0 warnings and took 22.0 s, the same as the old kit. Not yet seen in the running app or on macOS and Windows.
+
 ## 2026-12-15T16:15:00+05:30 — Drawings in the notebook look; step dots no longer hide under ⤢
 
 Result (awaiting owner verification; owner: "update the kit ... so users can see more better visualization"):
