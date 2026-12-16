@@ -269,7 +269,12 @@ class Brain {
     else if (held) ctx.circleHeld = true;
     if (thread && curThread?.turns.length && !ctx.text && wantsShorter(ctx.question)) ctx.shorter = true;
     if (shot && thread) this.lastCircle = { data: shot.data, mediaType: shot.mediaType, w: shot.w, h: shot.h, threadId: thread.id };
-    ctx.audience = audience({ text: ctx.text, question: ctx.question }).lines;
+    const aud = audience({ text: ctx.text, question: ctx.question, earlier: thread?.earlier });
+    ctx.audience = aud.lines;
+    ctx.age = aud.age;
+    // The learner's age group (a child, a teen, an older adult; null for adults) sets how the
+    // drawing moves: the renderer passes it to the kit card (renderer/kit/kit.js K._style).
+    if (aud.age) this.emit({ type: 'age', id: req.id, age: aud.age });
     // `recipe NAME …` … `end`: a new move Claude defines for this lesson. Collected, sent to the
     // renderer as a whole (it must know the recipe before the line that uses it), never drawn as
     // lines, never kept for later lessons.
@@ -308,7 +313,7 @@ class Brain {
     // The kit library (brain/kitlib.js) serves plain questions only: no selected text or file,
     // not a follow-up in a conversation, no saved earlier text. Same depth and audience level.
     const kitLevel = (String((Array.isArray(ctx.audience) && ctx.audience[0]) || '').match(/level=([\w-]+)/) || [])[1] || 'learning';
-    const kitLibOk = kitLesson && !isScreen && !ctx.text && !ctx.focus && !ctx.recall && !ctx.episodes && !(Array.isArray(ctx.thread) && ctx.thread.length) && !!String(ctx.question || '').trim();
+    const kitLibOk = kitLesson && !ctx.age && !isScreen && !ctx.text && !ctx.focus && !ctx.recall && !ctx.episodes && !(Array.isArray(ctx.thread) && ctx.thread.length) && !!String(ctx.question || '').trim();
     const log = { at: new Date().toISOString(), kind: ctx.kind, ...(kitLesson ? { kit: true } : {}), ...(shot ? { screenshot: `${shot.w}x${shot.h}${shot.area ? ' circled' : ''}` } : {}), tier: runTier, ...(runTier !== tier ? { chosenTier: tier } : {}), qtype, depth: ctx.depth, contentTokensApprox: approxTokens(ctx.text), ...(req.recall ? { recall: req.recall } : {}) };
 
     // 0) The kit library: a well-played kit lesson about the same thing, worded differently.

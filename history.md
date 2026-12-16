@@ -4,6 +4,15 @@ This file records why major choices were made. Current behavior lives in [docs](
 
 Historical entries below were extracted from the former AGENTS.md. Their dates are known; exact times were not recorded. Full original notes are recoverable with `git show 37bb0fa:AGENTS.md`. Historical measurements are observations from those runs, not current price or performance guarantees.
 
+## D-045 — Lessons adapt to the learner's age, read from the question
+
+Date: 2026-12-16. Status: asked for by the owner (Vaibhav: "if any user of any age limit is using our app it should give the animation accordingly on the basis of the prompt he asked in the chatwindow"); implemented; awaiting owner verification.
+Context: Sticky is used by children, teens and older adults, but every lesson was written and played the same way. The only age signal was "like I'm 5" style wording, which changed the words (level `new`) but not the drawing. D-043 had just removed the stored learning profile.
+Decision: [audience.js](brain/audience.js) `ageOf` reads an age group from plain cues in what the user typed: a stated age ("I'm 8", "my 7 year old", "my son is 9"), a school year ("class 4", "3rd grade", "high school") or who it is for ("for kids", "my grandma", "I'm retired"). Groups: child (10 or under), teen (11 to 17), older adult (60 and over); adults get nothing new. A follow-up rereads the conversation's earlier questions; nothing is stored, so D-043 stands. "Like I'm 5" stays a wish for easy words, not an age. The age changes (1) an `AGE:` line in that request's message (how to talk and draw for the group; a child is also level `new`; an older adult keeps their level, since age is not knowledge), (2) how the kit drawing moves (`K._style` in [kit.js](renderer/kit/kit.js): a child gets springy entrances, a 0.9 pace and confetti at the end; an older adult calm entrances without overshoot, a 0.75 pace and more time between parts), and (3) how long each step stays up (1.25× child, 1.4× older adult, [screen.js](renderer/screen.js) `AGE_HOLD`).
+Alternatives: ask the age once and store it (a profile again, which D-043 removed); guess the age from spelling or writing style (unreliable and intrusive); put age rules in the system prompts (changes every adult's lessons; kit prompt changes lowered lesson quality before, I-166).
+Consequences: adults' prompts, lessons, caches and kit library are unchanged. Lessons for an age group are not taken from or kept in the kit library (it is keyed by level, not age). Detection is English only (D-031) and can miss phrasings; a missed age just gives the normal lesson. Teens get only the words. The stickman's own motion is not changed by age.
+References: [features](docs/reference/features.md), [audience.test.mjs](brain/audience.test.mjs), [D-043](#d-043--no-learning-profile).
+
 ## D-044 — The user's own API key (Anthropic, OpenAI or Gemini) instead of a CLI
 
 Date: 2026-12-15. Status: accepted by the owner (Vaibhav, for the launch: "we are going to launch today night make it"); implemented; awaiting owner verification.

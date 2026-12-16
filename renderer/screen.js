@@ -26,6 +26,7 @@ import { KitCard, kitBroken } from './engine/kitcard.js';
 import { repeatsLine, kitHoldMs, standSpot } from './card-layout.js';
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+const AGE_HOLD = { kid: 1.25, senior: 1.4 }; // how much longer a kit step stays up for that age group
 const MARK_COLOR = '#e8590c';
 const HL_YELLOW = '#ffee00'; // a highlighter's own fluorescent yellow (style=highlight without a colour)
 const LABEL_PX = 18; // mark label chips, screen px (readable at any board scale)
@@ -1440,7 +1441,7 @@ export class ScreenRunner extends Runner {
     // A warning about a missing object or a broken line ("K: tween needs an object and props",
     // "step skipped: …") marks this step as bad: the lesson is not kept for reuse (R-3).
     const onWarn = (t) => { console.warn('[kit]', t); if (KIT_PROBLEM.test(t) && this.kitAt != null) (this.kitBad ||= new Set()).add(this.kitAt); };
-    this.kitCard = new KitCard({ stage: this.stage, layer: this.picUnder, title, captions: false, onWarn, onHost: (req) => this.kitHost(req), onFocus: (x, y) => this.kitFocus(x, y), place: this.patch ? () => this.patch?.rect : null });
+    this.kitCard = new KitCard({ stage: this.stage, layer: this.picUnder, title, captions: false, style: this.ageStyle || null, onWarn, onHost: (req) => this.kitHost(req), onFocus: (x, y) => this.kitFocus(x, y), place: this.patch ? () => this.patch?.rect : null });
     for (const [id, p] of this.kitPhotos || []) if (p.settled && !p.sent) { p.sent = true; this.kitCard.photo(id, p); }
     for (const ev of (this.kitSvgQueue || []).splice(0)) this.kitCard.picture(String(ev.pic), ev);
     if (this.kitPhotosEnded) this.kitCard.photosDone();
@@ -1490,7 +1491,8 @@ export class ScreenRunner extends Runner {
     // the hold. With Settings → Answers → "Wait for me" it then waits for Next (or Back).
     if (r?.ok && this.kitCard && !this.stopRequested && this.kitBackTo == null) {
       const shown = (performance.now() - t0) * (this.clock.speed || 1);
-      const rest = kitHoldMs(st.code) - shown;
+      // A young child or an older adult gets more time to look at each step (brain/audience.js ageOf).
+      const rest = kitHoldMs(st.code) * (AGE_HOLD[this.ageStyle] || 1) - shown;
       if (rest > 0) await Promise.race([this.clock.wait(rest), skipped]);
       if (this.waitSteps && this.kitBackTo == null && !this.stopRequested && this.kitCard) {
         this.kitWaiting = true;

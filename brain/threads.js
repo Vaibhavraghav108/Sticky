@@ -227,7 +227,9 @@ class Threads {
         this.setMeta('current', t.id);
       });
     }
-    return { id: t.id, lines: this.contextLines(t, question) };
+    // earlier: this conversation's earlier questions (oldest first), read again only for the
+    // learner's age (brain/audience.js ageOf): a follow-up keeps "I'm 8" without storing it.
+    return { id: t.id, lines: this.contextLines(t, question), earlier: t.turns.map((x) => String(x?.q || '')).filter(Boolean) };
   }
   // The question is saved as soon as it is asked. Returns the turn id (null: could not save).
   // Only asking, + New and picking a thread change the current thread.

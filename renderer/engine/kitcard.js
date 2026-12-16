@@ -36,7 +36,8 @@ async function loadKit() {
 }
 
 export class KitCard {
-  constructor({ stage, layer, title = '', captions = true, onWarn, onHost, onFocus, place = null }) {
+  constructor({ stage, layer, title = '', captions = true, style = null, onWarn, onHost, onFocus, place = null }) {
+    this.style = ['kid', 'teen', 'senior'].includes(style) ? style : null; // the learner's age group (K._style)
     this.place = place; // () => { x, y, w, h } screen px: a drawing patch (no board)
     this.onFocus = onFocus;
     this.onHost = onHost || null; // kit → app requests (a 3D card over the canvas): (req) → value
@@ -78,7 +79,7 @@ export class KitCard {
     this.sync();
     await withTimeout(loaded, START_MS, 'kit card did not load');
     const started = this.once('started');
-    f.contentWindow.postMessage({ op: 'init', kit, title: this.title, captions: this.captions, ...(handFont ? { hand: handFont } : {}) }, '*');
+    f.contentWindow.postMessage({ op: 'init', kit, title: this.title, captions: this.captions, ...(this.style ? { style: this.style } : {}), ...(handFont ? { hand: handFont } : {}) }, '*');
     const m = await withTimeout(started, START_MS, 'kit card did not start');
     if (m.error) throw new Error(`kit card: ${m.error}`);
     this.alpha = 1;

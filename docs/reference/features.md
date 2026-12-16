@@ -38,8 +38,9 @@ This is an index. How each feature behaves lives in [product design](../explanat
 
 | Feature | What it does | Status | Platforms | Code / record |
 | --- | --- | --- | --- | --- |
-| Kit drawings (Show me) | Claude draws with the animation kit in a patch beside the card, step by step | verified 2026-12-09 (D-032, I-152); later changes awaiting | L | [renderer/kit/](../../renderer/kit/), [kitcard.js](../../renderer/engine/kitcard.js) |
+| Kit drawings (Show me) | Claude draws with the animation kit in a patch beside the card, step by step | verified 2026-12-09 (D-032, I-152); later changes awaiting, incl. staggered entrances, draw-on boxes and text, packet trails (2026-12-16) | L | [renderer/kit/](../../renderer/kit/), [kitcard.js](../../renderer/engine/kitcard.js) |
 | Step bar and pacing | Previous/next, pause, I don't get it, Slower, Wait for me | awaiting (I-234) | L | [lesson-controls.js](../../renderer/lesson-controls.js) |
+| Fits the learner's age | A child, teen or older adult named in the question ("I'm 8", "class 4", "my grandma") gets words and a drawing pace for that age; nothing is stored | implemented, awaiting owner verification (D-045, 2026-12-16) | L (tests and off-screen renders only) | [audience.js](../../brain/audience.js) `ageOf`, [kit.js](../../renderer/kit/kit.js) `K._style` |
 | Narration in bubbles | The stickman says each step in his own words | awaiting (D-040, I-233) | L | [prompt.js](../../brain/prompt.js) |
 | Engine whiteboard lessons | Scripted lessons on a movable whiteboard (old path; still used as a fallback) | verified (older) | L, M | [renderer/engine/](../../renderer/engine/), [scripts reference](scripts.md) |
 | Maths formulas | `K.math` TeX in drawings via MathJax | awaiting (I-162, D-033) | L | [mathsvg.js](../../brain/mathsvg.js) |
