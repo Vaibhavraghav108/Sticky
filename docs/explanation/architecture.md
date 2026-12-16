@@ -94,7 +94,7 @@ During a desktop lesson, a tap on a board thing opens [partmenu.js](../../render
 | [idle.js](../../renderer/idle.js), [throw.js](../../renderer/throw.js) | Local idle behavior, throwing |
 | [partmenu.js](../../renderer/partmenu.js) | Tap menu for one board thing: show again or explain (I-74) |
 | [lesson-controls.js](../../renderer/lesson-controls.js), [settings.js](../../renderer/settings.js), [lessons.js](../../renderer/lessons.js) | The card's step bar and step highlight, settings panel, cached-lesson browser |
-| [audience.js](../../brain/audience.js) | Field and level of one request, from its own words (nothing stored) |
+| [audience.js](../../brain/audience.js) | Field, level and age group of one request, from its own words (nothing stored) |
 | [threads.js](../../brain/threads.js) | Conversation history in SQLite (`node:sqlite`): questions saved when asked, status and script per turn, search, rename, a memory-only store for temporary chats, and the list of other chats for history questions ([D-026](../../history.md#d-026--temporary-chats-a-visible-history-limit-and-history-questions), [D-022](../../history.md#d-022--conversation-history-in-sqlite-saved-when-asked)) |
 | [note.js](../../brain/note.js) | Builds the "thread so far" note within its budget: latest turns in full, older turns as lines and exact figures |
 | [retrieval.js](../../brain/retrieval.js) | Splits saved source text into passages and picks what a follow-up sends, without an AI call |
@@ -123,7 +123,7 @@ Page text and model output are untrusted. The CLI has no app tools; the runner a
 
 ## Memory
 
-Each request carries one AUDIENCE line: a field and a level, worked out from that request alone ([audience.js](../../brain/audience.js)). A typed question picks a field on one keyword; page or file text needs two. The level is `learning`, or `new` for words such as "like I'm 5". The model's `meta` line (its own view of the field, used to judge photos) is intercepted before rendering; `learn` lines in lessons saved before D-043 are dropped. Nothing about the user is stored.
+Each request carries one AUDIENCE line: a field and a level, worked out from that request alone ([audience.js](../../brain/audience.js)). A typed question picks a field on one keyword; page or file text needs two. The level is `learning`, or `new` for words such as "like I'm 5". When the words name the learner's age ("I'm 8", "class 4", "my grandma"; `ageOf`, which also rereads the conversation's earlier questions), an `AGE:` line follows for a child, teen or older adult, and a child is level `new`. The brain then sends an `age` event; the overlay passes the group to the kit card (`KitCard` `style` → `K._style`: pace and entrances) and holds each step longer (`AGE_HOLD` in [screen.js](../../renderer/screen.js)); such lessons skip the kit library ([D-045](../../history.md#d-045--lessons-adapt-to-the-learners-age-read-from-the-question)). The model's `meta` line (its own view of the field, used to judge photos) is intercepted before rendering; `learn` lines in lessons saved before D-043 are dropped. Nothing about the user is stored.
 
 ## Hearing and generated pictures
 

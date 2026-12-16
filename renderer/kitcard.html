@@ -58,6 +58,7 @@ window.addEventListener('message', (e) => {
     try {
       (0, eval)(m.kit);
       if (m.captions === false) window.K.captions = false;
+      if (typeof m.style === 'string') window.K._style?.(m.style); // the learner's age group: how the drawing moves
       // The handwriting face, sent as bytes (no file or network loads here): 'Hand' in K.custom.
       if (m.hand) { try { const f = new FontFace('Hand', m.hand); document.fonts.add(f); f.load().catch(() => {}); } catch { /* the system face instead */ } }
       // The kit asks the app for what it cannot do itself (a 3D card over its canvas): requests
