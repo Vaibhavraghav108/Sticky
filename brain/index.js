@@ -306,7 +306,8 @@ class Brain {
     const version = compactPicture ? `${baseVersion}-${COMPACT_PICTURE_VERSION}` : baseVersion;
     const user = isScreen ? buildScreenMessage(ctx) : kitLesson ? buildKitMessage(ctx) : buildUserMessage(ctx);
     // A tier means different models per provider, so other providers get their own cache entries (Claude keys are unchanged).
-    const ktier = getProvider() === 'claude' ? runTier : `${getProvider()}:${runTier}`;
+    // The custom endpoint's model is the user's to change, so it is part of the key too.
+    const ktier = getProvider() === 'claude' ? runTier : getProvider() === 'custom' ? `custom:${require('./custom-api').info()?.model || ''}:${runTier}` : `${getProvider()}:${runTier}`;
     const key = crypto.createHash('sha256').update(`${version}\n${ktier}\n${user}${shot ? `\n${sha(shot.data)}` : ''}${ctxImage ? `\nctx:${sha(ctxImage.data)}` : ''}`).digest('hex').slice(0, 32);
     const cacheFile = path.join(this.cacheDir, `${key}.json`);
     if (kitLesson && this.lastKit?.id === req.id) this.lastKit.cacheFile = cacheFile;
@@ -770,9 +771,10 @@ function screenContext(input, shot) {
 
 function friendlyError(err = '') {
   // An API key (D-044): brain/anthropic.js, openai-api.js and gemini-api.js already word their errors.
-  const keyAi = { api: 'Claude', openai: 'ChatGPT', gemini: 'Gemini' }[getProvider()];
+  const keyAi = { api: 'Claude', openai: 'ChatGPT', gemini: 'Gemini', custom: 'Your endpoint' }[getProvider()];
   if (keyAi) {
-    if (/no \w+ api key/i.test(err)) return 'I need an API key to think. Add one in Settings → AI, then tap me again.';
+    if (/no \w+ api key|no endpoint set/i.test(err)) return 'I need an API key to think. Add one in Settings → AI, then tap me again.';
+    if (getProvider() === 'custom' && /base url|endpoint|gateway/i.test(err)) return err.length < 200 ? err : 'Your endpoint could not answer. Check it in Settings → AI.';
     if (/401|rejected/i.test(err)) return 'Your API key was not accepted. Check it in Settings → AI.';
     if (/credit/i.test(err)) return err;
     if (/429|rate limit|overloaded|529/i.test(err)) return `${keyAi} is busy or out of usage right now. Try again soon.`;
