@@ -1,5 +1,18 @@
 # README screenshot provenance
 
+## Current README images (2026-12-16)
+
+`readme-*.png`, `readme-circle.gif` and `readme-3d.gif` were captured on 2026-12-16 on Linux (X11, offscreen Electron with `--ignore-gpu-blocklist`) by the project walkthrough capture script (`shots/project-walkthrough/capture.cjs`, local and not in Git), run with `STICKY_SOURCE` set to this repository at commit `31dfdf9`. The script loads the real renderer with fake IPC, canned answer lines, canned quiz questions, the `tools/lessons/jet-3d.txt` lesson and a sample DNS page. No AI call and no private desktop content. The GIFs are every second captured frame, scaled to 720 px wide; `readme-3d.gif` is cropped to the board and card.
+
+- `readme-hero.png`: answer card, pinned note and the stickman beside a sample page.
+- `readme-selection.png`, `readme-starters.png`, `readme-answer.png`, `readme-quiz.png`, `readme-dark.png`, `readme-setup.png`, `readme-guide.png`: the named screens.
+- `readme-circle.gif`: Circle marking up the sample page. `readme-3d.gif`: the 3D jet lesson.
+
+The pinned note from the first scene stays in later scenes because the script keeps one profile. The "Show me" drawing patch captured blank offscreen, so no kit drawing is shown.
+
+## Older images (2026-12-02)
+
+
 Captured on 2026-12-02 on macOS using [capture-docs.js](../../tools/capture-docs.js). These are actual Electron renderer captures with fake IPC, canned scripts, and sample DNS reading content. No Claude call or private desktop capture is involved.
 
 - `ask.png`: current ask-box UI with sample selected text and a typed question.
