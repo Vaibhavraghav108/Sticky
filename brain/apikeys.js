@@ -1,11 +1,12 @@
 // The AI providers that take the user's own API key instead of a CLI (D-044): Anthropic, OpenAI
-// (ChatGPT's models) and Gemini. One table so brain/ai.js, brain/providers.js and main.js (key
+// (ChatGPT's models), Gemini, and any OpenAI-compatible endpoint. One table so brain/ai.js, brain/providers.js and main.js (key
 // files) treat them alike. Each module has setKey, hasKey, checkKey and a run/start pair with the
 // contract of brain/claude.js.
 
 const anthropic = require('./anthropic');
 const openai = require('./openai-api');
 const gemini = require('./gemini-api');
+const custom = require('./custom-api');
 
 const KEY_PROVIDERS = {
   api: { mod: anthropic, run: anthropic.runApi, start: anthropic.startApi, file: 'anthropic-key.bin',
@@ -17,6 +18,12 @@ const KEY_PROVIDERS = {
   gemini: { mod: gemini, run: gemini.runGemini, start: gemini.startGemini, file: 'gemini-key.bin',
     name: 'Gemini API key', maker: 'Google · pay as you go', company: 'Google', tierLabels: { fast: '3.5 Flash-Lite', smart: '4 Hydrogen', best: '4 Carbon' },
     placeholder: 'AIza…', where: 'aistudio.google.com → Get API key', cheap: 'about $0.003 for a written answer on Low' },
+  // Any OpenAI-compatible endpoint (OmniRoute, LiteLLM, OpenRouter, a local server): base URL,
+  // model and an optional key, saved together as JSON in one encrypted file. One model for every
+  // tier, so tierLabels come from the saved model (brain/providers.js status).
+  custom: { mod: custom, run: custom.runCustom, start: custom.startCustom, file: 'custom-endpoint.bin', custom: true,
+    name: 'Other endpoint', maker: 'OpenAI-compatible (OmniRoute, LiteLLM, OpenRouter…)', company: 'your endpoint', tierLabels: {},
+    placeholder: 'key (leave empty if none)', where: 'your gateway, for example OmniRoute’s dashboard', cheap: 'whatever your endpoint charges' },
 };
 const isKeyProvider = (id) => Object.prototype.hasOwnProperty.call(KEY_PROVIDERS, id);
 

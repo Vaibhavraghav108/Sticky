@@ -10,9 +10,12 @@ const { stripBoundary } = require('./prompt');
 // Gemini 4 Hydrogen and Carbon. thinkingLevel is documented for the Gemini 4 models only.
 const TIERS = {
   fast: { model: 'gemini-3.5-flash-lite' },
-  smart: { model: 'gemini-4-hydrogen', thinking: ThinkingLevel.LOW },
+  // MINIMAL on Medium (I-263): less thinking before the first word; Medium is the default tier.
+  smart: { model: 'gemini-4-hydrogen', thinking: ThinkingLevel.MINIMAL },
   best: { model: 'gemini-4-carbon', thinking: ThinkingLevel.LOW },
 };
+// How long a Medium or High answer may stay silent before the question goes to the fast model.
+const FIRST_WORD_MS = 8000;
 // Dollars per 1M tokens: input, cached input, output (paid tier, text, 2026-12-15).
 const PRICES = {
   'gemini-3.5-flash-lite': [0.3, 0.03, 2.5],
@@ -29,7 +32,11 @@ function setKey(key) {
   client = k ? new GoogleGenAI({ apiKey: k }) : null;
 }
 const hasKey = () => !!apiKey;
-const looksLikeKey = (k) => /^[A-Za-z0-9_-]{30,}$/.test(String(k || '').trim());
+// Only a loose shape check: Google has issued keys in more than one format (the classic "AIza…",
+// and newer ones that can hold other characters such as "."), so a strict pattern rejected real
+// keys. Any run of 20+ visible characters with no spaces passes; checkKey's models.list call is
+// the real test.
+const looksLikeKey = (k) => /^[\x21-\x7E]{20,}$/.test(String(k || '').trim());
 
 function friendly(e) {
   const status = e?.status || e?.code;
@@ -78,36 +85,59 @@ function runGemini({ system, user, tier = 'fast', onText = () => {}, images }) {
   const askedAt = Date.now();
   let apiStartMs = null;
   let cancelled = false;
-  const done = (async () => {
+  // Gemini 4 is often queued or overloaded (I-263: 22 s before the first word, and 503s, on
+  // 2026-12-16). So when the chosen model fails busy, or says nothing for FIRST_WORD_MS, the
+  // question goes to the fast model instead. Only before any text has been shown.
+  let current = null; // the attempt's own AbortController
+  const attempt = async (m, think, firstWordMs) => {
+    const own = new AbortController();
+    current = own;
+    let timer = null;
+    let slow = false;
+    if (firstWordMs) timer = setTimeout(() => { slow = true; own.abort(); }, firstWordMs);
+    let shown = false;
     try {
       const stream = await client.models.generateContentStream({
-        model,
+        model: m,
         contents: [{ role: 'user', parts }],
         config: {
           systemInstruction: stripBoundary(system),
           maxOutputTokens: 32000,
-          abortSignal: ac.signal,
-          ...(thinking ? { thinkingConfig: { thinkingLevel: thinking } } : {}),
+          abortSignal: own.signal,
+          ...(think ? { thinkingConfig: { thinkingLevel: think } } : {}),
         },
       });
       let meta = null;
       let blocked = '';
       for await (const chunk of stream) {
         if (apiStartMs === null) apiStartMs = Date.now() - askedAt;
+        clearTimeout(timer);
         const t = chunk.text;
-        if (t) onText(t);
+        if (t) { shown = true; onText(t); }
         if (chunk.usageMetadata) meta = chunk.usageMetadata;
         if (chunk.promptFeedback?.blockReason) blocked = chunk.promptFeedback.blockReason;
       }
       const usage = usageOf(meta);
-      if (blocked) return { ok: false, error: `Gemini declined to answer that one (${blocked}).`, usage, model, costUsd: costOf(model, usage), apiStartMs };
-      return { ok: true, usage, model, costUsd: costOf(model, usage), apiStartMs };
+      if (blocked) return { ok: false, error: `Gemini declined to answer that one (${blocked}).`, usage, model: m, costUsd: costOf(m, usage), apiStartMs };
+      return { ok: true, usage, model: m, costUsd: costOf(m, usage), apiStartMs };
     } catch (e) {
       if (cancelled) return { ok: false, error: 'cancelled', cancelled: true };
-      return { ok: false, error: friendly(e), model, apiStartMs };
-    }
+      const status = e?.status || e?.code;
+      const busy = slow || status === 429 || status >= 500 || /UNAVAILABLE|overloaded|RESOURCE_EXHAUSTED/i.test(String(e?.message || ''));
+      return { ok: false, error: slow ? 'Gemini was slow to start.' : friendly(e), model: m, apiStartMs, retry: busy && !shown };
+    } finally { clearTimeout(timer); }
+  };
+  const done = (async () => {
+    const fast = TIERS.fast.model;
+    const r = await attempt(model, thinking, model === fast ? 0 : FIRST_WORD_MS);
+    if (r.ok || !r.retry || cancelled || model === fast) { delete r.retry; return r; }
+    apiStartMs = null;
+    const r2 = await attempt(fast, TIERS.fast.thinking, 0);
+    delete r2.retry;
+    if (r2.ok) r2.fellBack = model; // answered by Flash-Lite instead
+    return r2;
   })();
-  return { cancel: () => { cancelled = true; ac.abort(); }, done };
+  return { cancel: () => { cancelled = true; ac.abort(); current?.abort(); }, done };
 }
 
 module.exports = { runGemini, startGemini, setKey, hasKey, checkKey, looksLikeKey, usageOf, costOf, TIERS };
