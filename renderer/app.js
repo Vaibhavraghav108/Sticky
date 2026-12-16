@@ -405,6 +405,7 @@ overlay.onBrain((ev) => {
     activeId = ev.id;
     lessonKit = !!ev.kit;
     lessonQuick = ev.answer === 'quick';
+    runner.ageStyle = null; // set by an 'age' event for this lesson (brain/audience.js ageOf)
     kitLines = 0;
     runner.kitSkipped = 0;
     runner.kitLesson = lessonKit;
@@ -431,6 +432,7 @@ overlay.onBrain((ev) => {
   if (ev.type === 'pic') { if (ev.id === activeId) { if (lessonKit && !ev.m3d) runner.kitPicture(ev); else if (lessonQuick && !ev.m3d) { if (ev.photo) chat.photo({ src: ev.photo, credit: ev.credit }); } else runner.onPicture(ev); } return; }
   if (ev.id !== activeId || !queue) return;
   if (ev.type === 'recipes') { runner.addRecipes(ev.text); return; } // a move Claude defined in this lesson
+  if (ev.type === 'age') { runner.ageStyle = ev.age; return; } // before the kit card opens: it takes the style at init
   if (ev.type === 'kithead') { if (lessonKit) runner.kitHead(ev); return; } // open the kit card early
   if (ev.type === 'kitslow') { if (lessonKit && !kitLines) kitFallback('slow start'); return; } // Low kit lesson still silent (I-159)
   if (ev.type === 'line') {
