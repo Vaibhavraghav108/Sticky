@@ -31,7 +31,7 @@ Hold the talk key (Ctrl+Alt+V), glide the cursor over what you mean, say the que
 
 ## Phase 0 results (Linux, Ubuntu GNOME Wayland, Sticky on XWayland, 2026-12-07)
 
-Tool: [tools/spike-glide.js](../../tools/spike-glide.js) with [tools/spike-glide.html](../../tools/spike-glide.html), a standalone overlay (not the app). Real input by the owner; nothing sent anywhere.
+Tool: `tools/spike-glide.js` with `tools/spike-glide.html`, a standalone overlay (not the app; removed 2026-12-16, recoverable from Git history). Real input by the owner; nothing sent anywhere.
 
 Run: `ELECTRON_OZONE_PLATFORM_HINT=x11 env -u ELECTRON_RUN_AS_NODE npx electron tools/spike-glide.js --ozone-platform=x11 --no-sandbox` (quit Sticky first; `--no-sandbox` only where the agent shell needs it). Output: `glide-N.png` and `glide-N.json` in `SPIKE_OUT`.
 
@@ -60,7 +60,7 @@ Change 2026-12-07 (owner, I-143): a glide happens only while the mouse or trackp
 
 ## Guidance, step 1: one window on GNOME Wayland (spike, 2026-12-07)
 
-Tool: [tools/spike-window.py](../../tools/spike-window.py) (system `/usr/bin/python3`, not myenv): ScreenCast portal (v5) with `types=WINDOW`, `cursor_mode=hidden`, `persist_mode=2`; frames from the PipeWire stream through GStreamer `pipewiresrc` → `appsink`. Nothing sent anywhere. Owner picked a maximized browser window.
+Tool: `tools/spike-window.py` (removed 2026-12-16, recoverable from Git history; system `/usr/bin/python3`, not myenv): ScreenCast portal (v5) with `types=WINDOW`, `cursor_mode=hidden`, `persist_mode=2`; frames from the PipeWire stream through GStreamer `pipewiresrc` → `appsink`. Nothing sent anywhere. Owner picked a maximized browser window.
 
 - Run 1: GNOME's picker; only that window in the frames (1920×1200, no top bar, no other app). First frame 40 ms after start, then 6–11 ms each. A restore token came back.
 - Run 2 (`--restore`): **no picker** (Start answered in 0.03 s), same window. Frames changed when the owner used the window (whole-window differences between frames 0→1 and 2→3).

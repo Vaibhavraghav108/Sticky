@@ -1,6 +1,6 @@
 // Spike 2: a hand-written lesson that calls every kit part once, to see the kit work before any
 // model-written lesson depends on it. Builds <out>/kit-check.html from a kit.js.
-//   node tools/spike-kit/check-lesson.js <kit.js> <out dir>
+//   node tools/kit-check-lesson.js <kit.js> <out dir>
 const fs = require('fs');
 const path = require('path');
 
