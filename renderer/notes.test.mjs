@@ -2,7 +2,7 @@
 // and the other-meaning chips (docs/working/answer-card.md). The DOM parts need the app.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { newTable, animatable, noteIdea, animateQuestion, altChip, showMeQuestion } from './notes.js';
+import { newTable, animatable, noteIdea, animateQuestion, altChip, showMeQuestion, pictureItQuestion } from './notes.js';
 
 test('a row with another number of cells starts a new table', () => {
   assert.equal(newTable(3, 3), false);
@@ -44,6 +44,14 @@ test('Show me asks for the same question drawn, keeping the answer text', () => 
   assert.match(q, /What is a turtle\?/);
   assert.match(q, /Shell: a bony case/);
   assert.doesNotMatch(q, /- Turtle/);
+  assert.match(q, /no answer lines/);
+});
+test('Picture it asks for the same answer again on one picture, keeping the answer text', () => {
+  const q = pictureItQuestion('How does a fridge keep food cold?', [{ kind: 'head', text: 'Fridge' }, { kind: 'item', text: 'Compressor: squeezes the gas' }]);
+  assert.match(q, /^Show me this as a picture: How does a fridge keep food cold\?/);
+  assert.match(q, /Compressor: squeezes the gas/);
+  assert.doesNotMatch(q, /- Fridge/);
+  assert.match(q, /one picture of the real thing/);
   assert.match(q, /no answer lines/);
 });
 

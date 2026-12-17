@@ -113,10 +113,11 @@ export async function fillHistory(el, overlay, extra = null) {
 //   dropCircle()        remove the glowing circle mark of an unsent circle
 //   openSettings()      hand over to the Settings panel
 //   showMe(q, lines)    draw the answer (the Show me chip)
+//   pictureIt(q, lines) draw it again around the AI's own picture (the Picture it chip)
 //   moved(rect)         the learner dragged the card: the stickman runs to its edge
 //   picture             the user's screenshot (app.js, picture-card.js)
 //   dropDrawing()       the finished drawing kept in its patch goes (the card closed, R-1)
-export function createChat({ overlay, runner, stage, canGuide = false, pin = null, askDetour, askNew, stop, circle, newThread, acknowledge = () => {}, settle = () => {}, dropCircle = () => {}, openSettings = () => {}, intercept = () => false, picture = null, guiding = () => '', showMe = () => {}, moved = () => {}, dropDrawing = () => {} }) {
+export function createChat({ overlay, runner, stage, canGuide = false, pin = null, askDetour, askNew, stop, circle, newThread, acknowledge = () => {}, settle = () => {}, dropCircle = () => {}, openSettings = () => {}, intercept = () => false, picture = null, guiding = () => '', showMe = () => {}, pictureIt = () => {}, moved = () => {}, dropDrawing = () => {} }) {
   const el = document.getElementById('chat');
   const $ = (s) => el.querySelector(s);
   const input = $('#chat-input'), log = $('.ch-log'), all = $('.ch-all'), rows = $('.ch-rows'), find = $('.ch-find'), drawer = $('.ch-drawer');
@@ -484,6 +485,11 @@ export function createChat({ overlay, runner, stage, canGuide = false, pin = nul
     if (quiz && (old || !hasAnswer() || busy)) endQuiz(); // the answer it was about is gone
     if (quiz) $('.ac-actions').hidden = true; // one thing at a time: the quiz, then the chips
     btn('showme').hidden = !after || oneLine || !!controls?.drawn() || !!controls?.drawFailed?.() || !!notes?.busy;
+    // Picture it (owner 2026-12-17): only once a drawing has played, to draw it again on a picture;
+    // not when that drawing already had its own picture (runner.kitSvgAll, app.js): the owner's
+    // butterfly got the same picture and stages twice for $0.055.
+    const hadPicture = (runner.kitSvgAll || []).some((ev) => ev.head);
+    btn('pictureit').hidden = !after || oneLine || !controls?.drawn() || hadPicture || !!notes?.busy;
     $('.ac-note').hidden = !(hasAnswer() && !old && controls?.drawFailed?.());
     if (old) { alts.hidden = true; btn('replay').hidden = true; } else renderAltsShown();
     btn('showme').classList.toggle('ac-yellow', ['how', 'compare'].includes(qtype) || lines.some((l) => NUMBERED.test(l.text || '')));
@@ -1057,6 +1063,7 @@ export function createChat({ overlay, runner, stage, canGuide = false, pin = nul
       await refreshThread();
       input.focus();
     } else if (act === 'showme') showMe(shownQ || question, notes?.lines || []);
+    else if (act === 'pictureit') pictureIt(shownQ || question, notes?.lines || []);
     else if (act === 'simpler' || act === 'example' || act === 'more') ask(FOLLOW[act], { written: true });
     else if (act === 'photo') $('.ac-photo').classList.toggle('big');
     else if (act === 'older' || act === 'newer') { page(act === 'older' ? -1 : 1); return; }

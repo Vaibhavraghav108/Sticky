@@ -13,7 +13,7 @@ import { createPins } from './pins.js';
 import { Stage } from './engine/stage.js';
 import { Stickman } from './engine/stickman.js';
 import { ScreenRunner, ScreenMark, PICTURE_CSS, CODE_CSS, mergeCodeBlocks } from './screen.js';
-import { animateQuestion, showMeQuestion } from './notes.js';
+import { animateQuestion, showMeQuestion, pictureItQuestion } from './notes.js';
 import { patchLayout, patchGain, GAP } from './card-layout.js';
 import { PictureCard, PIC_CARD_CSS } from './picture-card.js';
 import { parseLine, StepQueue } from './engine/lineformat.js';
@@ -234,6 +234,12 @@ chat = createChat({
     runner.nextKeepNotes = true;
     console.log(`[showme] ${JSON.stringify(String(q).slice(0, 80))}`);
     sendExplain({ question: showMeQuestion(q, lines), animate: true, shown: q });
+  },
+  pictureIt: (q, lines) => {
+    if (runner.playing || chat.preparing() || animating) return;
+    runner.nextKeepNotes = true;
+    console.log(`[pictureit] ${JSON.stringify(String(q).slice(0, 80))}`);
+    sendExplain({ question: pictureItQuestion(q, lines), animate: true, ownPicture: true, shown: q });
   },
   // The learner dragged the card: the stickman runs to its edge (the side with more room) and
   // stays there. Not during a lesson: it has its own places then.
@@ -1186,6 +1192,8 @@ if (SHOT_MODE && params.has('screenask') && params.get('circle')) setTimeout(asy
 //   { "click": [fx, fy] }                   a click on the screen (not on the stickman)
 //   { "tap": true }                         a tap on the stickman
 //   { "key": "Escape" }
+//   { "chip": "pictureit" }              a click on an answer-card chip (data-act), if it is shown
+//   { "chip": "pictureit", "look": true } only logs whether it is shown (no click, no AI call)
 async function typeAndSubmit(q) {
   if (runner.playing) { chat.askDuringLesson(); await sleep(200); chat.type(q); await sleep(300); chat.submit(); return; }
   if (!chat.isOpen()) await openAsk();
@@ -1230,6 +1238,12 @@ async function runSeq(steps) {
       const x = hx * stage.s + stage.ox, y = hy * stage.s + stage.oy + 20;
       fakePointer('pointerdown', x, y); await sleep(60); fakePointer('pointerup', x, y);
     } else if (st.key) window.dispatchEvent(new KeyboardEvent('keydown', { key: st.key }));
+    else if (st.chip) {
+      const b = document.querySelector(`#chat [data-act="${String(st.chip).replace(/[^\w-]/g, '')}"]`);
+      const shown = !!b && !b.hidden && !b.closest('[hidden]');
+      console.log(`[seq] chip ${st.chip}: ${!b ? 'no button' : !shown ? 'hidden' : st.look ? 'shown' : 'clicked'}`);
+      if (shown && !st.look) b.click();
+    }
     await sleep(300);
   }
   console.log('[seq] done');

@@ -53,6 +53,15 @@ export function showMeQuestion(question, lines = []) {
     'Act it out in 3 to 5 short drawn steps, one idea each, in the order of my notes. Write no answer lines: my notes already say it.';
 }
 
+// The Picture it chip (owner 2026-12-17): the drawing did not land, so the same answer is drawn
+// again around the AI's own picture (the brain allows one: input.ownPicture, brain/index.js).
+export function pictureItQuestion(question, lines = []) {
+  const said = lines.filter((l) => l.kind !== 'head').slice(0, 6).map((l) => `- ${l.text}`).join('\n');
+  return `Show me this as a picture: ${String(question || '').trim()}\n` +
+    (said ? `My notes already say:\n${said}\n` : '') +
+    'The drawing did not help me. Explain it again on one picture of the real thing, part by part, in 4 to 6 short steps. Write no answer lines: my notes already say it.';
+}
+
 const KINDS = new Set(['head', 'item', 'row', 'tip']);
 // A numbered line: "1. …", "Step 2: …" (R-15: shown without a bullet dot).
 export const NUMBERED = /^\s*(step\s*)?\d+\s*[.):]/i;
