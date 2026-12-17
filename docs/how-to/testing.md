@@ -207,6 +207,8 @@ node tools/test-scenarios.js quick-tts
 
 [scenarios.json](../../tools/scenarios.json) defines quick answers, board lessons, Circle follow-ups/clicks, and multi-page thread scenarios. The harness writes reports and contact sheets under `shots/scenarios/`, refuses a blanked GNOME screen, and uses fixture screenshots. Scenarios can make live Claude calls. Overlap sampling is diagnostic, not proof that nothing overlapped.
 
+`SHOT_SEQ` (a JSON list, the format at `runSeq` in [app.js](../../renderer/app.js)) also runs on its own with `npm run shot`: typed questions (one typed while a lesson plays is a mid-lesson question), waits, clicks, keys, and `{"chip":"<data-act>"}`, a click on an answer-card chip if it is shown (logs `[seq] chip … clicked|hidden|no button`; with `"look":true` it only logs `shown` or `hidden`). A drawing, then Picture it (two live calls and a picture, about $0.10; Linux, hidden display, 2026-12-17): `SHOT_TIER=smart SHOT_TOTAL=200000 SHOT_SEQ='[{"ask":"How does a fridge keep food cold? Draw it"},{"wait":"end"},{"chip":"pictureit"},{"wait":"end"}]' npm run shot`; the log has `[pictureit]` and a `"kind":"picture"` usage line.
+
 ## README images
 
 ```bash

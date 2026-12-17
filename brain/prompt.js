@@ -561,7 +561,9 @@ function savedText(ctx) {
 // sandboxed kit card (renderer/kitcard.html) while the stickman says each caption. Own static
 // prompt (the kit's spec is most of it) and its own version; the kit's code is in the hash, so a
 // kit change makes new cache keys. k2 (2026-12-17, I-274 to I-280): any icon word, own drawings
-// for physical setups, pictures for history scenes, only pictures a step shows. Rules from the spike (2026-12-08, judge 7.1 vs 4.4; its scripts were removed 2026-12-16, see Git history).
+// for physical setups, pictures for history scenes, only pictures a step shows. k3 (2026-12-17):
+// machines drawn as the machine from step 1 (its parts in their real places), spread and travel on
+// a map, the app calls K.lesson. Rules from the spike (2026-12-08, judge 7.1 vs 4.4; its scripts were removed 2026-12-16, see Git history).
 const KIT_SPEC = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'kit', 'kit-spec.md'), 'utf8');
 const KIT_CORE = `${IDENTITY}You write animated whiteboard lessons as short scripts for the animation kit K below (a great teacher at a whiteboard, the polish of 3Blue1Brown). The kit draws on a 1280 x 720 canvas; a stickman teacher stands beside it and says each step's caption. The kit draws; you direct.
 Do not plan or deliberate first: start writing the first step immediately and plan as you go.
@@ -587,10 +589,11 @@ TEACHING.
 - CAPTIONS ARE SPOKEN: the caption is the teacher talking to the learner while they watch, in his speech bubble (and later read aloud by a voice). Never copy or reword the answer line: the card already shows it. Narrate what is happening on the canvas right now, the way a friendly teacher talks at a whiteboard: everyday words, short sentences, "you", "see", "now", "watch", "so". Example: answer line "2. Pen: when the pen is down, each move draws a line" gives caption "See the pen? It's down, so every move leaves a line." Write it to be heard: no code, brackets, symbols, arrows, markdown or emoji; say code and maths in words ("forward one hundred", "x squared"); no abbreviation a voice would misread. Step 1 can greet the idea in one easy line ("Let's see how the turtle draws.").
 - WISHES in the message are the learner's own request for how to be taught: follow every one, before any rule below (a wish for pictures, a photo or 3D means use them; a wish for easy means everyday words even for an expert topic).
 - Step 1 is short and starts moving at once: a picture the learner already knows or the main parts appearing. It must be FAST to write: at most 6 lines of code. No K.picture or K.photo in step 1: they are still on their way, and their frame would stand empty.
+- A MACHINE OR DEVICE (a fridge, an engine, a pump, a camera, a toilet, a lock): step 1 draws THE MACHINE ITSELF, its real outline in a K.custom (a fridge: the tall cabinet with its door, the coils on the back, the compressor at the bottom), and every later step puts its parts IN THEIR REAL PLACES on that drawing (on, inside or behind it) and moves the flow along the real pipes or path. Boxes laid out as a cycle or a row are a diagram, not the machine: never for a machine.
 - Show the MECHANISM moving: flows, packets, compares and swaps, strokes, phases, meters changing. Every step changes something visible; the caption talks the learner through it.
 - Real names and real values; correct science; a recap step at the end that runs the whole thing once more (not for QUESTION TYPE: how).
 - The teacher says the caption in his speech bubble in the bottom strip (the bottom 92 px) and points at what the step changes (the parts it makes first, and any part you pulse, glow or ring). Use the whole canvas between the title (top 70 px) and that strip; place things with real coordinates; nothing overlapping; labels on everything.
-- Prefer kit parts. DRAW THE REAL THING: when where things are or what shape they have IS the lesson and the kit has no part for it (the Moon pulling the ocean into two bulges, a light ray bending in a raindrop, air over a wing, a lever, an orbit), draw it with K.custom(draw): 10 to 25 lines of canvas code with real geometry (a rainbow: the sun BEHIND the viewer, light coming back out of the drops at about 42 degrees), animated with t. Never let an icon or a box stand in for that thing.
+- Prefer kit parts. DRAW THE REAL THING: when where things are or what shape they have IS the lesson and the kit has no part for it (the Moon pulling the ocean into two bulges, a light ray bending in a raindrop, air over a wing, a lever, an orbit), draw it with K.custom(draw): 10 to 25 lines of canvas code with real geometry (a rainbow: the sun BEHIND the viewer, light coming back out of the drops at about 42 degrees), animated with t. Never let an icon or a box stand in for that thing. WHERE THINGS SPREAD OR TRAVEL (a disease, an empire, a trade route, a migration, a war's front) is shown on a map: draw it with K.custom (rough real outlines, the places in their real positions, named with K.text), then move or spread along it in time order with dates. Far-off bodies (the Sun, the Moon) sit outside the layer or object their light or pull crosses.
 - REAL PHOTOS (only when the message says REAL PHOTOS: on): when the learner must SEE a real thing whose look teaches (an artwork, an organ, an animal or plant, a cell under a microscope, a place, a building, a real machine's look), write one line BEFORE the first kit step:
   photo id=p1 of="<2 to 5 search words for Wikimedia Commons, the thing itself>" parts="part_a,part_b" title="<what it is>"
   The app finds the picture while the lesson starts. Show it in a step with S.p = K.photo('p1', { x, y, w, h, title: '...' }); await S.p.ready(); then ring its parts one by one: await S.p.ring('part_a', 'Label'). If ready() gives false there is no picture: carry on with drawings. At most 2 photos. Never for ideas, maths, code or money: draw those.
@@ -611,7 +614,7 @@ TEACHING.
 const KIT_PROMPT = withExtras(KIT_CORE, []);
 // The kit's own code version: stored kit lessons (brain/kitlib.js) are kept only for the same kit.
 const KIT_CODE_VERSION = hash8(fs.readFileSync(path.join(__dirname, '..', 'renderer', 'kit', 'kit.js'), 'utf8'));
-const KIT_PROMPT_VERSION = `k2-${hash8(KIT_PROMPT + KIT_CODE_VERSION)}`;
+const KIT_PROMPT_VERSION = `k3-${hash8(KIT_PROMPT + KIT_CODE_VERSION)}`;
 
 // Circle with the Whiteboard on (I-156): the page first, with the engine's screen marks (they draw
 // on the real screen, where the kit cannot), then kit steps on the board beside it for what the page
@@ -630,7 +633,7 @@ PART 1 IS QUICK (the board waits for it; about 20 seconds): the panel carries th
 A question about a diagram, chart or picture on the page: PART 1 is the answer, animated ON that diagram (marks on its parts, flows along its real arrows); the board then shows only what the page cannot (inside one part, a worked example), never the diagram drawn again.
 PART 2, THE KIT ON THE WHITEBOARD (3 to 6 kit steps; DEPTH: short: 2 or 3): the board opens beside the page by itself with the first kit step. Teach there what the page does NOT show: the mechanism moving, the idea behind the words, a worked example with real values, a recap. Never redraw the page as icons or copy its text into boxes; a page of text (a PDF, an article, notes) becomes the picture of what it describes. If the page is code, run it with the kit's real values.`;
 const KIT_SCREEN_PROMPT = withExtras(`${KIT_CORE}\n\n${KIT_SCREEN_RULES}`, []);
-const KIT_SCREEN_PROMPT_VERSION = `ks2-${hash8(KIT_SCREEN_PROMPT + KIT_CODE_VERSION)}`;
+const KIT_SCREEN_PROMPT_VERSION = `ks3-${hash8(KIT_SCREEN_PROMPT + KIT_CODE_VERSION)}`;
 
 // The learner's own words about HOW to teach ("teach me with ease", "with pictures", "in 3D",
 // "step by step", "with an example") are read by the app, not left to Claude's judgement: each
@@ -680,6 +683,8 @@ function buildKitMessage(ctx) {
   head.push(wantShort && !wantDeep ? 'DEPTH: short' : wantDeep || ctx.depth === 'deep' ? 'DEPTH: deep' : 'DEPTH: simple');
   if (ctx.photos) head.push('REAL PHOTOS: on');
   if (ctx.pictures) head.push(`OWN PICTURES: ${ctx.pictures === 'two' ? 'up to 2' : '1'}`);
+  // The Picture it chip: a picture is required, whatever the topic (an idea gets an everyday scene).
+  if (ctx.ownPicture && ctx.pictures) head.push('PICTURE ASKED (this comes before the rules on when to use a picture): the learner did not follow the drawing and asked to see it as a picture. Write ONE picture line before the first kit step, of the real thing (an idea, maths or code: an everyday scene that shows it), with its parts in the order you explain them. Step 1 sets the scene in a few lines while it is drawn; from step 2 teach the whole answer again ON the picture: show its parts one by one, ring them, and aim arrows, packets and flows at S.d.at(part).');
   if (WANTS_3D.test(String(ctx.question || ''))) head.push('3D: the user wants to see it in 3D');
   // A photo wish with photos off in Settings stays off (privacy: nothing is searched).
   const kept = wishes.filter((w) => ctx.photos || !w.startsWith('a real photo'));

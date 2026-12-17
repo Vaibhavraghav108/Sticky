@@ -20,6 +20,11 @@ test('words the tag search got wrong go to the right icon', () => {
   assert.equal(name('ball'), 'ball-football'); // was yarn
   assert.equal(name('question'), 'question-mark'); // was a building
   assert.equal(name('lungs'), 'lungs');
+  assert.equal(name('europe'), 'world'); // was the CE safety mark
+  assert.equal(name('hive'), 'hexagons'); // was nothing
+  assert.equal(name('rat'), 'paw');
+  assert.equal(name('plague'), 'virus');
+  assert.equal(name('mouse'), 'mouse'); // still the computer mouse
 });
 
 test('a word with no icon gives null, so the kit falls back to its own', () => {

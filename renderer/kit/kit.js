@@ -568,8 +568,11 @@
       if (delay > 0) {
         const token = {};
         n._pending = token;
-        timers.push({ at: clock + delay, resolve: () => { if (n._pending === token && !n._dying) n.show(); } });
-      } else n.show();
+        // NodeProto.show, not n.show: K.math, K.picture and K.model3d replace n.show with their own
+        // verb (next formula, draw a part), so a late entrance through n.show() loaded an empty
+        // formula or waited for a part named '' and the node never appeared (2026-12-17).
+        timers.push({ at: clock + delay, resolve: () => { if (n._pending === token && !n._dying) NodeProto.show.call(n); } });
+      } else NodeProto.show.call(n);
     }
     timers.push({ at: clock + delay + 350, resolve: () => focusOn(n, 'new') }); // where it settled
     return n;
@@ -1660,8 +1663,13 @@
       bounds: () => {
         const g = geo();
         const m = quad(g, 0.5);
-        const xs = [g.p0[0], g.p1[0], m[0]];
-        const ys = [g.p0[1], g.p1[1], m[1]];
+        // The line's thickness and its label pill count too: a level arrow's box had no height, so
+        // the auto-fit camera skipped it and its label ("gas back" at x 1165) slid off the card's
+        // edge (jet engine lesson, 2026-12-17).
+        const lw = label ? Math.min(240, label.length * 10 + 28) / 2 : 6;
+        const lh = label ? 18 : 6;
+        const xs = [g.p0[0] - 6, g.p1[0] + 6, g.p0[0] + 6, g.p1[0] - 6, m[0] - lw, m[0] + lw];
+        const ys = [g.p0[1] - 6, g.p1[1] + 6, g.p0[1] + 6, g.p1[1] - 6, m[1] - lh, m[1] + lh];
         const x = Math.min(...xs);
         const y = Math.min(...ys);
         return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
@@ -4180,6 +4188,8 @@
     const o = obj(opts);
     if (typeof draw !== 'function') warn('custom needs a draw function');
     const placed = o.x !== undefined || o.y !== undefined;
+    const sized = o.w !== undefined || o.h !== undefined;
+    let drawn = null; // local box of what the last frame drew, { x, y, w, h }
     return K.node((c, t, node) => {
       if (typeof draw !== 'function') return;
       // keep the save/restore stack balanced whatever the draw function does
@@ -4188,19 +4198,84 @@
       const restore = c.restore;
       c.save = () => { depth++; save.call(c); };
       c.restore = () => { if (depth > 0) { depth--; restore.call(c); } };
+      const box = sized ? null : measure(c);
       try {
         draw(c, t, node);
       } finally {
         delete c.save;
         delete c.restore;
+        if (box) {
+          drawn = box.done() || drawn;
+          // A backdrop over nearly the whole canvas (sky, ground, sea) is not something to frame.
+          const s = num(node.scale, 1);
+          node._noFit = !!drawn && drawn.w * s > W * 0.9 && drawn.h * s > H * 0.6;
+        }
         while (depth-- > 0) c.restore();
       }
     }, Object.assign({}, o, {
       x: num(o.x, 0),
       y: num(o.y, 0),
-      pop: placed && o.pop !== false
+      pop: placed && o.pop !== false,
+      // The camera frames a custom drawing by what it really drew. Before 2026-12-17 every custom
+      // drawing counted as 100 x 100 round its origin: the auto-fit zoomed in on a tides lesson's
+      // Earth (330 px across) and cut it and its labels off at the card's edge.
+      // Only the part on the canvas counts: a ground line drawn from x 640 to 1920 made the
+      // camera zoom out and push the scene off the left edge (sky lesson, 2026-12-17).
+      bounds: sized ? undefined : (node) => {
+        if (!drawn) return null;
+        const s = num(node.scale, 1) || 1;
+        const x0 = Math.max(drawn.x, (0 - node.x) / s), x1 = Math.min(drawn.x + drawn.w, (W - node.x) / s);
+        const y0 = Math.max(drawn.y, (0 - node.y) / s), y1 = Math.min(drawn.y + drawn.h, (H - node.y) / s);
+        return x1 > x0 && y1 > y0 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null;
+      }
     }));
   };
+
+  // Watches the path and drawing calls a custom draw function makes on c and keeps the box they
+  // cover, in the node's own units (the transform when drawing began). Generous: curves count
+  // their control points, text its measured width. done() puts c's methods back and gives the box.
+  function measure(c) {
+    let inv = null;
+    try { inv = c.getTransform().inverse(); } catch (e) { return null; }
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    const add = (x, y, r) => {
+      if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+      const m = c.getTransform();
+      r = Math.abs(num(r, 0));
+      for (const [dx, dy] of r ? [[-r, -r], [r, -r], [-r, r], [r, r]] : [[0, 0]]) {
+        const px = m.a * (x + dx) + m.c * (y + dy) + m.e, py = m.b * (x + dx) + m.d * (y + dy) + m.f;
+        const lx = inv.a * px + inv.c * py + inv.e, ly = inv.b * px + inv.d * py + inv.f;
+        x0 = Math.min(x0, lx); y0 = Math.min(y0, ly); x1 = Math.max(x1, lx); y1 = Math.max(y1, ly);
+      }
+    };
+    const rect = (x, y, w, h) => { add(x, y); add(x + w, y); add(x, y + h); add(x + w, y + h); };
+    const watch = {
+      moveTo: (x, y) => add(x, y),
+      lineTo: (x, y) => add(x, y),
+      arc: (x, y, r) => add(x, y, r),
+      arcTo: (ax, ay, bx, by) => { add(ax, ay); add(bx, by); },
+      ellipse: (x, y, rx, ry) => add(x, y, Math.max(Math.abs(num(rx, 0)), Math.abs(num(ry, 0)))),
+      quadraticCurveTo: (cx, cy, x, y) => { add(cx, cy); add(x, y); },
+      bezierCurveTo: (ax, ay, bx, by, x, y) => { add(ax, ay); add(bx, by); add(x, y); },
+      rect, fillRect: rect, strokeRect: rect, roundRect: rect,
+      fillText: (s, x, y) => { let w = 0; try { w = c.measureText(String(s)).width; } catch (e) { w = 0; } const h = parseFloat(c.font) || 16; const left = c.textAlign === 'center' ? x - w / 2 : c.textAlign === 'right' || c.textAlign === 'end' ? x - w : x; rect(left, y - h, w, h * 1.6); },
+      drawImage: (img, ...a) => { if (a.length >= 4) rect(a[a.length === 4 ? 0 : 4], a[a.length === 4 ? 1 : 5], a[a.length === 4 ? 2 : 6], a[a.length === 4 ? 3 : 7]); else if (a.length >= 2) rect(a[0], a[1], num(img && img.width, 0), num(img && img.height, 0)); }
+    };
+    watch.strokeText = watch.fillText;
+    const kept = {};
+    for (const name of Object.keys(watch)) {
+      const real = c[name];
+      if (typeof real !== 'function') continue;
+      kept[name] = true;
+      c[name] = function (...a) { try { watch[name](...a); } catch (e) { /* measuring never breaks drawing */ } return real.apply(c, a); };
+    }
+    return {
+      done() {
+        for (const name of Object.keys(kept)) delete c[name];
+        return x1 > x0 && y1 > y0 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null;
+      }
+    };
+  }
 })();
 ;
 (function () {

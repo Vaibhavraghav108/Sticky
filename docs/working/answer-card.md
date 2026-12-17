@@ -67,6 +67,8 @@ What the build differs from the decisions above in:
 
 | Notebook look, 2026-12-12 (I-239) | Built, awaiting owner verification. Owner picked design 3 of 6, "Sticky's notebook" (dotted paper, ink edge, hand-font headings, highlighter, drawn step circles, sticky-note tip); a "Heading: 1. step" point is split. |
 
+| Picture it, 2026-12-17 (owner Vaibhav) | Built, awaiting owner verification. A chip after a drawing with no picture of its own: the same answer drawn again around the AI's own coloured picture ([product design](../explanation/product-design.md)). Mid-lesson questions never ask for a picture (I-287). Live on Linux only (hidden display): the fridge picture came in 16.6 s and was explained part by part. |
+
 ## Tests run
 
 2026-12-11, Linux (Ubuntu GNOME, XWayland), agent only, test mode with canned lessons, no AI calls:
@@ -135,3 +137,11 @@ Not checked: the real global Esc on GNOME Wayland (portal) for the second press,
 
 - Quiz me chip: planned after this (a check-yourself question at the end).
 - Linking a note to its kit step for engine lessons: kit only for now.
+
+## Handoff
+
+2026-12-17, Vaibhav's session (Linux), branch `vaibhav/kit-lesson-quality`, not committed: kit fixes and kit prompt k3 (I-282 to I-284), mid-lesson questions without own pictures (I-287) and the Picture it chip. Everything was checked on Linux only (`npm test`, live runs on the hidden display); nothing on Windows or macOS. Next: Vaibhav tries it in the real app, then commit. Then Aditya (Windows) and Chinmay (macOS) each run, with Sticky on Medium:
+1. "How does a fridge keep food cold? Draw it", then **Picture it** when the drawing ends: a coloured fridge picture appears from step 2 and its parts are explained on it.
+2. "How does Wi-Fi work? Draw it", and while it plays type "can you show me with better svgs?": a short drawn answer with no empty white box, then the lesson goes on.
+3. "Why are there two high tides a day?": the Earth, its two bulges and the labels "weak pull" and "strong pull" stay whole, never cut off at the card's edge.
+Record the date, OS and result in `changelog.md`.
