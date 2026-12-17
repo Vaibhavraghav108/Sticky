@@ -2,6 +2,23 @@
 
 Every task producing a lasting result belongs here: code, docs, or useful investigation findings. Skip routine Q&A/status checks. Major decisions get a summary here and full reasoning in [history.md](history.md). New entries use timestamps with timezone; historical imports retain only known dates.
 
+## 2026-12-17T17:00:00+05:30 — Launch-day fixes: username kept from the AI (I-1), dependency audit (I-63)
+
+Result (awaiting owner verification):
+- I-1: the AI CLIs now run in a folder whose path does not name the user ([workdir.js](brain/workdir.js)); the CLI shows that path to the model. Windows uses `C:\ProgramData\Sticky\w-…`, locked to the user.
+- I-63: non-breaking dependency updates, a `semver` override for electron-updater, and `tar` left out of the installers. Moderate findings gone; `sharp` remains, not reachable from Sticky's use (speech only).
+- Not changed today: `safeStorage.decryptString` is deprecated but still works in Electron 45; moving to the async form is a follow-up.
+
+Verification: 2026-12-17, Linux. `npm test` 283 passed (5 new in [workdir.test.mjs](brain/workdir.test.mjs)); `npm run shot` launched and played a lesson. A Claude Code probe with Sticky's flags showed the working directory in the model's context. Not checked: Windows or macOS, a real question after the change, an installer build.
+
+## 2026-12-17T12:00:00+05:30 — Production hardening (I-272) and Astryx name removed
+
+Result (awaiting owner verification):
+- I-272: an agent worktree staged as a submodule was unstaged and `.claude/worktrees/` is ignored. `guardOverlay` in [main.js](main.js) stops the overlay navigating or opening windows (web links open in the browser) and reloads a crashed renderer at most 3 times a minute. Main logs unhandled rejections and exceptions instead of quitting.
+- Astryx removed: it was never a dependency, only a copied token file. `renderer/astryx-tokens.css` is now our own [renderer/theme.css](renderer/theme.css) with the same variables, so the look is unchanged. Comments and the current docs ([product design](docs/explanation/product-design.md), [chat plan](docs/working/chat-unification-plan.md)) no longer name Astryx; past history and changelog entries are left as they were.
+
+Verification: 2026-12-17, Linux. `npm test` 278 passed. `npm run shot` launched and played a lesson with no errors. Not checked: a real renderer crash, a clicked link, macOS, Windows, a packaged build.
+
 ## 2026-12-16T23:45:00+05:30 — QA fixes: Other endpoint URL and error text, Settings nav, DNS demo, What's new bubble, hidden-display testing
 
 Result (fixed, awaiting owner verification; owner Vaibhav, from a QA run on this branch):

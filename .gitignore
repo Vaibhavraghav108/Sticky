@@ -9,3 +9,6 @@ shots/
 __pycache__/
 .claude/settings.local.json
 dist/
+
+# Claude Code agent worktrees: separate checkouts, never part of the repository (I-272).
+.claude/worktrees/

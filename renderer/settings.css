@@ -1,4 +1,4 @@
-/* Settings panel, styled with Astryx design tokens (astryx-tokens.css): clean surfaces, 1px borders,
+/* Settings panel, styled with the theme variables (theme.css): clean surfaces, 1px borders,
    system font, accent for selection, light/dark follows the system. Class names are used by settings.js. */
 #settings {
   position: absolute; display: none; width: min(760px, calc(100vw - 32px)); box-sizing: border-box;
