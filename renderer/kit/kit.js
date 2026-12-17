@@ -665,6 +665,7 @@
     const a = clamp(num(n.alpha, 1), 0, 1) * clamp(n._a, 0, 1);
     const sc = num(n.scale, 1);
     if (a <= 0.003 || sc <= 0.001) return;
+    n._fitMore = null; // refilled while it draws (fitMore), read by the next frame's fitCamera
     ctx.save();
     try {
       const b = n._box();
@@ -1005,8 +1006,11 @@
       const b = n._box();
       const sc = num(n.scale, 1);
       if (!(b.w > 0 && b.h > 0)) continue;
-      x0 = Math.min(x0, n.x + b.x * sc); y0 = Math.min(y0, n.y + b.y * sc);
-      x1 = Math.max(x1, n.x + (b.x + b.w) * sc); y1 = Math.max(y1, n.y + (b.y + b.h) * sc);
+      // Its box and anything it drew outside it last frame (ring labels beside a photo or picture).
+      for (const r of [b, ...(n._fitMore || [])]) {
+        x0 = Math.min(x0, n.x + r.x * sc); y0 = Math.min(y0, n.y + r.y * sc);
+        x1 = Math.max(x1, n.x + (r.x + r.w) * sc); y1 = Math.max(y1, n.y + (r.y + r.h) * sc);
+      }
     }
     let ts = 1, tx = 0, ty = 0;
     if (!off && x1 > x0 && y1 > y0) {
@@ -1018,7 +1022,17 @@
       if (ts > 1.02 || ts < 0.98) {
         tx = (FIT.x0 + FIT.x1) / 2 - ((x0 + x1) / 2) * ts;
         ty = (FIT.y0 + FIT.y1) / 2 - ((y0 + y1) / 2) * ts;
-      } else ts = 1;
+      } else {
+        // Past an edge but no zoom needed: slide it just far enough back in. Before 2026-12-17 the
+        // camera stayed put, so a meter at x 120, w 260 lost its first letter ("ater in nectar", I-277).
+        ts = 1;
+        if (outside) {
+          const sx = x0 < FIT.x0 ? FIT.x0 - x0 : x1 > FIT.x1 ? FIT.x1 - x1 : 0;
+          const sy = y0 < FIT.y0 ? FIT.y0 - y0 : y1 > FIT.y1 ? FIT.y1 - y1 : 0;
+          if (x1 - x0 <= FIT.x1 - FIT.x0) tx = sx;
+          if (y1 - y0 <= FIT.y1 - FIT.y0) ty = sy;
+        }
+      }
     }
     const now = clock;
     const dt = camAt === null ? 1e9 : Math.max(0, now - camAt);
@@ -3814,7 +3828,10 @@
       c.moveTo(rx, cy);
       c.lineTo(lx, cy);
       c.stroke();
-      K.drawLabel(c, r.label, lx, cy, { color: r.color || 'orange', bold: true, align: right ? 'left' : 'right' });
+      const rect = K.drawLabel(c, r.label, lx, cy, { color: r.color || 'orange', bold: true, align: right ? 'left' : 'right' });
+      // The label lies outside the photo's or picture's box: the auto-fit camera must frame it too,
+      // or zooming in cut it at the card's edge ("ody" for "Body", I-277).
+      if (r.a > 0.3) (node._fitMore = node._fitMore || []).push(rect);
     }
     c.restore();
   }

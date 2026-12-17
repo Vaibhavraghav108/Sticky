@@ -347,8 +347,9 @@ function createWindow() {
       if (!Array.isArray(ev.pieces)) { flat.push(ev); continue; }
       const { pieces, ...head } = ev;
       flat.push(head);
-      for (const piece of pieces) flat.push({ pic: ev.pic, m3d: ev.m3d, ...piece });
-      if (!pieces.some((q) => q.done)) flat.push({ pic: ev.pic, m3d: ev.m3d, done: true, ok: true });
+      // svgPic too: without it a drawn picture's parts never reached K.picture (I-281).
+      for (const piece of pieces) flat.push({ pic: ev.pic, m3d: ev.m3d, svgPic: ev.svgPic, ...piece });
+      if (!pieces.some((q) => q.done)) flat.push({ pic: ev.pic, m3d: ev.m3d, svgPic: ev.svgPic, done: true, ok: true });
     }
     for (const ev of flat) win.webContents.send('brain', { ...ev, type: 'pic', shot: true });
   });

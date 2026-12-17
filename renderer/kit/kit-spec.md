@@ -36,10 +36,14 @@ Common fields and methods: `x`, `y`, `scale`, `alpha`, `color`;
 - `K.box(label, { x, y, w = 180, h = 80, color = 'blue', sub, icon })`: rounded card, label bold, an
   optional grey sub-line and an optional icon (an icon kind, below) on its left.
   `.setLabel(text)`, `.setSub(text)`.
-- `K.icon(kind, { x, y, size = 64, label, color })`: drawn vector icons, label below. Kinds: `laptop`,
-  `phone`, `server`, `router`, `cloud`, `database`, `person`, `globe`, `lock`, `key`, `document`,
-  `gear`, `chip`, `bulb`, `sun`, `drop`, `leaf`, `mountain`, `wave`, `factory`, `house`, `battery`,
-  `magnet`, `eye`, `clock`, `search`. An unknown kind draws a labelled circle (never throws).
+- `K.icon(kind, { x, y, size = 64, label, color })`: a line icon, label below. `kind` is the plain
+  word for the thing itself: `plane`, `moon`, `bee`, `castle`, `crown`, `butterfly`, `tooth`, `ship`…
+  The app finds it among about 4,600 icons, so never put a near thing in its place (no `document`
+  for a plane, no `sun` for the Moon). The kit draws its own for `laptop`, `phone`, `server`,
+  `router`, `cloud`, `database`, `person`, `globe`, `lock`, `key`, `document`, `gear`, `chip`,
+  `bulb`, `sun`, `drop`, `leaf`, `mountain`, `wave`, `factory`, `house`, `battery`, `magnet`, `eye`,
+  `clock`, `search`. A word with no icon draws a labelled circle (never throws). An icon is a
+  marker; a thing whose shape or position teaches gets a picture or a K.custom drawing.
 - `K.arrow(from, to, { label, color = 'ink', curve = 0, dashed, width = 4 })`: `from`/`to` are nodes
   or `[x, y]`; a node end attaches to its nearest edge. Draws itself in (400 ms). Label in a pill at
   the middle. `.setLabel(text)`.

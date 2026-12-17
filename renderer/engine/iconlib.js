@@ -48,6 +48,10 @@ const SYNONYMS = {
   vote: 'checkbox', ballot: 'checkbox', election: 'checkbox', pan: 'tools-kitchen-2', ball: 'ball-football',
   football: 'ball-football', soccer: 'ball-football', question: 'question-mark', exam: 'clipboard-check',
   treaty: 'file-certificate', lung: 'lungs', singer: 'microphone-2', acid: 'test-pipe', loan: 'cash-banknote',
+  // No line icon of their own (live kit lessons 2026-12-17: a bee drawn as a person, I-274); the
+  // kit keeps the word as the icon's label.
+  bee: 'bug', wasp: 'bug', beetle: 'bug', caterpillar: 'bug', larva: 'bug', cocoon: 'capsule', chrysalis: 'capsule', pupa: 'capsule',
+  peasant: 'wheat', serf: 'wheat', farmer: 'tractor', lord: 'chess-knight', noble: 'chess-knight', knight: 'chess-knight',
   ammo: 'bullet', ammunition: 'bullet', shot: 'bullet', projectile: 'bullet',
   house: 'home', hut: 'building-cottage', cottage: 'building-cottage', village: 'building-cottage',
   shop: 'building-store', store: 'building-store', bank: 'building-bank', school: 'school', hospital: 'building-hospital',
