@@ -98,7 +98,7 @@ test('cache line: one per prompt, a core no setting changes above it, something 
 
 test('kit lessons (D-032): own prompt and version, message without engine asks', () => {
   const { KIT_PROMPT, KIT_PROMPT_VERSION, buildKitMessage } = P;
-  assert.match(KIT_PROMPT_VERSION, /^k1-[0-9a-f]{8}$/);
+  assert.match(KIT_PROMPT_VERSION, /^k2-[0-9a-f]{8}$/);
   assert.match(KIT_PROMPT, /K\.clear/);
   assert.match(KIT_PROMPT, /kit caption=/);
   const msg = buildKitMessage({ kind: 'question', question: 'how does a heart pump?', depth: 'simple', text: 'The heart has four chambers.' });
@@ -110,7 +110,7 @@ test('kit lessons (D-032): own prompt and version, message without engine asks',
 
 test('Circle kit lessons (I-156): page marks then kit steps, own version', () => {
   const { KIT_SCREEN_PROMPT, KIT_SCREEN_PROMPT_VERSION, KIT_PROMPT, buildScreenMessage } = P;
-  assert.match(KIT_SCREEN_PROMPT_VERSION, /^ks1-[0-9a-f]{8}$/);
+  assert.match(KIT_SCREEN_PROMPT_VERSION, /^ks2-[0-9a-f]{8}$/);
   assert.ok(KIT_SCREEN_PROMPT.startsWith(KIT_PROMPT.split('\n')[0]));
   assert.match(KIT_SCREEN_PROMPT, /PART 1, ON THE REAL PAGE/);
   assert.match(KIT_SCREEN_PROMPT, /mark id=m1 box=/);
