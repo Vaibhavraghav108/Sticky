@@ -28,6 +28,16 @@ class WindowCast {
 
   static supported() { return process.platform === 'linux'; }
 
+  // Guidance on every system: this class on Linux, brain/windowcast-electron.js on Windows and macOS.
+  static create(dataDir, opts) {
+    if (process.platform === 'linux') return new WindowCast(dataDir, opts);
+    const { ElectronWindowCast } = require('./windowcast-electron');
+    return new ElectronWindowCast(dataDir, opts);
+  }
+  static supportedAnywhere() {
+    return WindowCast.supported() || require('./windowcast-electron').ElectronWindowCast.supported();
+  }
+
   start({ timeoutMs = 180000 } = {}) {
     if (this.child) return this.ready;
     if (!WindowCast.supported()) return Promise.reject(new Error('sharing one window works on Linux only for now'));
