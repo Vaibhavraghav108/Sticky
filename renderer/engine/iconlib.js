@@ -52,6 +52,10 @@ const SYNONYMS = {
   // kit keeps the word as the icon's label.
   bee: 'bug', wasp: 'bug', beetle: 'bug', caterpillar: 'bug', larva: 'bug', cocoon: 'capsule', chrysalis: 'capsule', pupa: 'capsule',
   peasant: 'wheat', serf: 'wheat', farmer: 'tractor', lord: 'chess-knight', noble: 'chess-knight', knight: 'chess-knight',
+  // Live kit lessons, 2026-12-17: honey drew its hive as a house; the Black Death had no rat or
+  // flea; the tag search sent "europe" to the CE mark and place names to nothing.
+  hive: 'hexagons', beehive: 'hexagons', rat: 'paw', rodent: 'paw', flea: 'bug', louse: 'bug',
+  europe: 'world', asia: 'world', africa: 'world', america: 'world', continent: 'world', plague: 'virus', disease: 'virus',
   ammo: 'bullet', ammunition: 'bullet', shot: 'bullet', projectile: 'bullet',
   house: 'home', hut: 'building-cottage', cottage: 'building-cottage', village: 'building-cottage',
   shop: 'building-store', store: 'building-store', bank: 'building-bank', school: 'school', hospital: 'building-hospital',

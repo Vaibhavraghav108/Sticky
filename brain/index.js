@@ -242,7 +242,13 @@ class Brain {
     // Whiteboard off: never (owner 2026-12-04: "teach on the website itself, not with images").
     if (kitLesson) ctx.kit = true; // a Circle message asks for the kit lesson (buildScreenMessage)
     // Kit lessons: one picture on Medium, up to two on High (K.picture); KIT_PICTURES=0 turns them off.
-    ctx.pictures = answer === 'quick' ? null : kitLesson ? (process.env.KIT_PICTURES === '0' || tier === 'fast' ? null : tier === 'best' ? 'two' : 'one') : tier === 'best' ? 'each' : tier === 'smart' ? 'one' : null;
+    // A question asked mid-lesson (input.aside, main.js) gets no own picture: it plays as 2 or 3
+    // short steps, over before a picture (10 to 20 s) arrives, so its frame stood empty and the
+    // picture was paid for and never seen (owner's Wi-Fi follow-up, 2026-12-17).
+    ctx.pictures = answer === 'quick' || input?.aside ? null : kitLesson ? (process.env.KIT_PICTURES === '0' || tier === 'fast' ? null : tier === 'best' ? 'two' : 'one') : tier === 'best' ? 'each' : tier === 'smart' ? 'one' : null;
+    // The Picture it chip (input.ownPicture, owner 2026-12-17): the learner did not follow the drawing
+    // and asks for it again around the AI's own picture, so one is allowed even on Low.
+    if (input?.ownPicture && kitLesson && !input?.aside && process.env.KIT_PICTURES !== '0') { ctx.pictures = ctx.pictures === 'two' ? 'two' : 'one'; ctx.ownPicture = true; }
     // Real pictures from Wikimedia Commons (brain/photo.js): any model, unless Settings → Lessons →
     // Real pictures is off. Written answers too (in the answer card), but not about a screenshot:
     // that is the picture.

@@ -988,7 +988,7 @@ ipcMain.on('explain-part', (e, req) => {
     lines.length ? `What the board did for it:\n${lines.join('\n')}` : '',
     `Explain ONLY that part again, more simply and step by step, as ONE short scene of 8 to 14 lines: start with its title, show how it works with real values (move, send, scan, swap, set), and end with one say that links it back to the lesson. Write no meta, learn, memo, board or picture lines.`,
   ].filter(Boolean).join('\n\n');
-  partBrain.explain({ question, answer: 'board' }, { tier: settings.tier, depth: 'simple' });
+  partBrain.explain({ question, answer: 'board', aside: true }, { tier: settings.tier, depth: 'simple' });
 });
 // A question typed while a lesson plays (renderer/chat.js): same detour, but it belongs to the
 // conversation, so this brain gets the threads. Own instance: the lesson's stream keeps going.
@@ -1005,7 +1005,7 @@ ipcMain.on('explain-ask', (e, req) => {
   // A quick written answer mid-lesson comes from Haiku (fast, cheap: owner 2026-12-09); a shown one
   // uses the lesson's own tier.
   const board = req.answer === 'board';
-  askBrain.explain({ question: board ? `${question}\n(Asked in the middle of a lesson: answer in 2 or 3 short kit steps; the lesson goes on after.)` : question, answer: board ? 'board' : 'quick', written: !board, usePrevious: req.usePrevious === true }, { tier: board ? settings.tier : 'fast', depth: 'simple' });
+  askBrain.explain({ question: board ? `${question}\n(Asked in the middle of a lesson: answer in 2 or 3 short kit steps; the lesson goes on after.)` : question, answer: board ? 'board' : 'quick', written: !board, aside: true, usePrevious: req.usePrevious === true }, { tier: board ? settings.tier : 'fast', depth: 'simple' });
 });
 ipcMain.on('cancel-part', () => { partBrain?.cancel(); askBrain?.cancel(); });
 app.on('will-quit', () => { partBrain?.dispose(); askBrain?.dispose(); escPortalStop?.(); });

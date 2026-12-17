@@ -14,7 +14,8 @@ Lessons are short scripts that call `K`; the kit does the drawing, layout detail
 ## Runtime
 - `K.lesson({ title })`: makes the canvas (1280 x 720, scaled for devicePixelRatio), starts the one
   requestAnimationFrame loop, draws: the title top-left, step dots top-right, the caption bar at the
-  bottom (dark pill, white 26 px text, max width 1100, wraps to 2 lines). Call once, first.
+  bottom (dark pill, white 26 px text, max width 1100, wraps to 2 lines). The app calls it before
+  your first step: never call it yourself.
 - `K.step(caption, fn)`: queues a step. Steps run in order: the caption changes (crossfade), the step
   dot advances, then `await fn()`. After the last step: wait 1500 ms, set `window.__done = true`.
   Steps may be queued while earlier steps play (a streamed lesson adds steps as they arrive);
@@ -75,7 +76,8 @@ Common fields and methods: `x`, `y`, `scale`, `alpha`, `color`;
 - `K.list(title, items, { x, y, w = 300 })`: a panel with a title and items. `.active(i)` (highlight
   one), `.done(i)` (tick), `.setItem(i, text)`.
 - `K.custom(draw, { x, y })`: escape hatch: `draw(ctx, t, node)` is called every frame inside the
-  node's transform (origin at x, y). For anything the kit has no part for.
+  node's transform (origin at x, y). For anything the kit has no part for. The camera frames it by
+  what it draws (a drawing over nearly the whole canvas counts as a backdrop and is not framed).
 
 ## Domain parts
 - `K.heart({ x, y, size = 1 })`: a front-view diagram of the heart (the heart's right side on the
