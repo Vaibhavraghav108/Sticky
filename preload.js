@@ -90,6 +90,7 @@ contextBridge.exposeInMainWorld('overlay', {
   guideNext: () => ipcRenderer.send('guide:next'),
   guideTell: (text) => ipcRenderer.invoke('guide:tell', String(text || '')),
   guideStop: () => ipcRenderer.send('guide:stop'),
+  guidePick: (id) => ipcRenderer.send('guide:pick', typeof id === 'string' ? id : null),
   onGuide: (fn) => ipcRenderer.on('guide', (_e, ev) => fn(ev)),
   hearText: (pcm) => ipcRenderer.invoke('hear:text', pcm instanceof Float32Array ? pcm : new Float32Array(0)),
   // A question asked out loud during a lesson: a short detour answer arrives through onBrainPart.
