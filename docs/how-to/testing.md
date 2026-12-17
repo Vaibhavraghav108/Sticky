@@ -38,7 +38,7 @@ Inspect a test's prerequisites before running it. Listing these commands is not 
 ## Renderer and desktop checks
 
 ```bash
-env -u ELECTRON_RUN_AS_NODE npx electron tools/test-desktop-design.js
+env -u ELECTRON_RUN_AS_NODE npx electron tools/test-desktop-design.js   # also each Settings tab: one nav width, labels clear of the cards (I-266); shots/design-settings-<tab>.png
 env -u ELECTRON_RUN_AS_NODE npx electron tools/test-answer-pager.js   # earlier answers (‹ ›, Alt+arrows) and Esc one layer per press (I-241, I-242)
 env -u ELECTRON_RUN_AS_NODE npx electron tools/test-card-extras.js    # the card's Copy menu (text, answer as a picture), Quiz me with canned questions, Pin it; own data folder (COPY_SHOT, QUIZ_SHOT, PIN_SHOT=<png> save pictures)
 env -u ELECTRON_RUN_AS_NODE npx electron tools/test-stickman-place.js   # where he goes when a guide or a question starts, and bubbles at the screen's top (I-250..I-252); frames in shots/place-*.png
@@ -50,7 +50,30 @@ Linux click-through while the screen is dimmed (I-136): `env -u ELECTRON_RUN_AS_
 
 The first uses the real renderer with fake IPC; it drives the answer card (`#chat`) and passed on 2026-12-11 (Linux), after failing before the card on "history reachable without a current conversation". The latter two drive macOS apps and real input: quit your normal Sticky instance first and keep the desktop available. Check fixture assertions when UI intentionally changes; do not equate a stale selector failure with a product regression.
 
-On Ubuntu, an agent shell may report `No usable sandbox` because of user-namespace restrictions. Add `--no-sandbox` only to a test invocation when required; do not change production defaults.
+On Ubuntu, Electron may abort before any window opens with either of two Chromium sandbox errors: `No usable sandbox` (AppArmor restricts unprivileged user namespaces), or `The SUID sandbox helper binary was found, but is not configured correctly` (`node_modules/electron/dist/chrome-sandbox` is not owned by root with mode 4755), followed by a `SIGTRAP` exit. Add `--no-sandbox` only to a test invocation when required, for example `env -u ELECTRON_RUN_AS_NODE npx electron tools/test-desktop-design.js --no-sandbox`; do not change production defaults (I-17).
+
+### Window tests off your screen (Linux)
+
+Every Electron test and `npm run shot` opens real windows. To keep them off your desktop (and away from your mouse, I-21), run them on a hidden Wayland display with a private session bus (I-271):
+
+```bash
+# once per login: a headless GNOME Shell with its own display "sticky-hidden" (leave it running)
+dbus-run-session -- gnome-shell --headless --wayland --no-x11 --virtual-monitor 1920x1080 --wayland-display=sticky-hidden &
+
+# a renderer test
+XDG_CONFIG_HOME=$(mktemp -d) dbus-run-session -- env -u ELECTRON_RUN_AS_NODE -u DISPLAY \
+  WAYLAND_DISPLAY=sticky-hidden ELECTRON_OZONE_PLATFORM_HINT=wayland \
+  node_modules/.bin/electron tools/test-desktop-design.js --ozone-platform=wayland --no-sandbox
+
+# frame captures: STICKY_OZONE=wayland makes tools/start.js (npm start, npm run shot) and tools/bench-render.js use Wayland
+XDG_CONFIG_HOME=$(mktemp -d) SHOT_DIR=/tmp/frames STICKY_OZONE=wayland dbus-run-session -- env -u ELECTRON_RUN_AS_NODE -u DISPLAY \
+  WAYLAND_DISPLAY=sticky-hidden npm run shot -- --no-sandbox
+```
+
+- **Why the private bus:** on Wayland, Electron registers its global shortcuts through xdg-desktop-portal on the session bus. On your real bus that can pop a permission dialog on your screen even though the window is hidden (seen 2026-12-16, Linux: `org.freedesktop.portal.Request.Close` in the log). `dbus-run-session` starts a private bus and portal that live only for that run. A `Failed to call method: org.freedesktop.portal.Request.Close` line and a `secrets` warning from the private portal are harmless.
+- **Why the temporary config folder:** the app reads and writes its settings, history and caches there; a fresh one keeps your real data out of the test and the test out of your data.
+- **Defaults stay X11:** without `STICKY_OZONE=wayland`, `tools/start.js` and `tools/bench-render.js` pass `--ozone-platform=x11`, which needs `DISPLAY` (the real screen). The app itself needs X11 for its overlay (see README); Wayland is only for these hidden test runs.
+- Frames are captured from the app's own window (`capturePage`), so they work on the hidden display. Checks that need the real desktop (click-through, global keys, Circle's screen capture, guidance) are not covered by these runs.
 
 ## Lesson quality
 

@@ -2,6 +2,27 @@
 
 Every task producing a lasting result belongs here: code, docs, or useful investigation findings. Skip routine Q&A/status checks. Major decisions get a summary here and full reasoning in [history.md](history.md). New entries use timestamps with timezone; historical imports retain only known dates.
 
+## 2026-12-16T23:45:00+05:30 — QA fixes: Other endpoint URL and error text, Settings nav, DNS demo, What's new bubble, hidden-display testing
+
+Result (fixed, awaiting owner verification; owner Vaibhav, from a QA run on this branch):
+- I-264: the Other endpoint's wrong-model error now reads `Model "zzz": bad model. It offers: a, b` ([custom-api.js](brain/custom-api.js) `sentence()`).
+- I-265: a pasted full `…/v1/chat/completions` or `…/v1/models` URL is trimmed back to `…/v1` ([custom-api.js](brain/custom-api.js) `parse()`).
+- I-266: the Settings nav column grows to its longest label, so "Memory and history" no longer touches the cards ([settings.css](renderer/settings.css)).
+- I-267: [renderer/package.json](renderer/package.json) (`"type": "module"`) stops Node's `MODULE_TYPELESS_PACKAGE_JSON` warnings in `npm test`. Only Node reads it; main.js and brain/ stay CommonJS.
+- I-17: the [testing guide](docs/how-to/testing.md#renderer-and-desktop-checks) and the issue now also name Chromium's other sandbox error, `The SUID sandbox helper binary was found, but is not configured correctly`, with the same test-only `--no-sandbox` workaround.
+- I-268: [test-desktop-design.js](tools/test-desktop-design.js) waits two animation frames before capturing Settings, so `design-settings.png` shows the AI tab. It also checks all four tabs: one nav width and a clear gap before the cards (I-266).
+- I-269: DNS demo ([demos.js](renderer/demos.js), scene 2, script only): the note and the keeper no longer cover the phonebook rows, and the "asks" arrowhead is off the router's label.
+- I-270: What's new waits for a bubble already up ("Tap me to ask!"), and the hint stays away while What's new is said ([app.js](renderer/app.js)).
+- I-271: the [testing guide](docs/how-to/testing.md#window-tests-off-your-screen-linux) shows how to run window tests on a hidden Wayland display with a private session bus and a temporary config folder. `STICKY_OZONE=wayland` (opt-in) lets [start.js](tools/start.js) and [bench-render.js](tools/bench-render.js) use it; the default stays X11.
+
+Verification: 2026-12-16, Linux.
+- `npm test`: 278 passed, 0 failed, no warnings. Two of the tests are new, in [anthropic.test.mjs](brain/anthropic.test.mjs): URL trimming, and the wrong-model error against a fake local server.
+- `node tools/test-moves.mjs` PASS; `npm run test:py` OK.
+- On a hidden Wayland display, with a private session bus and a temporary config folder: `tools/test-desktop-design.js` (with the new per-tab nav checks), `test-answer-pager.js` and `test-card-extras.js` all PASS.
+- Frames checked by eye on the hidden display: all four Settings tabs (`SHOT_SETTINGS=tab:…`), the DNS demo (`SHOT_THEME=light SHOT_DEMO=dns`), and What's new with the hint (`SHOT_IDLE=1 SHOT_WHATSNEW=0.2.0`).
+- `STICKY_OZONE=wayland npm run shot` wrote frames on the hidden display.
+- Not checked: a real endpoint, a packaged build, `bench-render.js` with `STICKY_OZONE=wayland`, macOS, Windows.
+
 ## 2026-12-16T22:30:00+05:30 — Gemini key fix, faster Gemini, and an "Other endpoint" provider (OmniRoute, OpenRouter, OpenCode Zen)
 
 Result (awaiting owner verification; owner Vaibhav: "i tried pasting a key of gemini it dinit work", "i add a 3rd party api key beacuse sometimes i use omniroute"):

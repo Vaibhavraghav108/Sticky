@@ -1,0 +1,4 @@
+{
+  "//": "Every .js file under renderer/ is a browser ES module. This tells Node (tests and tools that import them) so, instead of guessing and warning MODULE_TYPELESS_PACKAGE_JSON. Browsers ignore this file.",
+  "type": "module"
+}

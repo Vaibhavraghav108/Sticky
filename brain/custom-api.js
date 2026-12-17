@@ -34,7 +34,9 @@ function parse(raw) {
   const key = String(o.key || '').trim();
   let service = SERVICES[o.service] ? o.service : '';
   if (!service && /^sk-or-/.test(key)) service = 'openrouter'; // an OpenRouter key names its service
-  let baseURL = String(o.baseURL || '').trim().replace(/\/+$/, '');
+  // Many services' docs show the full request URL, so a pasted ".../v1/chat/completions" (or
+  // ".../v1/models") is trimmed back to the base the SDK adds those paths to.
+  let baseURL = String(o.baseURL || '').trim().replace(/\/+$/, '').replace(/\/(chat\/completions|models)$/i, '').replace(/\/+$/, '');
   if (service && service !== 'other' && !baseURL) baseURL = SERVICES[service].baseURL;
   if (!service) service = 'other';
   return { service, baseURL: /^https?:\/\/\S+$/i.test(baseURL) ? baseURL : '', model: String(o.model || '').trim(), key };
@@ -52,6 +54,8 @@ const hasKey = () => !!client;
 /** Non-secret parts for Settings (never the key). */
 const info = () => (client ? { service: SERVICES[cfg.service]?.name || 'Other', baseURL: cfg.baseURL, model: cfg.model } : null);
 const looksLikeKey = (raw) => { const c = parse(raw); return !!(c.baseURL && c.model); };
+// A server's own error message often has no closing full stop; add one before another sentence follows.
+const sentence = (t) => (t && !/[.!?…]$/.test(t) ? `${t}.` : t);
 
 function friendly(e) {
   const status = e?.status;
@@ -92,7 +96,7 @@ async function checkKey(raw) {
     await test.chat.completions.create({ model: c.model, messages: [{ role: 'user', content: 'Say OK.' }], max_tokens: 1 });
     return { ok: true, save };
   } catch (e) {
-    return { ok: false, error: `Model "${c.model}": ${friendly(e)}${offered()}`, models: ids.slice(0, 1000) };
+    return { ok: false, error: `Model "${c.model}": ${sentence(friendly(e).trim())}${offered()}`, models: ids.slice(0, 1000) };
   }
 }
 
