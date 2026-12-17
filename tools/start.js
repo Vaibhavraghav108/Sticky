@@ -8,8 +8,11 @@ const path = require('path');
 
 const electron = require('electron'); // the path to the downloaded Electron binary
 const linux = process.platform === 'linux';
-const args = [path.join(__dirname, '..'), ...(linux ? ['--ozone-platform=x11'] : []), ...process.argv.slice(2)];
-const env = linux ? { ...process.env, ELECTRON_OZONE_PLATFORM_HINT: 'x11' } : process.env;
+// STICKY_OZONE=wayland (tests only) runs on a Wayland display instead, such as a hidden one that
+// keeps test windows off the user's screen (docs/how-to/testing.md). The default stays X11.
+const ozone = process.env.STICKY_OZONE === 'wayland' ? 'wayland' : 'x11';
+const args = [path.join(__dirname, '..'), ...(linux ? [`--ozone-platform=${ozone}`] : []), ...process.argv.slice(2)];
+const env = linux ? { ...process.env, ELECTRON_OZONE_PLATFORM_HINT: ozone } : process.env;
 
 const child = spawn(electron, args, { stdio: 'inherit', env, windowsHide: false });
 child.on('error', (e) => { console.error(`Could not start Electron: ${e.message}`); process.exit(1); });
