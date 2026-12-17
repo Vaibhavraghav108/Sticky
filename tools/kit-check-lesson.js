@@ -61,10 +61,23 @@ K.step('Engine strokes, layers and custom drawing', async () => {
   K.custom((ctx, t) => { ctx.fillStyle = '#f2b705'; ctx.beginPath(); ctx.arc(0, 0, 30 + 6 * Math.sin(t * 4), 0, Math.PI * 2); ctx.fill(); }, { x: 1150, y: 130 });
   await K.wait(1200);
 });
+K.step('A diagram laid out by itself, revealed rank by rank', async () => {
+  await K.clear();
+  S.d = K.diagram(['Sea', 'Evaporation', 'Clouds', 'Rain', { id: 'Rivers', label: 'Rivers', icon: 'wave' }],
+    [['Sea', 'Evaporation', 'sun heats it'], ['Evaporation', 'Clouds'], ['Clouds', 'Rain'], ['Rain', 'Rivers'], ['Rivers', 'Sea', 'flows back']], { hidden: true });
+  while (await S.d.next()) await K.wait(100);
+  S.d.light('Clouds');
+  await S.d.flow('Clouds', 'Rain', { text: 'drops' });
+  await K.clear({ keep: [S.d] });
+  await K.wait(400);
+});
 K.end();
 `;
 
 const [kitFile, outDir] = process.argv.slice(2).map((p) => path.resolve(p));
 fs.mkdirSync(outDir, { recursive: true });
-fs.writeFileSync(path.join(outDir, 'kit-check.html'), `<!DOCTYPE html>\n<html><head><meta charset="utf-8"><style>html,body{margin:0;background:#f7f5f0;overflow:hidden}</style></head><body><script>\n${fs.readFileSync(kitFile, 'utf8')}\n</script><script>\nwindow.onerror = (m) => console.error('lesson error: ' + m);\n${LESSON}\n</script></body></html>`);
+// The layout library K.diagram uses, wrapped as main.js sends it (sandbox-sources); none: its fallback layout.
+let dagre = '';
+try { dagre = `(function () {\n${fs.readFileSync(path.join(__dirname, '..', 'node_modules', '@dagrejs', 'dagre', 'dist', 'dagre.min.js'), 'utf8')}\n;window.dagre = dagre;\n})();\n`; } catch { /* fallback layout */ }
+fs.writeFileSync(path.join(outDir, 'kit-check.html'), `<!DOCTYPE html>\n<html><head><meta charset="utf-8"><style>html,body{margin:0;background:#f7f5f0;overflow:hidden}</style></head><body><script>\n${dagre}${fs.readFileSync(kitFile, 'utf8')}\n</script><script>\nwindow.onerror = (m) => console.error('lesson error: ' + m);\n${LESSON}\n</script></body></html>`);
 console.log(path.join(outDir, 'kit-check.html'));
