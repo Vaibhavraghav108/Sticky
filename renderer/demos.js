@@ -46,16 +46,18 @@ write id=q text="google.com" above=laptop who=me
 say who=me text="Computers are the same. But Mia typed a name, not an address!"
 title text="2. Ask the phonebook"
 icon id=laptop kind=laptop at=130,330 label="Mia's laptop"
-icon id=router kind=router at=400,200 label="router: the door out"
+icon id=router kind=router at=400,330 label="router: the door out"
 spawn id=dns at=640,540 label="DNS: the phonebook keeper" color=blue
-+icon id=book kind=book at=640,330 label="DNS phonebook"
++icon id=book kind=book at=540,230 label="DNS phonebook"
 arrow from=laptop to=router label="asks"
 arrow from=router to=dns label="passes on"
 send item=q text="google.com = ?" from=laptop via=router to=dns
 say who=dns text="Let me look inside my phonebook."
-table id=pages from=book head="name, number" rows="wikipedia.org=208.80.154.224; youtube.com=142.250.72.14; amazon.com=205.251.242.103; google.com=142.250.1.1; bbc.co.uk=151.101.0.81"
+drop who=dns at=540,610
+table id=pages from=book at=830,270 head="name, number" rows="wikipedia.org=208.80.154.224; youtube.com=142.250.72.14; amazon.com=205.251.242.103; google.com=142.250.1.1; bbc.co.uk=151.101.0.81"
 closeup target=pages ids=dns
 lookup who=dns in=pages key=google.com id=ip
+walk who=dns to=790,540
 say who=dns text="Found it! google.com is 142.250.1.1"
 wide
 send item=ip via=router to=laptop

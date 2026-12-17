@@ -1,4 +1,4 @@
-/* Settings panel, styled with Astryx design tokens (astryx-tokens.css): clean surfaces, 1px borders,
+/* Settings panel, styled with the theme variables (theme.css): clean surfaces, 1px borders,
    system font, accent for selection, light/dark follows the system. Class names are used by settings.js. */
 #settings {
   position: absolute; display: none; width: min(760px, calc(100vw - 32px)); box-sizing: border-box;
@@ -114,7 +114,8 @@
 
 /* Wide layout: tabs on the left, cards in columns on the right. */
 #settings .shell { display: flex; gap: var(--spacing-4); align-items: flex-start; margin-top: var(--spacing-2); }
-#settings .tabs { display: flex; flex-direction: column; gap: var(--spacing-0-5); width: 150px; flex: none; }
+/* The column grows to its longest label ("Memory and history" overflowed a fixed 150px into the cards). */
+#settings .tabs { display: flex; flex-direction: column; gap: var(--spacing-0-5); width: max-content; min-width: 150px; flex: none; }
 #settings .tabs button { display: flex; align-items: center; gap: var(--spacing-2); text-align: left; font: inherit; font-weight: var(--font-weight-medium); color: var(--color-text-secondary); background: none; border: none; border-radius: var(--radius-element); height: var(--size-element-md); padding: 0 var(--spacing-3); cursor: pointer; white-space: nowrap; }
 #settings .tabs button i { font-style: normal; width: 18px; text-align: center; color: var(--color-text-secondary); }
 #settings .tabs button:hover { background: var(--color-overlay-hover); }

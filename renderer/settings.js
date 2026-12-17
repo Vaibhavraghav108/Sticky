@@ -40,7 +40,7 @@ const THEMES = [
   { id: 'dark', name: 'Dark' },
 ];
 
-// Light/dark: Astryx tokens use light-dark(), which follows the page's color-scheme.
+// Light/dark: The theme variables (theme.css) use light-dark(), which follows the page's color-scheme.
 // Auto = follow the system; otherwise force it. Also called at start-up (app.js).
 export function applyTheme(t) {
   document.documentElement.style.colorScheme = t === 'light' || t === 'dark' ? t : 'light dark';
