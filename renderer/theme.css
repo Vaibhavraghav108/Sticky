@@ -1,7 +1,7 @@
-/* Astryx design tokens (core 0.7.19 defaults), ported to plain CSS variables.
-   Same names as `astryx docs tokens`, so the UI can move to real Astryx components later.
-   Colours use light-dark(): they follow the system light/dark setting. No React, no runtime.
-   Source: astryx docs tokens/tokens-color, -spacing, -radius, -shadow, -size, -focus, -typography. */
+/* Sticky's theme: colour, spacing, radius, shadow, size, focus and type variables for Settings,
+   the chat and the answer card. Plain CSS variables, no library or runtime.
+   Colours use light-dark(): they follow the system light/dark setting, or the theme chosen in
+   Settings (settings.js applyTheme). */
 :root {
   color-scheme: light dark;
 
