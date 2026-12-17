@@ -2,6 +2,12 @@
 
 Every task producing a lasting result belongs here: code, docs, or useful investigation findings. Skip routine Q&A/status checks. Major decisions get a summary here and full reasoning in [history.md](history.md). New entries use timestamps with timezone; historical imports retain only known dates.
 
+## 2026-12-17T18:30:00+05:30 — Version 0.2.0 and its What's new lines
+
+Result (awaiting owner verification): `package.json` and `package-lock.json` set to 0.2.0. [data/whats-new.json](data/whats-new.json) has its third line, "New under answers: Quiz me, and Pin it." ([release tracker](docs/working/release-0.2.0.md) row 3).
+
+Verification: 2026-12-17, Linux. `SHOT_IDLE=1 SHOT_WHATSNEW=0.2.0 npm run shot`: all three lines shown in turn, each a two-line bubble. `npm test` passed. Not checked: an installed upgrade from 0.1.1.
+
 ## 2026-12-17T17:00:00+05:30 — Launch-day fixes: username kept from the AI (I-1), dependency audit (I-63)
 
 Result (awaiting owner verification):
