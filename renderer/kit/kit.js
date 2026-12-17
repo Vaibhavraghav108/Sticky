@@ -851,6 +851,7 @@
   K.clear = function (opts) {
     const o = Array.isArray(opts) ? { keep: opts } : obj(opts);
     const keep = new Set((Array.isArray(o.keep) ? o.keep : []).filter(Boolean));
+    for (const n of [...keep]) if (n && Array.isArray(n._family)) n._family.forEach((f) => keep.add(f)); // a kept diagram keeps its parts
     const ms = clamp(num(o.ms, 400), 0, 3000);
     // Newest first, a beat apart (2026-12-16; 30 ms each, 240 ms at most), so the old scene is
     // swept away rather than blinking out. Each is marked dying at once, so nothing acts on it.
@@ -1411,12 +1412,51 @@
     security: 'lock', password: 'key', cpu: 'chip', processor: 'chip', energy: 'battery', power: 'battery',
     industry: 'factory', hill: 'mountain', ocean: 'wave', sea: 'wave', look: 'eye', find: 'search'
   };
-  const iconKind = (kind) => { const k = str(kind).toLowerCase(); return has(ICONS, k) ? k : has(ICON_ALIAS, k) ? ICON_ALIAS[k] : str(kind); };
+  const ownKind = (kind) => { const k = str(kind).toLowerCase(); return has(ICONS, k) ? k : ''; };
 
-  // K.drawIcon(ctx, kind, size, color): draws an icon centred on the current origin.
-  function drawIcon(c, kind, size, color) {
-    kind = iconKind(kind);
-    const col = K.color(color, has(ICON_COLORS, kind) ? ICON_COLORS[kind] : 'ink');
+  // Any other kind comes from the app's line-icon search (Tabler, about 4,600 icons, with
+  // synonyms and search tags: findIcon in renderer/engine/iconlib.js), asked through K._host
+  // because this page cannot load files. Before 2026-12-17 every kind outside the 26 above drew
+  // a lettered circle, so lessons outside computers and science were mostly circles. The answer
+  // is SVG path data on a 24 x 24 grid, kept per kind (and label: a vague kind such as "cell"
+  // with label "camera" finds a camera). While it is on its way (a few ms) nothing is drawn; the
+  // node's fade-in hides that. No app (the standalone check page) or no icon found: the alias
+  // table, then the lettered circle, as before.
+  const looked = {}; // key -> { asked: true } | { paths: [Path2D] } | { none: true }
+  function lookIcon(kind, label) {
+    const k = str(kind).toLowerCase().trim().slice(0, 40);
+    if (!k) return { none: true };
+    const key = k + '|' + str(label).toLowerCase().slice(0, 80);
+    if (has(looked, key)) return looked[key];
+    if (typeof K._host !== 'function' || typeof Path2D !== 'function') {
+      if (!has(ICON_ALIAS, k)) warn('unknown icon kind', kind);
+      return (looked[key] = { none: true });
+    }
+    looked[key] = { asked: true };
+    host({ do: 'icon', kind: k, label: str(label).slice(0, 80) }, 2000).then((r) => {
+      let paths = [];
+      try { paths = (r && Array.isArray(r.ds) ? r.ds.slice(0, 40) : []).map((d) => new Path2D(String(d).slice(0, 4000))); } catch (e) { paths = []; }
+      looked[key] = paths.length ? { paths } : { none: true };
+      if (!paths.length && !has(ICON_ALIAS, k)) warn('unknown icon kind', kind);
+    }, () => { looked[key] = { none: true }; });
+    return looked[key];
+  }
+  // What an icon will be drawn as: one of ours, a found line icon, an alias of ours, or a circle.
+  function iconPlan(kind, label) {
+    const own = ownKind(kind);
+    if (own) return { own };
+    const look = lookIcon(kind, label);
+    if (look.asked) return { wait: true };
+    if (look.paths) return { paths: look.paths };
+    const k = str(kind).toLowerCase();
+    return has(ICON_ALIAS, k) ? { own: ICON_ALIAS[k] } : {};
+  }
+
+  // K.drawIcon(ctx, kind, size, color, label): draws an icon centred on the current origin.
+  function drawIcon(c, kind, size, color, label) {
+    const plan = iconPlan(kind, label);
+    if (plan.wait) return;
+    const col = K.color(color, plan.own && has(ICON_COLORS, plan.own) ? ICON_COLORS[plan.own] : 'ink');
     const s = Math.max(1, num(size, 64));
     c.save();
     c.scale(s / 64, s / 64);
@@ -1427,8 +1467,18 @@
     c.strokeStyle = col;
     c.fillStyle = col;
     const a = { c: col, f: tint(col, 0.18) };
-    if (has(ICONS, kind)) {
-      ICONS[kind](c, a);
+    if (plan.own) {
+      ICONS[plan.own](c, a);
+    } else if (plan.paths) {
+      // A pale disc like our own icons' fills, then the line icon over it at the kit's stroke.
+      c.strokeStyle = 'rgba(0,0,0,0)';
+      circle(c, 0, 0, 30, a.f);
+      const k = 2.1; // 24-grid icon → about 50 of the 64
+      c.scale(k, k);
+      c.translate(-12, -12);
+      c.lineWidth = clamp(3 * 64 / s, 1.5, 6) / k;
+      c.strokeStyle = col;
+      for (const p of plan.paths) c.stroke(p);
     } else {
       circle(c, 0, 0, 28, a.f);
       c.fillStyle = col;
@@ -1443,11 +1493,14 @@
 
   K.icon = function (kind, opts) {
     const o = obj(opts);
-    const k = iconKind(kind);
+    const own = ownKind(kind);
+    const k = own || str(kind);
     const size = clamp(num(o.size, 64), 8, 600);
-    const known = has(ICONS, k);
-    if (!known) warn('unknown icon kind', kind);
-    const label = o.label !== undefined && o.label !== null ? str(o.label) : (known ? '' : k);
+    // A kind that is not one of ours keeps its word as the label (as before) unless one is given:
+    // the found icon may be a near match, and the word says what is meant.
+    const named = own || has(ICON_ALIAS, str(kind).toLowerCase()); // these never had a label of their own
+    const label = o.label !== undefined && o.label !== null ? str(o.label) : (named ? '' : k);
+    iconPlan(kind, label); // asks the app now, so the icon is there by its entrance
     const layout = () => (label ? fit(label, Math.max(160, size * 1.8), 2, 20, false, 12) : null);
     const lh = () => (label ? layout().lines.length * layout().lh + 8 : 0);
     const box = () => {
@@ -1455,7 +1508,7 @@
       return { x: -w / 2, y: -size / 2, w, h: size + lh() };
     };
     return K.node((c, t, node) => {
-      drawIcon(c, k, size, node.color === 'ink' && !o.color ? null : node.color);
+      drawIcon(c, kind, size, node.color === 'ink' && !o.color ? null : node.color, label);
       if (label) lines(c, layout(), 0, size / 2 + lh() / 2 + 2, INK, false);
     }, Object.assign({}, o, {
       color: o.color || (has(ICON_COLORS, k) ? ICON_COLORS[k] : 'ink'),
@@ -3398,6 +3451,235 @@
     n.showAll = () => { while (shown < list.length) reveal(shown++, 300); return n; };
     n.light = (i) => { const k = index(i, N, 'timeline.light'); if (k >= 0) { lightOnly(k); K.tween(marker, { x: ex(k), a: 1 }, 500, 'inOut'); } return n; };
     n.itemAt = (i) => { const k = Math.max(0, index(i, N, 'timeline.itemAt')); return [n.x + ex(k) * n.scale, n.y + ey(k) * n.scale]; };
+    return n;
+  };
+
+  /* diagram: parts and links, placed by the layout library (2026-12-17) */
+
+  // K.diagram(parts, links, { x, y, w = 1180, h = 500, dir = 'auto', hidden, arrowColor }) → node.
+  // Lessons place every part by hand, and the bench judge's most common complaint is crowding and
+  // crossing (I-169). Here the lesson names only the parts and which leads to which; dagre
+  // (@dagrejs/dagre, MIT, sent into the card with the kit as window.dagre) places them in ranks
+  // with few crossings. Without dagre (the standalone check page) a simple layered layout is used.
+  // The parts are ordinary K.box and K.arrow nodes, so they draw on, glow, carry packets and are
+  // framed by the camera like any other. parts: strings or { id, label, sub, icon, color } (at
+  // most 14; id defaults to the label). links: [from, to, label?] or { from, to, label } (at most 24).
+  // dir: 'LR' (left to right), 'TB' (top to bottom) or 'auto' (whichever lets the parts be bigger).
+  K.diagram = function (partsIn, linksIn, opts) {
+    const o = obj(opts);
+    const parts = [];
+    const byId = {};
+    for (const it of (Array.isArray(partsIn) ? partsIn : []).slice(0, 14)) {
+      const v = typeof it === 'string' || typeof it === 'number' ? { label: String(it) } : obj(it);
+      const id = str(v.id || v.label).trim();
+      if (!id || has(byId, id)) { warn('diagram: a part needs its own id or label', id); continue; }
+      const p = { id, label: str(v.label || v.id), sub: str(v.sub), icon: v.icon ? str(v.icon) : '', color: typeof v.color === 'string' ? v.color : '' };
+      parts.push(p);
+      byId[id] = p;
+    }
+    if (!parts.length) warn('diagram needs a list of parts');
+    const links = [];
+    for (const it of (Array.isArray(linksIn) ? linksIn : []).slice(0, 24)) {
+      const v = Array.isArray(it) ? { from: it[0], to: it[1], label: it[2] } : obj(it);
+      const a = str(v.from).trim(), b = str(v.to).trim();
+      if (!has(byId, a) || !has(byId, b) || a === b) { warn('diagram: a link names a missing part', a, '->', b); continue; }
+      links.push({ a, b, label: str(v.label) });
+    }
+
+    // Each box as wide as its words need (2 lines at most), so nothing is squeezed into "…".
+    for (const p of parts) {
+      const icon = p.icon ? 52 : 0;
+      const nat = Math.max(fit(p.label, 1e4, 1, 20, true, 20).width, p.sub ? Math.min(220, fit(p.sub, 1e4, 1, 16, false, 16).width) : 0);
+      const one = nat + 34 + icon;
+      p.w = clamp(one <= 270 ? one : Math.max(nat / 2 + 44, 200) + icon, 150, 290);
+      const lines2 = fit(p.label, p.w - 34 - icon, 3, 20, true, 14).lines.length > 1;
+      p.h = 70 + (lines2 ? 26 : 0) + (p.sub ? 26 : 0);
+    }
+
+    // Links that go back to an earlier part (a loop: the water cycle) are found by a depth-first walk
+    // from the parts with nothing coming in, then the first part; they are left out of the layout
+    // and drawn as dashed return arrows, so the rest still reads in one direction.
+    const outs = {};
+    parts.forEach((p) => { outs[p.id] = []; });
+    links.forEach((Ln, i) => outs[Ln.a].push(i));
+    const state = {}; // 1 on the walk, 2 done
+    const walk = (id) => {
+      state[id] = 1;
+      for (const i of outs[id]) {
+        const b = links[i].b;
+        if (state[b] === 1) links[i].back = true;
+        else if (!state[b]) walk(b);
+      }
+      state[id] = 2;
+    };
+    const hasIn = new Set(links.map((Ln) => Ln.b));
+    parts.filter((p) => !hasIn.has(p.id)).forEach((p) => { if (!state[p.id]) walk(p.id); });
+    parts.forEach((p) => { if (!state[p.id]) walk(p.id); });
+    const forward = links.filter((Ln) => !Ln.back);
+    // Ranks: the longest path over the forward links (used by the fallback layout and by next()).
+    const rank = {};
+    parts.forEach((p) => { rank[p.id] = 0; });
+    for (let round = 0; round <= parts.length; round++) {
+      let moved = false;
+      for (const Ln of forward) if (rank[Ln.b] < rank[Ln.a] + 1) { rank[Ln.b] = rank[Ln.a] + 1; moved = true; }
+      if (!moved) break;
+    }
+
+    // One layout in a direction: { pos: id -> [x, y], gw, gh, edges: key -> mid point } in layout units.
+    function layout(dir) {
+      const D = typeof window !== 'undefined' ? window.dagre : null;
+      if (D && D.graphlib && typeof D.layout === 'function') {
+        try {
+          const g = new D.graphlib.Graph({ multigraph: true });
+          g.setGraph({ rankdir: dir, nodesep: dir === 'LR' ? 46 : 60, ranksep: dir === 'LR' ? 80 : 70, edgesep: 20, marginx: 0, marginy: 0 });
+          g.setDefaultEdgeLabel(() => ({}));
+          for (const p of parts) g.setNode(p.id, { width: p.w, height: p.h });
+          links.forEach((L, i) => {
+            if (L.back) return;
+            const lw = L.label ? Math.min(240, fit(L.label, 240, 2, 18, false, 12).width + 24) : 0;
+            g.setEdge(L.a, L.b, { width: lw, height: L.label ? 34 : 0, labelpos: 'c' }, 'e' + i);
+          });
+          D.layout(g);
+          const G = g.graph();
+          const pos = {};
+          for (const p of parts) { const n = g.node(p.id); pos[p.id] = [n.x, n.y]; }
+          const edges = {};
+          links.forEach((L, i) => {
+            if (L.back) return;
+            const e = g.edge({ v: L.a, w: L.b, name: 'e' + i });
+            const pts = e && Array.isArray(e.points) ? e.points : [];
+            if (pts.length) edges[i] = [pts[Math.floor(pts.length / 2)].x, pts[Math.floor(pts.length / 2)].y];
+          });
+          return { pos, gw: Math.max(1, G.width), gh: Math.max(1, G.height), edges };
+        } catch (e) { warn('diagram: layout failed, using the simple one', e && e.message); }
+      }
+      // Fallback: ranks in columns (LR) or rows (TB), parts in the order given within a rank.
+      const cols = {};
+      parts.forEach((p) => { (cols[rank[p.id]] = cols[rank[p.id]] || []).push(p); });
+      const keys = Object.keys(cols).map(Number).sort((a, b) => a - b);
+      const pos = {};
+      const across = (p) => (dir === 'LR' ? p.h : p.w), along = (p) => (dir === 'LR' ? p.w : p.h);
+      const gapA = dir === 'LR' ? 46 : 60, gapR = dir === 'LR' ? 80 : 70;
+      let at = 0, span = 0;
+      const sizes = keys.map((k) => cols[k].reduce((s, p) => s + across(p), 0) + gapA * (cols[k].length - 1));
+      const maxSpan = Math.max(1, ...sizes);
+      keys.forEach((k, ki) => {
+        const depth = Math.max(...cols[k].map(along));
+        let c = (maxSpan - sizes[ki]) / 2;
+        for (const p of cols[k]) {
+          const m = c + across(p) / 2;
+          pos[p.id] = dir === 'LR' ? [at + depth / 2, m] : [m, at + depth / 2];
+          c += across(p) + gapA;
+        }
+        at += depth + gapR;
+        span = at - gapR;
+      });
+      return dir === 'LR' ? { pos, gw: Math.max(1, span), gh: maxSpan, edges: {} } : { pos, gw: maxSpan, gh: Math.max(1, span), edges: {} };
+    }
+
+    const cx = clamp(num(o.x, 640), 0, W), cy = clamp(num(o.y, 390), 0, H);
+    const bw = clamp(num(o.w, 1180), 200, 1240), bh = clamp(num(o.h, 500), 150, 600);
+    const want = str(o.dir).toUpperCase();
+    const fitK = (L) => Math.min(1, bw / L.gw, bh / L.gh);
+    let L;
+    if (want === 'LR' || want === 'TB') L = layout(want);
+    else {
+      // Left to right reads most naturally: it wins unless top to bottom lets the parts be clearly bigger.
+      const lr = layout('LR'), tb = layout('TB');
+      L = fitK(tb) > fitK(lr) * 1.12 ? tb : lr;
+    }
+    const k = fitK(L);
+    if (k < 0.6) warn('diagram: too many parts for the space; they are drawn small (' + Math.round(k * 100) + '%)');
+    const place = (pt) => [cx + (pt[0] - L.gw / 2) * k, cy + (pt[1] - L.gh / 2) * k];
+
+    const hidden = !!o.hidden;
+    const boxes = {}, arrows = [];
+    const family = [];
+    const order = parts.slice().sort((a, b) => rank[a.id] - rank[b.id] || parts.indexOf(a) - parts.indexOf(b));
+    // Made rank by rank, each rank's incoming arrows after its boxes, so the staggered entrance
+    // builds the diagram in the order it is read.
+    const ranksSeen = [...new Set(order.map((p) => rank[p.id]))];
+    // Whether the straight line between two parts' centres passes through any other part.
+    const crosses = (a, b) => {
+      const A = place(L.pos[a]), B = place(L.pos[b]);
+      return parts.some((p) => {
+        if (p.id === a || p.id === b) return false;
+        const [x, y] = place(L.pos[p.id]);
+        const hw = (p.w * k) / 2 + 6, hh = (p.h * k) / 2 + 6;
+        for (let t = 0.05; t < 1; t += 0.05) {
+          const px = A[0] + (B[0] - A[0]) * t, py = A[1] + (B[1] - A[1]) * t;
+          if (Math.abs(px - x) < hw && Math.abs(py - y) < hh) return true;
+        }
+        return false;
+      });
+    };
+    for (const r of ranksSeen) {
+      for (const p of order.filter((q) => rank[q.id] === r)) {
+        const [x, y] = place(L.pos[p.id]);
+        boxes[p.id] = K.box(p.label, { x, y, w: p.w, h: p.h, sub: p.sub, icon: p.icon, color: p.color || o.color || 'blue', scale: k, hidden });
+        family.push(boxes[p.id]);
+      }
+      links.forEach((Ln, i) => {
+        if (Ln.back || rank[Ln.b] !== r || !boxes[Ln.a] || !boxes[Ln.b] || arrows[i]) return;
+        // A link that does not go straight to the next rank bends the way the layout routed it, so it
+        // does not cut through the boxes in between.
+        let curve = 0;
+        const mid = L.edges[i];
+        if (mid && crosses(Ln.a, Ln.b)) {
+          const A = boxes[Ln.a].at('center'), B = boxes[Ln.b].at('center'), P = place(mid);
+          const dx = B[0] - A[0], dy = B[1] - A[1], len = Math.hypot(dx, dy) || 1;
+          const bulge = ((P[0] - (A[0] + B[0]) / 2) * dy - (P[1] - (A[1] + B[1]) / 2) * dx) / len;
+          if (Math.abs(bulge) >= 6) curve = clamp(bulge, -300, 300);
+        }
+        arrows[i] = K.arrow(boxes[Ln.a], boxes[Ln.b], { label: Ln.label, color: o.arrowColor || 'grey', curve, width: 3.5, hidden });
+        arrows[i]._curve = curve;
+        family.push(arrows[i]);
+      });
+    }
+    // Links back to an earlier rank (a loop) after everything else.
+    links.forEach((Ln, i) => {
+      if (arrows[i] || !boxes[Ln.a] || !boxes[Ln.b]) return;
+      arrows[i] = K.arrow(boxes[Ln.a], boxes[Ln.b], { label: Ln.label, color: o.arrowColor || 'grey', curve: 0.25, width: 3.5, dashed: true, hidden });
+      arrows[i]._curve = 0.25;
+      family.push(arrows[i]);
+    });
+
+    // The diagram's own node draws nothing: it stands for the whole (K.clear keep, remove, hide).
+    const box = () => ({ x: -L.gw * k / 2 - 10, y: -L.gh * k / 2 - 10, w: L.gw * k + 20, h: L.gh * k + 20 });
+    const n = K.node(() => {}, { x: cx, y: cy, bounds: box, pop: false, glowShape: 'none', stagger: false });
+    n._family = family;
+    const baseRemove = n.remove.bind(n), baseHide = n.hide.bind(n), baseShow = n.show.bind(n);
+    n.remove = (ms) => Promise.all([baseRemove(ms), ...family.map((f) => f.remove(ms))]).then(() => n);
+    n.hide = (ms) => Promise.all([baseHide(ms), ...family.map((f) => f.hide(ms))]).then(() => n);
+    n.show = (ms) => { shownRank = Infinity; return Promise.all([baseShow(ms), ...family.map((f) => f.show(ms))]).then(() => n); };
+    n.moveTo = () => { warn('diagram: moveTo is not supported; make it where it belongs'); return done(n); };
+    const part = (id) => { const b = boxes[str(id)]; if (!b) warn('diagram: no part', id); return b || null; };
+    const linkIndex = (a, b) => links.findIndex((Ln) => Ln.a === str(a) && Ln.b === str(b));
+    n.part = (id) => part(id);
+    n.link = (a, b) => { const i = linkIndex(a, b); if (i < 0) warn('diagram: no link', a, '->', b); return i >= 0 ? arrows[i] : null; };
+    n.at = (id, side) => (has(boxes, str(id)) ? boxes[str(id)].at(side || 'center') : [n.x, n.y]);
+    n.light = (id, color) => { const b = part(id); if (b) { b.glow(true, color); b.pulse(); } return n; };
+    // A packet travels along a link (it bends with it).
+    n.flow = (a, b, po) => {
+      const i = linkIndex(a, b);
+      if (i < 0) { warn('diagram: no link', a, '->', b); return done(n); }
+      const p = obj(po);
+      return K.packet(boxes[links[i].a], boxes[links[i].b], Object.assign({}, p, { curve: arrows[i] ? num(arrows[i]._curve, 0) : 0 })).then(() => n);
+    };
+    // With hidden: true, next() shows the next rank: its parts, then the arrows into them.
+    let shownRank = hidden ? -1 : Infinity;
+    n.next = () => {
+      const r = ranksSeen.find((x) => x > shownRank);
+      if (r === undefined) return Promise.resolve(false);
+      shownRank = r;
+      const ids = order.filter((p) => rank[p.id] === r).map((p) => p.id);
+      const ins = links.map((Ln, i) => (ids.includes(Ln.b) && rank[Ln.a] < r ? arrows[i] : null)).filter(Boolean);
+      const loops = links.map((Ln, i) => (ids.includes(Ln.a) && rank[Ln.b] <= r && !ins.includes(arrows[i]) && Ln.a !== Ln.b ? arrows[i] : null)).filter(Boolean);
+      return Promise.all(ids.map((id) => boxes[id].show()))
+        .then(() => Promise.all([...ins, ...loops].map((a) => a.show())))
+        .then(() => K.wait(250)).then(() => true);
+    };
+    n.ranks = () => ranksSeen.map((r) => order.filter((p) => rank[p.id] === r).map((p) => p.id));
     return n;
   };
 

@@ -23,6 +23,7 @@ import { Card3D } from './engine/card3d.js';
 import { buildInSandbox, CAPS as SANDBOX_CAPS } from './engine/sandbox3d.js';
 import { checkModel } from './engine/model3d-check.js';
 import { KitCard, kitBroken } from './engine/kitcard.js';
+import { findIcon, specificKind } from './engine/iconlib.js';
 import { repeatsLine, kitHoldMs, standSpot } from './card-layout.js';
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -1377,6 +1378,14 @@ export class ScreenRunner extends Runner {
       if (!window.overlay?.mathSvg) return false;
       const r = await window.overlay.mathSvg(String(req.tex || '').slice(0, 400)).catch(() => null);
       return r && (r.svg || r.error) ? { svg: r.svg ? String(r.svg) : '', w: Number(r.w) || 0, h: Number(r.h) || 0, error: r.error ? String(r.error) : '' } : false;
+    }
+    // An icon the kit does not draw itself (K.icon, K.box's icon…): the same line-icon search as
+    // engine lessons (Tabler, iconlib.js), sent as SVG path data. Line icons only, never the
+    // colour pictures: the kit draws in ink on paper.
+    if (req.do === 'icon') {
+      const kind = String(req.kind || '').slice(0, 40);
+      const hit = kind ? findIcon(specificKind(kind, String(req.label || '').slice(0, 80)), { lineOnly: true }) : null;
+      return hit?.ds?.length ? { name: String(hit.name), ds: hit.ds.slice(0, 40).map(String) } : false;
     }
     const id = String(req.id || '').slice(0, 24);
     const spec = this.kitModels?.get(id);
