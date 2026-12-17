@@ -1320,13 +1320,23 @@ if (SHOT_MODE && params.get('ask') === '__welcome__') setTimeout(welcome, 900);
 window.addEventListener('sticky-quiz', (e) => { if (e.detail?.right && !runner.playing) { hop(); me.setMood?.('happy', 1.2); } });
 // What's new: the new version's lines one after another, the first with a hop. Skipped if a
 // lesson or answer is playing (remark does nothing then); it is said once per version anyway.
+// One bubble at a time: it waits (up to 10 s) for a bubble already up, such as "Tap me to ask!",
+// to finish, and the hint stays away while these lines are said (QA 2026-12-16: both showed).
+let sayingNews = false;
 async function whatsNew(json) {
   let lines = [];
   try { lines = JSON.parse(json); } catch {}
-  for (const [i, line] of lines.entries()) {
-    if (runner.playing) return;
-    if (i === 0) hop();
-    await runner.remark(String(line), i === 0 ? 'cheer' : 'explain').catch(() => {});
+  if (!lines.length) return;
+  sayingNews = true;
+  try {
+    for (let t = 0; me.bubble && t < 50; t++) await new Promise((r) => setTimeout(r, 200));
+    for (const [i, line] of lines.entries()) {
+      if (runner.playing) return;
+      if (i === 0) hop();
+      await runner.remark(String(line), i === 0 ? 'cheer' : 'explain').catch(() => {});
+    }
+  } finally {
+    sayingNews = false;
   }
 }
 // No AI is installed and logged in (I-248): open Settings on its AI tab, where Install and Log in
@@ -1353,7 +1363,7 @@ try { launches = Number(localStorage.getItem(LAUNCH_KEY) || 0) + 1; localStorage
 function askHint(why) {
   let n = 0;
   try { n = Number(localStorage.getItem(HINT_KEY) || 0); } catch { /* */ }
-  if (n >= HINT_MAX || launches > HINT_LAUNCHES || runner.playing || chat.isOpen() || settingsPanel.isOpen() || dragging || me.bubble || isFlying()) return;
+  if (n >= HINT_MAX || launches > HINT_LAUNCHES || runner.playing || chat.isOpen() || settingsPanel.isOpen() || dragging || me.bubble || sayingNews || isFlying()) return;
   try { localStorage.setItem(HINT_KEY, String(n + 1)); } catch { /* */ }
   if (idle.acting) idle.interrupt(); // a stretch or a look around gives way to the hint
   if (SHOT_MODE) console.log(`[ask-hint] ${why}`);
