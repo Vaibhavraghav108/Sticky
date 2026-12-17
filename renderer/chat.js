@@ -510,7 +510,7 @@ export function createChat({ overlay, runner, stage, canGuide = false, pin = nul
     // Tools: File and Circle (always in the card, R-10), hidden while a lesson plays (both would
     // start a new answer; Stop first). Previous circle when the conversation holds one.
     btn('file').hidden = btn('circle').hidden = runner.playing || s === 'preparing';
-    // Guide (I-244): guidance only when asked for, since it shares a window. Linux only (canGuide).
+    // Guide (I-244): guidance only when asked for, since it shares a window. canGuide: Linux (portal), Windows and macOS (brain/windowcast-electron.js).
     btn('guide').hidden = !canGuide || !!guide || runner.playing || s === 'preparing';
     btn('guide').setAttribute('aria-pressed', String(guideOn));
     btn('prev').hidden = !thread?.crop || !!area;
