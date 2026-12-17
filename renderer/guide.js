@@ -37,6 +37,19 @@ const CSS = `
 #guide-badge button { flex: none; border: 0; border-radius: 999px; padding: 5px 12px; font: 600 12px Inter, system-ui, sans-serif; cursor: pointer; }
 #guide-badge .g-next { background: #f59e0b; color: #111; }
 #guide-badge .g-stop { background: rgba(255,255,255,.12); color: #fff; padding: 5px 9px; }
+#guide-pick { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); z-index: 2147482000;
+  width: min(760px, calc(100vw - 32px)); max-height: calc(100vh - 120px); overflow: auto; box-sizing: border-box;
+  padding: 16px; border-radius: 16px; background: rgba(17, 24, 39, .96); color: #fff;
+  font: 500 13px/1.3 Inter, system-ui, sans-serif; box-shadow: 0 10px 40px rgba(0,0,0,.35); }
+#guide-pick[hidden] { display: none; }
+#guide-pick .gp-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; font-weight: 600; font-size: 14px; }
+#guide-pick .gp-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; }
+#guide-pick .gp-win { display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 1px solid rgba(255,255,255,.12);
+  border-radius: 10px; background: rgba(255,255,255,.04); color: #fff; font: inherit; text-align: left; cursor: pointer; }
+#guide-pick .gp-win:hover, #guide-pick .gp-win:focus-visible { border-color: #f59e0b; outline: none; background: rgba(245,158,11,.12); }
+#guide-pick .gp-win img, #guide-pick .gp-win .gp-blank { width: 100%; aspect-ratio: 16 / 10; object-fit: contain; border-radius: 6px; background: rgba(0,0,0,.35); }
+#guide-pick .gp-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#guide-pick .gp-cancel { border: 0; border-radius: 999px; padding: 5px 12px; background: rgba(255,255,255,.12); color: #fff; font: 600 12px Inter, system-ui, sans-serif; cursor: pointer; }
 `;
 
 export function createGuide({ overlay, stage, runner, me, ScreenMark, parseLine, StepQueue, onEnd = () => {} }) {
@@ -51,6 +64,35 @@ export function createGuide({ overlay, stage, runner, me, ScreenMark, parseLine,
   el.innerHTML = '<span class="g-dot" aria-hidden="true"></span><span class="g-txt"></span><button class="g-next" type="button">Next</button><button class="g-stop" type="button" aria-label="Stop guiding">✕</button>';
   document.body.append(el);
   const txt = el.querySelector('.g-txt');
+  // Windows and macOS: the windows to choose from (Linux uses the desktop's own picker).
+  const picker = document.createElement('div');
+  picker.id = 'guide-pick';
+  picker.hidden = true;
+  picker.setAttribute('role', 'dialog');
+  picker.setAttribute('aria-label', 'Pick the window to guide you in');
+  picker.innerHTML = '<div class="gp-head"><span>Which window should I guide you in?</span><button class="gp-cancel" type="button">Cancel</button></div><div class="gp-list"></div>';
+  document.body.append(picker);
+  const pickList = picker.querySelector('.gp-list');
+  const choose = (id) => { picker.hidden = true; pickList.replaceChildren(); overlay.guidePick?.(id); };
+  picker.querySelector('.gp-cancel').addEventListener('click', () => choose(null));
+  function showPicker(sources) {
+    pickList.replaceChildren();
+    for (const s of Array.isArray(sources) ? sources : []) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'gp-win';
+      const thumb = typeof s.thumb === 'string' && s.thumb.startsWith('data:image/') ? Object.assign(document.createElement('img'), { src: s.thumb, alt: '' }) : Object.assign(document.createElement('div'), { className: 'gp-blank' });
+      const name = document.createElement('span');
+      name.className = 'gp-name';
+      name.textContent = String(s.name || 'Window'); // another app's title: text only, never HTML
+      b.title = name.textContent;
+      b.append(thumb, name);
+      b.addEventListener('click', () => choose(String(s.id)));
+      pickList.append(b);
+    }
+    picker.hidden = false;
+    pickList.querySelector('button')?.focus();
+  }
   el.querySelector('.g-next').addEventListener('click', () => { if (active) overlay.guideNext?.(); });
   el.querySelector('.g-stop').addEventListener('click', () => stop());
 
@@ -159,13 +201,14 @@ export function createGuide({ overlay, stage, runner, me, ScreenMark, parseLine,
   overlay.onGuide?.((ev) => {
     if (!ev || !active) return;
     if (ev.type === 'starting') badge('Pick the window I should guide you in…');
+    else if (ev.type === 'pick') { badge('Pick the window I should guide you in…'); showPicker(ev.sources); }
     // The next step is being worked out: the badge says so at once and the old light goes (the
     // screen has changed, it would point at the past).
     else if (ev.type === 'thinking') { badge(markId || spotRect ? 'Looking at your screen…' : 'Looking…'); clearSpot(); spotRect = null; me.setPose?.('think'); }
     else if (ev.type === 'step') step(ev);
     else if (ev.type === 'moved') clearSpot(); // scrolled, tapped, typed: the light would be on the wrong thing
     else if (ev.type === 'restore') { if (!markId && spotRect && queue) spot(spotRect); } // the change went back (a hover)
-    else if (ev.type === 'end') finish(ev.message);
+    else if (ev.type === 'end') { picker.hidden = true; pickList.replaceChildren(); finish(ev.message); }
   });
 
   return {
@@ -190,9 +233,13 @@ export function createGuide({ overlay, stage, runner, me, ScreenMark, parseLine,
     },
     stop,
     rects() {
-      if (el.hidden) return [];
-      const r = el.getBoundingClientRect();
-      return [{ x: r.left - 6, y: r.top - 6, width: r.width + 12, height: r.height + 12 }];
+      const out = [];
+      for (const node of [el, picker]) {
+        if (node.hidden) continue;
+        const r = node.getBoundingClientRect();
+        out.push({ x: r.left - 6, y: r.top - 6, width: r.width + 12, height: r.height + 12 });
+      }
+      return out;
     },
   };
 }

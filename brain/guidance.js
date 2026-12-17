@@ -90,7 +90,7 @@ class Guidance {
     this.log('start', { goal: run.goal, rememberedWindow: fs.existsSync(path.join(this.dataDir, 'guide-window')), screenshot: !!screenshot?.img });
     this.emit({ type: 'starting' });
     this.warm(run); // the first step's model process starts while the window is being shared
-    this.cast = new WindowCast(this.dataDir, { log: (l) => this.log('windowcast:', l), onChange: (f) => this.changed(run, f), onEnd: () => { if (this.run === run) this.end(run, 'The shared window went away.'); } });
+    this.cast = WindowCast.create(this.dataDir, { log: (l) => this.log('windowcast:', l), onChange: (f) => this.changed(run, f), onEnd: () => { if (this.run === run) this.end(run, 'The shared window went away.'); }, pick: (sources) => this.askPick(run, sources) });
     try {
       const size = await this.cast.start();
       this.log('window shared', size);
@@ -100,7 +100,7 @@ class Guidance {
       // picture is (nearly) empty. Guiding from it would send a blank picture.
       const flat = flatness(frame);
       this.log('window picture', { w: frame.w, h: frame.h, inFrame: frame.off, spread: flat });
-      if (flat < 4) { this.forgetWindow(); return this.end(run, 'That window looks empty (maybe Sticky itself). Ask again and pick your browser or app window.'); }
+      if (flat < 4) { this.forgetWindow(); return this.end(run, process.platform === 'darwin' ? 'That window looks empty. Check that Sticky is on in System Settings, Privacy & Security, Screen Recording, then ask again.' : 'That window looks empty (maybe Sticky itself). Ask again and pick your browser or app window.'); }
       run.rect = this.place(frame, screenshot);
       // The first screenshot was taken before the picker: the page may have changed since (a
       // carousel, a scroll). Try once more on a screenshot taken now. It is only searched here,
@@ -119,6 +119,20 @@ class Guidance {
       if (this.run === run) this.end(run, `I couldn't see the window (${String(e.message || e).slice(0, 80)}).`);
     }
   }
+
+  // Windows and macOS have no system window picker for this (brain/windowcast-electron.js): the
+  // overlay shows the windows and the user taps one (pickWindow). Resolves to an id or null.
+  askPick(run, sources) {
+    if (this.run !== run) return Promise.resolve(null);
+    this.pickDone?.(null);
+    return new Promise((resolve) => {
+      this.pickDone = (id) => { this.pickDone = null; resolve(id); };
+      this.log('picker shown', { windows: sources.length });
+      this.emit({ type: 'pick', sources });
+    });
+  }
+
+  pickWindow(id) { this.pickDone?.(typeof id === 'string' && id ? id : null); }
 
   // Where the window is on the overlay (DIP, relative to the work area), from the screenshot.
   // A model process started ahead and waiting for the next step's question: the CLI takes about
@@ -298,6 +312,7 @@ class Guidance {
     if (this.run !== run) return;
     this.run = null;
     this.active = false;
+    this.pickDone?.(null);
     run.watch.stop();
     clearTimeout(run.idleTimer);
     run.cancel?.();
