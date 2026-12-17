@@ -15,28 +15,38 @@ test('a path is caught when it holds the login name or the home folder, not a na
   assert.equal(namesUser('C:\\ProgramData\\Sticky\\w-abc123', who), false);
 });
 
+// The Windows cases join with path.win32, so off Windows a /tmp path turns into one relative
+// folder named "\\tmp\\…" in the current folder (32 of them were left in the repo, 2026-12-17).
+// They run inside a throwaway folder, removed with whatever was made in it.
+function inScratch(fn) {
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'sticky-wd-test-'));
+  const was = process.cwd();
+  process.chdir(scratch);
+  try { return fn(path.join(scratch, 'ProgramData')); } finally { process.chdir(was); fs.rmSync(scratch, { recursive: true, force: true }); }
+}
+
 test('Windows: the work folder goes in ProgramData, locked to the user, not in the named temp folder', () => {
   const made = []; const locked = [];
+  inScratch((programData) => {
   const dir = makeWorkDir('C:\\Users\\Al\\AppData\\Roaming\\Sticky', {
     platform: 'win32', user: 'Al', home: 'C:\\Users\\Al', tmp: 'C:\\Users\\Al\\AppData\\Local\\Temp',
-    programData: path.join(os.tmpdir(), `sticky-wd-test-${process.pid}`, 'ProgramData'),
+    programData,
     mkdtemp: (p) => { const d = `${p}abc123`; made.push(d); return d; }, lock: (d) => locked.push(d),
   });
   assert.match(dir, /ProgramData[\\/]Sticky[\\/]w-abc123$/);
   assert.deepEqual(locked, [dir]);
   assert.equal(namesUser(dir, { user: 'Al', home: 'C:\\Users\\Al' }), false);
-  fs.rmSync(path.join(os.tmpdir(), `sticky-wd-test-${process.pid}`), { recursive: true, force: true });
+  });
 });
 
-test('Windows: if the folder cannot be locked, the next one is used', () => {
+test('Windows: if the folder cannot be locked, the next one is used', () => inScratch((programData) => {
   const dir = makeWorkDir('D:\\data', {
     platform: 'win32', user: 'Al', home: 'C:\\Users\\Al', tmp: 'D:\\Temp',
-    programData: path.join(os.tmpdir(), `sticky-wd-test2-${process.pid}`, 'ProgramData'),
+    programData,
     mkdtemp: (p) => `${p}abc123`, lock: () => { throw new Error('icacls failed'); },
   });
   assert.equal(dir, 'D:\\Temp\\sticky-abc123');
-  fs.rmSync(path.join(os.tmpdir(), `sticky-wd-test2-${process.pid}`), { recursive: true, force: true });
-});
+}));
 
 test('a temp folder under the home folder is skipped for /tmp', () => {
   const dir = makeWorkDir('/home/al/.config/Sticky', {

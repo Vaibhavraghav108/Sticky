@@ -2,6 +2,12 @@
 
 Every task producing a lasting result belongs here: code, docs, or useful investigation findings. Skip routine Q&A/status checks. Major decisions get a summary here and full reasoning in [history.md](history.md). New entries use timestamps with timezone; historical imports retain only known dates.
 
+## 2026-12-17T23:48:00+05:30 — Tests no longer leave `\tmp\sticky-wd-test-…` folders in the repo (I-288)
+
+Result (fixed; owner Vaibhav confirmed the folders gone and asked to commit, 2026-12-17): [workdir.test.mjs](brain/workdir.test.mjs) runs its two Windows cases inside a throwaway temp folder, so the Windows-style path that `path.win32` makes off Windows is created and removed there, not in the folder the tests ran from. The 32 empty folders left in the repo root were removed (`rmdir`, empty folders only).
+
+Verification: 2026-12-17, Linux. `node --test brain/workdir.test.mjs` 5 passed; `npm test` 294 passed, 1 skipped; no `\tmp*` folder in the repo afterwards. Not checked: Windows and macOS (macOS had the same leftover; Windows never did, its path is absolute there).
+
 ## 2026-12-17T23:25:00+05:30 — Picture it: draw the answer again around the AI's own picture
 
 Result (implemented, awaiting owner verification; owner Vaibhav: if the learner did not understand the kit lesson, a button so Claude draws its own picture and explains again). A new **Picture it** chip shows after a drawing has played. It asks the same question again as a new drawing that must use the AI's own coloured picture and teach the answer again on it, part by part.
