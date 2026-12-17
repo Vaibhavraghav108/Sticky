@@ -4,7 +4,7 @@
    the stickman's ink (a 2 px ink edge, a hard offset shadow), hand-font headings, highlighter on
    key terms, numbered steps in hand-drawn circles and the tip as a yellow sticky note. Dark theme:
    the same sheet as a dark page with light ink (light-dark() follows the system or the chosen
-   Theme, settings.js applyTheme). Astryx tokens for focus, size and motion. Only transform and
+   Theme, settings.js applyTheme). Theme variables (theme.css) for focus, size and motion. Only transform and
    opacity animate; there is a reduced-motion path. */
 #chat {
   --ac-paper: light-dark(#fffdf6, #24262b);

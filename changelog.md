@@ -8,6 +8,50 @@ Result (implemented, awaiting owner verification; not in 0.2.0): guide mode can 
 
 Verification: 2026-12-17, Linux. `npm test` 283 passed, 1 skipped (macOS-only). Real capture of a test window with Chromium's X11 capturer: frame size and colours right, typing detected at the field, no caret-blink events, share ended when the window closed. Detector output equal to `changegrid.py` on 60 random frames (apart from the order of equal-sized boxes). Picker and the existing fake guide seen in shot runs. Not checked: Windows, macOS, a whole guide with the AI.
 
+## 2026-12-17T18:30:00+05:30 — Version 0.2.0 and its What's new lines
+
+Result (awaiting owner verification): `package.json` and `package-lock.json` set to 0.2.0. [data/whats-new.json](data/whats-new.json) has its third line, "New under answers: Quiz me, and Pin it." ([release tracker](docs/working/release-0.2.0.md) row 3).
+
+Verification: 2026-12-17, Linux. `SHOT_IDLE=1 SHOT_WHATSNEW=0.2.0 npm run shot`: all three lines shown in turn, each a two-line bubble. `npm test` passed. Not checked: an installed upgrade from 0.1.1.
+
+## 2026-12-17T17:00:00+05:30 — Launch-day fixes: username kept from the AI (I-1), dependency audit (I-63)
+
+Result (awaiting owner verification):
+- I-1: the AI CLIs now run in a folder whose path does not name the user ([workdir.js](brain/workdir.js)); the CLI shows that path to the model. Windows uses `C:\ProgramData\Sticky\w-…`, locked to the user.
+- I-63: non-breaking dependency updates, a `semver` override for electron-updater, and `tar` left out of the installers. Moderate findings gone; `sharp` remains, not reachable from Sticky's use (speech only).
+- Not changed today: `safeStorage.decryptString` is deprecated but still works in Electron 45; moving to the async form is a follow-up.
+
+Verification: 2026-12-17, Linux. `npm test` 283 passed (5 new in [workdir.test.mjs](brain/workdir.test.mjs)); `npm run shot` launched and played a lesson. A Claude Code probe with Sticky's flags showed the working directory in the model's context. Not checked: Windows or macOS, a real question after the change, an installer build.
+
+## 2026-12-17T12:00:00+05:30 — Production hardening (I-272) and Astryx name removed
+
+Result (awaiting owner verification):
+- I-272: an agent worktree staged as a submodule was unstaged and `.claude/worktrees/` is ignored. `guardOverlay` in [main.js](main.js) stops the overlay navigating or opening windows (web links open in the browser) and reloads a crashed renderer at most 3 times a minute. Main logs unhandled rejections and exceptions instead of quitting.
+- Astryx removed: it was never a dependency, only a copied token file. `renderer/astryx-tokens.css` is now our own [renderer/theme.css](renderer/theme.css) with the same variables, so the look is unchanged. Comments and the current docs ([product design](docs/explanation/product-design.md), [chat plan](docs/working/chat-unification-plan.md)) no longer name Astryx; past history and changelog entries are left as they were.
+
+Verification: 2026-12-17, Linux. `npm test` 278 passed. `npm run shot` launched and played a lesson with no errors. Not checked: a real renderer crash, a clicked link, macOS, Windows, a packaged build.
+
+## 2026-12-16T23:45:00+05:30 — QA fixes: Other endpoint URL and error text, Settings nav, DNS demo, What's new bubble, hidden-display testing
+
+Result (fixed, awaiting owner verification; owner Vaibhav, from a QA run on this branch):
+- I-264: the Other endpoint's wrong-model error now reads `Model "zzz": bad model. It offers: a, b` ([custom-api.js](brain/custom-api.js) `sentence()`).
+- I-265: a pasted full `…/v1/chat/completions` or `…/v1/models` URL is trimmed back to `…/v1` ([custom-api.js](brain/custom-api.js) `parse()`).
+- I-266: the Settings nav column grows to its longest label, so "Memory and history" no longer touches the cards ([settings.css](renderer/settings.css)).
+- I-267: [renderer/package.json](renderer/package.json) (`"type": "module"`) stops Node's `MODULE_TYPELESS_PACKAGE_JSON` warnings in `npm test`. Only Node reads it; main.js and brain/ stay CommonJS.
+- I-17: the [testing guide](docs/how-to/testing.md#renderer-and-desktop-checks) and the issue now also name Chromium's other sandbox error, `The SUID sandbox helper binary was found, but is not configured correctly`, with the same test-only `--no-sandbox` workaround.
+- I-268: [test-desktop-design.js](tools/test-desktop-design.js) waits two animation frames before capturing Settings, so `design-settings.png` shows the AI tab. It also checks all four tabs: one nav width and a clear gap before the cards (I-266).
+- I-269: DNS demo ([demos.js](renderer/demos.js), scene 2, script only): the note and the keeper no longer cover the phonebook rows, and the "asks" arrowhead is off the router's label.
+- I-270: What's new waits for a bubble already up ("Tap me to ask!"), and the hint stays away while What's new is said ([app.js](renderer/app.js)).
+- I-271: the [testing guide](docs/how-to/testing.md#window-tests-off-your-screen-linux) shows how to run window tests on a hidden Wayland display with a private session bus and a temporary config folder. `STICKY_OZONE=wayland` (opt-in) lets [start.js](tools/start.js) and [bench-render.js](tools/bench-render.js) use it; the default stays X11.
+
+Verification: 2026-12-16, Linux.
+- `npm test`: 278 passed, 0 failed, no warnings. Two of the tests are new, in [anthropic.test.mjs](brain/anthropic.test.mjs): URL trimming, and the wrong-model error against a fake local server.
+- `node tools/test-moves.mjs` PASS; `npm run test:py` OK.
+- On a hidden Wayland display, with a private session bus and a temporary config folder: `tools/test-desktop-design.js` (with the new per-tab nav checks), `test-answer-pager.js` and `test-card-extras.js` all PASS.
+- Frames checked by eye on the hidden display: all four Settings tabs (`SHOT_SETTINGS=tab:…`), the DNS demo (`SHOT_THEME=light SHOT_DEMO=dns`), and What's new with the hint (`SHOT_IDLE=1 SHOT_WHATSNEW=0.2.0`).
+- `STICKY_OZONE=wayland npm run shot` wrote frames on the hidden display.
+- Not checked: a real endpoint, a packaged build, `bench-render.js` with `STICKY_OZONE=wayland`, macOS, Windows.
+
 ## 2026-12-16T22:30:00+05:30 — Gemini key fix, faster Gemini, and an "Other endpoint" provider (OmniRoute, OpenRouter, OpenCode Zen)
 
 Result (awaiting owner verification; owner Vaibhav: "i tried pasting a key of gemini it dinit work", "i add a 3rd party api key beacuse sometimes i use omniroute"):

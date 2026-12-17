@@ -99,3 +99,38 @@ test('custom OpenAI-compatible endpoint: config parsing, status, no-endpoint mes
   assert.equal(chk.ok, false);
   assert.match(chk.error, /Nothing answered|Could not reach/);
 });
+
+test('custom endpoint: a pasted full request URL is trimmed back to the base', () => {
+  const C = require('./custom-api.js');
+  const base = (u) => C.parse({ baseURL: u, model: 'm' }).baseURL;
+  assert.equal(base('https://api.example.com/v1/chat/completions'), 'https://api.example.com/v1');
+  assert.equal(base('https://api.example.com/v1/chat/completions/'), 'https://api.example.com/v1');
+  assert.equal(base('http://localhost:20128/v1/models'), 'http://localhost:20128/v1');
+  assert.equal(base('https://openrouter.ai/api/v1/Chat/Completions'), 'https://openrouter.ai/api/v1');
+  assert.equal(base('https://api.example.com/v1'), 'https://api.example.com/v1'); // a plain base is unchanged
+  assert.equal(base('https://models.example.com/v1'), 'https://models.example.com/v1'); // only a trailing path is cut
+});
+
+test('custom endpoint: a wrong model gives separate sentences, with the offered models', async () => {
+  const C = require('./custom-api.js');
+  const http = await import('node:http');
+  const seen = [];
+  const server = http.createServer((req, res) => {
+    seen.push(`${req.method} ${req.url}`);
+    res.setHeader('content-type', 'application/json');
+    if (req.url.endsWith('/models')) return res.end(JSON.stringify({ object: 'list', data: [{ id: 'a' }, { id: 'b' }] }));
+    res.statusCode = 400;
+    res.end(JSON.stringify({ error: { message: 'bad model' } }));
+  });
+  await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
+  try {
+    const url = `http://127.0.0.1:${server.address().port}/v1/chat/completions`; // pasted in full
+    const chk = await C.checkKey(JSON.stringify({ service: 'other', baseURL: url, model: 'zzz' }));
+    assert.equal(chk.ok, false);
+    assert.match(chk.error, /^Model "zzz": .*bad model\. It offers: a, b$/);
+    assert.deepEqual(chk.models, ['a', 'b']);
+    assert.deepEqual(seen, ['GET /v1/models', 'POST /v1/chat/completions']); // the trimmed base, not .../chat/completions/models
+  } finally {
+    server.close();
+  }
+});

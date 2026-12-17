@@ -41,6 +41,8 @@ app.whenReady().then(async () => {
     // A check that may need a moment (an async render, the stickman walking back after Stop).
     const until = async (code, message, ms = 10000) => { const t0 = Date.now(); while (!(await js(code)) && Date.now() - t0 < ms) await wait(150); await check(code, message); };
     const command = async (cmd) => { win.webContents.send('command', cmd); await wait(400); };
+    // capturePage returns the last painted frame: wait two animation frames so a change just made is in it.
+    const painted = () => js('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))');
     const shot = async (name) => { fs.mkdirSync(path.join(root, 'shots'), { recursive: true }); fs.writeFileSync(path.join(root, 'shots', name + '.png'), (await win.webContents.capturePage()).toPNG()); };
     await win.loadFile(path.join(root, 'renderer/index.html'), { query: { debug: '1' } });
     await wait(300);
@@ -102,7 +104,18 @@ app.whenReady().then(async () => {
     await check(`document.querySelectorAll('#settings .tabs [data-tab]').length === 4`, 'settings: four tabs (UI review R-11)');
     await js(`document.querySelector('#settings [data-tab="memory"]').click()`);
     await check(`!!document.querySelector('#settings [data-act="clear"]') && !document.querySelector('#settings').textContent.toLowerCase().includes('profile') && document.querySelector('#settings').textContent.includes('Saved explanations')`, 'memory section');
-    await js(`document.querySelector('#settings [data-tab="ai"]').click()`);
+    // The nav column keeps one width on every tab and a clear gap before the cards (I-266).
+    const navs = [];
+    for (const tab of ['memory', 'look', 'lessons', 'ai']) {
+      await js(`document.querySelector('#settings [data-tab="${tab}"]').click()`);
+      await painted();
+      navs.push(await js(`(()=>{const n=document.querySelector('#settings .tabs').getBoundingClientRect(),p=document.querySelector('#settings .pane').getBoundingClientRect(),w=Math.max(...[...document.querySelectorAll('#settings .tabs button')].map((b)=>b.scrollWidth-b.clientWidth));return {tab:'${tab}',on:document.querySelector('#settings .tabs .on').dataset.tab,width:Math.round(n.width),gap:Math.round(p.left-n.right),spill:w}})()`));
+      await shot(`design-settings-${tab}`);
+    }
+    if (process.env.NAV_LOG) console.log(JSON.stringify(navs));
+    assert.ok(navs.every((n) => n.on === n.tab), 'settings: each tab click shows that tab');
+    assert.ok(navs.every((n) => n.width === navs[0].width), `settings: the nav is one width on every tab ${JSON.stringify(navs)}`);
+    assert.ok(navs.every((n) => n.gap >= 12 && n.spill <= 0), `settings: nav labels fit and keep a gap before the cards ${JSON.stringify(navs)}`);
     await shot('design-settings');
     await command('settings');
     await js(`window.lessonTest = window.playText(${JSON.stringify('title text="A small example"\nicon id=book kind=book label="A useful idea" at=450,300\nwait ms=2000')}); true`);

@@ -104,12 +104,14 @@ function tagged(line, tag) {
 function replay({ script, pics, framesDir, every, max }) {
   return new Promise((resolve) => {
     const cfg = fs.mkdtempSync(path.join(os.tmpdir(), 'sticky-render-'));
-    const env = { ...process.env, XDG_CONFIG_HOME: cfg, SHOT_DIR: framesDir, SHOT_SCRIPT: script, SHOT_ANSWER: 'board', SHOT_EVERY: String(every), SHOT_TOTAL: String(max), ELECTRON_OZONE_PLATFORM_HINT: 'x11' };
+    // STICKY_OZONE=wayland: a Wayland display instead of X11, such as a hidden one (testing guide).
+    const ozone = process.env.STICKY_OZONE === 'wayland' ? 'wayland' : 'x11';
+    const env = { ...process.env, XDG_CONFIG_HOME: cfg, SHOT_DIR: framesDir, SHOT_SCRIPT: script, SHOT_ANSWER: 'board', SHOT_EVERY: String(every), SHOT_TOTAL: String(max), ELECTRON_OZONE_PLATFORM_HINT: ozone };
     delete env.ELECTRON_RUN_AS_NODE;
     if (pics) env.SHOT_PICS = pics;
     else delete env.SHOT_PICS;
     const electron = path.join(ROOT, 'node_modules', '.bin', 'electron');
-    const child = spawn(electron, ['.', '--ozone-platform=x11', '--shot', '--no-sandbox'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(electron, ['.', `--ozone-platform=${ozone}`, '--shot', '--no-sandbox'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
     const out = { end: null, overlap: null, warnings: [], errors: [], ms: 0 };
     const t0 = Date.now();
     let buf = '', ending = null;

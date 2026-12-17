@@ -78,7 +78,7 @@ const SETTING_OK = {
   // The whiteboard's size and place (renderer/boardhandles.js): fractions of the screen, or null = default.
   board: (v) => v === null || (v && typeof v === 'object' && Object.keys(v).length === 3 && v.fx >= -0.5 && v.fx <= 1 && v.fy >= -0.5 && v.fy <= 1 && v.fs >= 0.1 && v.fs <= 4),
   speed: (v) => SPEEDS.includes(v),
-  theme: (v) => ['auto', 'light', 'dark'].includes(v), // Settings look (renderer/astryx-tokens.css)
+  theme: (v) => ['auto', 'light', 'dark'].includes(v), // Settings look (renderer/theme.css)
   size: (v) => SIZES.includes(v),
   pictures: (v) => typeof v === 'boolean',
   photos: (v) => typeof v === 'boolean', // real pictures from free libraries (brain/photo.js) in lessons and answers
@@ -229,6 +229,32 @@ function saveSettings() {
   try { fs.writeFileSync(settingsFile(), JSON.stringify(settings, null, 2)); } catch (e) { console.warn('[settings] not saved:', e?.message || e); }
 }
 
+// Production guards for the overlay (I-272).
+// The overlay shows AI-written content and never navigates on purpose, so it must not leave
+// index.html or open windows of its own: a clicked web link opens in the user's browser instead
+// of replacing the stickman. If its renderer crashes, the transparent window would stay up but
+// dead (no stickman, nothing to click), so it is reloaded, at most three times a minute so a
+// page that crashes on load cannot spin.
+const CRASH_RELOADS = { max: 3, windowMs: 60_000, at: [] };
+function openWebLink(url) {
+  if (/^https?:\/\//i.test(String(url))) shell.openExternal(url).catch((err) => console.warn('[links] could not open:', err?.message || err));
+}
+function guardOverlay(w) {
+  const wc = w.webContents;
+  wc.on('will-navigate', (ev, url) => { ev.preventDefault(); openWebLink(url); });
+  wc.setWindowOpenHandler(({ url }) => { openWebLink(url); return { action: 'deny' }; });
+  wc.on('render-process-gone', (_ev, details) => {
+    console.error('[overlay] renderer gone:', details?.reason, details?.exitCode);
+    if (details?.reason === 'clean-exit' || w.isDestroyed()) return;
+    const now = Date.now();
+    CRASH_RELOADS.at = CRASH_RELOADS.at.filter((t) => now - t < CRASH_RELOADS.windowMs);
+    if (CRASH_RELOADS.at.length >= CRASH_RELOADS.max) { console.error('[overlay] crashing repeatedly; not reloading again'); return; }
+    CRASH_RELOADS.at.push(now);
+    wc.reload();
+  });
+  wc.on('unresponsive', () => console.warn('[overlay] renderer not responding'));
+}
+
 function createWindow() {
   const { workArea } = screen.getPrimaryDisplay();
   win = new BrowserWindow({
@@ -271,6 +297,7 @@ function createWindow() {
     query: { shot: SHOT_MODE ? '1' : '0', theme: settings.theme || 'auto', ...(process.env.STICKY_DEBUG ? { debug: '1' } : {}), speed: String(settings.speed), answer: settings.answer, talk: settings.talk && !SHOT_MODE ? '1' : '0', size: String(process.env.SHOT_SIZE || settings.size || 1), pictures: settings.pictures || process.env.SHOT_PICTURES ? '1' : '0', idle: SHOT_MODE ? (process.env.SHOT_IDLE_MODE || 'still') : (settings.idle || 'lively'), ...(process.env.SHOT_IDLE ? { idleshow: '1' } : {}), fun: JSON.stringify(Object.fromEntries(FUN_KEYS.map((k) => [k, process.env.SHOT_FUN && k in JSON.parse(process.env.SHOT_FUN) ? JSON.parse(process.env.SHOT_FUN)[k] : settings[k]]))), ...(process.env.SHOT_MOVES ? { moves: process.env.SHOT_MOVES } : {}), ...(process.env.SHOT_HOUR ? { hour: process.env.SHOT_HOUR } : {}), ...(process.env.SHOT_SETTINGS ? { settings: process.env.SHOT_SETTINGS } : {}), ...(process.env.SHOT_LESSONS ? { lessons: process.env.SHOT_LESSONS } : {}), ...(process.env.SHOT_BOARD_MOVE ? { boardmove: '1' } : {}), ...(process.env.SHOT_CONTROL ? { control: process.env.SHOT_CONTROL } : {}), ...(process.env.SHOT_KIT_BREAK ? { kitbreak: process.env.SHOT_KIT_BREAK } : {}), recipes: readRecipes(), ...(process.env.SHOT_EXPLAIN ? { explain: '1' } : {}), ...(process.env.SHOT_DEMO ? { demo: process.env.SHOT_DEMO } : {}), ...(process.env.SHOT_DRAG ? { drag: process.env.SHOT_DRAG } : {}), ...(process.env.SHOT_EYES ? { eyes: '1' } : {}), ...(process.env.SHOT_ASK ? { ask: process.env.SHOT_ASK } : {}), ...(process.env.SHOT_SCREEN != null ? { screenask: process.env.SHOT_SCREEN } : {}), ...(process.env.SHOT_CIRCLE ? { circle: process.env.SHOT_CIRCLE } : {}), ...(process.env.SHOT_GLIDE ? { glide: process.env.SHOT_GLIDE } : {}), ...(process.env.SHOT_GUIDE ? { guide: '1' } : {}), guidesupport: require('./brain/windowcast').WindowCast.supportedAnywhere() ? '1' : '0', ...(process.env.SHOT_SEQ ? { seq: process.env.SHOT_SEQ } : {}), ...(process.env.SHOT_SCRIPT ? { script: fs.readFileSync(process.env.SHOT_SCRIPT, 'utf8') } : {}), ...(process.env.SHOT_PART ? { part: process.env.SHOT_PART } : {}), ...(process.env.SHOT_PICTURE ? { picture: '1' } : {}), ...(process.env.SHOT_PIC_OPEN ? { picopen: process.env.SHOT_PIC_OPEN } : {}), ...(process.env.SHOT_ANIM_CLICK ? { animclick: process.env.SHOT_ANIM_CLICK } : {}) },
   });
   win.once('ready-to-show', () => win.showInactive());
+  guardOverlay(win);
   startCursorWatch();
 
   // Forward renderer console output to the terminal (handy while developing).
@@ -1434,6 +1461,10 @@ if (IS_MAC && app.dock) app.dock.hide();
 // while it runs brings the stickman out instead of starting a second overlay. Shot runs are
 // exempt (test tools start them beside a running app, with their own config folder).
 if (!SHOT_MODE && !app.requestSingleInstanceLock()) app.exit(0);
+// A stray error in the brain (a provider timing out, a file read racing a delete) must be logged,
+// not take the whole app down mid-lesson (I-272). Node's default would end the process.
+process.on('unhandledRejection', (reason) => console.error('[main] unhandled rejection:', reason?.stack || reason));
+process.on('uncaughtException', (err) => console.error('[main] uncaught exception:', err?.stack || err));
 app.on('second-instance', () => { if (win && !win.isDestroyed()) showStickman(); });
 // Windows ties taskbar notifications and Start-menu shortcuts to this ID; it matches the
 // installer's appId (package.json "build").
