@@ -2,17 +2,11 @@
 
 Every task producing a lasting result belongs here: code, docs, or useful investigation findings. Skip routine Q&A/status checks. Major decisions get a summary here and full reasoning in [history.md](history.md). New entries use timestamps with timezone; historical imports retain only known dates.
 
-## 2026-12-17T18:39:03+05:30 — Kit lessons draw the real thing: kit prompt k2, labels kept in frame (I-274 to I-281)
+## 2026-12-17T21:00:00+05:30 — Guide mode for Windows and macOS (I-273), for 0.2.1
 
-Result (owner Vaibhav saw the before-and-after frames and asked to commit; the issues stay open until checked in the running app). A live test of 10 drawn answers found stand-in icons (a document for a plane, the sun for the Moon), boxes for history and life cycles, a physically wrong rainbow, cut-off labels and pictures paid for but never shown.
-- [kit-spec.md](renderer/kit/kit-spec.md) (the kit prompt): an icon `kind` is the plain word for the thing; the app's icon search finds it among about 4,600, so no near thing stands in for it (I-274).
-- [prompt.js](brain/prompt.js) `KIT_CORE`, versions `k2-`/`ks2-`: a setup whose shape or position is the lesson is drawn with `K.custom` and real geometry (I-276); own pictures also for life stages, vehicles and history scenes, and photos are no longer banned for history (I-275); no `K.picture` or `K.photo` in step 1 (I-278); ask only for a picture or photo a step shows (I-279); a step's note is hidden when the next step replaces its heading (I-280). Medium still draws one own picture a lesson (unchanged).
-- [index.js](brain/index.js): once a kit script is complete, a picture or photo no step names is stopped (I-279).
-- [kit.js](renderer/kit/kit.js): the auto-fit camera frames ring labels beside a photo or picture, and slides a part that is past the card's edge back in when no zoom is needed (I-277).
-- [iconlib.js](renderer/engine/iconlib.js): line-icon synonyms for words with no icon of their own (bee, caterpillar, cocoon, chrysalis, peasant, lord, knight, farmer).
-- [main.js](main.js): `SHOT_PICS` keeps `svgPic` on a drawn picture's pieces (I-281).
+Result (implemented, awaiting owner verification; not in 0.2.0): guide mode can share one window on Windows and macOS. Sticky shows its own window picker (other apps' windows, never its own), streams the chosen window in a hidden sandboxed page, and detects typing, taps and scrolls with a JavaScript port of the Linux change detector. The choice is remembered while that window exists. macOS asks for Screen Recording and says where to turn it on. Linux is unchanged.
 
-Verification: 2026-12-17, Linux, hidden Wayland display (`npm run shot`, Claude Sonnet on Medium, a fresh config each). `npm test` 286 passed. Saved honey and butterfly lessons replayed with no AI call: "Water in nectar", "Sealed honey keeps for years" and the ring label "Body" are whole (cut before). Six live questions rerun ($0.22 in all): butterfly drew an illustrated life cycle, medieval a manor picture part by part, tides two ocean bulges facing the Moon, rainbow the correct path through a drop (out at about 42°), airplane a wing cross-section and the four forces. Photosynthesis still drew boxes and icons; its unused picture was stopped at $0.000 (was about $0.056). Still seen: butterfly's "Step 1" heading stayed on after its step (I-280 is prompt only). Not checked: the I-281 replay fix, the cocoon icon in a live lesson, a bench judge round (prompt additions lowered scores before, I-166), macOS, Windows. One run per question.
+Verification: 2026-12-17, Linux. `npm test` 283 passed, 1 skipped (macOS-only). Real capture of a test window with Chromium's X11 capturer: frame size and colours right, typing detected at the field, no caret-blink events, share ended when the window closed. Detector output equal to `changegrid.py` on 60 random frames (apart from the order of equal-sized boxes). Picker and the existing fake guide seen in shot runs. Not checked: Windows, macOS, a whole guide with the AI.
 
 ## 2026-12-17T20:00:00+05:30 — K.diagram: the kit lays out parts and links itself (dagre)
 
@@ -33,6 +27,19 @@ Result (awaiting owner verification; owner Vaibhav: "whatever question is asked 
 - [kit-spec.md](renderer/kit/kit-spec.md) (the prompt) is unchanged: it still lists the 26 kinds, so Claude reaches for other words only as often as before. Any kit code change gives new cache and kit-library keys, so saved kit lessons are written again.
 
 Verification: 2026-12-17, Linux, off-screen Electron only (no app window, no AI call). `npm test` 286 passed, 3 new in [iconlib.test.mjs](renderer/engine/iconlib.test.mjs). A hand-written medieval-kingdom step rendered with the old kit (8 of 10 icons lettered circles, bank as a database), the new kit with the app's search (all 10 real icons, 0 warnings) and the new kit with no app (the same as the old kit). A spread of 79 subject words found an icon for 75. Not checked: the running app, a live AI lesson, macOS, Windows.
+
+## 2026-12-17T18:39:03+05:30 — Kit lessons draw the real thing: kit prompt k2, labels kept in frame (I-274 to I-281)
+
+Result (owner Vaibhav saw the before-and-after frames and asked to commit; the issues stay open until checked in the running app). A live test of 10 drawn answers found stand-in icons (a document for a plane, the sun for the Moon), boxes for history and life cycles, a physically wrong rainbow, cut-off labels and pictures paid for but never shown.
+- [kit-spec.md](renderer/kit/kit-spec.md) (the kit prompt): an icon `kind` is the plain word for the thing; the app's icon search finds it among about 4,600, so no near thing stands in for it (I-274).
+- [prompt.js](brain/prompt.js) `KIT_CORE`, versions `k2-`/`ks2-`: a setup whose shape or position is the lesson is drawn with `K.custom` and real geometry (I-276); own pictures also for life stages, vehicles and history scenes, and photos are no longer banned for history (I-275); no `K.picture` or `K.photo` in step 1 (I-278); ask only for a picture or photo a step shows (I-279); a step's note is hidden when the next step replaces its heading (I-280). Medium still draws one own picture a lesson (unchanged).
+- [index.js](brain/index.js): once a kit script is complete, a picture or photo no step names is stopped (I-279).
+- [kit.js](renderer/kit/kit.js): the auto-fit camera frames ring labels beside a photo or picture, and slides a part that is past the card's edge back in when no zoom is needed (I-277).
+- [iconlib.js](renderer/engine/iconlib.js): line-icon synonyms for words with no icon of their own (bee, caterpillar, cocoon, chrysalis, peasant, lord, knight, farmer).
+- [main.js](main.js): `SHOT_PICS` keeps `svgPic` on a drawn picture's pieces (I-281).
+
+Verification: 2026-12-17, Linux, hidden Wayland display (`npm run shot`, Claude Sonnet on Medium, a fresh config each). `npm test` 286 passed. Saved honey and butterfly lessons replayed with no AI call: "Water in nectar", "Sealed honey keeps for years" and the ring label "Body" are whole (cut before). Six live questions rerun ($0.22 in all): butterfly drew an illustrated life cycle, medieval a manor picture part by part, tides two ocean bulges facing the Moon, rainbow the correct path through a drop (out at about 42°), airplane a wing cross-section and the four forces. Photosynthesis still drew boxes and icons; its unused picture was stopped at $0.000 (was about $0.056). Still seen: butterfly's "Step 1" heading stayed on after its step (I-280 is prompt only). Not checked: the I-281 replay fix, the cocoon icon in a live lesson, a bench judge round (prompt additions lowered scores before, I-166), macOS, Windows. One run per question.
+
 
 ## 2026-12-17T18:30:00+05:30 — Version 0.2.0 and its What's new lines
 
