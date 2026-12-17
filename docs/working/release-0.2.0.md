@@ -8,7 +8,7 @@ What goes into Sticky 0.2.0, how far each part is, and the checks before release
 | --- | --- | --- | --- | --- |
 | 1 | Auto-update | built, awaiting owner check | W (local feed) | D-042, I-249 |
 | 2 | Start Sticky when the computer starts | built, awaiting owner check (needs an installed build) | W: switch greyed out under `npm start` | [autostart.js](../../brain/autostart.js) |
-| 3 | "What's new" after an update | built, awaiting owner check; final lines to write at release | W (shot run) | [whatsnew.js](../../brain/whatsnew.js), [data/whats-new.json](../../data/whats-new.json) |
+| 3 | "What's new" after an update | built, awaiting owner check; three lines written 2026-12-17 (updates itself, starts with the computer, Quiz me and Pin it), seen in a shot run on Linux | W (shot run) | [whatsnew.js](../../brain/whatsnew.js), [data/whats-new.json](../../data/whats-new.json) |
 | 4 | Copy as picture; copy the drawing, model or text on its own | built, awaiting owner check; drawing, model and photo not yet tried in the app | W (test: text, answer picture) | chat.js `copyAs`, main.js `copy-image` |
 | 5 | Quiz me | built, awaiting owner check; not yet run with a live AI | W (test, canned questions) | [quiz.js](../../brain/quiz.js) |
 | 6 | Pin it (a sticky note on the desktop) | built, awaiting owner check | W (test) | [pins.js](../../renderer/pins.js) |

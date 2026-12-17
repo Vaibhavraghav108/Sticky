@@ -2,6 +2,7 @@
   "_comment": "What the stickman says on the first start of a new version (brain/whatsnew.js). Short spoken lines for users, at most 3, no issue IDs. Write them when the version's features are final.",
   "0.2.0": [
     "I'm new! From now on I update myself.",
-    "I can start with your computer: Settings, Stickman."
+    "I can start with your computer: Settings, Stickman.",
+    "New under answers: Quiz me, and Pin it."
   ]
 }
