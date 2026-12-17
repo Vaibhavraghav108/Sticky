@@ -53,7 +53,7 @@ Desktop content                         o
 
 **Timeouts.** Preserve the 30-second untouched empty first prompt and 60-second untouched finished composer. Suspend dismissal during hover, editing, an open drawer or picker, and whenever there is a draft or attachment. Closing and reopening the same thread preserves unsent words in memory.
 
-## Astryx + Hallmark audit of the current two surfaces
+## Design audit of the current two surfaces
 
 | Finding in the current renderer | Design decision |
 |---|---|
@@ -62,7 +62,7 @@ Desktop content                         o
 | A bordered composer sits inside the ask panel. Each history turn adds another bordered white card. [renderer/desktop.css:102](/Users/chinmay/.t3/worktrees/Sticky/t3-7e0d1d65-dcbefe660e878577/renderer/desktop.css:102), [renderer/chat.css:35](/Users/chinmay/.t3/worktrees/Sticky/t3-7e0d1d65-dcbefe660e878577/renderer/chat.css:35) | Use one surface, flat disclosure rows and hairline separators. Send is the single accent button. Aim for at most 80 visible words of interface and preview copy per state. Scroll user-opened full answers. |
 | Focus rules omit several input types, the dock repeats its state with a pulsing dot, and the ask fly-away has no local reduced-motion override. [renderer/desktop.css:23](/Users/chinmay/.t3/worktrees/Sticky/t3-7e0d1d65-dcbefe660e878577/renderer/desktop.css:23), [renderer/chat.css:9](/Users/chinmay/.t3/worktrees/Sticky/t3-7e0d1d65-dcbefe660e878577/renderer/chat.css:9), [renderer/index.html:37](/Users/chinmay/.t3/worktrees/Sticky/t3-7e0d1d65-dcbefe660e878577/renderer/index.html:37) | Give every interactive element an instant tokenized `:focus-visible` ring. Use a text status. Limit optional transitions to opacity or transform, with an instant reduced-motion path. |
 
-Use Astryx 0.7.19’s **ChatComposer** anatomy to arrange one draft, input, context drawer, actions and status. Use **ChatComposerDrawer** for source preview and **Popover** semantics for Options, with a named trigger, Escape dismissal and focus return. Implement with native controls in plain ES modules. Use `--color-background-surface`, `--color-background-popover`, `--color-text-primary`, `--color-text-secondary`, `--color-text-error`, `--color-border`, `--color-accent` and `--color-on-accent`. Use the port’s spacing, radius, shadow, body font and focus tokens. Verify both system appearances over light and dark desktop content. [Astryx](https://github.com/meta/astryx), [Hallmark](https://github.com/Nutlope/hallmark)
+Arrange one draft, input, context drawer, actions and status. Use a drawer for source preview and **Popover** semantics for Options, with a named trigger, Escape dismissal and focus return. Implement with native controls in plain ES modules. Use `--color-background-surface`, `--color-background-popover`, `--color-text-primary`, `--color-text-secondary`, `--color-text-error`, `--color-border`, `--color-accent` and `--color-on-accent`. Use the theme’s (`renderer/theme.css`) spacing, radius, shadow, body font and focus tokens. Verify both system appearances over light and dark desktop content. [Hallmark](https://github.com/Nutlope/hallmark)
 
 ## Product precedents
 
@@ -98,7 +98,7 @@ Design only. The dimensions and control placements are proposed defaults. Runtim
 ## Owner decisions (2026-12-06)
 
 - **Options visibility: design B.** Whiteboard switch and Model (Low/Medium/High) stay visible in the dock, on a row under File/Circle. Temporary chat stays a visible chip when on. No Options popover in phase 1.
-- **Phasing: split.** Phase 1 = one chat DOM and one owner (`createChat`), restyled with Astryx tokens and Hallmark rules (real icons, no emoji, one surface, focus rings, reduced motion). Phase 2 = delete the old ask paths in `renderer/app.js`, `desktop.css`, `index.html`.
+- **Phasing: split.** Phase 1 = one chat DOM and one owner (`createChat`), restyled with the theme variables and Hallmark rules (real icons, no emoji, one surface, focus rings, reduced motion). Phase 2 = delete the old ask paths in `renderer/app.js`, `desktop.css`, `index.html`.
 - **Crowded desktop:** accept the dock overlapping a nearly full-screen whiteboard; reuse the existing `place()` logic in `renderer/chat.js` (side of the board when 344 px or more is free). The fancy candidate search is deferred.
 - **Keep a visual link** between the stickman and the composer (a small nod), since the tail goes away.
 
@@ -115,7 +115,7 @@ Built 2026-12-06 on branch `t3/chat-phase1-one-surface`; verified by the owner o
 | One root `#chat`, one owner `createChat`, one textarea `#chat-input` for first ask, detour and follow-up | Built. Syntax-checked only. |
 | Selection chip, File, Circle (composer steps aside, draft kept), Previous circle, Temporary chat, History, All chats, Continue, New | Moved into `chat.js`. Not run. |
 | Whiteboard switch and Model Low/Medium/High always visible (design B) | Built. Not run. |
-| Astryx tokens, local Tabler icons, Hallmark rules, reduced motion | Built. Not seen in either theme. |
+| Theme variables, local Tabler icons, Hallmark rules, reduced motion | Built. Not seen in either theme. |
 | Placement | Existing `place()` kept; overlap on a crowded desktop accepted. |
 | Stickman link | A nod on open and on close. The tail is gone. |
 | Old ask box, `desktop.css` ask rules, `#ask` markup | Still present, unreachable. Phase 2. |

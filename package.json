@@ -66,7 +66,9 @@
       "data/**",
       "!**/*.test.mjs",
       "!brain/changegrid_test.py",
-      "!**/__pycache__/**"
+      "!**/__pycache__/**",
+      "!node_modules/tar/**",
+      "!node_modules/onnxruntime-node/script/**"
     ],
     "asarUnpack": [
       "brain/*.py"
@@ -132,6 +134,11 @@
       "files": [
         "!node_modules/onnxruntime-node/bin/napi-v3/{win32,darwin}/**"
       ]
+    }
+  },
+  "overrides": {
+    "electron-updater": {
+      "semver": "^7.8.6"
     }
   }
 }

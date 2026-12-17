@@ -7,8 +7,8 @@
 
 const crypto = require('crypto');
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
+const { makeWorkDir, isWorkDir } = require('./workdir');
 const { buildContext, approxTokens } = require('./context');
 const { makeCodeCollector } = require('./codeblock');
 const { summarizeScript } = require('./threads');
@@ -55,7 +55,7 @@ class Brain {
     // Claude runs in an empty, private temp dir: no project files, and no username in
     // the path (the old <userData>/claude-workdir path contained it; an actor was once
     // named after the username). mkdtemp makes it 0700 with a random name.
-    try { this.workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sticky-')); } catch { this.workDir = path.join(dataDir, 'claude-workdir'); }
+    this.workDir = makeWorkDir(dataDir); // a path without the user's name: the CLIs show it to the model (I-1)
     this.warm = null; // a pre-started provider process (see prewarm)
     this.usageLog = path.join(dataDir, 'usage.jsonl');
     fs.mkdirSync(this.cacheDir, { recursive: true });
@@ -133,7 +133,7 @@ class Brain {
     this.cancel();
     this.dropWarm();
     const dir = this.workDir;
-    if (path.dirname(dir) === os.tmpdir() && /^sticky-[A-Za-z0-9]+$/.test(path.basename(dir))) {
+    if (isWorkDir(dir)) {
       try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* best effort: the OS clears its temp folder too */ }
     }
   }
