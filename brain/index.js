@@ -511,6 +511,20 @@ class Brain {
     if (slowTimer) clearTimeout(slowTimer);
     if (req.cancelled) return;
     flush(true);
+    // A kit lesson's picture or photo that no step shows is stopped once the script is complete
+    // (I-279): the photosynthesis lesson asked for both and used neither, about $0.056 wasted.
+    // They are started at their line, not at first use, because the illustrator needs the head
+    // start; this only saves what is still being drawn or checked.
+    if (kitLesson && res.ok) {
+      const used = lines.filter((l) => l.startsWith('|')).join('\n');
+      for (const p of req.pics) {
+        if (p.kind !== 'picture' && p.kind !== 'photo') continue;
+        const id = String(p.spec.id).replace(/[^\w-]/g, '');
+        if (id && new RegExp(`K\\.(picture|photo)\\(\\s*['"\`]${id}['"\`]`).test(used)) continue;
+        console.log(`[brain] ${p.kind} ${id} stopped: no kit step shows it`);
+        p.run.cancel();
+      }
+    }
     // The turn is complete once the script is: pictures may take much longer, or be stopped.
     req.settle?.(res.ok ? 'answered' : 'failed', res.ok ? '' : res.error);
     // The script is done; its pictures may still be drawing. 'end' waits for them.
