@@ -2,6 +2,12 @@
 
 Every task producing a lasting result belongs here: code, docs, or useful investigation findings. Skip routine Q&A/status checks. Major decisions get a summary here and full reasoning in [history.md](history.md). New entries use timestamps with timezone; historical imports retain only known dates.
 
+## 2026-12-17T21:00:00+05:30 — Guide mode for Windows and macOS (I-273), for 0.2.1
+
+Result (implemented, awaiting owner verification; not in 0.2.0): guide mode can share one window on Windows and macOS. Sticky shows its own window picker (other apps' windows, never its own), streams the chosen window in a hidden sandboxed page, and detects typing, taps and scrolls with a JavaScript port of the Linux change detector. The choice is remembered while that window exists. macOS asks for Screen Recording and says where to turn it on. Linux is unchanged.
+
+Verification: 2026-12-17, Linux. `npm test` 283 passed, 1 skipped (macOS-only). Real capture of a test window with Chromium's X11 capturer: frame size and colours right, typing detected at the field, no caret-blink events, share ended when the window closed. Detector output equal to `changegrid.py` on 60 random frames (apart from the order of equal-sized boxes). Picker and the existing fake guide seen in shot runs. Not checked: Windows, macOS, a whole guide with the AI.
+
 ## 2026-12-17T18:30:00+05:30 — Version 0.2.0 and its What's new lines
 
 Result (awaiting owner verification): `package.json` and `package-lock.json` set to 0.2.0. [data/whats-new.json](data/whats-new.json) has its third line, "New under answers: Quiz me, and Pin it." ([release tracker](docs/working/release-0.2.0.md) row 3).
