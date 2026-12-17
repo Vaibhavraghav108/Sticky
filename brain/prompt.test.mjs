@@ -98,7 +98,7 @@ test('cache line: one per prompt, a core no setting changes above it, something 
 
 test('kit lessons (D-032): own prompt and version, message without engine asks', () => {
   const { KIT_PROMPT, KIT_PROMPT_VERSION, buildKitMessage } = P;
-  assert.match(KIT_PROMPT_VERSION, /^k2-[0-9a-f]{8}$/);
+  assert.match(KIT_PROMPT_VERSION, /^k3-[0-9a-f]{8}$/);
   assert.match(KIT_PROMPT, /K\.clear/);
   assert.match(KIT_PROMPT, /kit caption=/);
   const msg = buildKitMessage({ kind: 'question', question: 'how does a heart pump?', depth: 'simple', text: 'The heart has four chambers.' });
@@ -110,7 +110,7 @@ test('kit lessons (D-032): own prompt and version, message without engine asks',
 
 test('Circle kit lessons (I-156): page marks then kit steps, own version', () => {
   const { KIT_SCREEN_PROMPT, KIT_SCREEN_PROMPT_VERSION, KIT_PROMPT, buildScreenMessage } = P;
-  assert.match(KIT_SCREEN_PROMPT_VERSION, /^ks2-[0-9a-f]{8}$/);
+  assert.match(KIT_SCREEN_PROMPT_VERSION, /^ks3-[0-9a-f]{8}$/);
   assert.ok(KIT_SCREEN_PROMPT.startsWith(KIT_PROMPT.split('\n')[0]));
   assert.match(KIT_SCREEN_PROMPT, /PART 1, ON THE REAL PAGE/);
   assert.match(KIT_SCREEN_PROMPT, /mark id=m1 box=/);
@@ -133,6 +133,10 @@ test('the learner\'s own wishes become a WISHES line in the kit message (owner, 
   // A photo wish with photos off in Settings is dropped (nothing is searched).
   assert.ok(!/WISHES.*real photo/.test(m('a real photo of a heart')));
   assert.match(m('a real photo of a heart', { photos: true }), /WISHES.*a real photo/);
+  // The Picture it chip: a picture is required, and only when one is allowed.
+  assert.match(m('a fridge', { pictures: 'one', ownPicture: true }), /OWN PICTURES: 1\nPICTURE ASKED/);
+  assert.ok(!/PICTURE ASKED/.test(m('a fridge', { pictures: 'one' })));
+  assert.ok(!/PICTURE ASKED/.test(m('a fridge', { ownPicture: true })));
 });
 
 // THE ANSWER TEXT (D-034): every desktop and Circle form writes the plain answer as answer lines,
