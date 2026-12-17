@@ -4,7 +4,7 @@ Every task producing a lasting result belongs here: code, docs, or useful invest
 
 ## 2026-12-17T23:48:00+05:30 — Tests no longer leave `\tmp\sticky-wd-test-…` folders in the repo (I-288)
 
-Result (fixed; owner Vaibhav confirmed the folders gone and asked to commit, 2026-12-17): [workdir.test.mjs](brain/workdir.test.mjs) runs its two Windows cases inside a throwaway temp folder, so the Windows-style path that `path.win32` makes off Windows is created and removed there, not in the folder the tests ran from. The 32 empty folders left in the repo root were removed (`rmdir`, empty folders only).
+Result (fixed; owner Vaibhav asked to commit, 2026-12-17): [workdir.test.mjs](brain/workdir.test.mjs) runs its two Windows cases inside a throwaway temp folder, so the Windows-style path that `path.win32` makes off Windows is created and removed there, not in the folder the tests ran from. The 32 empty folders left in the repo root were removed (`rmdir`, empty folders only).
 
 Verification: 2026-12-17, Linux. `node --test brain/workdir.test.mjs` 5 passed; `npm test` 294 passed, 1 skipped; no `\tmp*` folder in the repo afterwards. Not checked: Windows and macOS (macOS had the same leftover; Windows never did, its path is absolute there).
 
