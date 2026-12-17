@@ -347,8 +347,9 @@ function createWindow() {
       if (!Array.isArray(ev.pieces)) { flat.push(ev); continue; }
       const { pieces, ...head } = ev;
       flat.push(head);
-      for (const piece of pieces) flat.push({ pic: ev.pic, m3d: ev.m3d, ...piece });
-      if (!pieces.some((q) => q.done)) flat.push({ pic: ev.pic, m3d: ev.m3d, done: true, ok: true });
+      // svgPic too: without it a drawn picture's parts never reached K.picture (I-281).
+      for (const piece of pieces) flat.push({ pic: ev.pic, m3d: ev.m3d, svgPic: ev.svgPic, ...piece });
+      if (!pieces.some((q) => q.done)) flat.push({ pic: ev.pic, m3d: ev.m3d, svgPic: ev.svgPic, done: true, ok: true });
     }
     for (const ev of flat) win.webContents.send('brain', { ...ev, type: 'pic', shot: true });
   });
@@ -1254,7 +1255,11 @@ ipcMain.handle('sandbox-sources', (e) => {
     sandboxSources ||= {
       three: fs.readFileSync(path.join(__dirname, 'node_modules', 'three', 'build', 'three.core.js'), 'utf8'),
       builder: fs.readFileSync(path.join(__dirname, 'renderer', 'engine', 'model3d-build.js'), 'utf8'),
-      kit: fs.readFileSync(path.join(__dirname, 'renderer', 'kit', 'kit.js'), 'utf8'),
+      // The layout library K.diagram uses (@dagrejs/dagre, MIT, one self-contained file), run before
+      // the kit in the same eval. Its own "use strict" would keep `var dagre` local to the eval, so
+      // it is wrapped to set window.dagre. Missing: the kit lays diagrams out by itself.
+      kit: (() => { try { return `(function () {\n${fs.readFileSync(path.join(__dirname, 'node_modules', '@dagrejs', 'dagre', 'dist', 'dagre.min.js'), 'utf8')}\n;window.dagre = dagre;\n})();\n`; } catch { return ''; } })()
+        + fs.readFileSync(path.join(__dirname, 'renderer', 'kit', 'kit.js'), 'utf8'),
       // The handwriting face (the stickman's bubbles), as bytes: the kit card may load no files.
       hand: (() => { try { return fs.readFileSync(path.join(__dirname, 'node_modules', '@fontsource', 'patrick-hand', 'files', 'patrick-hand-latin-400-normal.woff2')); } catch { return null; } })(),
     };

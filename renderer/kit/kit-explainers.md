@@ -47,6 +47,20 @@ shows the idea well; otherwise build with the general parts.
   next event and rings it; `t.light(i)`, `t.showAll()`, `t.itemAt(i)`. For: history, a life, the
   steps of a discovery.
 
+- `K.diagram(parts, links, { x = 640, y = 390, w = 1180, h = 500, dir = 'auto', hidden, arrowColor })`
+  (2026-12-17, not yet in the prompt or judged): parts and how they connect, placed by the layout
+  library dagre (`window.dagre`, sent in with the kit; without it a simple layered layout). `parts`:
+  strings or `{ id, label, sub, icon, color }` (at most 14; `id` defaults to the label). `links`:
+  `[from, to, label?]` or `{ from, to, label }` (at most 24). Each box is as wide as its words; the
+  diagram reads left to right unless top to bottom lets the parts be clearly bigger (`dir: 'LR'` or
+  `'TB'` to choose). A link back to an earlier part (a loop) is drawn as a dashed return arrow.
+  Arrows bend only to go round a part. With `hidden: true`, `await d.next()` shows the next rank
+  (its parts, then the arrows into them) and gives false when all are shown. `d.part(id)` and
+  `d.link(a, b)` → the box or arrow node; `d.at(id, side)` → `[x, y]`; `d.light(id, color)`;
+  `await d.flow(a, b, { text, color })` (a packet along a link); `d.ranks()`. `K.clear({ keep: [d] })`
+  keeps its parts. For: processes with branches, flowcharts, networks, family trees, food webs,
+  who-reports-to-whom.
+
 
 # Left out of the prompt on 2026-12-09 (I-166)
 
