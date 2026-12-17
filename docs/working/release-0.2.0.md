@@ -13,7 +13,7 @@ What goes into Sticky 0.2.0, how far each part is, and the checks before release
 | 5 | Quiz me | built, awaiting owner check; not yet run with a live AI | W (test, canned questions) | [quiz.js](../../brain/quiz.js) |
 | 6 | Pin it (a sticky note on the desktop) | built, awaiting owner check | W (test) | [pins.js](../../renderer/pins.js) |
 | 7 | Recap on request ("what did I learn this week?") | built, awaiting owner check; not yet run with a live AI | W (unit tests) | threads.js `asksHistory`, `episodes` |
-| 8 | Guide on Windows and macOS | planned | — | D-030 |
+| 8 | Guide on Windows and macOS | moved to 0.2.1 (decided 2026-12-17: launch 0.2.0 today; guide stays Linux-only until Windows and macOS are tested by Aditya and Chinmay) | — | D-030 |
 
 The learning profile was removed for this release (D-043, Vaibhav, 2026-12-13), so Quiz me shows a score and no longer changes a level.
 
