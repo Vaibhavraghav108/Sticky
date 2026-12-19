@@ -19,6 +19,12 @@
 </p>
 
 <p align="center">
+  <a href="https://www.producthunt.com/posts/sticky-the-stickman-tutor?utm_source=badge-featured&utm_medium=badge">
+    <img src="https://api.producthunt.com/widgets/embed-image/v1/featured.svg?post_id=1371234&theme=light" alt="Sticky: the Stickman Tutor on Product Hunt" width="250" height="54">
+  </a>
+</p>
+
+<p align="center">
   <img src="docs/images/readme-hero.png" alt="Sticky's answer card explaining how DNS works in three numbered steps beside a sample web page, with the stickman standing next to the card and the answer pinned as a sticky note." width="900">
 </p>
 

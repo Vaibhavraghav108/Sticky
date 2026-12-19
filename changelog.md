@@ -2,6 +2,12 @@
 
 Every task producing a lasting result belongs here: code, docs, or useful investigation findings. Skip routine Q&A/status checks. Major decisions get a summary here and full reasoning in [history.md](history.md). New entries use timestamps with timezone; historical imports retain only known dates.
 
+## 2026-12-20T00:04:45+05:30 — Product Hunt badge in the README
+
+Result (done at the owner's request, Chinmay; awaiting their check). The [README](README.md) links to Sticky's Product Hunt page. The page is not public until the launch goes live.
+
+Verification on macOS: the badge image URL returned 200. The page link and the rendering on GitHub were not checked.
+
 ## 2026-12-20T00:02:10+05:30 — MIT license
 
 Result (done at the owner's request, Chinmay; pushed directly to main at their request). Added [LICENSE](LICENSE) (MIT), the `license` field in `package.json` and `package-lock.json`, and a License section in the [README](README.md). Third-party assets keep their own licenses.
