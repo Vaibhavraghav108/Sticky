@@ -18,13 +18,17 @@
   <a href="#contributing">Contributing</a>
 </p>
 
+<p align="center">
+  <img src="docs/images/readme-hero.png" alt="Sticky's answer card explaining how DNS works in three numbered steps beside a sample web page, with the stickman standing next to the card and the answer pinned as a sticky note." width="900">
+</p>
+
 ## Watch the 2-minute walkthrough
 
 <p align="center">
   <a href="docs/videos/sticky-walkthrough-2min.mp4"><img src="docs/images/readme-video.jpg" alt="Play the 2-minute Sticky walkthrough" width="900"></a>
 </p>
 
-<p align="center"><a href="docs/videos/sticky-walkthrough-2min.mp4">▶ Play the video</a> (2:00, sound on, captions included)</p>
+<p align="center"><a href="docs/videos/sticky-walkthrough-2min.mp4">▶ Play the video</a> (2:00, 720p, sound on, captions included)</p>
 
 ## What Sticky does
 
@@ -43,6 +47,26 @@ Most AI helpers answer with a wall of text in a separate window. Sticky sits on 
 | **Guide** | Pick one app window and ask how to do something. Sticky highlights each click, one step at a time. Linux only for now. |
 | **History** | Search, reopen, rename or delete past chats, or start a temporary chat that is not saved. |
 | **Make him yours** | Drag him, throw him, change his size and colour, and switch between light and dark themes. |
+
+### See it in action
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/images/readme-circle.gif" alt="An orange loop is drawn around a definition on a sample page; the page dims and the stickman points at it and explains." width="100%">
+      <p align="center"><b>Circle it</b>: Sticky explains just the part you circled.</p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/images/readme-3d.gif" alt="A 3D jet airliner with labelled parts on a paper board while the stickman explains it." width="100%">
+      <p align="center"><b>Show me in 3D</b>: a model you can turn, zoom and cut open.</p>
+    </td>
+  </tr>
+</table>
+
+<p align="center">
+  <img src="docs/images/readme-guide.png" alt="Guide: a sample app window with its Theme setting highlighted and a bar reading 'Step 2: Choose a theme' with a Next button, the stickman beside the highlight." width="700"><br>
+  <b>Guide</b>: Sticky highlights where to click next in the window you picked.
+</p>
 
 ## Install
 

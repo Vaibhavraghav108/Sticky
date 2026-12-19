@@ -2,6 +2,12 @@
 
 Every task producing a lasting result belongs here: code, docs, or useful investigation findings. Skip routine Q&A/status checks. Major decisions get a summary here and full reasoning in [history.md](history.md). New entries use timestamps with timezone; historical imports retain only known dates.
 
+## 2026-12-19T18:22:43+05:30 — README video plays on GitHub; four key images back
+
+Result (done at the owner's request, 2026-12-19; awaiting their check on GitHub). GitHub would not play the 17.6 MB 1080p video ("too big"), so [the video](docs/videos/sticky-walkthrough-2min.mp4) is replaced by a 720p copy of 9.0 MB (H.264 at 520 kb/s, AAC at 64 kb/s, two-pass) under GitHub's 10 MB viewer limit. The full 1080p master stays local in `shots/sticky-2min/`. The [README](README.md) shows four images again: the hero, the Circle and 3D GIFs and Guide ([notes](docs/images/README.md)).
+
+Verification on Linux, 2026-12-19. ffprobe reports 1280 × 720, 120.0 s, H.264 and AAC (sha256 `41e4009e…`). Checked a frame at 20 s by eye: the text is sharp. All README image paths exist. Not yet checked that GitHub plays it.
+
 ## 2026-12-19T18:21:17+05:30 — Shorter README with the video and no screenshots
 
 Result (done at the owner's request, 2026-12-19; awaiting their review on GitHub). The [README](README.md) no longer shows the ten screenshots and GIFs. It now has the 2-minute video, a feature table, install steps, shortcuts, privacy, run-from-source steps and contributor links. The image files stay in `docs/images/`, and [their notes](docs/images/README.md) say they are no longer shown in the README. Claims were carried over from the old README and checked against [features](docs/reference/features.md); "Picture it" and OpenAI-compatible endpoints were added from that page.
