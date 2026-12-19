@@ -1,8 +1,8 @@
 # README screenshot provenance
 
-## README video poster (2026-12-19)
+## README video (2026-12-19)
 
-`readme-video.jpg` is the title frame (at 2 s) of [the 2-minute walkthrough](../videos/sticky-walkthrough-2min.mp4), scaled to 1280 px, with a play button added. It links to the video.
+The README plays the 2-minute walkthrough (720p, 8.5 MB) from a GitHub upload (`user-attachments`), added on GitHub by the owner. No copy of the video or its poster is kept in the repository; the 1080p master stays local in `shots/sticky-2min/`.
 
 ## README screenshots (2026-12-16)
 

@@ -2,6 +2,12 @@
 
 Every task producing a lasting result belongs here: code, docs, or useful investigation findings. Skip routine Q&A/status checks. Major decisions get a summary here and full reasoning in [history.md](history.md). New entries use timestamps with timezone; historical imports retain only known dates.
 
+## 2026-12-19T18:27:50+05:30 — README plays the walkthrough from a GitHub upload
+
+Result (done at the owner's request, 2026-12-19). GitHub does not play video files stored in a repository, at any size. The owner uploaded the 720p walkthrough through the GitHub editor (`5cb4e83`), so the [README](README.md#watch-the-2-minute-walkthrough) now shows a player. The repository copy `docs/videos/sticky-walkthrough-2min.mp4` and its poster `docs/images/readme-video.jpg` are removed, so links to them in the three entries below no longer resolve. The files remain in Git history. [Image notes](docs/images/README.md) are updated.
+
+Verification on Linux, 2026-12-19. No README or doc outside this changelog links to the removed files. The owner confirmed the upload on GitHub; playback was not checked from here.
+
 ## 2026-12-19T18:22:43+05:30 — README video plays on GitHub; four key images back
 
 Result (done at the owner's request, 2026-12-19; awaiting their check on GitHub). GitHub would not play the 17.6 MB 1080p video ("too big"), so [the video](docs/videos/sticky-walkthrough-2min.mp4) is replaced by a 720p copy of 9.0 MB (H.264 at 520 kb/s, AAC at 64 kb/s, two-pass) under GitHub's 10 MB viewer limit. The full 1080p master stays local in `shots/sticky-2min/`. The [README](README.md) shows four images again: the hero, the Circle and 3D GIFs and Guide ([notes](docs/images/README.md)).

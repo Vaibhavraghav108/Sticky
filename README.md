@@ -24,9 +24,7 @@
 
 ## Watch the 2-minute walkthrough
 
-
 https://github.com/user-attachments/assets/7d54ab25-c5cd-400a-a069-4d1057afba29
-
 
 ## What Sticky does
 
