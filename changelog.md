@@ -2,6 +2,12 @@
 
 Every task producing a lasting result belongs here: code, docs, or useful investigation findings. Skip routine Q&A/status checks. Major decisions get a summary here and full reasoning in [history.md](history.md). New entries use timestamps with timezone; historical imports retain only known dates.
 
+## 2026-12-19T18:21:17+05:30 — Shorter README with the video and no screenshots
+
+Result (done at the owner's request, 2026-12-19; awaiting their review on GitHub). The [README](README.md) no longer shows the ten screenshots and GIFs. It now has the 2-minute video, a feature table, install steps, shortcuts, privacy, run-from-source steps and contributor links. The image files stay in `docs/images/`, and [their notes](docs/images/README.md) say they are no longer shown in the README. Claims were carried over from the old README and checked against [features](docs/reference/features.md); "Picture it" and OpenAI-compatible endpoints were added from that page.
+
+Verification on Linux, 2026-12-19. Every local link and image path in the README points at an existing file. Not yet seen rendered on GitHub.
+
 ## 2026-12-19T18:13:17+05:30 — 2-minute walkthrough video in the README
 
 Result (awaiting owner verification). The [README](README.md#watch-sticky-in-2-minutes) has a new **Watch Sticky in 2 minutes** section under the hero image. A poster frame with a play button opens the [2-minute walkthrough](docs/videos/sticky-walkthrough-2min.mp4), which is now committed to the repo (17.6 MB) because `shots/` is not tracked. The [poster](docs/images/readme-video.jpg) is the video's title frame at 2 s. GitHub plays a committed mp4 in its file viewer, but only plays video inline in a README when it was uploaded through the GitHub website.

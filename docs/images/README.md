@@ -1,6 +1,11 @@
 # README screenshot provenance
 
-## Current README images (2026-12-16)
+## Current README image (2026-12-19)
+
+The README shows no screenshots, only `readme-video.jpg`: the title frame (at 2 s) of [the 2-minute walkthrough](../videos/sticky-walkthrough-2min.mp4), scaled to 1280 px, with a play button added. It links to the video.
+
+## Earlier README images (2026-12-16, no longer shown in the README)
+
 
 `readme-*.png`, `readme-circle.gif` and `readme-3d.gif` were captured on 2026-12-16 on Linux (X11, offscreen Electron with `--ignore-gpu-blocklist`) by the project walkthrough capture script (`shots/project-walkthrough/capture.cjs`, local and not in Git), run with `STICKY_SOURCE` set to this repository at commit `31dfdf9`. The script loads the real renderer with fake IPC, canned answer lines, canned quiz questions, the `tools/lessons/jet-3d.txt` lesson and a sample DNS page. No AI call and no private desktop content. The GIFs are every second captured frame, scaled to 720 px wide; `readme-3d.gif` is cropped to the board and card.
 
