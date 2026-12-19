@@ -1,0 +1,164 @@
+1
+00:00:01,000 --> 00:00:03,450
+How does a fridge move heat out?
+
+2
+00:00:03,600 --> 00:00:06,350
+Ask Sticky, and a little stickman
+
+3
+00:00:06,350 --> 00:00:09,000
+on your desktop can show you.
+
+4
+00:00:13,500 --> 00:00:16,700
+Type a question, highlight a passage,
+
+5
+00:00:16,700 --> 00:00:19,000
+or bring in a file or link.
+
+6
+00:00:21,000 --> 00:00:24,100
+Sticky answers in a notebook card
+
+7
+00:00:24,100 --> 00:00:27,000
+right beside what you’re working on.
+
+8
+00:00:32,500 --> 00:00:36,300
+And you can keep asking
+about the same thing.
+
+9
+00:00:37,600 --> 00:00:41,900
+Tap Show me, and Sticky draws
+the explanation one step at a time.
+
+10
+00:00:44,000 --> 00:00:46,900
+Here, follow the refrigerant
+
+11
+00:00:46,900 --> 00:00:50,100
+as it picks up heat inside
+
+12
+00:00:50,100 --> 00:00:53,000
+and releases it outside.
+
+13
+00:00:56,400 --> 00:01:00,400
+Pause, go back, or make
+the lesson wait for you.
+
+14
+00:01:03,300 --> 00:01:05,600
+When Picture it is available,
+
+15
+00:01:05,600 --> 00:01:09,800
+Sticky can redraw the explanation
+around a color illustration.
+
+16
+00:01:16,350 --> 00:01:19,350
+Circle the part you’re stuck on,
+
+17
+00:01:23,000 --> 00:01:25,400
+or hold the talk shortcut
+
+18
+00:01:25,400 --> 00:01:28,000
+and glide over it as you ask out loud.
+
+19
+00:01:28,500 --> 00:01:30,800
+What does this valve do?
+
+20
+00:01:31,100 --> 00:01:34,300
+Sticky sends only that region
+to your AI provider.
+
+21
+00:01:35,300 --> 00:01:37,950
+A screenshot you take or paste
+
+22
+00:01:37,950 --> 00:01:41,200
+stays local until you ask about it.
+
+23
+00:01:43,500 --> 00:01:46,050
+Guide walks you through a task
+
+24
+00:01:46,050 --> 00:01:48,450
+in one window you choose.
+
+25
+00:01:50,100 --> 00:01:53,300
+Sticky points out the next step,
+
+26
+00:01:53,300 --> 00:01:55,700
+and you take it.
+
+27
+00:01:57,200 --> 00:01:59,900
+In a 3D lesson, you can turn the model
+
+28
+00:01:59,900 --> 00:02:02,650
+and look inside.
+
+29
+00:02:04,400 --> 00:02:08,700
+Ask for a simpler explanation
+or an example.
+
+30
+00:02:09,350 --> 00:02:12,200
+Quiz yourself,
+
+31
+00:02:14,000 --> 00:02:16,900
+pin a takeaway to the desktop,
+
+32
+00:02:16,900 --> 00:02:19,250
+or copy the answer.
+
+33
+00:02:19,850 --> 00:02:22,950
+Reopen a past conversation,
+
+34
+00:02:22,950 --> 00:02:25,800
+start a temporary chat,
+
+35
+00:02:26,500 --> 00:02:29,300
+or replay a saved lesson.
+
+36
+00:02:31,250 --> 00:02:35,000
+Use Claude Code, Codex CLI,
+or your own API key.
+
+37
+00:02:37,700 --> 00:02:42,250
+You can change how Sticky looks
+and how fast he draws.
+
+38
+00:02:42,600 --> 00:02:46,800
+There’s a built-in demo you can try
+without an AI request.
+
+39
+00:02:48,500 --> 00:02:51,800
+Next time you get stuck, ask Sticky.

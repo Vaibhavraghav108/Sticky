@@ -26,6 +26,18 @@ Result (awaiting owner verification). The [README](README.md#watch-sticky-in-2-m
 
 Verification on Linux, 2026-12-19. The committed file matches `shots/sticky-2min/Sticky-Walkthrough-2min.mp4` byte for byte (sha256 `98ab6096…`). ffprobe reports H.264 at 1920 × 1080 and 30 fps with AAC audio, 120.0 s long. Checked the poster frame by eye. The README has not yet been checked on GitHub.
 
+## 2026-12-19T00:01:21+05:30 — Sticky 2:55 walkthrough export
+
+Result (exported locally, awaiting owner verification). The [walkthrough master](shots/sticky-walkthrough-175/Sticky-Walkthrough-2m55.mp4) follows the fridge question through Sticky’s written answer, live drawing and follow-up. It combines new Linux X11 renderer footage with the supplied narration and music. The capture uses sample data, with labeled Glide and Guide demonstrations. The [export notes](docs/working/sticky-walkthrough.md#local-export) record the missing mic take and the scope of the Guide demonstration.
+
+Verification on Linux, 2026-12-19. The export decoded end to end at 1920 × 1080 and 30 fps with 5,250 frames over 175 seconds, eight chapter markers, and 38 caption cues. Frame scans found no black or blank frames. Audio measured −16.0 LUFS integrated and −1.4 dBTP. Reviewed frames across the edit and checked the revised pickup shots in the final export.
+
+## 2026-12-18T23:39:28+05:30 — Sticky 2:55 walkthrough edit and sound guide
+
+Result (edit package ready for review; export pending current-build footage and CTA approval). The [walkthrough plan](docs/working/sticky-walkthrough.md) times the fridge opening, Circle-to-arrow match cut and jet-engine reveal. It includes the final narration, capture list, English SRT and viewer chapter notes. A 2:55 reference narration and original instrumental bed are mixed under `shots/sticky-walkthrough-175/`, with separate WAV stems and a clear slot for the Glide question.
+
+Verification on Linux, 2026-12-18. Checked 29 contiguous edit rows across eight chapters, 39 captions against the narration and mic cue, and coverage for all 19 capture IDs. Both audio stems run 175 seconds. The stereo AAC guide decoded in full and measured −16.2 LUFS. Current-build takes, CTA and the muted and sound-on video reviews are pending.
+
 ## 2026-12-17T23:48:00+05:30 — Tests no longer leave `\tmp\sticky-wd-test-…` folders in the repo (I-288)
 
 Result (fixed; owner Vaibhav asked to commit, 2026-12-17): [workdir.test.mjs](brain/workdir.test.mjs) runs its two Windows cases inside a throwaway temp folder, so the Windows-style path that `path.win32` makes off Windows is created and removed there, not in the folder the tests ran from. The 32 empty folders left in the repo root were removed (`rmdir`, empty folders only).

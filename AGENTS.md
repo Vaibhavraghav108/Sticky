@@ -24,6 +24,7 @@ Read this file, then the documents relevant to the task. Consult relevant entrie
 | Understand a major past decision | [Decision history](history.md) |
 | Find recent changes and their verification | [Changelog](changelog.md) |
 | Change the landing page or its preview video | [site/README.md](site/README.md) |
+| Capture or edit the 2:55 product walkthrough | [Walkthrough plan](docs/working/sticky-walkthrough.md) |
 | Build installers, release a version, change the logo | [Build the installers](docs/how-to/release.md) |
 | What goes into the next release (0.2.0) and its checks | [Release 0.2.0 tracker](docs/working/release-0.2.0.md) |
 | The one chat surface (composer, History drawer) | [Chat unification plan](docs/working/chat-unification-plan.md) |
