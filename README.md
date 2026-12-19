@@ -10,6 +10,7 @@
 </p>
 
 <p align="center">
+  <a href="#watch-sticky-in-2-minutes">Watch</a> ·
   <a href="#install">Install</a> ·
   <a href="#what-sticky-does">What it does</a> ·
   <a href="#run-from-source-developers">Run from source</a> ·
@@ -21,6 +22,14 @@
 <p align="center">
   <img src="docs/images/readme-hero.png" alt="A sample web page about DNS on the left; on the right Sticky's answer card explains how DNS works in three numbered steps, with Show me, Simpler, Example and Quiz me chips. The stickman stands beside the card, and the answer's first line is pinned as a yellow sticky note in the corner." width="900">
 </p>
+
+## Watch Sticky in 2 minutes
+
+<p align="center">
+  <a href="docs/videos/sticky-walkthrough-2min.mp4"><img src="docs/images/readme-video.jpg" alt="Play the 2-minute Sticky walkthrough: the Sticky logo and the line 'A stickman tutor that lives on your desktop' on a desktop wallpaper, with the stickman standing in the corner." width="900"></a>
+</p>
+
+<p align="center"><a href="docs/videos/sticky-walkthrough-2min.mp4">▶ Play the walkthrough</a> (2:00, 1080p, sound on, English captions burned in). It shows asking a question, a live lesson with a question asked halfway through, Picture it, Simpler, a quiz and a pinned answer, Circle it, a 3D model, glide to ask, and Guide.</p>
 
 ## Why Sticky
 

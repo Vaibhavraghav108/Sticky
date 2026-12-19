@@ -2,6 +2,12 @@
 
 Every task producing a lasting result belongs here: code, docs, or useful investigation findings. Skip routine Q&A/status checks. Major decisions get a summary here and full reasoning in [history.md](history.md). New entries use timestamps with timezone; historical imports retain only known dates.
 
+## 2026-12-19T18:13:17+05:30 — 2-minute walkthrough video in the README
+
+Result (awaiting owner verification). The [README](README.md#watch-sticky-in-2-minutes) has a new **Watch Sticky in 2 minutes** section under the hero image. A poster frame with a play button opens the [2-minute walkthrough](docs/videos/sticky-walkthrough-2min.mp4), which is now committed to the repo (17.6 MB) because `shots/` is not tracked. The [poster](docs/images/readme-video.jpg) is the video's title frame at 2 s. GitHub plays a committed mp4 in its file viewer, but only plays video inline in a README when it was uploaded through the GitHub website.
+
+Verification on Linux, 2026-12-19. The committed file matches `shots/sticky-2min/Sticky-Walkthrough-2min.mp4` byte for byte (sha256 `98ab6096…`). ffprobe reports H.264 at 1920 × 1080 and 30 fps with AAC audio, 120.0 s long. Checked the poster frame by eye. The README has not yet been checked on GitHub.
+
 ## 2026-12-17T23:48:00+05:30 — Tests no longer leave `\tmp\sticky-wd-test-…` folders in the repo (I-288)
 
 Result (fixed; owner Vaibhav asked to commit, 2026-12-17): [workdir.test.mjs](brain/workdir.test.mjs) runs its two Windows cases inside a throwaway temp folder, so the Windows-style path that `path.win32` makes off Windows is created and removed there, not in the folder the tests ran from. The 32 empty folders left in the repo root were removed (`rmdir`, empty folders only).
