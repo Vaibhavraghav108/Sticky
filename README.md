@@ -24,11 +24,9 @@
 
 ## Watch the 2-minute walkthrough
 
-<p align="center">
-  <a href="docs/videos/sticky-walkthrough-2min.mp4"><img src="docs/images/readme-video.jpg" alt="Play the 2-minute Sticky walkthrough" width="900"></a>
-</p>
 
-<p align="center"><a href="docs/videos/sticky-walkthrough-2min.mp4">▶ Play the video</a> (2:00, 720p, sound on, captions included)</p>
+https://github.com/user-attachments/assets/7d54ab25-c5cd-400a-a069-4d1057afba29
+
 
 ## What Sticky does
 
