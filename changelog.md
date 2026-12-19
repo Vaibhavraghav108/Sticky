@@ -2,6 +2,12 @@
 
 Every task producing a lasting result belongs here: code, docs, or useful investigation findings. Skip routine Q&A/status checks. Major decisions get a summary here and full reasoning in [history.md](history.md). New entries use timestamps with timezone; historical imports retain only known dates.
 
+## 2026-12-20T00:02:10+05:30 — MIT license
+
+Result (done at the owner's request, Chinmay; pushed directly to main at their request). Added [LICENSE](LICENSE) (MIT), the `license` field in `package.json` and `package-lock.json`, and a License section in the [README](README.md). Third-party assets keep their own licenses.
+
+Verification on macOS, 2026-12-20: `package.json` and `package-lock.json` parse. No app code changed, so no app checks ran.
+
 ## 2026-12-19T18:27:50+05:30 — README plays the walkthrough from a GitHub upload
 
 Result (done at the owner's request, 2026-12-19). GitHub does not play video files stored in a repository, at any size. The owner uploaded the 720p walkthrough through the GitHub editor (`5cb4e83`), so the [README](README.md#watch-the-2-minute-walkthrough) now shows a player. The repository copy `docs/videos/sticky-walkthrough-2min.mp4` and its poster `docs/images/readme-video.jpg` are removed, so links to them in the three entries below no longer resolve. The files remain in Git history. [Image notes](docs/images/README.md) are updated.

@@ -4,6 +4,7 @@
   "version": "0.2.0",
   "description": "A stickman that lives on your desktop and acts out explanations.",
   "author": "Sticky team",
+  "license": "MIT",
   "main": "main.js",
   "private": true,
   "scripts": {

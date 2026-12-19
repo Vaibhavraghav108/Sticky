@@ -141,6 +141,10 @@ Sticky is built by a small team on Linux, macOS and Windows. Start with [AGENTS.
 - [Build the installers](docs/how-to/release.md): releases and the logo
 - [Issues](issues.md) · [Changelog](changelog.md) · [Decisions](history.md)
 
+## License
+
+[MIT](LICENSE). Bundled third-party assets keep their own licenses, listed beside them in `renderer/assets/`.
+
 ---
 
 <sub>Sticky's character is original. Alan Becker's animations inspired the genre, not the design.</sub>
